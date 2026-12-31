@@ -7,60 +7,62 @@
  * not know who stands beside whom.
  */
 
-import { el, getState, inTurn, toast } from '../../core/store.js';
+import { el, getState, inTurn, inWords, toast, watch } from '../../core/store.js';
 import { logAfter } from '../../core/events.js';
 import * as acts from '../../core/heroacts.js';
+import { SMITE, smites } from '../../core/spellcast.js';
+import { castEvent } from '../../core/casting.js';
+import { fmt, makesIt, roll } from '../../core/dice.js';
 import { spendResource } from '../../core/engine.js';
-import { SMITE, payFor, smites } from '../../core/spellcast.js';
+import { chanceWords, flankGives, spread } from '../../core/fight.js';
+import { settingsOf } from '../../core/tablerules.js';
 import { saveWorked } from '../../app.js';
+import { askFirst, payCast } from './agree.js';
+import { oneAtATime, secondTap } from '../../ui/taps.js';
+import { amendCard, cardModel, dropCard, facesDecide, fitCards } from '../../ui/components/rollcard.js';
+import { safeRollPayload } from '../../ui/components/dicerail.js';
 import { armed, takeRollMode } from './rollmode.js';
 
 const SMITING = 'smite';
+const FLANK = 'flank';         // stays ticked: whoever flanks a foe strikes it more than once
 let ticked = new Set();
 let smiteWith = null;       // the key of the slot picked for it
 let whose = null;
-
-/**
- * A thumb that bounces is one tap, not two slots. `secondTap` is true for a tap
- * on the same thing within half a second, or while the first is being saved.
- */
-const BOUNCE_MS = 450;
-const lastTap = new Map();
-const saving = new Set();
-export function secondTap(what) {
-  const now = performance.now();
-  if (saving.has(what) || now - (lastTap.get(what) ?? -BOUNCE_MS) < BOUNCE_MS) return true;
-  lastTap.set(what, now);
-  return false;
-}
-/** Something was asked and answered since: the next tap is a new one. */
-export const newTap = (what) => lastTap.delete(what);
-/** Run `fn` with every other tap on `what` turned away until it is done. */
-export async function oneAtATime(what, fn) {
-  if (saving.has(what)) return null;
-  saving.add(what);
-  try { return await fn(); } finally { saving.delete(what); }
-}
 
 /** Another hero in hand starts with nothing ticked. */
 function own(d) {
   if (whose !== d.id) { whose = d.id; ticked = new Set(); smiteWith = null; }
 }
 
-const melee = (atk) => atk.melee || atk.kind === 'unarmed';
+export const melee = (atk) => atk.melee || atk.kind === 'unarmed';
 
 /** What goes with this attack as the boxes stand now. */
 function chosen(atk, d) {
   own(d);
-  const extras = acts.extrasFor(d).filter((x) => (x.always || (ticked.has(x.key) && !x.off)) && x.fits(atk));
+  const extras = acts.extrasFor(d).filter((x) => (x.always || ticked.has(x.key)) && x.fits(atk));
   const ways = ticked.has(SMITING) && melee(atk) ? smites(d) : null;
   const smite = ways?.length ? ways.find((w) => w.key === smiteWith) || ways[0] : null;
   return { extras: smite ? [...extras, { ...smite, key: SMITING, name: SMITE.name, type: 'radiant', once: true }]
     : extras, smite };
 }
 
+/**
+ * What rollAttack() is given for this attack as everything stands now: the boxes, the
+ * armed mode, the table's rules. swing() rolls it and a forecast is worked out from it,
+ * so the two start from the same.
+ */
+export function swingTerms(atk, d) {
+  const { extras, smite } = chosen(atk, d);
+  const flank = flanking(atk);
+  return { extras, smite, flank, how: { advantage: armed() === 'adv', disadvantage: armed() === 'dis', flank,
+    crits: settingsOf(getState().tableRules, 'critical-hits')?.damage, extraDamage: acts.asDamage(atk, extras) } };
+}
+
 /** " + 3d6 + 2d8" for beside the weapon's own dice, or nothing. */
 export const addedDice = (atk, d) => chosen(atk, d).extras.map((x) => ` + ${x.dice}`).join('');
+
+/** What flanking gives this attack as its box stands now, or null. */
+const flanking = (atk) => (ticked.has(FLANK) && melee(atk) ? flankGives(getState().tableRules) : null);
 
 /** One box. `hint` says what it needs. */
 function box({ name, dice, hint, on, off = false, more = null, onTick }) {
@@ -76,7 +78,13 @@ export function extrasBar(d, redraw) {
   const flip = (key) => (on) => { if (on) ticked.add(key); else ticked.delete(key); redraw(); };
   const boxes = acts.extrasFor(d).map((x) => (x.always
     ? el('p', { class: 'fine' }, `${x.name} ${x.dice}: added for you ${x.when}`)
-    : box({ name: x.name, dice: x.dice, hint: x.when, on: ticked.has(x.key) && !x.off, off: Boolean(x.off), onTick: flip(x.key) })));
+    : box({ name: x.name, dice: x.dice, hint: x.when, on: ticked.has(x.key), onTick: flip(x.key) })));
+
+  const flank = d.attacks.some(melee) && flankGives(getState().tableRules);
+  if (flank) {
+    boxes.unshift(box({ name: 'Flanking', dice: flank.words, on: ticked.has(FLANK), onTick: flip(FLANK),
+      hint: 'to hit in melee, when an ally stands on the other side of the foe. Untick it when that ends' }));
+  }
 
   const ways = smites(d);
   if (ways) {
@@ -120,13 +128,283 @@ export function offerDice(card, roll, redraw, { character, derived } = getState(
  * `change(edit)` saves the hero, and answers nothing when that was refused.
  */
 export const deathAfterAll = (res, change, whose = {}) => (res.outcome !== 'failure' ? null : async (total) => {
-  if (total < 10) { toast('It stays a failure', 'bad'); return true; }
+  if (total < (res.dc ?? 10)) { toast('It stays a failure', 'bad'); return true; }
   let counted = false;
   if (!await change((hero) => { const out = acts.turnDeathSave(hero); counted = out.counted; return out.hero; })) return false;
   if (counted) await logAfter('journal', { text: `The death save is a success after all, with ${total}` }, whose);
   toast(counted ? 'That makes it a success' : 'There is nothing to save from any more', 'ok');
   return true;
 });
+
+/* ---------- a second try at a check or a save that is on its card ---------- */
+
+const TRIED = ['check', 'skill', 'tool', 'save'];
+const MIND = { name: 'Tactical Mind', dice: '1d10', pool: 'Second Wind' };
+const HEROIC = 'Heroic Inspiration';
+const tries = new Set();        // the rolls whose cards may still change
+
+const windLeft = (d) => d.resources.find((r) => r.name === MIND.pool)?.current || 0;
+/** Can they add its d10 to a check that failed? */
+export const hasMind = (d) => d.features.some((f) => f.name === MIND.name) && windLeft(d) > 0;
+
+/** What a roll puts on the record. A 20 is a critical only where the faces decide. */
+export const rollPayload = (kind, label, r, as = kind) => safeRollPayload({ kind, label, faces: r.faces, nat: r.nat, total: r.total,
+  advantage: r.advantage, disadvantage: r.disadvantage, crit: facesDecide(as) && r.isCrit, fumble: facesDecide(as) && r.isFumble });
+
+/**
+ * The roll with its lowest d20 fallen again on `face`. Which die counts is
+ * asked anew, and the floor holds as before. All that was added stays.
+ */
+export function fallenAgain(r, face, floor = null) {
+  const faces = [...r.faces];
+  faces[faces.indexOf(Math.min(...faces))] = face;
+  const nat = r.advantage ? Math.max(...faces) : r.disadvantage ? Math.min(...faces) : faces[0];
+  const { lifted: was, ...rest } = r;
+  const lifted = floor && nat < floor.at ? { from: nat, to: floor.at } : null;
+  return { ...rest, faces, nat, isCrit: nat === 20, isFumble: nat === 1, ...(lifted ? { lifted } : {}),
+    total: r.total - (was?.to ?? r.nat) + (lifted?.to ?? nat) };
+}
+
+const plus = (r, die) => ({ ...r, total: r.total + die.n, added: [...(r.added || []), die] });
+const without = (r, die) => ({ ...r, total: r.total - die.n, added: r.added.filter((x) => x !== die) });
+
+/**
+ * Put a roll on its card with what may still change it. `one` is:
+ *   kind, label, roll, floor
+ *   card      the card it is on; `said` is what cardModel() was given for it
+ *   hero      whose roll it is, when that is not who is in hand by now
+ *   dc        the DC, or null when this player does not know it
+ *   settle    as in offerDice(): what hung on the total
+ *   passes(r) for a death save, where a 1 and a 20 are more than a number
+ *   again(r)  puts a death save right that was rolled again. False when that was not saved.
+ *   heard(total, nat, words)  for a check the DM asked for: told each time the
+ *             total on the card has become another one, by whatever way, with
+ *             what it was changed by ("Tactical Mind and Heroic Inspiration").
+ *             `settle` is not for that: it is never asked by Tactical Mind.
+ */
+export function secondTry(one, redraw) {
+  if (!TRIED.includes(one.kind)) { offerDice(one.card, { ...one, total: one.roll.total }, redraw); return; }
+  const st = { ...one, redraw, hero: one.hero ?? getState().character?.id, names: [], lines: [], mind: null, told: one.roll.total };
+  if (st.settle === null && !st.again) return;
+  tries.add(st);
+  // Another roll has been made: a thumb on its way to a skill must not spend something here.
+  st.card.addEventListener('older', () => paintTries(st));
+  show(st);
+}
+
+const passed = (st, r = st.roll) => (st.passes ? st.passes(r) : st.dc === null ? Boolean(st.yes) : makesIt(r, st.dc, st.said?.byFace));
+
+/** The card as it stands now: one total, and under it what may still be done. */
+function show(st) {
+  const { mind } = st;
+  if (st.changed) {
+    amendCard(st.card, cardModel({ ...st.said, roll: st.roll, label: [st.label, inWords(st.names)].filter(Boolean).join(', with '),
+      lines: [...st.lines, mind?.on && (mind.paid ? `One use of ${MIND.pool} is spent` : !asking(st) && `No use of ${MIND.pool} is spent: it still fails`)].filter(Boolean) }));
+  }
+  // Dice others gave are offered anew, on the total as it is now. In a frame
+  // of its own, because that file is fetched and may come after the next change.
+  st.offers?.remove();
+  if (st.settle !== null && !passed(st) && getState().character?.id === st.hero) {
+    st.offers = el('div', {});
+    st.card.append(st.offers);
+    const given = st.roll.total;
+    offerDice(st.offers, { kind: st.kind, label: st.label, total: given, settle: (sum) => dieFell(st, sum, given) }, st.redraw);
+  }
+  paintTries(st);
+  // Every way a total changes ends here: a die added, a die fallen again, and
+  // Tactical Mind taken off again when it could not be paid for.
+  if (st.heard && st.roll.total !== st.told) {
+    st.told = st.roll.total;
+    try {
+      st.heard(st.roll.total, st.roll.nat, inWords([...st.names, ...(st.redone ? [HEROIC] : [])]) || 'nothing added after all');
+    } catch (err) { console.error('[extras] heard threw', err); }
+  }
+}
+
+/** With no DC, only the player hears whether that was enough. */
+const asking = (st) => Boolean(st.mind?.on && !st.mind.paid && st.dc === null && st.no !== st.roll.total);
+
+/** The dice of others that they hold for a roll like this one. */
+const lentTo = (st, d) => (st.settle === null ? []
+  : d.offers.filter((o) => !o.less && o.keys.some((k) => k.split(':')[0] === (st.kind === 'save' ? 'save' : 'check'))));
+
+/** Could it pass with everything in hand at its best? Where it cannot, nothing is offered that would be spent for nothing. */
+function hopeful(st, mind, heroic, d) {
+  if (st.dc === null) return true;
+  const r = heroic ? fallenAgain(st.roll, 20, st.floor) : st.roll;
+  const more = [...(mind ? [MIND] : []), ...lentTo(st, d)].reduce((n, x) => n + spread(x.dice).max, 0);
+  return passed(st, { ...r, total: r.total + more });
+}
+
+/** A chance to pass with each thing in hand, for a DC that is known: ["55% with Heroic Inspiration"]. */
+function odds(st, mind, heroic, d) {
+  if (st.dc === null) return [];
+  const die = (dice) => [...spread(dice).chances].reduce((sum, [n, p]) => sum + (passed(st, { ...st.roll, total: st.roll.total + n }) ? p : 0), 0);
+  return [mind && [die(MIND.dice), MIND.name],
+    heroic && [Array.from({ length: 20 }, (_, i) => passed(st, fallenAgain(st.roll, i + 1, st.floor))).filter(Boolean).length / 20, HEROIC],
+    ...lentTo(st, d).map((o) => [die(o.dice), o.from])].filter(Boolean).map(([p, name]) => {
+    const { figure, words } = chanceWords(p);
+    return [`${figure}`, el('span', { class: 'vh' }, ` (${words})`), ` with ${name}`];
+  });
+}
+
+function paintTries(st) {
+  const { character, derived: d } = getState();
+  const had = st.area?.contains(document.activeElement) || document.activeElement === st.card;
+  st.area?.remove();
+  // What was spent hangs on a card that asks, is at work or has something to count: that one stays up.
+  if (st.busy || st.unsaved) st.card.dataset.asks = ''; else delete st.card.dataset.asks;
+  const mine = d && character?.id === st.hero;
+  const button = (words, work) => el('button', { type: 'button', class: 'act small', disabled: Boolean(st.busy), onClick: () => press(st, work) }, words);
+  let inside = [];
+  if (st.unsaved) inside = [button('Count it', count)];
+  else if (mine && asking(st)) {
+    st.card.dataset.asks = '';
+    inside = [el('p', {}, 'Did that make it?'), button('Yes', () => answer(st, true)), button('No', () => answer(st, false))];
+  } else if (mine && !passed(st) && st.card === st.card.parentElement?.lastElementChild) {
+    let mind = st.kind !== 'save' && !st.mind?.on && hasMind(d);
+    let heroic = !st.redone && Boolean(character.inspiration);
+    // A 20 that lies there already falls no better.
+    const best = fallenAgain(st.roll, 20, st.floor);
+    if (st.dc !== null && best.total <= st.roll.total && !passed(st, best)) heroic = false;
+    if (!hopeful(st, mind, heroic, d)) mind = heroic = false;
+    const said = odds(st, mind, heroic, d);
+    if (said.length) inside.push(el('p', {}, 'To pass: ', ...said.flatMap((x, i) => [i ? ', ' : '', ...x])));
+    else if (mind) inside.push(el('p', {}, 'If that failed:'));
+    if (mind) inside.push(button(`Add ${MIND.dice}: ${MIND.name}`, addMind));
+    if (heroic) inside.push(button(`Roll again: ${HEROIC}`, rollAgain));
+    if (!st.open && (mind || heroic)) {
+      inside.unshift(el('button', { type: 'button', class: 'act ghost small rc-more', 'aria-expanded': 'false',
+        onClick: () => { st.open = true; paintTries(st); } }, 'A second try'));
+    }
+  }
+  st.area = el('div', { class: 'rc-tries' }, inside);
+  if (inside.length) { st.card.append(st.area); fitCards(st.card); }
+  if (had) {
+    st.card.tabIndex = -1;
+    ([...st.card.querySelectorAll('.rc-tries button:enabled, .rc-offers button:enabled')].find((b) => b.offsetWidth) || st.card).focus({ preventScroll: true });
+  }
+}
+// Spent on another screen, or by another card: it is offered nowhere any more.
+watch('character', () => {
+  for (const st of tries) if (st.card.isConnected) paintTries(st); else tries.delete(st);
+});
+
+/** One press at a time on a card, however often a thumb bounces. */
+async function press(st, work) {
+  if (st.busy) return;
+  st.busy = true;
+  paintTries(st);
+  try { await work(st); } finally { st.busy = false; if (st.card.isConnected) paintTries(st); }
+}
+
+const tellAgain = (st, words, r) => {
+  logAfter('journal', { text: `${st.label}, ${words}` }, { characterId: st.hero });
+  // Only a d20 that fell just now goes on the record as a face: they are counted.
+  logAfter('roll', r || safeRollPayload({ kind: st.kind, label: st.label, total: st.roll.total }), { characterId: st.hero });
+};
+
+/** The d10 is paid for by a check that passes with it, and by no other. False when it could not be paid. */
+async function pay(st) {
+  let out;
+  // Another hero may have been picked up since, and their Second Wind is not this one's.
+  const saved = getState().character?.id === st.hero && await saveWorked((c, d) => {
+    out = spendResource(c, d, MIND.pool);
+    if (out.error) throw new Error(`No use of ${MIND.pool} left`);
+    c.resourceState = out.resourceState;
+  });
+  if (!saved) {
+    // The die is off the total again. It has fallen, though, and does not fall better next time.
+    st.roll = without(st.roll, st.mind.die);
+    st.names = st.names.filter((n) => n !== MIND.name);
+    st.mind.on = false;
+    return false;
+  }
+  st.mind.paid = true;
+  for (const ev of out.events) await logAfter(ev.type, ev.payload, { characterId: st.hero });
+  return true;
+}
+const mindDue = (st) => st.mind?.on && !st.mind.paid && st.dc !== null && passed(st);
+
+async function addMind(st) {
+  st.mind ||= { die: { n: roll(MIND.dice).total, from: MIND.name, dice: MIND.dice } };
+  st.mind.on = true;
+  st.changed = true;
+  st.roll = plus(st.roll, st.mind.die);
+  st.names.push(MIND.name);
+  if (mindDue(st) && !await pay(st)) { show(st); return; }
+  tellAgain(st, `with ${MIND.name}: ${st.roll.total}`);
+  show(st);
+  st.redraw();
+}
+
+async function answer(st, yes) {
+  if (yes) {
+    if (!await pay(st)) { tellAgain(st, `without ${MIND.name} after all: ${st.roll.total}`); show(st); return; }
+    st.yes = true;
+  } else st.no = st.roll.total;
+  show(st);
+  st.redraw();
+}
+
+/** Spent first, and only then the die falls: a roll that is on the screen is played. */
+async function rollAgain(st) {
+  const saved = await saveWorked((c) => {
+    if (!c.inspiration) throw new Error(`Your ${HEROIC} is spent already`);
+    c.inspiration = false;
+  });
+  if (!saved) return;
+  const face = roll('1d20').total;
+  const was = Math.min(...st.roll.faces);
+  st.roll = fallenAgain(st.roll, face, st.floor);
+  st.redone = true;
+  st.changed = true;
+  st.lines.push(`${HEROIC}: the ${was} became ${face === was ? `another ${face}` : `a ${face}`}`);
+  await logAfter('inspiration_spent', undefined, { characterId: st.hero });
+  if (mindDue(st)) await pay(st);
+  tellAgain(st, `rolled again with ${HEROIC}: ${fmt(st.roll)}`,
+    { ...rollPayload(st.kind, st.label, st.roll, st.said.kind), faces: [face] });
+  st.owed = st.again ? async () => {
+    const next = await st.again(st.roll);
+    if (next === false) return false;
+    st.settle = next;
+    return true;
+  } : st.settle ? () => st.settle(st.roll.total, st.roll) : null;
+  await count(st);
+}
+
+/** Put right what hung on the total. When that was not saved, the button for it stays. */
+async function count(st) {
+  st.unsaved = false;
+  show(st);
+  st.unsaved = Boolean(st.owed) && await st.owed() === false;
+  show(st);
+  if (st.unsaved) return;
+  st.owed = null;
+  st.redraw();
+}
+
+/**
+ * A die of somebody else's was added, by offerDice(). It put a card of its own
+ * up: that one goes, and this card has the die. False when what hung on it was not saved.
+ */
+async function dieFell(st, sum, given) {
+  const before = st.roll;
+  const start = `${st.label}, with `;
+  const theirs = [...document.querySelectorAll('#rollcards .rollcard')].reverse()
+    .find((c) => ![...tries].some((x) => x.card === c) && c.querySelector('.rc-label')?.textContent.startsWith(start));
+  const name = theirs?.querySelector('.rc-label').textContent.slice(start.length) || 'a die';
+  st.roll = plus(before, { n: sum - given, from: name });
+  if (st.settle && await st.settle(st.roll.total, st.roll) === false) { st.roll = before; return false; }
+  st.names.push(name);
+  st.changed = true;
+  if (theirs) dropCard(theirs);
+  if (mindDue(st)) await pay(st);
+  // The die told its own total. When another came in between, that is not the one that counts.
+  if (st.roll.total !== sum) tellAgain(st, `with ${inWords(st.names)}: ${st.roll.total}`);
+  show(st);
+  return true;
+}
 
 /** Change a stance, and pay for it. False when it was refused. */
 export async function stand(key, value) {
@@ -141,55 +419,72 @@ export async function stand(key, value) {
   return true;
 }
 
+/** The smite as the book has it, for what a casting asks. */
+const smiteSpell = () => (getState().compendium?.spells || []).find((s) => s.name === SMITE.name)
+  || { ...SMITE, id: 'divine-smite', castingTime: 'Bonus Action' };
+
 /**
  * Roll an attack with whatever is ticked. Null when a smite could not be paid
- * for: then nothing was rolled as far as anybody knows. The dice fall before
- * the slot is spent, because a natural 1 is a miss and a miss smites nobody.
+ * for, or was called off: then nothing was rolled as far as anybody knows.
+ *
+ * What the smite asks is asked before the dice fall, because a roll that is on
+ * the screen is played. They fall before the slot is spent, because a natural
+ * 1 is a miss and a miss smites nobody.
  */
 export async function swing(atk, d) {
   const what = atk.key || atk.id || atk.name;
   if (paidFor === what && performance.now() - paidLast < BOUNCE_MS) return null;
-  return swings(() => swingNow(atk, d, what), what);
+  const res = await swings(() => swingNow(atk, d, what), what);
+  // An attack roll ends hiding, after it: this one had its advantage. The next
+  // attack waits until that is known, and this one is not held up by it.
+  if (res) swings(() => comeOut('attack').catch(() => {}));
+  return res;
+}
+
+const HIDDEN = 'own:hidden';
+const WHY_SEEN = { attack: 'you made an attack roll', words: 'that spell has words' };
+
+/**
+ * The hero in hand hid with the Hide action (the DM laid "Hidden" on them),
+ * and has now made an attack roll ('attack') or cast a spell with a Verbal
+ * component ('words'): "You stop being hidden immediately after" either. It
+ * does nothing for who is not hidden, and for any other reason.
+ */
+export async function comeOut(why) {
+  const { character, derived } = getState();
+  const on = WHY_SEEN[why] && (character?.effects || []).find((e) => e && e.key === HIDDEN && !e.over);
+  if (!on) return;
+  // Thief 9: a Stealth Attack "doesn't end that condition on you if you end the
+  // turn behind Three-Quarters Cover or Total Cover". Where they end it, the app cannot know.
+  if (why === 'attack' && derived?.features?.some((f) => f.name === 'Supreme Sneak')) {
+    toast('Supreme Sneak: the DM says if you are still hidden.', 'info');
+    return;
+  }
+  const fx = await import('../../ui/components/effects.js');
+  if (await fx.takeOff({ hero: character.id }, on.id)) toast(`You are not hidden any more: ${WHY_SEEN[why]}.`, 'warn');
 }
 /** Another weapon while the first is being paid for is the next attack. */
 const swings = inTurn();
 
 /** When a smite was last paid for: a bounce after it is no second attack. */
+const BOUNCE_MS = 450;
 let paidLast = 0;
 let paidFor = null;
 
 async function swingNow(atk, d, what) {
-  const { extras, smite } = chosen(atk, d);
-  const res = acts.rollAttack(atk, d, { advantage: armed() === 'adv', disadvantage: armed() === 'dis',
-    extraDamage: acts.asDamage(atk, extras) });
+  const { smite } = chosen(atk, d);
+  const spell = smite && smiteSpell();
+  const yes = smite && await askFirst(spell, smite.how);
+  if (smite && !yes) return null;
+  const { extras, flank, how } = swingTerms(atk, d);
+  const res = acts.rollAttack(atk, d, how);
   if (smite && !res.fumble) {
-    const saved = await saveWorked((c, now) => {
-      const paid = payFor(c, now, SMITE, smite.how);
-      if (paid.error) throw new Error(paid.error);
-      Object.assign(c, paid.patch);
-    });
-    if (!saved) return null;
+    const paid = await payCast(spell, smite.how, undefined, yes);
+    if (!paid) return null;
     paidLast = performance.now();
     paidFor = what;
-    await logAfter('spell_cast', { spell: SMITE.name, level: smite.level });
-  }
-  // Charges an item's dice cost go when they hit. A natural 1 hits nobody.
-  const priced = res.fumble ? [] : extras.filter((x) => x.cost);
-  if (priced.length) {
-    const events = [];
-    const saved = await saveWorked((c, now) => {
-      events.length = 0;
-      for (const x of priced) {
-        const paid = spendResource(c, now, x.cost.resource, x.cost.amount);
-        if (paid.error) throw new Error(`Not enough ${x.cost.resource}`);
-        c.resourceState = paid.resourceState;
-        events.push(...paid.events);
-      }
-    });
-    if (!saved) return null;
-    paidLast = performance.now();
-    paidFor = what;
-    for (const ev of events) await logAfter(ev.type, ev.payload);
+    const line = castEvent(paid.hero, spell, paid, { res: null, ask: null });
+    await logAfter(line.type, line.payload, { characterId: line.characterId });
   }
   takeRollMode();
   // Said, not refused: the DM may have ended it a moment ago.
@@ -197,5 +492,5 @@ async function swingNow(atk, d, what) {
   const used = res.fumble ? [] : extras.filter((x) => x.once);
   for (const x of used) ticked.delete(x.key);
   if (res.fumble && smite) toast('A miss, so no slot was spent on the smite', 'info');
-  return { ...res, usedUp: used.length > 0 };
+  return { ...res, flank, usedUp: used.length > 0 };
 }

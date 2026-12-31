@@ -14,10 +14,11 @@
 import { getState, setState, el, inWords, keeping, linked, plainLinks } from '../../core/store.js';
 import { quote, saveRecord } from '../../core/export.js';
 import {
-  wholeLog, summarise, CATEGORIES, EVENT_TYPES,
+  wholeLog, isAside, summarise, CATEGORIES, EVENT_TYPES,
   forCampaign, isUntracked, numberSessions, heldBack,
 } from '../../core/events.js';
 import { activeCampaign } from '../../core/campaign.js';
+import { standingWords } from '../../core/regard.js';
 import { db, listTogether } from '../../core/db.js';
 import { buildMetric } from '../../core/chartdata.js';
 import { draw as drawChart } from '../../ui/charts/index.js';
@@ -103,7 +104,7 @@ function paint() {
   if (!box) return;
   const part = campaign ? forCampaign(all, campaign.id)
     : { events: all, untracked: 0, elsewhere: 0 };
-  const events = filter.everything ? all : part.events;
+  const events = (filter.everything ? all : part.events).filter((e) => !isAside(e));
   // Somebody may be halfway through a search when the next roll lands.
   keeping(box, () => {
     box.innerHTML = '';
@@ -113,7 +114,7 @@ function paint() {
     if (asked) box.append(asked);
     box.append(headlinePanel(events, part));
     if (campaign || events.length) box.append(tradesPanel({ campaign, redraw: () => {} }));
-    box.append(timelinePanel(() => ({ campaign, log: all })));
+    if (campaign) box.append(timelinePanel(() => ({ campaign, log: all.filter((e) => !isAside(e)) })));
     if (campaign) box.append(worldHistoryPanel(() => ({ campaign })));
     if (!events.length) return;   // nothing to chart, chase or search yet
     box.append(chartsRow(all));
@@ -144,13 +145,19 @@ function storyLine(ev) {
   }
   if (ev.type === 'faction_standing' && p.factionId) {
     const f = find('factions', p.factionId);
-    if (f) return `${f.name}: standing ${p.value}`;
+    if (f) return `${f.name}: ${standingWords(p.value)}`;
+  }
+  if (ev.type === 'word') {
+    const to = p.to === 'dm' ? 'you' : p.to === 'party' ? 'everybody' : heroName(p.to, p);
+    return `${ev.characterId ? `${heroName(ev.characterId, p)} wrote` : 'You wrote'} to ${to}${p.closed ? '. It is for them alone' : `: ${p.text}`}`;
   }
   if (ev.type === 'note_shown') {
     return `Told ${ev.for === 'party' ? 'everybody' : inWords([].concat(ev.for || []).map((id) => heroName(id, p)))}: ${p.name || 'a note'}`;
   }
   if ((ev.type === 'encounter_start' || ev.type === 'encounter_end') && p.difficulty) {
-    return `${ev.summary}, ${p.unrated ? 'at least ' : ''}${p.difficulty} difficulty`;
+    // What the beaten foes were worth. Lines from before it was written down have none.
+    const xp = p.earned ? `, ${p.unrated ? 'at least ' : ''}${p.earned.toLocaleString()} XP${p.heroes > 1 ? `, ${Math.floor(p.earned / p.heroes).toLocaleString()} for each hero` : ''}` : '';
+    return `${ev.summary}, ${p.unrated ? 'at least ' : ''}${p.difficulty} difficulty${xp}`;
   }
   return ev.summary || EVENT_TYPES[ev.type]?.label || ev.type;
 }

@@ -12,16 +12,21 @@
  * encounter picker.
  */
 
-import { getState, el, md, sign, toast } from '../../core/store.js';
+import { getState, el, keeping, md, sign, toast } from '../../core/store.js';
 import { encounterBudget, CR_XP, ABILITIES } from '../../core/rules2024.js';
+import { changeRecord, db } from '../../core/db.js';
+import * as session from '../../core/session.js';
 import { saveCharacter } from '../../app.js';
 import { tabs, field, statTile } from '../../ui/kit.js';
 import { addMonsters, bringToFight, budgetGauge } from './runner.js';
 import { derive } from '../../core/derive.js';
 import { lootPanel, improvPanel } from './panels.js';
 import { hoardFromWords } from './loot.js';
-import { readShops, shopsPanel } from './shops.js';
+import { chooseForShelf, readShops, shopsPanel } from './shops.js';
+import { drawerPanel, readDrawer } from './drawer-panel.js';
+import { readSpells, spellsPanel, startSpell } from './spell-maker.js';
 import { wantedInWorld } from './shared.js';
+import { callButtons } from './callit.js';
 
 let sub = 'bestiary';
 // partyLevels null: nobody has typed any, so it is the party's own.
@@ -51,6 +56,7 @@ export function render(root, context) {
   if (want) {
     sub = want.tab;
     if (sub === 'loot') loot.result = { ...hoardFromWords(want.name, ctx.magicItems), from: want.from };
+    if (sub === 'spells') startSpell(want);
     searches[sub] = want.name;
     picked = want.id;
   }
@@ -61,7 +67,17 @@ export function render(root, context) {
     at?.focus({ preventScroll: true });
     at?.scrollIntoView({ block: 'nearest' });
   }
-  if (sub === 'shops') readShops().then(() => { if (sub === 'shops') draw(); }, () => {});
+  const read = READ[sub];
+  if (read) { const was = sub; read().then(() => { if (sub === was) keeping(box, draw); }, () => {}); }
+}
+
+/** The tabs that are of records and not of books: read before they are drawn. */
+const READ = { shops: readShops, drawer: readDrawer, spells: readSpells };
+
+async function openTab(id) {
+  sub = id;
+  if (READ[id]) await READ[id]().catch((err) => toast(String(err.message || err), 'bad'));
+  if (sub === id) draw();
 }
 
 function draw() {
@@ -69,15 +85,11 @@ function draw() {
   const bar = el('div', { class: 'world-bar' });
   bar.append(tabs({
     items: Object.entries({
-      bestiary: 'Bestiary', encounter: 'Encounter builder', loot: 'Treasure', shops: 'Shops',
+      bestiary: 'Bestiary', encounter: 'Encounter builder', loot: 'Treasure', shops: 'Shops', drawer: 'The drawer', spells: 'Spells',
       improv: 'Improvise', reference: 'Rules reference',
     }).map(([id, label]) => ({ id, label })),
     active: sub,
-    onSelect: async (id) => {
-      sub = id;
-      if (id === 'shops') await readShops().catch((err) => toast(String(err.message || err), 'bad'));
-      if (sub === id) draw();
-    },
+    onSelect: openTab,
   }));
   box.append(bar);
 
@@ -92,6 +104,10 @@ function draw() {
     }));
   } else if (sub === 'shops') {
     box.append(shopsPanel(draw));
+  } else if (sub === 'drawer') {
+    box.append(drawerPanel({ draw, saveCharacter, onShelf: (id) => { chooseForShelf(id); openTab('shops'); } }));
+  } else if (sub === 'spells') {
+    box.append(spellsPanel(() => keeping(box, draw)));
   } else if (sub === 'improv') {
     box.append(improvPanel({
       tables: ctx.tables, monsters: ctx.monsters, improv, redraw: draw,
@@ -368,6 +384,43 @@ function bestiaryPanel() {
   return panel;
 }
 
+/**
+ * Whether a player could read this one, and the button that changes it.
+ * Only for the DM's own: the book's monsters are everybody's to read. What came
+ * with an adventure is kept back with the adventure, so it has the words alone.
+ */
+function keptBack(m) {
+  if (!m.custom || !session.isDm()) return null;
+  const id = m.shadowed || m.id;         // one whose id the book has too is shown under another
+  const says = el('p', { class: 'muted fine', role: 'status' });
+  const box = el('div', { class: 'statblock-kept' }, says);
+  let pressed = false;
+  const tell = () => {
+    says.textContent = m.dmOnly ? (m.book ? 'Kept from the players. It came with an adventure.' : 'Kept from the players.')
+      : 'No screen of the players shows it, but one who asks the server for it can read it.';
+    press.textContent = m.dmOnly ? 'Stop keeping it back' : 'Keep it from the players';
+  };
+  const press = el('button', { type: 'button', class: 'act ghost small', 'data-keep': `kept:${id}`, onClick: async () => {
+    if (press.getAttribute('aria-disabled')) return;
+    const hide = !m.dmOnly;
+    pressed = true;
+    press.setAttribute('aria-disabled', 'true');
+    try {
+      const now = await changeRecord('custom-monsters', { ...m, id }, ({ dmOnly, ...rest }) => (hide ? { ...rest, dmOnly: true } : rest),
+        { read: async () => { const is = await db.get('custom-monsters', id); if (!is) throw new Error('That stat block is gone'); return is; } });
+      m.dmOnly = now.dmOnly === true;
+      toast(hide ? `${m.name} is kept from the players` : `${m.name} is no longer kept from the players`, 'ok');
+    } catch (err) { toast(`Not saved: ${err.message || err}`, 'bad'); }
+    press.removeAttribute('aria-disabled');
+    tell();
+  } });
+  tell();
+  if (!(m.dmOnly && m.book)) box.append(press);
+  // This list may be older than what another screen of the DM's changed.
+  db.get('custom-monsters', id).then((is) => { if (is && !pressed) { m.dmOnly = is.dmOnly === true; tell(); } }, () => {});
+  return box;
+}
+
 export function statBlock(m) {
   const card = el('div', { class: 'statblock' });
   const heading = el('div', { class: 'statblock-name' });
@@ -382,6 +435,8 @@ export function statBlock(m) {
     }, 'custom'));
   }
   card.append(heading);
+  const kept = keptBack(m);
+  if (kept) card.append(kept);
   card.append(el('div', { class: 'muted fine' },
     `${m.size} ${m.type}${m.alignment ? `, ${m.alignment}` : ''}`));
 
@@ -423,6 +478,9 @@ export function statBlock(m) {
       const box = el('div', { class: 'statblock-text', html: md(entry.text) });
       (box.querySelector('p') || box).prepend(el('strong', { class: 'term' }, `${entry.name}.`), ' ');
       card.append(box);
+      // A check its words ask for, to put into the Stage's fold. Null on a player's screen.
+      const calls = callButtons(entry.text);
+      if (calls) card.append(calls);
     }
   }
   if (m.abilitiesPatched) {
@@ -463,6 +521,8 @@ function referencePanel() {
       if (g.tag) s.append(el('span', { class: 'chip' }, g.tag));
       d.append(s);
       d.append(el('div', { class: 'rule-text', html: md(g.text) }));
+      const calls = callButtons(g.text);
+      if (calls) d.append(calls);
       out.append(d);
     }
   }

@@ -6,6 +6,7 @@ from __future__ import annotations
 import unittest
 
 import tests.test_words as words
+from tests.test_link import hero
 from tests.test_private import Seated
 from tests.test_words import CAMPAIGN, Screens
 
@@ -207,11 +208,104 @@ class Rules(Screens):
         self.assertEqual((got["stood"], got["stands"], got["back"]), ([-5, 4, 0], [-6, 5, 0], [-5, 4, 0]))
         self.assertEqual((got["after"], got["again"], got["reopened"], got["old"]), ({}, 2, [0, both], 0))
 
+    def test_a_region_changes_hands_and_back(self):
+        got = self.ask("""
+          const out = { took: 0, freed: 0, odd: [] };
+          for (let seed = 1; seed <= 200; seed += 1) {
+            const c = fresh(seed);
+            c.regions[0].heldBy = 'f1';
+            M.setPower(c, 'f2', { aim: 'war', strength: 5 });
+            M.setPower(c, 'f3', { aim: 'power', plan: 5, strength: 4 });
+            M.workOut(c, 0);
+            for (const o of c.moves.open) {
+              const hold = o.effects.find((e) => e.k === 'hold');
+              if (!hold) continue;
+              const was = JSON.stringify(c.regions);
+              const region = c.regions.find((r) => r.id === hold.id);
+              if (o.kind === 'strike') { out.took += 1; if (region.heldBy !== 'f1' || hold.to !== 'f2') out.odd.push(o); }
+              else { out.freed += 1; if (!o.done || (region.heldBy && region.heldBy !== 'nobody')) out.odd.push(o); }
+              if (!o.line.includes(' holds ')) out.odd.push(o.line);
+              M.keepIn(c, o.id);
+              if (region.heldBy !== hold.to) out.odd.push('not held');
+              M.undoIn(c, o.id);
+              if (JSON.stringify(c.regions) !== was) out.odd.push('not back');
+              // Whoever the DM gave it to since keeps it.
+              M.keepIn(c, o.id); region.heldBy = 'f9'; M.undoIn(c, o.id);
+              if (region.heldBy !== 'f9') out.odd.push('taken from f9');
+              c.regions = JSON.parse(was);
+            }
+          }
+          return out;""")
+        self.assertEqual(got["odd"], [])
+        self.assertGreater(min(got["took"], got["freed"]), 10, got)
+
+    def test_a_standing_moved_by_anything_counts_and_the_worlds_own_does_not(self):
+        got = self.ask("""
+          const c = fresh();
+          const what = () => Object.fromEntries([...M.deedsOf(c)].map(([id, d]) => [id, [d.what, d.stood]]));
+          const out = { none: what() };
+          c.factions[0].standing += 2; c.factions[1].standing -= 1;       // a talk, and a clock
+          out.moved = what();
+          M.workOut(c, 0);
+          out.counted = what();
+          c.moves.open.push({ id: 'x', kind: 'party', factionId: 'f3', day: 12, line: 'L', hook: 'H', rumour: { text: 'R', true: true }, effects: [{ k: 'standing', id: 'f3', by: 1 }], state: 'open' });
+          M.keepIn(c, 'x');
+          out.own = [c.factions[2].standing, what()];
+          M.undoIn(c, 'x');
+          out.back = what();
+          delete c.moves.stood;                                           // from before there was one
+          c.factions[0].standing = 9;
+          out.old = what();
+          return out;""")
+        self.assertEqual(got, {"none": {}, "moved": {"f1": ["helped", 2], "f2": ["crossed", -1]}, "counted": {}, "own": [1, {}], "back": {}, "old": {}})
+
+    def test_what_was_kept_is_news_where_it_happened_from_its_day_on(self):
+        got = self.ask("""
+          const c = fresh();
+          const offer = (id, day, more = {}) => ({ id, kind: 'land', factionId: null, regionId: 'r2', day, line: `L ${id}`, hook: 'H', rumour: { text: 'R', true: false }, effects: [], state: 'open', ...more });
+          c.moves.open = [offer('a', 12, { lay: { name: 'Fever', rules: [], time: {} } }), offer('b', 15), offer('c', 11, { regionId: 'r9' })];
+          for (const o of c.moves.open) M.keepIn(c, o.id);
+          const ids = (region) => M.newsIn(c, region).map((x) => x.id);
+          const out = { now: ids('r2'), lay: M.newsIn(c, 'r2')[0].lay.name, elsewhere: ids('r9') };
+          c.day = 15; out.later = ids('r2');
+          M.undoIn(c, 'b'); out.undone = ids('r2');
+          c.day = 60; out.old = ids('r2');
+          for (let i = 0; i < 40; i += 1) { c.moves.open = [offer(`n${i}`, i)]; M.keepIn(c, `n${i}`); }
+          out.most = M.newsOf(c).length;
+          return out;""")
+        self.assertEqual(got, {"now": ["a"], "lay": "Fever", "elsewhere": ["c"], "later": ["b", "a"], "undone": ["a"], "old": [], "most": 20})
+
+    def test_gossip_does_not_name_a_region_nobody_has_heard_of(self):
+        got = self.ask("""
+          const said = [];
+          for (let seed = 1; seed <= 60; seed += 1) {
+            const c = fresh(seed);
+            c.regions[1].shown = false;
+            for (let n = 0; n < 6; n += 1) { c.day = M.nextTurn(c).to; M.workOut(c, n); said.push(...c.moves.open.map((o) => o.rumour.text)); }
+          }
+          return said.filter((s) => s.includes('High Fen'));""")
+        self.assertEqual(got, [])
+
+    def test_every_effect_it_offers_is_one_the_app_can_count(self):
+        got = self.ask("""
+          const W = await import('/core/moves-words.js');
+          const { readRolls } = await import('/core/tilts.js');
+          const all = [...W.LAND, ...Object.values(W.PARTY_LAY).map((lay) => ({ lay }))].flatMap((x) => (x.lay ? [x.lay] : []));
+          return { n: all.length, odd: all.filter((l) => !l.name || !l.says || !l.rules.length || l.rules.some((r) => r.type === 'advantage_rule' && !readRolls(r.on))) };""")
+        self.assertEqual((got["n"], got["odd"]), (8, []))
+
 
 class TheDeck(Screens):
     def desk(self, **moves):
         self.keep("campaigns", {**WORLD, **({"moves": {**MOVES, **moves}} if moves else {})})
-        return self.open("dm-deck", role="dm")
+        return self.room(self.open("dm-deck", role="dm"))
+
+    def room(self, page):
+        """Its room on Campaign is behind a button."""
+        if not page.locator(".moves-panel").count():
+            page.locator("[data-keep='open:moves']").click()
+        page.wait_for_selector(".moves-panel")
+        return page
 
     def now(self):
         return self.disk("campaigns", "c")
@@ -248,7 +342,7 @@ class TheDeck(Screens):
         self.shows(page, "Bring it back", ".moves-offers")
         self.assertEqual(page.crashed, [])
 
-    def test_a_hook_is_a_hidden_quest_and_a_fight_is_on_the_stage(self):
+    def test_a_hook_is_a_hidden_quest_and_a_fight_is_on_combat(self):
         page = self.desk(n=0)
         page.locator("[data-keep='moves:work']").click()
         self.shows(page, "What came of", ".moves-panel")
@@ -259,7 +353,7 @@ class TheDeck(Screens):
         if page.locator("[data-keep^='moves:fight:']").count() == 0:
             self.fail("this seed offers no fight: choose another")
         page.locator("[data-keep^='moves:fight:']").first.click()
-        self.told(page, "Ready on the Stage")
+        self.told(page, "Ready on Combat")
         (fight,) = self.now()["encounterTemplates"]
         self.assertTrue(fight["monsters"] and all(m["count"] >= 1 for m in fight["monsters"]))
         page.goto(f"{self.base}/#dm-stage")
@@ -299,15 +393,12 @@ class TheDeck(Screens):
         self.shows(page, "What came of", ".moves-panel")
         self.assertEqual(page.crashed, [])
 
-
-if __name__ == "__main__":
-    unittest.main()
-
     def test_a_quest_is_linked_in_the_world_book_and_counts_when_it_is_done(self):
         self.keep("pages", {"id": "q1", "campaignId": "c", "kind": "quest", "name": "The Bridge", "shown": False, "state": "open", "told": [], "steps": [], "threads": [],
                             "parts": [{"id": "a", "text": "x", "who": "dm"}]})
         page = self.desk(n=0)
-        page.goto(f"{self.base}/#dm-book/pages/q1")
+        page.goto(f"{self.base}/#dm-book")
+        page.get_by_text("The Bridge").first.click()
         page.get_by_label("Doing it helps").select_option(label="Lamplighters")
         self.came(lambda: self.disk("pages", "q1").get("helpsId"), "f2")
         page.get_by_label("Doing it crosses").select_option(label="The Tide Court")
@@ -322,3 +413,85 @@ if __name__ == "__main__":
         self.assertEqual(self.now()["moves"]["counted"], {"q1": "done"})
         self.assertEqual(page.locator(".moves-panel").get_by_text("Counts in the next turn").count(), 0)
         self.assertEqual(page.crashed, [])
+
+
+class AtTheTable(Screens):
+    """What was kept is felt: on the DM's screen, on a phone, and on the hero."""
+
+    def setUp(self):
+        super().setUp()
+        self.keep("characters", hero("bo", "Bo Reed"))
+        lay = {"name": "The well sickness", "says": "Fever and weak knees. Checks are 1 lower.", "rules": [{"type": "check_bonus", "value": -1}], "harm": True, "time": {"rest": "long"}}
+        offer = {"id": "mv-1", "kind": "land", "factionId": None, "regionId": "r1", "day": 12, "line": "A sickness goes from house to house in [Salt March](places/r1).", "why": [],
+                 "hook": "A healer asks for a plant.", "rumour": {"text": "[The Tide Court](factions/f1) sold them the water.", "true": False}, "state": "open", "lay": lay,
+                 "effects": [{"k": "price", "id": "r1", "by": 0.1}]}
+        self.keep("campaigns", {**WORLD, "moves": {**MOVES, "n": 1, "last": 18, "span": {"from": 12, "to": 18}, "open": [offer]}})
+        self.host()
+        self.kim = self.seat("Kim", claim="kim")
+        self.seat("Bo", claim="bo")
+
+    def effects(self, who):
+        return [e["name"] for e in self.disk("characters", who).get("effects") or []]
+
+    def test_a_kept_line_reaches_the_phone_the_shop_and_the_hero(self):
+        phone = self.open("rp", token=self.kim)
+        desk = self.open("dm-deck", role="dm", token=self.dm)
+        self.shows(desk, "The world moves (1)", ".today-do")
+        if not desk.locator(".moves-panel").count():
+            desk.locator("[data-keep='open:moves']").click()
+        self.assertEqual(desk.locator(".news-line").count(), 0)
+        desk.locator("[data-keep='moves:keep:mv-1']").click()
+        # Beside every tab, and at once.
+        self.shows(desk, "A sickness goes from house to house", ".desk-side .news-line")
+        self.assertEqual(self.disk("campaigns", "c")["regions"][0]["priceMod"], 1.1)
+        self.assertNotIn("Word is going round", phone.inner_text("body"))
+
+        desk.locator("[data-keep='news:tell:mv-1']").click()
+        self.shows(desk, "The players heard it", ".desk-side .news-line")
+        self.shows(phone, "The Tide Court sold them the water.", ".card-up")
+        self.shows(phone, "Word is going round", ".card-up")
+        (line,) = self.story("rumour_heard")
+        self.assertEqual((line["payload"]["what"], line["campaignId"], line.get("characterId")), ("The Tide Court sold them the water.", "c", None))
+        raw = self.get("/api/events?type=rumour_heard", token=self.kim).raw + self.get("/api/campaigns/c", token=self.kim).raw
+        for secret in (b"not true", b"healer", b"sickness", b'"true"', b'"moves"'):
+            self.assertNotIn(secret, raw)
+
+        # One hero by name, and then the rest: nobody has it twice.
+        desk.get_by_label('"The well sickness" for').select_option(label="Kim Ironhand")
+        desk.get_by_role("button", name='Give Kim Ironhand "The well sickness"').click()
+        self.came(lambda: self.effects("kim"), ["The well sickness"])
+        self.assertEqual(self.effects("bo"), [])
+        desk.locator("[data-keep='news:give:mv-1']").click()
+        self.came(lambda: self.effects("bo"), ["The well sickness"])
+        self.assertEqual(self.effects("kim"), ["The well sickness"])
+        phone.goto(f"{self.base}/#sheet")
+        self.shows(phone, "The well sickness", "main")
+
+        # A phone that opens now is told nothing it could have read.
+        late = self.open("rp", token=self.seat("Late"))
+        late.wait_for_timeout(1500)
+        self.assertEqual(late.locator(".card-up", has_text="Word is going round").count(), 0)
+        self.assertEqual((phone.crashed, desk.crashed, late.crashed), ([], [], []))
+
+    def test_on_the_page_of_its_region_and_only_there_where_the_party_is(self):
+        camp = self.disk("campaigns", "c")
+        item = {k: camp["moves"]["open"][0][k] for k in ("id", "day", "factionId", "regionId", "line", "hook", "rumour", "lay")}
+        self.keep("campaigns", {**camp, "moves": {**camp["moves"], "open": [], "news": [item, None, {"id": "bad", "day": 12, "regionId": "r1"}]}})
+        page = self.open("dm-deck", role="dm", token=self.dm)
+        page.evaluate("() => { location.hash = '#dm-screen/campaign/region/r1'; }")
+        self.shows(page, "A sickness goes from house to house", "[aria-label='What goes on here']")
+        page.evaluate("() => { location.hash = '#dm-screen/combat'; }")
+        self.shows(page, "What goes on here", ".desk-side")
+        self.assertEqual(page.locator(".desk-side [data-keep='news:give:mv-1']").count(), 1)
+        self.keep("campaigns", {**self.disk("campaigns", "c"), "currentRegionId": "r2"})
+        page.reload()
+        page.wait_for_selector(".desk-side")
+        self.assertEqual(page.locator(".desk-side .news-line").count(), 0)
+        page.evaluate("() => { location.hash = '#dm-screen/campaign/region/r1'; }")
+        self.shows(page, "A sickness goes from house to house", "[aria-label='What goes on here']")
+        self.assertEqual(page.locator("[data-keep='news:give:mv-1']").count(), 0)
+        self.assertEqual(page.crashed, [])
+
+
+if __name__ == "__main__":
+    unittest.main()

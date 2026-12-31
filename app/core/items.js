@@ -1,288 +1,257 @@
 /**
- * What the things a hero carries do.
+ * What a worn thing does, and who may attune to it.
  *
- * An item's rules are `effects`, the same rules a feature has (homebrew/effects.js
- * lists them), written on the item itself when it is given out. They are a copy
- * on purpose: an adventure's items are the DM's alone, so a player's phone could
- * not look them up. derive() takes them in like every other source.
- *
- * Pure: a pack in, a pack out. Nothing here draws or saves.
+ * A magic item that is only carried does nothing. One that is equipped, and
+ * attuned to where it asks for that, gives its rules to derive() the way a
+ * feat does: as effects out of the one vocabulary, with nothing stored on the
+ * hero. The rules of the SRD's passive items are in data/item-effects.json,
+ * written by hand from each item's own text. A DM's own item carries its
+ * rules with it in the pack, as it carries its words.
  */
 
-const dict = (x) => Boolean(x) && typeof x === 'object' && !Array.isArray(x);
-const list = (x) => Array.isArray(x);
-const line = (x) => typeof x === 'string' && x.trim() !== '';
-const number = (x) => typeof x === 'number' && Number.isFinite(x);
-const DICE = /^[1-9]\d?d[1-9]\d{0,2}(?:\s*[+-]\s*\d+)?$/i;
-const amount = (e) => number(e.value) || line(e.value);
-
-/** Rules about the weapon they are written on, and about no other. */
-export const OF_WEAPON = ['attack_bonus', 'damage_bonus', 'damage_rider', 'crit_range', 'weapon_change', 'hit_save'];
+import { ABILITIES, slug } from './rules2024.js';
+import { dataFile } from './db.js';
+import { effectsFor } from './tablerules.js';
+import { gone, standOf } from './trackers.js';
+import { readRolls } from './tilts.js';
+import { isVeiled } from './veil.js';
 
 /**
- * What each rule needs for derive() to survive it. A pack can come from
- * anywhere, and one odd item must not take the whole sheet down. What is not
- * named here does nothing on an item.
+ * The rules half of the items. Lost for good is empty, not an error: items
+ * then do nothing and the sheet still opens.
  */
-const NEEDS = {
-  ac_bonus: amount, save_bonus: (e) => amount(e) && (!e.abilities || list(e.abilities)), check_bonus: amount, attack_bonus: amount, damage_bonus: amount,
-  spell_dc: amount, spell_attack: amount, speed_bonus: amount, hp_max: amount, initiative_bonus: amount,
-  skill_bonus: (e) => amount(e) && list(e.skills),
-  ability_set: (e) => line(e.ability) && number(e.value),
-  ability_change: (e) => line(e.ability) && number(e.value) && (e.limit === undefined || e.limit === null || number(e.limit)),
-  ac_formula: (e) => number(e.base), unarmed_strike: (e) => line(e.die),
-  resistance: (e) => list(e.types), immunity: (e) => list(e.types), vulnerability: (e) => list(e.types),
-  condition_immunity: (e) => list(e.conditions),
-  speed_grant: (e) => line(e.mode) && (number(e.value) || e.value === 'equal'),
-  proficiency: (e) => line(e.kind) && list(e.values) && e.values.every(line),
-  advantage_rule: (e) => line(e.on),
-  toggle: (e) => line(e.key) && list(e.options) && e.options.every(dict),
-  damage_rider: (e) => DICE.test(e.dice),
-  crit_range: (e) => number(e.range) && e.range >= 2,
-  weapon_change: () => true, hit_save: (e) => line(e.text) || line(e.ability),
-  resource: (e) => line(e.name) && amount({ value: e.max }),
-  action_option: (e) => line(e.name) && (!e.heals || DICE.test(e.heals)) && (!e.cost || (dict(e.cost) && line(e.cost.resource) && number(e.cost.amount)))
-    && (!e.lays || (dict(e.lays) && list(e.lays.effects))),
-  reaction_option: (e) => line(e.name),
-  roll_table: (e) => line(e.name) && list(e.entries) && e.entries.every(dict),
-};
+export const ITEM_RULES = await dataFile('item-effects.json', {});
 
-/** The rules on it that can be read. */
-export const rulesOn = (item) => (list(item?.effects) ? item.effects : [])
-  .filter((e) => dict(e) && Object.hasOwn(NEEDS, e.type) && NEEDS[e.type](e));
+/** The name an item's rules are found under: a forged weapon keeps its book name in `magic`. */
+export const itemKey = (item) => slug(item?.magic || item?.name || '');
 
-const isWeapon = (item) => item.kind === 'weapon';
-/** A staff that says it is a weapon as well. */
-const AS_WEAPON = /\b(?:wielded|functions) as a magic (?:quarterstaff|club|greatclub|mace|spear|dagger|javelin|handaxe|flail|warhammer|battleaxe|shortsword|longsword)\b/i;
-/** A magic weapon nobody has yet said the make of: its rules have nothing to be on. */
-export const needsMaking = (item) => Boolean(item) && !isWeapon(item) && item.kind !== 'armor'
-  && (/^weapon\b/i.test(item.itemKind || '') || AS_WEAPON.test(item.text || ''));
+/** Mithral, says the book, asks no Strength and hinders no Stealth, whatever the plain armour under it does. */
+export const hindersNobody = (item) => !isVeiled(item) && item?.magic === 'Mithral Armor';
 
-/** 'equip', 'attune' or 'on': what is still to be done before its rules count. */
-export function itemState(item) {
-  if (item.attunement && !item.attuned) return item.equipped ? 'attune' : 'equip';
-  return item.equipped ? 'on' : 'equip';
+const ASKS = new Set(ITEM_RULES.attunement || []);
+
+/** Must it be attuned to? As the entry says, or as the book does where the entry is only a name. Nobody is told so of a veiled thing. */
+export const needsAttunement = (item) => !isVeiled(item) && Boolean(item?.attunement ?? ASKS.has(itemKey(item)));
+
+/** Is it in use the way its rules ask: equipped, and attuned to where it needs that? */
+export const inUse = (it) => Boolean(it.equipped && (!needsAttunement(it) || it.attuned));
+
+/* ---------- what the table counts on a thing ---------- */
+
+/** What marks of wear are laid on: weapons, armor and shields. */
+export const canWear = (it) => it?.kind === 'weapon' || it?.kind === 'armor' || isShield(it || {});
+
+/**
+ * What the marks on a thing take off it, or null while the table does not play
+ * by wear or nothing is marked: { n, most, attack, damage, ac, broken }.
+ */
+export function wearOf(item, rules) {
+  const rule = rules?.get('wear');
+  if (!rule?.state.on || !standOf(item, 'wear') || !canWear(item) || isVeiled(item)) return null;
+  const s = rule.state.settings;
+  const n = Math.min(standOf(item, 'wear'), s.most);       // the most may have come down since: the marks stay on the thing
+  const off = (yes) => (yes ? n : 0);
+  const weapon = item.kind === 'weapon';
+  return { n, most: s.most, attack: off(weapon && ['attack', 'both'].includes(s.weapon)), damage: off(weapon && ['damage', 'both'].includes(s.weapon)),
+    ac: off(!weapon && s.armor === 'ac'), broken: s.end === 'broken' && n >= s.most };
 }
 
-/** What is eaten, drunk or broken is used out of the pack: nobody wears a potato. */
-const fromPack = (rules) => {
-  const uses = rules.filter((e) => e.type === 'action_option' && e.consumes);
-  const paid = new Set(uses.map((e) => e.cost?.resource).filter(Boolean));
-  return rules.filter((e) => uses.includes(e) || (e.type === 'resource' && paid.has(e.name)));
-};
+/** "2 of 3 marks, -2 to attack rolls", for a thing that has any, or ''. */
+export function wearSays(item, rules) {
+  const w = wearOf(item, rules);
+  if (!w) return '';
+  const off = w.broken ? ['of no use until it is mended']
+    : [w.attack ? `\u2212${w.attack} to attack rolls` : '', w.damage ? `\u2212${w.damage} to damage` : '', w.ac ? `\u2212${w.ac} to Armor Class` : ''].filter(Boolean);
+  return [`${w.n} of ${w.most} marks`, ...off].join(', ');
+}
 
-const canon = (e) => JSON.stringify(Object.keys(e).sort().map((k) => [k, e[k]]));
+/** The hero as the sheet counts them: what is worn out and may not be used so is not in use. The same hero when nothing is. */
+export const inUsableGear = (hero, rules) => (rules?.get('wear')?.state.on && (hero.inventory || []).some((it) => it.equipped && wearOf(it, rules)?.broken)
+  ? { ...hero, inventory: hero.inventory.map((it) => (it.equipped && wearOf(it, rules)?.broken ? { ...it, equipped: false } : it)) } : hero);
 
-/** Every thing with rules: {item, id, every, pools, called}, `called` the name a pool of it goes by on the sheet. */
-function withRules(inventory) {
-  const names = new Map();
-  return (list(inventory) ? inventory : []).flatMap((item, at) => {
-    const every = dict(item) && line(item.name) ? rulesOn(item) : [];
-    if (!every.length) return [];
-    const copy = (names.get(item.name) || 0) + 1;
-    names.set(item.name, copy);
-    const pools = every.filter((e) => e.type === 'resource').map((e) => e.name);
-    return [{ item, id: item.id || `at-${at}`, every, pools,
-      called: (pool) => (pools.includes(pool) ? `${item.name}${copy > 1 ? ` (${copy})` : ''}: ${pool}` : pool) }];
+/** What things that grow give their bearer now: one feature for each thing and each of its rules. */
+export const grownThings = (hero, rules) => (rules?.list || []).filter((r) => r.on === 'item' && r.own && r.state.on && !r.secret)
+  .flatMap((r) => (hero.inventory || []).filter((it) => inUse(it) && !isVeiled(it) && standOf(it, r.id))
+    .map((it) => ({ id: `rule:${r.id}:${it.id}`, name: it.name, text: gone(r, standOf(it, r.id)), effects: effectsFor(r, standOf(it, r.id)) })))
+  .filter((f) => f.effects.length);
+
+/**
+ * Every named thing in the pack, once, with whether its rules count.
+ *
+ * One entry per key, so two of one named item count once however many are
+ * worn. `counted` is true when one of them is equipped, attuned to if it asks
+ * for that, and has a rule to give. `why` says which of those was missing.
+ * A veiled one is a row of its own and gives nothing: its name is only a look,
+ * and no book is asked about it.
+ */
+export function wornEffects(character) {
+  const byKey = new Map();
+  for (const it of character?.inventory || []) {
+    if (!it?.name) continue;
+    const key = itemKey(it);
+    const row = isVeiled(it) ? `veiled ${key}` : key;
+    if (!byKey.has(row)) byKey.set(row, { key, name: it.name, entries: [], veiled: isVeiled(it) });
+    byKey.get(row).entries.push(it);
+  }
+  return [...byKey.values()].map(({ key, name, entries, veiled }) => {
+    if (veiled) return { key, name, from: entries.map((it) => it.id), counted: false, why: 'no effect', effects: [] };
+    // Two copies can hold different rules. The one that is worn gives its own.
+    const on = entries.filter(inUse);
+    const own = (on.length ? on : entries).find((it) => Array.isArray(it.effects) && it.effects.length);
+    const effects = own ? own.effects : ITEM_RULES.items?.[key] || [];
+    const why = !effects.length ? 'no effect'
+      : on.length ? 'ok'
+        : entries.some((it) => it.equipped) ? 'not attuned' : 'not equipped';
+    return { key, name, from: entries.map((it) => it.id), counted: why === 'ok', why, effects };
   });
 }
 
+/** A shield, by its name, as derive.js knows one: it cannot be asked here, because it reads this file. */
+const isShield = (it) => /\bshield(?=$|,|\s*[+(]|\s+(of|with)\b)/i.test(it.base || it.name || '')
+  && !/\b(amulet|brooch|potion|ring|scroll|spell|wand)\b/i.test(it.base || it.name || '');
+
 /**
- * The hero after a change to the pack, with every thing's charges still its own.
- * They are kept by name, and a name can pass to another: the first of two wands
- * is dropped, or a wand gets a new name. What has left takes its count along,
- * so that the next one of that name is full. tools/trading.py does the same.
+ * Why a worn thing adds nothing just now, or '' when some rule of it does.
+ * One whose only rules are for rolls the app cannot tell ("saves against
+ * spells") is no number and no roll of its own: the player says when.
  */
-export function settleCharges(before, after) {
-  if (!dict(after?.resourceState) || !dict(before)) return after;
-  const [was, now] = [withRules(before.inventory), withRules(after.inventory)];
-  const keys = (things) => JSON.stringify(things.map((t) => [t.id, t.pools.map(t.called)]));
-  if (keys(was) === keys(now)) return after;
-  const state = { ...after.resourceState };
-  const left = new Map(was.map((t) => [t.id, t.pools.map((p) => {
-    const n = state[t.called(p)];
-    delete state[t.called(p)];
-    return [p, n];
-  })]));
-  for (const t of now) {
-    const had = left.get(t.id) || [];
-    t.pools.forEach((p, i) => {
-      const own = had.find(([name]) => name === p) || (had.length === t.pools.length && !t.pools.includes(had[i][0]) ? had[i] : null);
-      if (own && own[1] !== undefined) state[t.called(p)] = own[1];
-    });
-  }
-  return { ...after, resourceState: state };
+function addsNothing(effects, pack) {
+  if (effects.every((e) => e.type === 'advantage_rule' && !readRolls(e.on))) return 'You say when it counts';
+  const shield = pack.some((it) => it?.equipped && isShield(it));
+  const armour = pack.some((it) => it?.equipped && it.kind === 'armor' && !isShield(it));
+  const says = effects.map((e) => {
+    if (e.type !== 'ac_bonus') return '';
+    if (e.unless === 'armor or shield' && (armour || shield)) {
+      return `Adds nothing with ${armour && shield ? 'armour and a shield' : armour ? 'armour' : 'a shield'} on`;
+    }
+    if (e.unless === 'armor' && armour) return 'Adds nothing with armour on';
+    return e.needsArmor === false || armour ? '' : 'Adds nothing without armour on';
+  });
+  return says.every(Boolean) ? says[0] || '' : '';
 }
 
 /**
- * Things that change hands take what is left in them along, or an empty wand
- * would be full after a visit to the chest. `from` is the giver as they were,
- * `left` as they are now, `pairs` what each thing was called and is called.
+ * What each pack row says beside its name, by pack id: 'counted', 'Counted
+ * once' for a second one of the same name, 'Attune to count it', or why it
+ * adds nothing by itself while it is worn (bracers under armour, a mantle
+ * against spells). A thing with no rule,
+ * or one that is not equipped, says nothing.
  */
-export function chargesAlong(from, left, to, pairs) {
-  if (!dict(from?.resourceState) || !dict(to)) return to;
-  const [was, now] = [withRules(from.inventory), withRules(to.inventory)];
-  const stays = new Set((list(left?.inventory) ? left.inventory : []).map((i) => i?.id));
-  const state = {};
-  for (const [a, b] of pairs) {
-    const [t, n] = [was.find((x) => x.id === a), now.find((x) => x.id === b)];
-    if (stays.has(a) || !t || !n) continue;       // one off a stack is a full one
-    for (const p of t.pools) if (n.pools.includes(p) && from.resourceState[t.called(p)] !== undefined) state[n.called(p)] = from.resourceState[t.called(p)];
-  }
-  return Object.keys(state).length ? { ...to, resourceState: { ...(to.resourceState || {}), ...state } } : to;
-}
-
-/** The pool of the thing itself that a price is paid from: {recharge}, or null. */
-export function ownPool(inventory, id, resource) {
-  const t = withRules(inventory).find((x) => x.id === id);
-  return t?.every.find((e) => e.type === 'resource' && t.called(e.name) === resource) || null;
-}
-
-/**
- * The things whose rules count now, in the shape derive() collects from.
- *
- * The same thing twice does not add up, but a second blade of one name still
- * has its own dice, and a second wand its own charges. Charges are kept by
- * name, so each pool is called after its item: two wands are two pools.
- * `all` is every thing in the pack, worn or not, for what a night gives back.
- */
-export function wornItems(inventory, { all = false } = {}) {
-  const seen = new Set();
-  const out = [];
-  for (const { item, id, every, called } of withRules(inventory)) {
-    const on = all || itemState(item) === 'on';
-    const thing = { id, weapon: isWeapon(item) };
-    const effects = (on ? every : fromPack(every))
-      .filter((e) => !(needsMaking(item) && OF_WEAPON.includes(e.type)) && (thing.weapon || !['weapon_change', 'hit_save'].includes(e.type)))
-      .filter((e) => {
-        if (e.type === 'resource' || (thing.weapon && OF_WEAPON.includes(e.type))) return true;
-        const key = `${item.name}|${canon(e)}`;
-        return seen.has(key) ? false : Boolean(seen.add(key));
-      })
-      .map((e) => ({ ...e,
-        ...(e.type === 'resource' ? { name: called(e.name) } : {}),
-        ...(e.cost ? { cost: { ...e.cost, resource: called(e.cost.resource) } } : {}) }));
-    if (effects.length) out.push({ id: `item:${thing.id}`, name: item.name, origin: 'Item', item: thing, effects });
+export function countedWords(character, worn = wornEffects(character)) {
+  const out = {};
+  const said = new Set();
+  for (const it of character?.inventory || []) {
+    const row = it?.name && !isVeiled(it) && worn.find((w) => w.key === itemKey(it) && w.from.includes(it.id));
+    if (!row || !row.effects.length || !it.equipped) continue;
+    if (!inUse(it)) out[it.id] = row.counted ? 'Counted once' : 'Attune to count it';
+    else {
+      out[it.id] = said.has(row.key) ? 'Counted once'
+        : addsNothing(row.effects, character.inventory) || 'counted';
+      said.add(row.key);
+    }
   }
   return out;
 }
 
 /* ------------------------------------------------------------------ */
-/* eaten, drunk, and still working                                     */
+/* a DM's own item                                                     */
 /* ------------------------------------------------------------------ */
 
-/** What they took that still works: {id, name, minutes, effects}, with rules like an item's. */
-export const takenNow = (hero) => (list(hero?.taken) ? hero.taken : []).filter((t) => dict(t) && line(t.name) && number(t.minutes) && t.minutes > 0);
+/** The kinds of rule the editor offers for an item. */
+export const ITEM_RULE_KINDS = ['ac_bonus', 'save_bonus', 'ability_set', 'resistance', 'immunity',
+  'condition_immunity', 'speed_grant', 'advantage_rule', 'proficiency'];
 
-export const asTaken = (hero) => takenNow(hero).map((t) => ({ id: `taken:${t.id}`, name: t.name, origin: 'Taken',
-  item: { id: null, weapon: false }, effects: rulesOn(t) }));
+const whole = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
 
-/** Another one of the same: the longer time counts, or with `adds` the two together. */
-export function take(hero, name, { minutes, adds = false, effects }) {
-  // Two powers of one ring are two things. The same one again goes on longer.
-  const same = (list(effects) ? effects : []).map(canon).join();
-  const had = takenNow(hero).find((t) => t.name === name && rulesOn(t).map(canon).join() === same);
-  const time = Math.max(1, Math.trunc(Number(minutes)) || 1);
-  const now = { id: had?.id || `t-${Math.random().toString(36).slice(2, 9)}`, name, effects,
-    minutes: had ? (adds ? had.minutes + time : Math.max(had.minutes, time)) : time };
-  return [...takenNow(hero).filter((t) => t !== had), now];
-}
-
-/** After so many minutes: what still works. */
-export const later = (hero, minutes) => takenNow(hero).map((t) => ({ ...t, minutes: t.minutes - minutes })).filter((t) => t.minutes > 0);
-
-/** "3 hours", "1 minute" */
-export function howLong(minutes) {
-  const [n, word] = minutes >= 1440 && minutes % 1440 === 0 ? [minutes / 1440, 'day']
-    : minutes >= 60 ? [Math.round(minutes / 6) / 10, 'hour'] : [minutes, 'minute'];
-  return `${n} ${word}${n === 1 ? '' : 's'}`;
-}
-
-/** One fewer in the pack; the last one is gone from it. */
-export const usedOne = (inventory, id) => inventory.flatMap((i) => (i.id !== id ? [i]
-  : (Number(i.qty) || 1) > 1 ? [{ ...i, qty: i.qty - 1 }] : []));
-
-/* ------------------------------------------------------------------ */
-/* dawn                                                                */
-/* ------------------------------------------------------------------ */
-
-/**
- * The charges after a night, for longRest(). The app has no clock for dawn, so
- * a long rest brings it. "Regains 1d3" is rolled; a pool with no dice is full;
- * one that takes days is left for somebody to put back by hand.
- * {state, back: [{name, n}]}, where `state` holds only the pools not yet full.
- */
-export function atDawn(hero, rollDice) {
-  const state = {};
-  const back = [];
-  for (const e of wornItems(hero.inventory, { all: true }).flatMap((f) => f.effects).filter((x) => x.type === 'resource')) {
-    const now = hero.resourceState?.[e.name];
-    if (!Number.isFinite(now)) continue;
-    const max = Number(e.max);
-    if (e.recharge === 'days') { state[e.name] = now; continue; }
-    if (!e.regain || !DICE.test(e.regain) || !Number.isFinite(max)) continue;
-    const after = Math.min(max, now + Math.max(0, rollDice(e.regain)));
-    if (after < max) state[e.name] = after;
-    if (after > now) back.push({ name: e.name, n: after - now });
+/** What is wrong with one rule of an item, in words. */
+export function itemRuleProblems(effect) {
+  const e = effect || {};
+  if (!ITEM_RULE_KINDS.includes(e.type)) return [`An item cannot have a rule of the kind "${e.type}"`];
+  const out = [];
+  if (e.type === 'ac_bonus' || e.type === 'save_bonus') {
+    if (!whole(e.value, 1, 5)) out.push('The bonus is a whole number from 1 to 5');
   }
-  return { state, back };
-}
-
-/* ------------------------------------------------------------------ */
-/* from the library into a pack                                        */
-/* ------------------------------------------------------------------ */
-
-/**
- * The book's magic items with their rules. The words are as printed, in a file
- * of their own that is made anew from the book; the rules (item-effects.json)
- * were read from them one by one. `inBook` says which entry a thing in a pack is.
- */
-export const withBookRules = (items, rules) => items.map((m) => {
-  const curse = /(?:^|\n)(_Curse\._[\s\S]*)$/.exec(m.text || '')?.[1];
-  const effects = rules?.[m.id];
-  return { ...m, inBook: m.id, ...(curse ? { curse } : {}), ...(list(effects) && effects.length ? { effects } : {}) };
-});
-
-/** Which entry of the book a thing in a pack is, or null. One of the DM's own is none. */
-export function bookEntry(item, items) {
-  if (!item || item.from || item.homebrew) return null;
-  const book = items.filter((m) => m.inBook && !m.custom);
-  return book.find((m) => m.inBook === item.inBook) || (item.inBook ? null : book.find((m) => m.name === (item.magic || item.name))) || null;
-}
-
-/** Given out before the app knew what the book's items do: it has neither words nor rules. */
-export const isBare = (item) => (item?.kind === 'magic' || Boolean(item?.magic) || /^potion of healing\b/i.test(item?.name || '')) && !item.text && !item.effects;
-
-/** The thing in the pack with the words and rules of its entry; `told` with those of the curse too. */
-export function asInBook(item, entry, { told = false } = {}) {
-  const { text, effects, ...rest } = item;
-  return { ...rest, ...ruled({ ...entry, curseTold: told }) };
+  if (e.type === 'ac_bonus' && e.needsArmor !== undefined && typeof e.needsArmor !== 'boolean') {
+    out.push('Say yes or no to whether it needs armour');
+  }
+  if (e.type === 'ability_set') {
+    if (!ABILITIES.includes(e.ability)) out.push('Choose an ability');
+    if (!whole(e.value, 1, 30)) out.push('The score is a whole number from 1 to 30');
+  }
+  return out;
 }
 
 /**
- * What goes along from a library entry when it is given out. A curse stays
- * behind unless the DM has said it: everybody at the table can read a hero's
- * pack. `itemKind` keeps "Weapon (longsword)", since a pack's own `kind` is a code.
+ * Put rules on a DM's own item. All of them are kept or none: one bad rule
+ * leaves the record as it was, with what is wrong in words. `more` is the
+ * editor's own check of the kinds this file does not judge.
  */
-export function ruled(entry) {
-  const rules = rulesOn(entry);
-  // `from`: it is a copy already, as a shop has it on the shelf.
-  if (!entry?.custom && !entry?.from && !entry?.inBook && !rules.length && !entry?.itemKind) return {};
-  const told = !entry.curse || entry.curseTold;
-  const plain = entry.itemKind || entry.kind;
-  // The book says "Weapon" and, beside it, "Longsword".
-  const kind = entry.qualifier && plain && !plain.includes('(') ? `${plain} (${entry.qualifier})` : plain;
-  // In a book the curse is a part of the words. In an entry of the DM's it stands apart.
-  const inside = Boolean(entry.curse) && String(entry.text || '').includes(entry.curse);
-  const words = !entry.curse || told === inside ? entry.text : told ? `${entry.text}\n${entry.curse}` : inside ? entry.text.replace(entry.curse, '').trim() : entry.text;
-  return structuredClone({
-    // Which entry it was, so that a change to the entry finds its copies.
-    // By the id it is saved under: the list calls it "-custom" when a book has that id.
-    ...(entry.from || (entry.custom && entry.id) ? { from: entry.from || entry.shadowed || entry.id } : {}),
-    ...(entry.inBook && !entry.custom ? { inBook: entry.inBook } : {}),
-    ...(words ? { text: words } : {}),
-    ...(entry.attunementNote ? { attunementNote: entry.attunementNote } : {}),
-    ...(/^(?:weapon|armou?r)\b/i.test(kind || '') && !/^(?:weapon|armor)$/.test(kind) ? { itemKind: kind, ...(number(entry.bonus) ? { bonus: entry.bonus } : {}) } : {}),
-    ...(rules.length ? { effects: rules.filter((e) => told || !e.curse) } : {}),
-  });
+export function setItemRules(record, effects, more = () => []) {
+  const list = Array.isArray(effects) ? effects : [];
+  const problems = list.flatMap((e) => [...itemRuleProblems(e),
+    ...(ITEM_RULE_KINDS.includes(e?.type) ? more(e).map((p) => p.say || String(p)) : [])]);
+  if (!Array.isArray(effects)) problems.push('The rules are a list');
+  if (problems.length) return { record, problems };
+  return { record: { ...record, effects: list.map((e) => ({ ...e })) }, problems: [] };
+}
+
+/* ------------------------------------------------------------------ */
+/* attunement                                                          */
+/* ------------------------------------------------------------------ */
+
+const SPECIES_WORDS = ['dwarf', 'elf', 'gnome', 'halfling', 'human', 'orc', 'dragonborn', 'goliath', 'tiefling'];
+const CLASS_WORDS = ['barbarian', 'bard', 'cleric', 'druid', 'fighter', 'monk', 'paladin', 'ranger', 'rogue',
+  'sorcerer', 'warlock', 'wizard'];
+
+/** "by a Cleric, Druid, or Paladin" -> ['Cleric', 'Druid', 'Paladin'] */
+const namesIn = (words) => String(words).replace(/^by\s+/i, '').split(/,|\bor\b/i)
+  .map((w) => w.replace(/^\s*an?\s+/i, '').trim()).filter(Boolean);
+
+const orList = (list) => (list.length < 3 ? list.join(' or ')
+  : `${list.slice(0, -1).join(', ')} or ${list[list.length - 1]}`);
+
+/**
+ * May this hero attune to this thing? `note` is the book's own words on who
+ * may ("by a Paladin", "by a Spellcaster", ""). Who may is asked before how
+ * many, so a hero who may not is told that and not to end another.
+ * A DM writes what they like there ("by a creature of good alignment"). Where
+ * any of it names something this file does not know, the table judges it: the
+ * words stand under the item's own, and nobody is refused.
+ * Ending an attunement is never asked here.
+ */
+export function canAttune(character, item, derived, note = '') {
+  const name = item?.name || 'this';
+  if (!needsAttunement(item)) {
+    return { ok: false, reason: 'no_attunement', says: `${name} needs no attunement.` };
+  }
+  const said = String(note || '').trim();
+  if (said) {
+    const classes = (character?.classes || []).filter((c) => Number(c.level) > 0)
+      .map((c) => String(c.class).toLowerCase());
+    const species = String(character?.species || '').toLowerCase();
+    const attunedTo = new Set((character?.inventory || []).filter((i) => i.attuned).map(itemKey));
+    // "by a Dwarf or a Creature Attuned to a Belt of Dwarvenkind"
+    const [who, ...through] = said.split(/\s+or a creature attuned to\s+/i);
+    const wanted = namesIn(who);
+    const words = wanted.map((w) => w.toLowerCase());
+    const met = words.some((w) => {
+      if (w === 'spellcaster') return Boolean(derived?.spellcasting);
+      if (SPECIES_WORDS.includes(w)) return species === w || species.endsWith(`-${w}`);
+      return classes.includes(w) || !CLASS_WORDS.includes(w);
+    }) || through.some((t) => attunedTo.has(slug(t.replace(/^an?\s+/i, ''))));
+    if (!met) {
+      const reason = words.includes('spellcaster') ? 'spellcaster'
+        : words.some((w) => SPECIES_WORDS.includes(w)) ? 'species' : 'class';
+      const whom = reason === 'spellcaster' ? 'a spellcaster'
+        : `a ${orList(wanted)}${through.length ? `, or someone attuned to ${through.join(' or ')}` : ''}`;
+      return { ok: false, reason, says: `Only ${whom} can attune to ${name}.` };
+    }
+  }
+  const have = Number(derived?.attuned) || 0;
+  const limit = Number(derived?.attunementLimit) || 3;
+  if (have >= limit) {
+    return { ok: false, reason: 'limit', says: have > limit
+      ? `Attuned to ${have} things already, and this table allows ${limit}. End ${have - limit + 1} first.` : `Attuned to ${have} things already. End one first.` };
+  }
+  return { ok: true, reason: 'ok', says: '' };
 }

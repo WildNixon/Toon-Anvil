@@ -12,8 +12,6 @@
  * ask the server for what is no record, in files of their own.
  */
 
-import { withBookRules } from './items.js';
-
 /**
  * Record kinds.
  *
@@ -25,7 +23,8 @@ import { withBookRules } from './items.js';
  */
 export const KINDS = ['characters', 'campaigns', 'homebrew', 'npcs', 'pages', 'preps', 'shops', 'maps',
   'encounters',
-  'custom-monsters', 'custom-items', 'custom-spells', 'trades', 'chests', 'profiles'];
+  'custom-monsters', 'custom-items', 'custom-spells', 'trades', 'chests', 'drawer', 'scenes',
+  'rules-dm', 'rule-counts', 'profiles'];
 
 /** Which compendium each custom store extends. */
 export const CUSTOM_KINDS = {
@@ -35,7 +34,7 @@ export const CUSTOM_KINDS = {
 };
 
 const DB_NAME = 'toon-anvil';
-const DB_VERSION = 4;         // 2: pages, 3: prep sheets, 4: trades
+const DB_VERSION = 7;         // 2: pages, 3: prep sheets, 4: trades, 5: the drawer, 6: talks, 7: the rules of a table
 const EVENT_STORE = 'events';
 
 /* ------------------------------------------------------------------ */
@@ -102,7 +101,8 @@ function tx(db, store, mode, fn) {
     const s = t.objectStore([].concat(store)[0]);
     let out;
     try { out = fn(s, t); } catch (err) { reject(err); return; }
-    t.oncomplete = () => resolve(out && out.result !== undefined ? out.result : out);
+    // A record that is not there is undefined, and not the request that asked for it.
+    t.oncomplete = () => resolve(out instanceof IDBRequest ? out.result : out);
     t.onerror = () => reject(t.error);
     t.onabort = () => reject(t.error);
   });
@@ -133,9 +133,11 @@ export function pickEvents(all, { characterId, campaignId, type, since, limit = 
  */
 export const HAS_READERS = ['secret_learned', 'secret_used', 'journal'];
 export const READERS_CHANGED = 'readers_changed';
-// What a player suggests to the DM, and what became of it. In no list that did
-// not ask for them by type: they are in nobody's story and no total.
-export const SUGGESTED = ['suggestion', 'suggestion_answered'];
+// What a player suggests to the DM, and what became of it, a move in a talk, and
+// the lines of a check the DM asks for (core/checks.js).
+// In no list that did not ask for them by type: they are in nobody's story and no total.
+export const SUGGESTED = ['suggestion', 'suggestion_answered', 'social_move',
+  'check_called', 'check_answered', 'check_closed'];
 const lineKey = (ev, line) => JSON.stringify([ev.characterId, line.id, line.ts]);
 
 /**
@@ -170,7 +172,7 @@ async function pastEvents(have, incoming) {
     .sort((a, b) => String(a.ts || '').localeCompare(String(b.ts || '')));
 }
 
-function changedKeys(a, b) {
+export function changedKeys(a, b) {
   return [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => k !== 'updatedAt'
     && !k.includes(',') && JSON.stringify(a[k]) !== JSON.stringify(b[k]));
 }
@@ -363,6 +365,74 @@ export class MemoryAdapter {
 /* Server                                                              */
 /* ------------------------------------------------------------------ */
 
+/**
+ * What a hero must look like for every screen to open them: HERO in
+ * tools/shape.py, which refuses to save any other, and the effects laid on them. One that was saved before
+ * that is read without the parts that are of the wrong kind, because a single
+ * hero like that stopped the DM's whole app.
+ */
+const PLAINS = { '': 'plain' };
+const RULE = {
+  value: 'steps', max: 'steps', count: 'table', byLevel: { '': ['word'] }, options: [{}],
+  skills: ['word'], values: ['word'], types: ['word'], conditions: ['word'], abilities: ['word'], scope: ['word'],
+};
+const SOUND = {
+  name: 'word', speed: 'plain', acBonus: 'plain', initiativeBonus: 'plain', exhaustion: 'plain',
+  spellcastingAbility: 'plain',
+  classes: [{ class: 'word', subclass: 'word', level: 'plain' }],
+  skills: ['word'], expertise: ['word'], savingThrows: ['word'], conditions: ['word'], feats: ['any'], pins: ['word'],
+  inventory: [{ name: 'word', damage: 'word', qty: 'plain', effects: [RULE] }],
+  customFeatures: [{ name: 'word', text: 'word', effects: [RULE] }],
+  effects: [{}],
+  hp: PLAINS, currency: PLAINS, abilities: PLAINS, abilityBonuses: PLAINS, deathSaves: PLAINS,
+  spells: { prepared: ['any'], known: ['any'] },
+  slotState: {}, resourceState: {}, toggles: {}, choices: {},
+  // What the hero is making with a tool (core/crafting.js), or nothing.
+  making: { id: 'word', tool: 'word', name: 'word', campaignId: 'word', days: 'plain', workers: 'plain', done: 'plain',
+    since: 'plain', paidCp: 'plain', item: { name: 'word', qty: 'plain' } },
+};
+const NOT_NAMES = ['toString', 'valueOf', 'toJSON', '__proto__', 'constructor', 'hasOwnProperty'];
+const isRecord = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+
+/** `value` without what is not of its kind, or undefined when none of it is. */
+function soundPart(value, kind) {
+  if (value === null || value === undefined || kind === 'any') return value;
+  if (kind === 'word') return typeof value === 'string' ? value : undefined;
+  if (kind === 'table' || (kind === 'steps' && Array.isArray(value))) {
+    // Whole or not at all: a table without one of its rows says something else.
+    return Array.isArray(value) && value.length && value.every((row) => Array.isArray(row)
+      && row.every((v) => v !== null && typeof v !== 'object')) ? value : undefined;
+  }
+  if (kind === 'plain' || kind === 'steps') return typeof value !== 'object' ? value : undefined;
+  if (Array.isArray(kind)) {
+    if (!Array.isArray(value)) return undefined;
+    return value.map((v) => soundPart(v, kind[0])).filter((v) => v !== null && v !== undefined);
+  }
+  if (!isRecord(value)) return undefined;
+  for (const k of '' in kind ? Object.keys(value) : Object.keys(kind)) {
+    const now = soundPart(value[k], kind[k] ?? kind['']);
+    if (now === undefined) delete value[k]; else value[k] = now;
+  }
+  return value;
+}
+
+/** A hero as they came off the wire, made fit to be opened. Changed in place. */
+export const soundHero = (hero) => soundAs(hero, SOUND);
+
+/** The same for any record, by a list of kinds like SOUND: a talk has one in scenes.js. */
+export function soundAs(record, kinds) {
+  if (!isRecord(record)) return record;
+  const left = [record];
+  while (left.length) {
+    const here = left.pop();
+    for (const k of Object.keys(here)) {
+      if (NOT_NAMES.includes(k)) delete here[k];
+      else if (here[k] && typeof here[k] === 'object') left.push(here[k]);
+    }
+  }
+  return soundPart(record, kinds);
+}
+
 class ServerAdapter {
   constructor(base) {
     this.base = base.replace(/\/$/, '');
@@ -376,7 +446,8 @@ class ServerAdapter {
    * a hit and delivered after it would put the old number back on the screen,
    * and the next hit would start from it. So a hero never goes back in time.
    */
-  #newest(hero) {
+  #newest(read) {
+    const hero = soundHero(read);
     const had = this.heroes.get(hero?.id);
     if (had && String(hero.updatedAt || '') < String(had.updatedAt || '')) return had;
     if (hero?.id) this.heroes.set(hero.id, hero);
@@ -405,6 +476,9 @@ class ServerAdapter {
       err.damaged = body?.error === 'unreadable record';   // asking again will not mend it
       // 409: the record as it stands, for whoever has to try again.
       if (res.status === 409 && body?.record) err.stored = body.record;
+      // And of a save that was applied: whose records moved, and whose sheet is lost.
+      if (body?.moved) err.moves = body.moved;
+      if (body?.lost) err.lost = body.lost;
       throw err;
     }
     return res.json().catch(silent);
@@ -461,15 +535,18 @@ class ServerAdapter {
    *
    * With `check` too, the server says 409 instead of writing over a field
    * somebody else changed since `base`. changeRecord() below is the caller.
+   * `sure`: fields it asks about even when they are not changed here, or not there.
    * `restore`: it comes out of a backup, so what lay on a fight comes along.
+   * `knows`: every field of a fight this page writes. One that is not here and
+   * not in that list is kept: only a newer page can have written it.
    */
-  async put(kind, record, base = null, { check = false, wait = 0, restore = false } = {}) {
-    const keys = base ? changedKeys(base, record) : [];
+  async put(kind, record, base = null, { check = false, wait = 0, restore = false, sure = [], knows = null } = {}) {
+    const keys = base ? [...new Set([...changedKeys(base, record), ...sure])] : [];
     if (check && !keys.length) return base;
     // Out of a backup it is put back as it was: nothing ends or begins by it.
     const only = keys.length ? `?changed=${encodeURIComponent(keys.join(','))}` : restore ? '?restore=1' : '';
     const body = check
-      ? { ...record, _was: Object.fromEntries(keys.map((k) => [k, base[k]])) } : record;
+      ? { ...record, _was: Object.fromEntries(keys.map((k) => [k, base[k]])), ...(knows ? { _knows: knows } : {}) } : record;
     try {
       const out = await this.#json(`/api/${kind}/${encodeURIComponent(record.id)}${only}`, {
         method: 'PUT', body: JSON.stringify(body), wait,
@@ -478,7 +555,7 @@ class ServerAdapter {
       return kind === 'characters' ? this.#newest(out.record) : out.record;
     } catch (err) {
       // What the server holds is the truth, whatever its date says.
-      if (err.stored && kind === 'characters') this.heroes.set(record.id, err.stored);
+      if (err.stored && kind === 'characters') this.heroes.set(record.id, soundHero(err.stored));
       throw err;
     }
   }
@@ -516,8 +593,30 @@ class ServerAdapter {
     return true;
   }
 
+  /** What belongs to a campaign, in numbers, and a mark that is another one once anything of it changed. The DM's to ask. */
+  campaignHolds(id) { return this.#json(`/api/campaign?id=${encodeURIComponent(id)}`); }
+  /** 'away', 'back', 'filed' or 'delete': tools/ending.py. */
+  campaignAct(what, id, more = {}) { return this.#json('/api/campaign', { method: 'POST', body: JSON.stringify({ do: what, id, ...more }) }); }
+
   /** Lay an effect on somebody, take it off or use it up. The server decides, and asked twice with one `act` it does it once. */
   give(ask) { return again(() => this.#json('/api/give', { method: 'POST', body: JSON.stringify(ask), wait: 12000 }), [500, 1500]); }
+
+  /** Buy one thing: coin, thing and the shop's line at once, or none of it. Asked twice with one `act` it is bought once. */
+  buy(ask) {
+    const body = JSON.stringify(ask);
+    return again(() => this.#json('/api/buy', { method: 'POST', body, wait: 12000, keepalive: body.length < 15000 }), [500, 1500]);
+  }
+
+  /** Apply a save: the fight, the sheets and the Story at once, or none of it (tools/landing.py). Asked twice with one `act` it is one blow. */
+  async land(ask) {
+    try {
+      const out = await again(() => this.#json('/api/land', { method: 'POST', body: JSON.stringify(ask), wait: 12000 }), [500, 1500]);
+      return { ...out, heroes: Object.values(out.heroes || {}).map((h) => this.#newest(h)) };
+    } catch (err) {
+      for (const [id, hero] of Object.entries(err.moves?.heroes || {})) this.heroes.set(id, soundHero(hero));
+      throw err;
+    }
+  }
 
   async appendEvents(events) {
     const body = JSON.stringify(events);
@@ -822,15 +921,17 @@ export const db = new Proxy({}, {
  * the first one left. One that is refused leaves nothing and stops nobody.
  * `read` fetches the record when the turn comes, for a caller with no copy.
  * `wait` is how many ms to stand still for an answer. Left out, there is no end.
+ * `sure` names fields the server is asked about even when `fn` leaves them as
+ * they were: a heal does nothing to a hero at full, and this copy may be old.
  */
-export function changeRecord(kind, base, fn, { read = null, wait = 0 } = {}) {
+export function changeRecord(kind, base, fn, { read = null, wait = 0, sure = [] } = {}) {
   const key = `${kind}/${base.id}`;
   const line = lines.get(key) || { waiting: 0, left: null, last: Promise.resolve() };
   lines.set(key, line);
   line.waiting += 1;
   const turn = line.last.then(async () => {
     try {
-      line.left = await changeNow(kind, read ? await read() : line.left || base, fn, wait);
+      line.left = await changeNow(kind, read ? await read() : line.left || base, fn, wait, sure);
       return line.left;
     } catch (err) {
       if (err.stored) line.left = err.stored;
@@ -846,22 +947,26 @@ export function changeRecord(kind, base, fn, { read = null, wait = 0 } = {}) {
 
 const lines = new Map();   // one for each record being changed right now
 
-/** A concentration that ended, a casting that was given or a new day may end what others have from it. */
+/** A concentration that ended, a casting that was given, a new day or another hour may end what others have from it. */
 const moves = (kind, was, now) => (kind === 'characters'
   ? was.concentrationId !== now.concentrationId || was.concentration !== now.concentration
     || JSON.stringify(was.toGive || null) !== JSON.stringify(now.toGive || null)
-  : kind === 'campaigns' && was.day !== now.day);
+  : kind === 'campaigns' && (was.day !== now.day || was.time !== now.time));
 
-async function changeNow(kind, base, fn, wait) {
+async function changeNow(kind, base, fn, wait, sure) {
   let from = base;
   for (let tries = 1; ; tries += 1) {
     const next = fn(structuredClone(from));
     try {
       // eslint-disable-next-line no-await-in-loop
-      const saved = await db.put(kind, next, from, { check: true, wait });
+      const out = await db.put(kind, next, from, { check: true, wait, sure });
       // With a server it settles this by itself.
-      if (db.mode !== 'server' && moves(kind, from, saved)) import('./hand.js').then((m) => m.settleHere(kind, saved)).catch(() => {});
-      return saved;
+      if (db.mode !== 'server' && moves(kind, from, out)) import('./hand.js').then((m) => m.settleHere(kind, out)).catch(() => {});
+      // Refused, and then nothing was left to change: `out` is the record that
+      // came with the refusal, and this screen may have read a newer one since.
+      if (out !== from || tries === 1) return out;
+      // eslint-disable-next-line no-await-in-loop
+      return await db.get(kind, base.id, { wait }).catch(() => null) || out;
     } catch (err) {
       // Refused is an answer. Silence is not: on bad wifi the save can land
       // and only the reply be lost, and a phone that then kept the old number
@@ -871,7 +976,10 @@ async function changeNow(kind, base, fn, wait) {
       err.stored = err.stored || await db.get(kind, base.id, { wait }).catch(() => null);
       if (!err.stored) throw err;
       if (err.status === 409 && tries < 10) { from = err.stored; continue; }
-      if (changedKeys(from, next).every(
+      const mine = changedKeys(from, next);
+      // Nothing to do here, but this copy was old: it is worked out on what is there.
+      if (!mine.length && tries < 10 && sure.some((k) => JSON.stringify(err.stored[k]) !== JSON.stringify(from[k]))) { from = err.stored; continue; }
+      if (mine.every(
         (k) => JSON.stringify(err.stored[k]) === JSON.stringify(next[k]))) return err.stored;
       throw err;
     }
@@ -889,8 +997,8 @@ const cache = new Map();
 // /sim/data/... and 404.
 const dataUrl = (path) => new URL(`../data/${path}`, import.meta.url).href;
 
-async function readJson(url, what) {
-  const res = await fetch(url);
+async function readJson(url, what, headers = {}) {
+  const res = await fetch(url, { headers });
   if (!res.ok) throw Object.assign(new Error(`${what} -> ${res.status}`), { status: res.status });
   return res.json();
 }
@@ -898,10 +1006,7 @@ async function readJson(url, what) {
 /** Load a bundled SRD compendium file. Cached for the session. */
 export async function compendium(name) {
   if (cache.has(name)) return cache.get(name);
-  const read = again(() => readJson(dataUrl(`compendium/${name}.json`), `compendium ${name}`));
-  // The words of the magic items are the book's file, and what they do is ours.
-  const p = name !== 'magic-items' ? read
-    : Promise.all([read, again(() => readJson(dataUrl('item-effects.json'), 'item-effects'))]).then(([items, rules]) => withBookRules(items, rules));
+  const p = again(() => readJson(dataUrl(`compendium/${name}.json`), `compendium ${name}`));
   cache.set(name, p);
   p.catch(() => cache.delete(name));   // a lost file is asked for again
   return p;
@@ -923,7 +1028,8 @@ export async function compendiumWithCustom(name) {
 
   let custom = [];
   try {
-    custom = await again(() => db.list(store), [300, 900]);
+    // Another name for a spell (core/spellshelf.js) is not a spell.
+    custom = (await again(() => db.list(store), [300, 900])).filter((r) => !r.sameAs);
   } catch {
     // Marked, so that "could not be read" is not taken for "was removed".
     return Object.assign([...base], { partial: true });
@@ -940,11 +1046,14 @@ export async function compendiumWithCustom(name) {
   return [...base, ...merged];
 }
 
+/** What the server gives to the DM's seat alone (serve.py, DMS_FILES), so the page says who asks. */
+const DMS_FILES = ['social-dm.json'];
+
 /** Load a non-compendium data file (srd-effects, spell-mechanics). Kept, as a compendium file is. */
 export async function dataFile(name, fallback = null) {
   try {
     if (!cache.has(name)) {
-      const p = again(() => readJson(dataUrl(name), name));
+      const p = again(() => readJson(dataUrl(name), name, DMS_FILES.includes(name) ? authHeaders() : {}));
       cache.set(name, p);
       p.catch(() => cache.delete(name));
     }
@@ -953,6 +1062,29 @@ export async function dataFile(name, fallback = null) {
     if (fallback !== null) return fallback;
     throw new Error(`data file ${name}: ${err.message}`);
   }
+}
+
+let filesFor = null;
+/**
+ * What becomes of those files with the seat of this browser ('dm', 'player' or
+ * 'alone'), as often as it is said. The service worker asks without a seat and
+ * is refused at an open table, so a DM's page reads them once through it, and
+ * they are there on a day with no network. A player's page lets go of them.
+ */
+export function keepDmsFiles(seat) {
+  if (seat === filesFor) return;
+  filesFor = seat;
+  const read = () => DMS_FILES.forEach((name) => readJson(dataUrl(name), name, authHeaders()).catch(() => {}));
+  const worker = navigator.serviceWorker;      // none on a phone at a plain address
+  if (worker) worker.oncontrollerchange = seat === 'dm' ? read : null;
+  // Kept, so that the page that shows them asks no second time.
+  if (seat === 'dm') DMS_FILES.forEach((name) => dataFile(name).catch(() => {}));
+  if (seat !== 'player') return;
+  DMS_FILES.forEach((name) => cache.delete(name));
+  globalThis.caches?.keys().then((keys) => keys.forEach(async (key) => {
+    const kept = await caches.open(key);
+    DMS_FILES.forEach((name) => kept.delete(dataUrl(name)));
+  })).catch(() => {});
 }
 
 /** Load several at once: `const {spells, monsters} = await compendia('spells','monsters')` */

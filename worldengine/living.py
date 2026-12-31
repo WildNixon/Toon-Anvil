@@ -374,8 +374,10 @@ def step(state: dict, ground: dict, numbers: dict, pins=()) -> tuple[dict, dict]
                                  "could ever leave it: a set pin with count 0 there takes them off first")
     everyone = [sum(row[h] for row in people) for h in range(len(room))]
     same = (None, None) if numbers["press"] else (_score([], everyone, ground, numbers), [None] * len(room))
+    if len(people) != len(state["carry"]):               # zip(strict=) came with Python 3.10
+        raise ValueError("the state has not one carry for each realm")
     done = [_move(r, own, carry, everyone, ground, numbers, keep, shut, *same)
-            for r, (own, carry) in enumerate(zip(people, state["carry"], strict=True))]
+            for r, (own, carry) in enumerate(zip(people, state["carry"]))]
     moved, total, after = [m for _, _, m, _ in done], sum(everyone), [row for row, _, _, _ in done]
     holder, rival, lead, offered, events = _hold(state, after, room, numbers, held, barred)
     report = {"step": state["step"] + 1, "moved": moved, "pressed": [p for _, _, _, p in done], "ledger": ledger,

@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import http.client
 import json
+import re
 import shutil
 import sys
 import tempfile
@@ -36,6 +37,15 @@ import connectors   # noqa: E402
 import serve   # noqa: E402
 import spend   # noqa: E402
 import table   # noqa: E402
+
+# What the app and the server make by chance: the id of a line, of a session, a
+# cursor; and the clock. Any short number may stand in one of these.
+CHANCE = re.compile(r'\b(?:e-[0-9]{16}|s-[0-9a-f]{12}|[0-9a-f]{88}|\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?)(?![0-9a-f])')
+
+
+def without_chance(text: str) -> str:
+    """The text without those, for a test that looks for a number in what was sent."""
+    return CHANCE.sub("~", text)
 
 
 class Sandbox:
@@ -165,3 +175,23 @@ class LiveServer(unittest.TestCase):
 
     def join(self, code, name) -> dict:
         return table.join(code, name)
+
+
+def hp_box(page):
+    """The box for hit points, at the top of every screen of a player. It is opened first."""
+    if not page.locator("#hp-amount").is_visible():
+        page.click(".rb-hp")
+    return page.locator("#hp-amount")
+
+
+def hurt(page, n, word="Damage"):
+    """Damage, Heal or Temp, the way a player does it."""
+    hp_box(page).fill(str(n))
+    page.click(f"#rb-hp button:text-is('{word}')")
+
+
+def play_as(page, hero):
+    """Another hero of theirs: behind the name at the top."""
+    if not page.locator("[aria-label='Active character']").is_visible():
+        page.click("#who")
+    page.select_option("[aria-label='Active character']", hero)

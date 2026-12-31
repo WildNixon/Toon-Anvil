@@ -1,0 +1,699 @@
+{
+ "_about": "How each picture in app/assets/art was asked for, so that a missing one can be made to match. pictures: which order it was cut from. orders: the style, seed and words given to Retro Diffusion.",
+ "orders": {
+  "pro2_misc": {
+   "style": "rd_pro__fantasy",
+   "drawn": [
+    96,
+    96
+   ],
+   "seed": 7507,
+   "prompt": "sprite sheet of exactly 9 separate game icons in a strict grid of 3 rows and 3 columns, one icon centred in each cell, wide empty gaps between icons, no grid lines, no borders, plain flat pale cream background with nothing else on it. Row 1: wooden prayer beads with a gold sun charm, blue bandit eye mask with crossed lockpicks, ink bottle with a feather quill and a small book. Row 2: steel helmet with a red plume, gold twenty-sided die with blank triangular faces and bright rays behind it, dark stone twenty-sided die with blank triangular faces split by a glowing red crack. Row 3: glowing golden five-pointed star, ivory twenty-sided die with blank triangular faces, silver bell. Every icon has a complete bold dark outline., retro RPG arcade game art, 16-bit console era pixel art, bold dark outline, bright saturated limited palette, light from upper left, simple readable shape, no text, no letters, no numbers, no logo"
+  },
+  "pro2_cards": {
+   "style": "rd_pro__fantasy",
+   "drawn": [
+    96,
+    96
+   ],
+   "seed": 7506,
+   "prompt": "sprite sheet of exactly 9 separate game icons in a strict grid of 3 rows and 3 columns, one icon centred in each cell, wide empty gaps between icons, no grid lines, no borders, plain flat pale cream background with nothing else on it. Row 1: blue round-topped shield with a white sparkle, golden hourglass, two hands exchanging a brown coin pouch. Row 2: sealed envelope with a red wax seal, parchment note with a teal feather quill, open treasure chest glowing with gold. Row 3: golden upward arrow with sparkles, white speech bubble, brass messenger horn. Every icon has a complete bold dark outline., retro RPG arcade game art, 16-bit console era pixel art, bold dark outline, bright saturated limited palette, light from upper left, simple readable shape, no text, no letters, no numbers, no logo"
+  },
+  "pro2_barbarian_1": {
+   "style": "rd_pro__fantasy",
+   "drawn": [
+    32,
+    32
+   ],
+   "seed": 7401,
+   "prompt": "a single class emblem icon matching the style of the reference emblems: two crossed single-bladed steel battle axes with red grips, one curved ivory tusk in front where they cross. Only two or three big simple shapes, bold dark outline, the whole emblem visible with a two pixel empty margin on every side, no frame, no border, plain flat pale cream background with nothing else on it, retro RPG arcade game art, 16-bit console era pixel art, bold dark outline, bright saturated limited palette, light from upper left, simple readable shape, no text, no letters, no numbers, no logo"
+  },
+  "pro2_bard_1": {
+   "style": "rd_pro__fantasy",
+   "drawn": [
+    32,
+    32
+   ],
+   "seed": 7403,
+   "prompt": "a single class emblem icon matching the style of the reference emblems: one round-bodied wooden lute standing upright, one plum purple feather quill crossing behind it. Only two or three big simple shapes, bold dark outline, the whole emblem visible with a two pixel empty margin on every side, no frame, no border, plain flat pale cream background with nothing else on it, retro RPG arcade game art, 16-bit console era pixel art, bold dark outline, bright saturated limited palette, light from upper left, simple readable shape, no text, no letters, no numbers, no logo"
+  },
+  "pro2_cleric_0": {
+   "style": "rd_pro__fantasy",
+   "drawn": [
+    32,
+    32
+   ],
+   "seed": 7404,
+   "prompt": "a single class emblem icon matching the style of the reference emblems: a golden sun with eight bold pointed rays, a cream-coloured open hand raised in front of it. Only two or three big simple shapes, bold dark outline, the whole emblem visible with a two pixel empty margin on every side, no frame, no border, plain flat pale cream background with nothing else on it, retro RPG arcade game art, 16-bit console era pixel art, bold dark outline, bright saturated limited palette, light from upper left, simple readable shape, no text, no letters, no numbers, no logo"
+  },
+  "pro2_druid_0": {
+   "style": "rd_pro__fantasy",
+   "drawn": [
+    32,
+    32
+   ],
+   "seed": 7406,
+   "prompt": "a single class emblem icon matching the style of the reference emblems: a pair of brown stag antlers curving up around one big bright green leaf. Only two or three big simple shapes, bold dark outline, the whole emblem visible with a two pixel empty margin on every side, no frame, no border, plain flat pale cream background with nothing else on it, retro RPG arcade game art, 16-bit console era pixel art, bold dark outline, bright saturated limited palette, light from upper left, simple readable shape, no text, no letters, no numbers, no logo"
+  },
+  "pro_fighter": {
+   "style": "rd_pro__fantasy",
+   "drawn": [
+    32,
+    32
+   ],
+   "seed": 7104,
+   "prompt": "a single heroic class emblem icon matching the style of the reference emblems: a steel longsword laid diagonally over a sturdy round-topped shield, iron red field with steel blue rim, strong clear silhouette, rich shading, centred, fills the frame, plain flat pale cream background with nothing else on it, retro RPG arcade game art, 16-bit console era pixel art, bold dark outline, bright saturated limited palette, light from upper left, simple readable shape, no text, no letters, no numbers, no logo"
+  },
+  "pro_monk": {
+   "style": "rd_pro__fantasy",
+   "drawn": [
+    32,
+    32
+   ],
+   "seed": 7105,
+   "prompt": "a single heroic class emblem icon matching the style of the reference emblems: an open upright palm inside a bold ink brushstroke circle, saffron orange and dark ink, strong clear silhouette, rich shading, centred, fills the frame, plain flat pale cream background with nothing else on it, retro RPG arcade game art, 16-bit console era pixel art, bold dark outline, bright saturated limited palette, light from upper left, simple readable shape, no text, no letters, no numbers, no logo"
+  },
+  "pro_paladin": {
+   "style": "rd_pro__fantasy",
+   "drawn": [
+    32,
+    32
+   ],
+   "seed": 7106,
+   "prompt": "a single heroic class emblem icon matching the style of the reference emblems: an upright shining sword with two spread feathered wings, sapphire blue and gold, strong clear silhouette, rich shading, centred, fills the frame, plain flat pale cream background with nothing else on it, retro RPG arcade game art, 16-bit console era pixel art, bold dark outline, bright saturated limited palette, light from upper left, simple readable shape, no text, no letters, no numbers, no logo"
+  },
+  "pro2_ranger_0": {
+   "style": "rd_pro__fantasy",
+   "drawn": [
+    32,
+    32
+   ],
+   "seed": 7408,
+   "prompt": "a single class emblem icon matching the style of the reference emblems: a dark green animal paw print with four toes, one tan wooden arrow with green feathers crossing diagonally in front of it. Only two or three big simple shapes, bold dark outline, the whole emblem visible with a two pixel empty margin on every side, no frame, no border, plain flat pale cream background with nothing else on it, retro RPG arcade game art, 16-bit console era pixel art, bold dark outline, bright saturated limited palette, light from upper left, simple readable shape, no text, no letters, no numbers, no logo"
+  },
+  "pro_rogue": {
+   "style": "rd_pro__fantasy",
+   "drawn": [
+    32,
+    32
+   ],
+   "seed": 7001,
+   "prompt": "a single class emblem icon matching the style of the reference emblems: a steel dagger with a dark violet hilt passing diagonally through a large black keyhole in a violet lock plate, poison green gem and glow, centred, fills the frame, plain flat cream background, retro RPG arcade game art, 16-bit console era pixel art, bold dark outline, bright saturated limited palette, light from upper left, simple readable shape, no text, no letters, no numbers, no logo"
+  },
+  "pro_sorcerer": {
+   "style": "rd_pro__fantasy",
+   "drawn": [
+    32,
+    32
+   ],
+   "seed": 7108,
+   "prompt": "a single heroic class emblem icon matching the style of the reference emblems: a roaring flame with one large slit-pupil reptile eye in its heart, scarlet and orange, strong clear silhouette, rich shading, centred, fills the frame, plain flat pale cream background with nothing else on it, retro RPG arcade game art, 16-bit console era pixel art, bold dark outline, bright saturated limited palette, light from upper left, simple readable shape, no text, no letters, no numbers, no logo"
+  },
+  "pro_warlock": {
+   "style": "rd_pro__fantasy",
+   "drawn": [
+    32,
+    32
+   ],
+   "seed": 7109,
+   "prompt": "a single heroic class emblem icon matching the style of the reference emblems: a staring open eye inside a broken ring of violet runeless stone, sickly green iris glow, violet, strong clear silhouette, rich shading, centred, fills the frame, plain flat pale cream background with nothing else on it, retro RPG arcade game art, 16-bit console era pixel art, bold dark outline, bright saturated limited palette, light from upper left, simple readable shape, no text, no letters, no numbers, no logo"
+  },
+  "pro2_wizard_0": {
+   "style": "rd_pro__fantasy",
+   "drawn": [
+    32,
+    32
+   ],
+   "seed": 7410,
+   "prompt": "a single class emblem icon matching the style of the reference emblems: a small open teal spellbook with blank cream pages, one bright golden four-pointed star floating above it. Only two or three big simple shapes, bold dark outline, the whole emblem visible with a two pixel empty margin on every side, no frame, no border, plain flat pale cream background with nothing else on it, retro RPG arcade game art, 16-bit console era pixel art, bold dark outline, bright saturated limited palette, light from upper left, simple readable shape, no text, no letters, no numbers, no logo"
+  },
+  "pro3_small": {
+   "style": "rd_pro__fantasy",
+   "drawn": [
+    48,
+    48
+   ],
+   "seed": 7702,
+   "prompt": "sprite sheet of exactly 9 separate game icons in a strict grid of 3 rows and 3 columns, one icon centred in each cell, wide empty gaps between icons, no grid lines, no borders, plain flat pale cream background with nothing else on it. Row 1: round gold coin, small house with a red roof, blue person bust. Row 2: red banner flag on a pole, golden star, two people busts side by side, blue and red. Row 3: round silver coin, tent, key. Each icon is tiny, at most 14 pixels, very simple, with a dark outline., retro RPG arcade game art, 16-bit console era pixel art, bold dark outline, bright saturated limited palette, light from upper left, simple readable shape, no text, no letters, no numbers, no logo"
+  },
+  "pro2_cond1": {
+   "style": "rd_pro__fantasy",
+   "drawn": [
+    96,
+    96
+   ],
+   "seed": 7501,
+   "prompt": "sprite sheet of exactly 9 separate game icons in a strict grid of 3 rows and 3 columns, one icon centred in each cell, wide empty gaps between icons, no grid lines, no borders, plain flat pale cream background with nothing else on it. Row 1: big blue eye crossed out by one thick red diagonal slash, pink heart with a swirl, orange ear crossed out by one thick red diagonal slash. Row 2: tired drooping blue face with a sweat drop, terrified purple ghost face with a wide open mouth, strong orange hand gripping a blue-sleeved wrist. Row 3: dizzy yellow face with spiral eyes, pale blue empty hooded cloak with a dark hollow inside, yellow lightning bolt inside a ring of grey chain. Every icon has a complete bold dark outline and strong colour, none is cream or white., retro RPG arcade game art, 16-bit console era pixel art, bold dark outline, bright saturated limited palette, light from upper left, simple readable shape, no text, no letters, no numbers, no logo"
+  },
+  "pro2_cond2": {
+   "style": "rd_pro__fantasy",
+   "drawn": [
+    96,
+    96
+   ],
+   "seed": 7502,
+   "prompt": "sprite sheet of exactly 6 separate game icons in a strict grid of 2 rows and 3 columns, one icon centred in each cell, wide empty gaps between icons, no grid lines, no borders, plain flat pale cream background with nothing else on it. Row 1: cracked grey stone statue head, bright green skull with bubbles, adventurer in blue lying flat on the ground. Row 2: grey iron shackles joined by a chain, cracked steel helmet with yellow stars around it, sleeping face with closed eyes resting on a yellow crescent moon. Every icon has a complete bold dark outline and strong colour, none is cream or white., retro RPG arcade game art, 16-bit console era pixel art, bold dark outline, bright saturated limited palette, light from upper left, simple readable shape, no text, no letters, no numbers, no logo"
+  },
+  "pro2_deeds2": {
+   "style": "rd_pro__fantasy",
+   "drawn": [
+    96,
+    96
+   ],
+   "seed": 7505,
+   "prompt": "sprite sheet of exactly 9 separate game icons in a strict grid of 3 rows and 3 columns, one icon centred in each cell, wide empty gaps between icons, no grid lines, no borders, plain flat pale cream background with nothing else on it. Row 1: medal with a sword, medal with a shield, medal with a star. Row 2: medal with a boot, medal with a snowy mountain, medal with two shaking hands. Row 3: medal with a crescent moon, medal with an open book, medal with a treasure chest. Every icon is a round gold-rimmed bronze medal hanging from a short coloured ribbon, all the same size and shape, the whole ribbon visible., retro RPG arcade game art, 16-bit console era pixel art, bold dark outline, bright saturated limited palette, light from upper left, simple readable shape, no text, no letters, no numbers, no logo"
+  },
+  "pro2_deeds1": {
+   "style": "rd_pro__fantasy",
+   "drawn": [
+    96,
+    96
+   ],
+   "seed": 7504,
+   "prompt": "sprite sheet of exactly 9 separate game icons in a strict grid of 3 rows and 3 columns, one icon centred in each cell, wide empty gaps between icons, no grid lines, no borders, plain flat pale cream background with nothing else on it. Row 1: medal with a twenty-sided die, medal with a skull, medal with a dragon head. Row 2: medal with a crown, medal with a red heart, medal with a campfire. Row 3: medal with a key, medal with a scroll, medal with a pile of coins. Every icon is a round gold-rimmed bronze medal hanging from a short coloured ribbon, all the same size and shape, the whole ribbon visible., retro RPG arcade game art, 16-bit console era pixel art, bold dark outline, bright saturated limited palette, light from upper left, simple readable shape, no text, no letters, no numbers, no logo"
+  },
+  "pro_empty_empty-pack": {
+   "style": "rd_pro__painterly",
+   "drawn": [
+    80,
+    60
+   ],
+   "seed": 7307,
+   "prompt": "in the style of the reference scenes, one clear focal subject with bold readable shapes: a large open leather backpack slumped on a wooden floor, clearly empty inside, soft window light, no people, no borders, painted to every edge, retro RPG arcade game art, 16-bit console era pixel art, bold dark outline, bright saturated limited palette, light from upper left, simple readable shape, no text, no letters, no numbers, no logo"
+  },
+  "pro_empty_no-hero": {
+   "style": "rd_pro__painterly",
+   "drawn": [
+    80,
+    60
+   ],
+   "seed": 7305,
+   "prompt": "in the style of the reference scenes, one clear focal subject with bold readable shapes: an empty suit of armour on a wooden stand beside a waiting stool inside a striped tent, soft lantern light, no people, no borders, painted to every edge, retro RPG arcade game art, 16-bit console era pixel art, bold dark outline, bright saturated limited palette, light from upper left, simple readable shape, no text, no letters, no numbers, no logo"
+  },
+  "pro_empty_no-party": {
+   "style": "rd_pro__painterly",
+   "drawn": [
+    80,
+    60
+   ],
+   "seed": 7312,
+   "prompt": "in the style of the reference scenes, one clear focal subject with bold readable shapes: a lone wooden signpost with two blank arrow boards at a crossroads of dirt paths, green hills, glowing sunrise, no people, no borders, painted to every edge, retro RPG arcade game art, 16-bit console era pixel art, bold dark outline, bright saturated limited palette, light from upper left, simple readable shape, no text, no letters, no numbers, no logo"
+  },
+  "pro_empty_no-record": {
+   "style": "rd_pro__painterly",
+   "drawn": [
+    80,
+    60
+   ],
+   "seed": 7310,
+   "prompt": "in the style of the reference scenes, one clear focal subject with bold readable shapes: a big blank parchment on a wooden desk with a feather quill in an ink bottle, warm candlelight, no people, no borders, painted to every edge, retro RPG arcade game art, 16-bit console era pixel art, bold dark outline, bright saturated limited palette, light from upper left, simple readable shape, no text, no letters, no numbers, no logo"
+  },
+  "pro_empty_no-shop": {
+   "style": "rd_pro__painterly",
+   "drawn": [
+    80,
+    60
+   ],
+   "seed": 7308,
+   "prompt": "in the style of the reference scenes, one clear focal subject with bold readable shapes: a closed market stall with a red and cream striped awning and wooden shutters down, quiet town square at dusk, no people, no borders, painted to every edge, retro RPG arcade game art, 16-bit console era pixel art, bold dark outline, bright saturated limited palette, light from upper left, simple readable shape, no text, no letters, no numbers, no logo"
+  },
+  "pro_empty_no-spells": {
+   "style": "rd_pro__painterly",
+   "drawn": [
+    80,
+    60
+   ],
+   "seed": 7306,
+   "prompt": "in the style of the reference scenes, one clear focal subject with bold readable shapes: a big open spellbook with completely blank pages on a wooden desk, an unlit candle beside it, no people, no borders, painted to every edge, retro RPG arcade game art, 16-bit console era pixel art, bold dark outline, bright saturated limited palette, light from upper left, simple readable shape, no text, no letters, no numbers, no logo"
+  },
+  "pro_empty_no-words": {
+   "style": "rd_pro__painterly",
+   "drawn": [
+    80,
+    60
+   ],
+   "seed": 7311,
+   "prompt": "in the style of the reference scenes, one clear focal subject with bold readable shapes: a wooden notice board with a small roof and a single bare pin, completely empty, village street at dusk, no people, no borders, painted to every edge, retro RPG arcade game art, 16-bit console era pixel art, bold dark outline, bright saturated limited palette, light from upper left, simple readable shape, no text, no letters, no numbers, no logo"
+  },
+  "pro_empty_nobody-met": {
+   "style": "rd_pro__painterly",
+   "drawn": [
+    80,
+    60
+   ],
+   "seed": 7309,
+   "prompt": "in the style of the reference scenes, one clear focal subject with bold readable shapes: two empty wooden chairs at a small tavern table in front of a glowing stone fireplace, no people, no borders, painted to every edge, retro RPG arcade game art, 16-bit console era pixel art, bold dark outline, bright saturated limited palette, light from upper left, simple readable shape, no text, no letters, no numbers, no logo"
+  },
+  "pro_first_hero-door": {
+   "style": "rd_pro__painterly",
+   "drawn": [
+    176,
+    96
+   ],
+   "seed": 7314,
+   "prompt": "in the style of the reference scenes, one clear focal subject with bold readable shapes: a grand old open book with blank pages and a red ribbon lying on a dark wooden desk, a lit candle, an ink bottle and a dagger beside it, cosy study in the background, no people, no borders, painted to every edge, retro RPG arcade game art, 16-bit console era pixel art, bold dark outline, bright saturated limited palette, light from upper left, simple readable shape, no text, no letters, no numbers, no logo"
+  },
+  "pro_first_waiting": {
+   "style": "rd_pro__painterly",
+   "drawn": [
+    176,
+    96
+   ],
+   "seed": 7315,
+   "prompt": "in the style of the reference scenes, one clear focal subject with bold readable shapes: a tall stone wizard tower with one warm lit window on a hill, night sky with a huge full moon and stars, dark pine forest, a winding path, no people, no borders, painted to every edge, retro RPG arcade game art, 16-bit console era pixel art, bold dark outline, bright saturated limited palette, light from upper left, simple readable shape, no text, no letters, no numbers, no logo"
+  },
+  "pro_first_welcome": {
+   "style": "rd_pro__painterly",
+   "drawn": [
+    176,
+    96
+   ],
+   "seed": 7313,
+   "prompt": "in the style of the reference scenes, one clear focal subject with bold readable shapes: a rich wooden tavern table seen from directly above filling the whole picture edge to edge, blank parchment map unrolled in the centre, coloured dice, ale mugs, lit candles, coins and a quill around it, no people, no borders, painted to every edge, retro RPG arcade game art, 16-bit console era pixel art, bold dark outline, bright saturated limited palette, light from upper left, simple readable shape, no text, no letters, no numbers, no logo"
+  },
+  "pro_items3": {
+   "style": "rd_pro__fantasy",
+   "drawn": [
+    96,
+    96
+   ],
+   "seed": 7203,
+   "prompt": "sprite sheet of exactly 9 separate game icons in a strict grid of 3 rows and 3 columns, one icon centred in each cell, wide empty gaps between icons, no grid lines, no borders, plain flat pale cream background with nothing else on it. Row 1: rolled parchment scroll with a red wax seal, hooded green travelling cloak, gold amulet with a blue gem on a chain. Row 2: crossed hammer and tongs, wooden lute, leather backpack with a bedroll. Row 3: coil of rope, lit brass lantern, wedge of yellow cheese beside a bread loaf and a red apple. , retro RPG arcade game art, 16-bit console era pixel art, bold dark outline, bright saturated limited palette, light from upper left, simple readable shape, no text, no letters, no numbers, no logo"
+  },
+  "pro3_items": {
+   "style": "rd_pro__fantasy",
+   "drawn": [
+    96,
+    96
+   ],
+   "seed": 7701,
+   "prompt": "sprite sheet of exactly 9 separate game icons in a strict grid of 3 rows and 3 columns, one icon centred in each cell, wide empty gaps between icons, no grid lines, no borders, plain flat pale cream background with nothing else on it. Row 1: silver-grey steel chainmail shirt, bright silver steel plate breastplate with shoulder plates, bright blue kite shield with a silver steel rim. Row 2: brown leather quiver full of arrows with red feathers, magic wand with a glowing blue tip, leather sling with a grey stone in its pouch. Row 3: closed red leather book with brass corners, folded blue tunic with a brown belt, green glass wine bottle. Every icon has a complete bold dark outline. Steel is grey, never brown., retro RPG arcade game art, 16-bit console era pixel art, bold dark outline, bright saturated limited palette, light from upper left, simple readable shape, no text, no letters, no numbers, no logo"
+  },
+  "pro_items2": {
+   "style": "rd_pro__fantasy",
+   "drawn": [
+    96,
+    96
+   ],
+   "seed": 7202,
+   "prompt": "sprite sheet of exactly 9 separate game icons in a strict grid of 3 rows and 3 columns, one icon centred in each cell, wide empty gaps between icons, no grid lines, no borders, plain flat pale cream background with nothing else on it. Row 1: leather sling holding a round stone, brown leather vest armour, grey chainmail shirt. Row 2: shining steel plate breastplate, blue kite shield with steel rim and gold boss, gold ring with a big red gem. Row 3: magic wand with a glowing star tip, ornate gold rod with a purple crystal head, round flask of glowing red potion with a cork. , retro RPG arcade game art, 16-bit console era pixel art, bold dark outline, bright saturated limited palette, light from upper left, simple readable shape, no text, no letters, no numbers, no logo"
+  },
+  "pro_items1": {
+   "style": "rd_pro__fantasy",
+   "drawn": [
+    96,
+    96
+   ],
+   "seed": 7201,
+   "prompt": "sprite sheet of exactly 9 separate game icons in a strict grid of 3 rows and 3 columns, one icon centred in each cell, wide empty gaps between icons, no grid lines, no borders, plain flat pale cream background with nothing else on it. Row 1: short steel dagger, longsword with gold crossguard, huge broad greatsword. Row 2: battle axe with one broad blade, steel war hammer, spear with steel head. Row 3: gnarled wizard staff with a glowing green crystal, wooden longbow with string, wooden crossbow. , retro RPG arcade game art, 16-bit console era pixel art, bold dark outline, bright saturated limited palette, light from upper left, simple readable shape, no text, no letters, no numbers, no logo"
+  },
+  "pro_items4": {
+   "style": "rd_pro__fantasy",
+   "drawn": [
+    96,
+    96
+   ],
+   "seed": 7204,
+   "prompt": "sprite sheet of exactly 9 separate game icons in a strict grid of 3 rows and 3 columns, one icon centred in each cell, wide empty gaps between icons, no grid lines, no borders, plain flat pale cream background with nothing else on it. Row 1: closed red leather book with brass corners, folded blue tunic with a belt, green glass wine bottle. Row 2: quiver full of feathered arrows, small carved wooden bird figurine, one hand grabbing another person's wrist. Row 3: big blue eye crossed out by a red slash, white cloaked hood with nobody inside, see-through and pale blue, dazed face with spiral eyes and yellow stars above. , retro RPG arcade game art, 16-bit console era pixel art, bold dark outline, bright saturated limited palette, light from upper left, simple readable shape, no text, no letters, no numbers, no logo"
+  },
+  "pro2_lands_arctic": {
+   "style": "rd_pro__painterly",
+   "drawn": [
+    176,
+    48
+   ],
+   "seed": 7607,
+   "prompt": "in the style of the reference scenes, very wide panoramic view, only a few large bold shapes, calm uncluttered background, clear light and dark: blue icebergs and snowfields under a bright green aurora, no people, no borders, painted to every edge, retro RPG arcade game art, 16-bit console era pixel art, bold dark outline, bright saturated limited palette, light from upper left, simple readable shape, no text, no letters, no numbers, no logo"
+  },
+  "pro2_lands_coast": {
+   "style": "rd_pro__painterly",
+   "drawn": [
+    176,
+    48
+   ],
+   "seed": 7603,
+   "prompt": "in the style of the reference scenes, very wide panoramic view, only a few large bold shapes, calm uncluttered background, clear light and dark: tall sea cliffs, a small lighthouse, blue waves, bright blue sky with big clouds, no people, no borders, painted to every edge, retro RPG arcade game art, 16-bit console era pixel art, bold dark outline, bright saturated limited palette, light from upper left, simple readable shape, no text, no letters, no numbers, no logo"
+  },
+  "pro2_lands_desert": {
+   "style": "rd_pro__painterly",
+   "drawn": [
+    176,
+    48
+   ],
+   "seed": 7606,
+   "prompt": "in the style of the reference scenes, very wide panoramic view, only a few large bold shapes, calm uncluttered background, clear light and dark: golden dunes, one ruined stone arch, big sun, orange sky, no people, no borders, painted to every edge, retro RPG arcade game art, 16-bit console era pixel art, bold dark outline, bright saturated limited palette, light from upper left, simple readable shape, no text, no letters, no numbers, no logo"
+  },
+  "pro2_lands_forest": {
+   "style": "rd_pro__painterly",
+   "drawn": [
+    176,
+    48
+   ],
+   "seed": 7600,
+   "prompt": "in the style of the reference scenes, very wide panoramic view, only a few large bold shapes, calm uncluttered background, clear light and dark: a deep pine forest with one sunlit path in the middle, misty blue-green distance, no people, no borders, painted to every edge, retro RPG arcade game art, 16-bit console era pixel art, bold dark outline, bright saturated limited palette, light from upper left, simple readable shape, no text, no letters, no numbers, no logo"
+  },
+  "pro2_lands_graveyard": {
+   "style": "rd_pro__painterly",
+   "drawn": [
+    176,
+    48
+   ],
+   "seed": 7608,
+   "prompt": "in the style of the reference scenes, very wide panoramic view, only a few large bold shapes, calm uncluttered background, clear light and dark: an old graveyard with a few big crooked headstones, one bare tree, violet fog, pale moon, no people, no borders, painted to every edge, retro RPG arcade game art, 16-bit console era pixel art, bold dark outline, bright saturated limited palette, light from upper left, simple readable shape, no text, no letters, no numbers, no logo"
+  },
+  "pro2_lands_mountain": {
+   "style": "rd_pro__painterly",
+   "drawn": [
+    176,
+    48
+   ],
+   "seed": 7601,
+   "prompt": "in the style of the reference scenes, very wide panoramic view, only a few large bold shapes, calm uncluttered background, clear light and dark: three big snowy mountain peaks at sunset, a winding pass, blue sky, no people, no borders, painted to every edge, retro RPG arcade game art, 16-bit console era pixel art, bold dark outline, bright saturated limited palette, light from upper left, simple readable shape, no text, no letters, no numbers, no logo"
+  },
+  "pro2_lands_planes": {
+   "style": "rd_pro__painterly",
+   "drawn": [
+    176,
+    48
+   ],
+   "seed": 7609,
+   "prompt": "in the style of the reference scenes, very wide panoramic view, only a few large bold shapes, calm uncluttered background, clear light and dark: floating rock islands with waterfalls around a swirling violet portal, starry void, no people, no borders, painted to every edge, retro RPG arcade game art, 16-bit console era pixel art, bold dark outline, bright saturated limited palette, light from upper left, simple readable shape, no text, no letters, no numbers, no logo"
+  },
+  "pro2_lands_swamp": {
+   "style": "rd_pro__painterly",
+   "drawn": [
+    176,
+    48
+   ],
+   "seed": 7602,
+   "prompt": "in the style of the reference scenes, very wide panoramic view, only a few large bold shapes, calm uncluttered background, clear light and dark: a misty swamp with two big twisted trees and still green water, dim teal sky, no people, no borders, painted to every edge, retro RPG arcade game art, 16-bit console era pixel art, bold dark outline, bright saturated limited palette, light from upper left, simple readable shape, no text, no letters, no numbers, no logo"
+  },
+  "pro2_lands_town": {
+   "style": "rd_pro__painterly",
+   "drawn": [
+    176,
+    48
+   ],
+   "seed": 7605,
+   "prompt": "in the style of the reference scenes, very wide panoramic view, only a few large bold shapes, calm uncluttered background, clear light and dark: a friendly medieval town street with timber houses, blue sky, no people, no borders, painted to every edge, retro RPG arcade game art, 16-bit console era pixel art, bold dark outline, bright saturated limited palette, light from upper left, simple readable shape, no text, no letters, no numbers, no logo"
+  },
+  "pro2_lands_underground": {
+   "style": "rd_pro__painterly",
+   "drawn": [
+    176,
+    48
+   ],
+   "seed": 7604,
+   "prompt": "in the style of the reference scenes, very wide panoramic view, only a few large bold shapes, calm uncluttered background, clear light and dark: a huge dark cavern with glowing blue crystals and a still underground lake, no people, no borders, painted to every edge, retro RPG arcade game art, 16-bit console era pixel art, bold dark outline, bright saturated limited palette, light from upper left, simple readable shape, no text, no letters, no numbers, no logo"
+  },
+  "pro_moments_back-up": {
+   "style": "rd_pro__painterly",
+   "drawn": [
+    112,
+    56
+   ],
+   "seed": 7301,
+   "prompt": "in the style of the reference scenes, one clear focal subject with bold readable shapes: close view of a gauntleted hand gripping the hilt of a shining sword and lifting it from the stone floor, golden dawn light bursting through a stone doorway behind, no people, no borders, painted to every edge, retro RPG arcade game art, 16-bit console era pixel art, bold dark outline, bright saturated limited palette, light from upper left, simple readable shape, no text, no letters, no numbers, no logo"
+  },
+  "pro_moments_down": {
+   "style": "rd_pro__painterly",
+   "drawn": [
+    112,
+    56
+   ],
+   "seed": 7300,
+   "prompt": "in the style of the reference scenes, one clear focal subject with bold readable shapes: a dropped sword and a guttering candle on dark dungeon flagstones, one last ember glowing, deep shadow, cold blue stone against small warm light, no people, no borders, painted to every edge, retro RPG arcade game art, 16-bit console era pixel art, bold dark outline, bright saturated limited palette, light from upper left, simple readable shape, no text, no letters, no numbers, no logo"
+  },
+  "pro_moments_level-up": {
+   "style": "rd_pro__painterly",
+   "drawn": [
+    112,
+    56
+   ],
+   "seed": 7303,
+   "prompt": "in the style of the reference scenes, one clear focal subject with bold readable shapes: a magnificent stair of golden light rising out of a huge open book, gold sparks flying, deep midnight blue background, no people, no borders, painted to every edge, retro RPG arcade game art, 16-bit console era pixel art, bold dark outline, bright saturated limited palette, light from upper left, simple readable shape, no text, no letters, no numbers, no logo"
+  },
+  "pro_moments_long-rest": {
+   "style": "rd_pro__painterly",
+   "drawn": [
+    112,
+    56
+   ],
+   "seed": 7302,
+   "prompt": "in the style of the reference scenes, one clear focal subject with bold readable shapes: a banked campfire with three bedrolls around it under a huge starry sky, first pink and gold dawn at the horizon, distant pine trees, no people, no borders, painted to every edge, retro RPG arcade game art, 16-bit console era pixel art, bold dark outline, bright saturated limited palette, light from upper left, simple readable shape, no text, no letters, no numbers, no logo"
+  },
+  "pro_session": {
+   "style": "rd_pro__painterly",
+   "drawn": [
+    112,
+    56
+   ],
+   "seed": 7002,
+   "prompt": "in the style of the reference scenes: a large round wooden tavern table filling most of the picture, with an unrolled map, dice, a bright candle and four mugs, warm golden candlelight, dark timber tavern walls behind reaching every edge, no people, no borders, retro RPG arcade game art, 16-bit console era pixel art, bold dark outline, bright saturated limited palette, light from upper left, simple readable shape, no text, no letters, no numbers, no logo"
+  },
+  "pro_moments_short-rest": {
+   "style": "rd_pro__painterly",
+   "drawn": [
+    112,
+    56
+   ],
+   "seed": 7304,
+   "prompt": "in the style of the reference scenes, one clear focal subject with bold readable shapes: a crackling campfire with a cooking pot hung over it, a log seat and a resting backpack, late afternoon woodland clearing, no people, no borders, painted to every edge, retro RPG arcade game art, 16-bit console era pixel art, bold dark outline, bright saturated limited palette, light from upper left, simple readable shape, no text, no letters, no numbers, no logo"
+  },
+  "pro2_schools": {
+   "style": "rd_pro__fantasy",
+   "drawn": [
+    96,
+    96
+   ],
+   "seed": 7503,
+   "prompt": "sprite sheet of exactly 9 separate game icons in a strict grid of 3 rows and 3 columns, one icon centred in each cell, wide empty gaps between icons, no grid lines, no borders, plain flat pale cream background with nothing else on it. Row 1: blue wax seal with a shield, orange wax seal with an arched glowing portal, silver wax seal with an open eye. Row 2: pink wax seal with a heart, red wax seal with a flame, purple wax seal with a theatre mask. Row 3: dark green wax seal with a skull, gold wax seal with a spiral, teal wax seal with a star. Every icon is a round thick wax seal of the same size, crisp raised symbol, Every icon has a complete bold dark outline and strong colour, none is cream or white., retro RPG arcade game art, 16-bit console era pixel art, bold dark outline, bright saturated limited palette, light from upper left, simple readable shape, no text, no letters, no numbers, no logo"
+  },
+  "pro2_shops_alchemist": {
+   "style": "rd_pro__painterly",
+   "drawn": [
+    176,
+    48
+   ],
+   "seed": 7652,
+   "prompt": "in the style of the reference scenes, very wide panoramic view, only a few large bold shapes, calm uncluttered background, clear light and dark: a long counter with one big bubbling green cauldron, one shelf of large colourful bottles on a dark green wall, no people, no borders, painted to every edge, retro RPG arcade game art, 16-bit console era pixel art, bold dark outline, bright saturated limited palette, light from upper left, simple readable shape, no text, no letters, no numbers, no logo"
+  },
+  "pro2_shops_arcane": {
+   "style": "rd_pro__painterly",
+   "drawn": [
+    176,
+    48
+   ],
+   "seed": 7653,
+   "prompt": "in the style of the reference scenes, very wide panoramic view, only a few large bold shapes, calm uncluttered background, clear light and dark: a long counter with one big glowing blue orb on a stand, violet starry curtains, a few scrolls and one tall wand rack, no people, no borders, painted to every edge, retro RPG arcade game art, 16-bit console era pixel art, bold dark outline, bright saturated limited palette, light from upper left, simple readable shape, no text, no letters, no numbers, no logo"
+  },
+  "pro2_shops_general": {
+   "style": "rd_pro__painterly",
+   "drawn": [
+    176,
+    48
+   ],
+   "seed": 7650,
+   "prompt": "in the style of the reference scenes, very wide panoramic view, only a few large bold shapes, calm uncluttered background, clear light and dark: a long wooden counter with two hanging lamps, a coil of rope and one lantern on it, a few barrels and big sacks behind, no people, no borders, painted to every edge, retro RPG arcade game art, 16-bit console era pixel art, bold dark outline, bright saturated limited palette, light from upper left, simple readable shape, no text, no letters, no numbers, no logo"
+  },
+  "pro2_shops_smith": {
+   "style": "rd_pro__painterly",
+   "drawn": [
+    176,
+    48
+   ],
+   "seed": 7651,
+   "prompt": "in the style of the reference scenes, very wide panoramic view, only a few large bold shapes, calm uncluttered background, clear light and dark: a long counter in a smithy, one glowing forge, one anvil, a few big swords and shields hanging on a dark stone wall, no people, no borders, painted to every edge, retro RPG arcade game art, 16-bit console era pixel art, bold dark outline, bright saturated limited palette, light from upper left, simple readable shape, no text, no letters, no numbers, no logo"
+  },
+  "pro4_sp1": {
+   "style": "rd_pro__fantasy",
+   "drawn": [
+    144,
+    144
+   ],
+   "seed": 8000,
+   "prompt": "sprite sheet of exactly 9 separate character portraits in a strict grid of 3 rows and 3 columns, one portrait centred in each cell, wide empty gaps between portraits, no grid lines, no borders, plain flat pale cream background with nothing else on it. Row 1: adult male aasimar, bronze skin, golden glowing eyes, short pale hair, thin gold halo, blue robe, adult female aasimar, dark skin, golden glowing eyes, long silver braids, thin gold halo, teal robe, adult female blue scaled dragonborn, dragon head with swept back horns, silver armour collar. Row 2: adult female dwarf, broad face, thick copper braids, gold hair rings, red tunic, no beard, adult female wood elf, long pointed ears, auburn hair, green leaf cloak, adult female gnome, big ears, curly pink hair, brass goggles on forehead. Row 3: adult female goliath, grey skin with dark face markings, black braid, fur collar, adult female halfling, round cheerful face, curly dark hair, yellow scarf, adult female human, tan skin, long brown hair, red travelling cloak. Head and shoulders character portraits of clothed adults, calm friendly heroic faces, in the style of the reference portraits, all the same scale with a bold dark outline. Each bust including horns, ears and wings fits inside 44 by 44 pixels in its own cell, with a clear gap to its neighbours., retro RPG arcade game art, 16-bit console era pixel art, bold dark outline, bright saturated limited palette, light from upper left, simple readable shape, no text, no letters, no numbers, no logo"
+  },
+  "pro_species": {
+   "style": "rd_pro__fantasy",
+   "drawn": [
+    144,
+    144
+   ],
+   "seed": 7206,
+   "prompt": "sprite sheet of exactly 9 separate game icons in a strict grid of 3 rows and 3 columns, one icon centred in each cell, wide empty gaps between icons, no grid lines, no borders, plain flat pale cream background with nothing else on it. Row 1: red scaled dragonborn with horns, bronze armour collar, sturdy dwarf with thick braided ginger beard, iron circlet, elegant elf with long pointed ears and silver hair, no horns, green tunic. Row 2: old gnome with a white beard, big ears and teal cap, grey-skinned bald goliath with dark face markings and fur collar, cheerful grown-up halfling with curly brown hair, sideburns and a waistcoat. Row 3: dark-skinned human with short black hair and a blue travelling cloak, green-skinned orc with two white lower tusks and a topknot, purple-skinned tiefling with curved horns and a dark red coat. Head and shoulders portraits of adults, calm faces, each fully inside its own 48x48 cell with a gap around it., retro RPG arcade game art, 16-bit console era pixel art, bold dark outline, bright saturated limited palette, light from upper left, simple readable shape, no text, no letters, no numbers, no logo"
+  },
+  "pro4_sp2": {
+   "style": "rd_pro__fantasy",
+   "drawn": [
+    144,
+    144
+   ],
+   "seed": 8001,
+   "prompt": "sprite sheet of exactly 9 separate character portraits in a strict grid of 3 rows and 3 columns, one portrait centred in each cell, wide empty gaps between portraits, no grid lines, no borders, plain flat pale cream background with nothing else on it. Row 1: adult female orc, green skin, two small lower tusks, black braided hair, leather armour, adult male tiefling, crimson skin, curved black horns, short black beard, dark coat, adult male half-elf, slightly pointed ears, short beard, brown hair, blue tunic. Row 2: adult female half-elf, slightly pointed ears, blonde wavy hair, violet tunic, adult male half-orc, grey-green skin, small tusks, short dark hair, stubble, iron collar, adult female half-orc, grey-green skin, small tusks, red mohawk braid, leather collar. Row 3: adult male eagle-headed birdfolk, brown and white feathers, big yellow beak, leather harness, adult female parrot-headed birdfolk, blue and green feathers, orange beak, bead necklace, adult male bugbear, shaggy brown fur, bear-like goblin face, long ears, leather straps. Head and shoulders character portraits of clothed adults, calm friendly heroic faces, in the style of the reference portraits, all the same scale with a bold dark outline. Each bust including horns, ears and wings fits inside 44 by 44 pixels in its own cell, with a clear gap to its neighbours., retro RPG arcade game art, 16-bit console era pixel art, bold dark outline, bright saturated limited palette, light from upper left, simple readable shape, no text, no letters, no numbers, no logo"
+  }
+ },
+ "pictures": {
+  "backgrounds/acolyte": "pro2_misc",
+  "backgrounds/criminal": "pro2_misc",
+  "backgrounds/sage": "pro2_misc",
+  "backgrounds/soldier": "pro2_misc",
+  "cards/check": "pro2_misc",
+  "cards/item": "pro2_cards",
+  "cards/letter": "pro2_cards",
+  "cards/level": "pro2_cards",
+  "cards/note": "pro2_cards",
+  "cards/save": "pro2_cards",
+  "cards/talk": "pro2_cards",
+  "cards/trade": "pro2_cards",
+  "cards/turn": "pro2_cards",
+  "cards/word": "pro2_cards",
+  "class/barbarian": "pro2_barbarian_1",
+  "class/bard": "pro2_bard_1",
+  "class/cleric": "pro2_cleric_0",
+  "class/druid": "pro2_druid_0",
+  "class/fighter": "pro_fighter",
+  "class/monk": "pro_monk",
+  "class/paladin": "pro_paladin",
+  "class/ranger": "pro2_ranger_0",
+  "class/rogue": "pro_rogue",
+  "class/sorcerer": "pro_sorcerer",
+  "class/warlock": "pro_warlock",
+  "class/wizard": "pro2_wizard_0",
+  "coins/copper": "pro3_small",
+  "coins/electrum": "pro3_small",
+  "coins/gold": "pro3_small",
+  "coins/platinum": "pro3_small",
+  "coins/silver": "pro3_small",
+  "conditions/blinded": "pro2_cond1",
+  "conditions/charmed": "pro2_cond1",
+  "conditions/deafened": "pro2_cond1",
+  "conditions/exhaustion": "pro2_cond1",
+  "conditions/frightened": "pro2_cond1",
+  "conditions/grappled": "pro2_cond1",
+  "conditions/incapacitated": "pro2_cond1",
+  "conditions/invisible": "pro2_cond1",
+  "conditions/paralyzed": "pro2_cond1",
+  "conditions/petrified": "pro2_cond2",
+  "conditions/poisoned": "pro2_cond2",
+  "conditions/prone": "pro2_cond2",
+  "conditions/restrained": "pro2_cond2",
+  "conditions/stunned": "pro2_cond2",
+  "conditions/unconscious": "pro2_cond2",
+  "deeds/book": "pro2_deeds2",
+  "deeds/boot": "pro2_deeds2",
+  "deeds/campfire": "pro2_deeds1",
+  "deeds/chest": "pro2_deeds2",
+  "deeds/coins": "pro2_deeds1",
+  "deeds/crown": "pro2_deeds1",
+  "deeds/die": "pro2_deeds1",
+  "deeds/dragon": "pro2_deeds1",
+  "deeds/hands": "pro2_deeds2",
+  "deeds/heart": "pro2_deeds1",
+  "deeds/key": "pro2_deeds1",
+  "deeds/moon": "pro2_deeds2",
+  "deeds/mountain": "pro2_deeds2",
+  "deeds/scroll": "pro2_deeds1",
+  "deeds/shield": "pro2_deeds2",
+  "deeds/skull": "pro2_deeds1",
+  "deeds/star": "pro2_deeds2",
+  "deeds/sword": "pro2_deeds2",
+  "empty/empty-pack": "pro_empty_empty-pack",
+  "empty/no-hero": "pro_empty_no-hero",
+  "empty/no-party": "pro_empty_no-party",
+  "empty/no-record": "pro_empty_no-record",
+  "empty/no-shop": "pro_empty_no-shop",
+  "empty/no-spells": "pro_empty_no-spells",
+  "empty/no-words": "pro_empty_no-words",
+  "empty/nobody-met": "pro_empty_nobody-met",
+  "first/hero-door": "pro_first_hero-door",
+  "first/waiting": "pro_first_waiting",
+  "first/welcome": "pro_first_welcome",
+  "items/amulet": "pro_items3",
+  "items/armor-heavy": "pro3_items",
+  "items/armor-light": "pro_items2",
+  "items/armor-medium": "pro3_items",
+  "items/arrows": "pro3_items",
+  "items/axe": "pro_items1",
+  "items/book": "pro3_items",
+  "items/bottle": "pro3_items",
+  "items/bow": "pro_items1",
+  "items/cloak": "pro_items3",
+  "items/clothes": "pro3_items",
+  "items/crossbow": "pro_items1",
+  "items/dagger": "pro_items1",
+  "items/greatsword": "pro_items1",
+  "items/hammer": "pro_items1",
+  "items/instrument": "pro_items3",
+  "items/lantern": "pro_items3",
+  "items/pack": "pro_items3",
+  "items/potion": "pro_items2",
+  "items/rations": "pro_items3",
+  "items/ring": "pro_items2",
+  "items/rod": "pro_items2",
+  "items/rope": "pro_items3",
+  "items/scroll": "pro_items3",
+  "items/shield": "pro3_items",
+  "items/sling": "pro3_items",
+  "items/spear": "pro_items1",
+  "items/staff": "pro_items1",
+  "items/sword": "pro_items1",
+  "items/tools": "pro_items3",
+  "items/trinket": "pro_items4",
+  "items/wand": "pro3_items",
+  "lands/arctic": "pro2_lands_arctic",
+  "lands/coast": "pro2_lands_coast",
+  "lands/desert": "pro2_lands_desert",
+  "lands/forest": "pro2_lands_forest",
+  "lands/graveyard": "pro2_lands_graveyard",
+  "lands/mountain": "pro2_lands_mountain",
+  "lands/planes": "pro2_lands_planes",
+  "lands/swamp": "pro2_lands_swamp",
+  "lands/town": "pro2_lands_town",
+  "lands/underground": "pro2_lands_underground",
+  "moments/back-up": "pro_moments_back-up",
+  "moments/down": "pro_moments_down",
+  "moments/level-up": "pro_moments_level-up",
+  "moments/long-rest": "pro_moments_long-rest",
+  "moments/session-begins": "pro_session",
+  "moments/short-rest": "pro_moments_short-rest",
+  "pins/faction": "pro3_small",
+  "pins/party": "pro3_small",
+  "pins/person": "pro3_small",
+  "pins/place": "pro3_small",
+  "pins/quest": "pro3_small",
+  "rolls/inspiration": "pro2_misc",
+  "rolls/natural-1": "pro2_misc",
+  "rolls/natural-20": "pro2_misc",
+  "schools/abjuration": "pro2_schools",
+  "schools/conjuration": "pro2_schools",
+  "schools/divination": "pro2_schools",
+  "schools/enchantment": "pro2_schools",
+  "schools/evocation": "pro2_schools",
+  "schools/illusion": "pro2_schools",
+  "schools/necromancy": "pro2_schools",
+  "schools/transmutation": "pro2_schools",
+  "shops/alchemist": "pro2_shops_alchemist",
+  "shops/arcane": "pro2_shops_arcane",
+  "shops/general": "pro2_shops_general",
+  "shops/smith": "pro2_shops_smith",
+  "species/dragonborn-female": "pro4_sp1",
+  "species/dragonborn-male": "pro_species",
+  "species/dwarf-female": "pro4_sp1",
+  "species/dwarf-male": "pro_species",
+  "species/elf-female": "pro4_sp1",
+  "species/elf-male": "pro_species",
+  "species/gnome-female": "pro4_sp1",
+  "species/gnome-male": "pro_species",
+  "species/goliath-female": "pro4_sp1",
+  "species/goliath-male": "pro_species",
+  "species/halfling-female": "pro4_sp1",
+  "species/halfling-male": "pro_species",
+  "species/human-female": "pro4_sp1",
+  "species/human-male": "pro_species",
+  "species/orc-female": "pro4_sp2",
+  "species/orc-male": "pro_species",
+  "species/tiefling-female": "pro_species",
+  "species/tiefling-male": "pro4_sp2"
+ }
+}

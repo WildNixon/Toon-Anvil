@@ -90,7 +90,7 @@ class Mill(Screens):
         page.route("**/api/shelf", lambda r: r.fulfill(json=self.shelf) if r.request.method == "GET"
                    else r.fulfill(json={**self.shelf["categories"]["adventures"][0], "ok": True, "subclasses": [], "kinds": [],
                                         "adventure": self.library["documents"][0]["adventure"]}))
-        page.route("**/api/library", lambda r: r.fulfill(json=self.library))
+        page.route("**/api/library*", lambda r: r.fulfill(json=self.library))
         page.goto(f"{self.base}/#{mode}")
         page.wait_for_selector(f"main [data-rendered='{mode}'] button:visible")
         page.evaluate("""() => { window.said = []; new MutationObserver(() => {
@@ -177,8 +177,8 @@ class FromTheDropToTheFight(Mill):
         fight.get_by_label("How many: Wolf").fill("0")
         fight.get_by_role("button", name="Put them in the fight").evaluate("(b) => { b.click(); b.click(); }")
         self.told(page, "In the fight: 3 Mill Thug")
-        fight.get_by_role("button", name="Open the Stage").click()
-        page.wait_for_selector("main [data-rendered='dm-stage']")
+        fight.get_by_role("button", name="Open Combat").click()
+        page.wait_for_selector("main [data-rendered='dm-screen']")
         self.until(page, "() => /Mill Thug 3/.test(document.querySelector('main').innerText)")
         self.assertNotIn("Mill Thug 4", page.locator("main").inner_text())
         self.assertEqual(page.crashed, [])
@@ -198,6 +198,23 @@ class FromTheDropToTheFight(Mill):
         page.get_by_role("button", name="Take it all back").click()
         self.told(page, "gone again")
         self.assertEqual([m["name"] for m in self.all("custom-monsters")], ["Mill Thug"])
+
+    def test_the_places_of_a_book_of_rules_come_in_without_the_rest_of_it(self):
+        """A book of classes with a chapter of places: the shelf offers the places, and the creatures that stand nowhere in them stay out."""
+        about = {**self.library["documents"][0].pop("adventure"), "mostly": False}
+        self.library["documents"][0]["places"] = about
+        book, = self.shelf["categories"]["adventures"]
+        self.shelf["categories"].update(adventures=[], options=[{**book, "category": "options", "adventure": False, "places": True}])
+        page = self.desk()
+        shelf_ = page.locator(".shelf")
+        shelf_.get_by_role("button", name="Open its places").wait_for()
+        self.assertEqual(shelf_.get_by_role("button", name="Open this adventure").count(), 0)
+        shelf_.get_by_role("button", name="Open its places").click()
+        page.locator(".adv-rows").first.wait_for()
+        said = page.locator(".adv").inner_text()
+        self.assertIn("places out of a book", said.lower())
+        self.assertIn("Mill Thug", said)
+        self.assertNotIn("Reed Horror", said)
 
     def test_into_a_new_campaign(self):
         page = self.review()
@@ -260,6 +277,8 @@ class PutRight(Mill):
         page.get_by_text("Its place in the adventure").click()
         page.get_by_role("button", name="Move up").click()
         self.came(self.pages, [TREE[0], TREE[1], TREE[3], TREE[2], TREE[4]])
+        # Both numbers are saved, and the page knows: what comes before is another now.
+        page.get_by_role("button", name="Next: 1. The Traitor's Yard").wait_for()
         self.turn(page, "1. The Traitor's Yard")
         page.get_by_text("Its place in the adventure").click()
         page.get_by_role("button", name="Join with the one before").click()

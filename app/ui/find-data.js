@@ -11,15 +11,19 @@
  * read without a name, which is how the store leaves those lines out.
  */
 
-import { getState, plainLinks, refs, sources, watch } from '../core/store.js';
+import { classNamed, getState, plainLinks, refs, sources, watch } from '../core/store.js';
 import { compendium, compendiumWithCustom, db } from '../core/db.js';
-import { CAMPAIGN_KEY, castOf, listMaps, mapIsShown } from '../core/campaign.js';
-import { CATEGORIES, EVENT_TYPES, forCampaign, wholeLog } from '../core/events.js';
+import { castOf, listMaps, mapIsShown, pickFrom } from '../core/campaign.js';
+import { CATEGORIES, describe, EVENT_TYPES, forCampaign, OF_A_RULE, wholeLog } from '../core/events.js';
 import { isShownPage, keepPages, pagesOf, partsOf, shownTo } from '../core/pages.js';
+import { QUICK_FOES } from '../core/fight.js';
 import { asSeen, STATES, stepsOf } from '../core/quests.js';
 import { lineOf as lineOfEvent } from '../core/timeline.js';
 import { derive } from '../core/derive.js';
-import { ruled } from '../core/items.js';
+import { standingWords } from '../core/regard.js';
+import { isVeiled } from '../core/veil.js';
+import { shownRules, stateSays, valueSays } from '../core/tablerules.js';
+import { countsHere } from '../core/trackers.js';
 import * as live from '../core/live.js';
 import * as session from '../core/session.js';
 import { makeFinder } from './find-index.js';
@@ -28,7 +32,7 @@ import { makeFinder } from './find-index.js';
 export const GROUPS = {
   people: 'People', pages: 'Pages', places: 'Regions', factions: 'Factions', maps: 'Maps and pins',
   fights: 'Prepared fights', heroes: 'Heroes', monsters: 'Monsters', spells: 'Spells',
-  items: 'Magic items', rules: 'Rules', events: 'What happened',
+  items: 'Magic items', house: 'Rules of this table', rules: 'Rules', events: 'What happened',
 };
 const PAGE = { lore: 'Lore', place: 'Place', quest: 'Quest', handout: 'Handout', event: 'On the timeline', recap: 'Recap' };
 const CUSTOM = { 'custom-monsters': 'monsters', 'custom-items': 'items', 'custom-spells': 'spells' };
@@ -62,6 +66,8 @@ export function openFinds(changed) {
     if (mine.seat !== seatNow()) { forgetFinds(); changed({ gone: true }); } else mine.read(news);
   });
   const stopOwn = session.onOwnChange(() => { if (mine.seat !== seatNow()) { forgetFinds(); changed({ gone: true }); } });
+  const stopRules = watch('tableRules', () => { if (mine.seat === seatNow()) mine.rules(); });
+  const stopCounts = watch('ruleCounts', () => { if (mine.seat === seatNow()) mine.rules(); });
   const stopHeroes = watch('characters', () => { if (mine.seat === seatNow()) mine.heroes(); });
   return {
     finder: mine.finder,
@@ -76,6 +82,8 @@ export function openFinds(changed) {
       stop();
       stopOwn();
       stopHeroes();
+      stopRules();
+      stopCounts();
       mine.told.delete(changed);
       if (held === mine && !mine.told.size && !session.isDm()) forgetFinds();
       if (held?.seat !== seatNow()) forgetFinds();
@@ -168,14 +176,14 @@ function makeHeld(seat) {
     put('places', some(c?.regions).map((r) => ({ id: r.id, name: said(r.name) || 'No name', about: cap(r.terrain),
       text: () => plainLinks(words(r.terrain, dm ? r.note : '')), record: dm ? r : { ...r, note: '' } })));
     put('factions', some(c?.factions).filter((f) => dm || f.public).map((f) => ({ id: f.id, name: said(f.name) || 'No name',
-      about: `Standing ${Number(f.standing) || 0}`, hidden: dm && !f.public, text: () => plainLinks(words(dm ? f.agenda : '')),
+      about: standingWords(f.standing), hidden: dm && !f.public, text: () => plainLinks(words(dm ? f.agenda : '')),
       record: dm ? f : { ...f, agenda: '' } })));
     put('fights', dm ? some(c?.encounterTemplates).map((t) => ({ id: t.id, name: said(t.name) || 'No name',
       about: fightLine(t), text: () => fightLine(t), record: t })) : []);
   }
 
   const fightLine = (t) => (t.monsters || []).map((m) => `${m.count} x ${
-    me.record('monsters', m.monsterId)?.name || m.monsterId}`).join(', ');
+    (me.record('monsters', m.monsterId) || QUICK_FOES.find((q) => q.id === m.monsterId))?.name || m.monsterId}`).join(', ');
 
   function drawMaps() {
     const nameOf = (map) => said(map.name) || 'The map';
@@ -196,8 +204,27 @@ function makeHeld(seat) {
   function drawHeroes() {
     const own = getState().characterId;
     put('heroes', (getState().characters || []).map((c) => ({ id: c.id, name: said(c.name) || 'Unnamed',
-      about: (c.classes || []).map((k) => `${cap(k.class)} ${k.level}`).join(' / ') || 'Still being made',
+      about: (c.classes || []).map((k) => `${classNamed(k.class)} ${k.level}`).join(' / ') || 'Still being made',
       record: { hero: c, own: !dm && (session.isOpen() ? session.mayEdit(c) : c.id === own) } })));
+  }
+
+  /**
+   * The rules the table plays by. A player finds what the DM plays in another way
+   * and has shown, which is what their own page "House rules" has: shownRules().
+   */
+  /** Where a count stands, for its line: ", Kim 3, Bo 0". */
+  const standing = (r) => countsHere({ list: [r] }, getState().characters || [], getState().ruleCounts, { secret: dm })
+    .flatMap((c) => c.rows.map((x) => `, ${x.hero ? `${x.hero.name} ` : ''}${x.n} of ${x.top}`)).join('');
+
+  function drawHouse() {
+    const rules = getState().tableRules;
+    if (!rules) { put('house', []); return; }
+    const page = dm ? { id: 'all', name: 'Mechanics', about: 'Every rule of this table, and what a change would do' }
+      : { id: 'all', name: 'House rules at this table', about: 'What your DM plays in another way than the book' };
+    const family = new Map(rules.families.map((f) => [f.id, f.name]));
+    put('house', [{ ...page, record: { page: page.about } }, ...(dm ? rules.list : shownRules(rules)).map((r) => ({
+      id: r.id, name: r.state.on || dm ? r.name : r.offName || r.name, about: `${family.get(r.family) || 'Rule'}, ${stateSays(r).toLowerCase()}${standing(r)}`, hidden: dm && r.secret,
+      text: () => words(r.says, r.also || [], r.settings.filter((s) => dm || !s.dm).map((s) => `${s.says}: ${valueSays(s, s.now)}`)), record: r }))]);
   }
 
   const spellLine = (s) => `${s.level ? `Level ${s.level}` : 'Cantrip'}, ${s.school || 'spell'}`;
@@ -237,10 +264,9 @@ function makeHeld(seat) {
     put('spells', spells.filter((s) => has.has(s.id) || given.has(s.name)).map(spellEntry));
     const book = new Map(magic.map((m) => [m.name, m]));
     put('items', (mine ? hero.inventory || [] : []).filter((i) => i?.name).map((i, n) => {
-      const known = book.get(i.name);
-      // A curse of the book is not in what the hero may read.
-      const { curse, effects, ...open } = known ? { ...known, ...ruled(known) } : {};
-      return { ...itemEntry({ ...open, ...i, id: `${i.id || 'item'}-${n}`, text: i.text || open.text || '' }), about: 'In your pack' };
+      // A veiled thing is not the book's thing of that name.
+      const known = isVeiled(i) ? null : book.get(i.name);
+      return { ...itemEntry({ ...known, ...i, id: `${i.id || 'item'}-${n}`, text: i.text || known?.text || '' }), about: 'In your pack' };
     }));
   });
 
@@ -250,30 +276,44 @@ function makeHeld(seat) {
     const p = ev.payload || {};
     const find = (list, id) => some(me.campaign?.[list]).find((x) => x.id === id);
     if (ev.type === 'clock_advanced' && find('clocks', p.clockId)) return `${find('clocks', p.clockId).label} struck`;
-    if (ev.type === 'faction_standing' && find('factions', p.factionId)) return `${find('factions', p.factionId).name}: standing ${p.value}`;
+    if (ev.type === 'faction_standing' && find('factions', p.factionId)) return `${find('factions', p.factionId).name}: ${standingWords(p.value)}`;
     return said(ev.summary) || EVENT_TYPES[ev.type]?.label || said(ev.type);
   }
 
   /** On the owner's own computer, what the server would have kept from a player. */
   function openToPlayers(ev) {
-    if (ev.type === 'section_filed' || ev.type === 'clock_effect') return false;
+    if (['section_filed', 'clock_effect', 'social_turn', 'play_marked', 'deed_passed'].includes(ev.type)) return false;
+    // A line of a rule goes with the rule: one that is secret now takes its old lines with it.
+    const named = [ev.rule, ev.payload?.rule].filter((r) => r !== undefined && r !== null);
+    const known = (r) => Boolean(getState().tableRules?.get(r) && !getState().tableRules.get(r).secret);
+    if ((named.length || OF_A_RULE.includes(ev.type)) && !(named.length && named.every(known))) return false;
     const list = { clock_advanced: 'clocks', faction_standing: 'factions' }[ev.type];
     return !list || some(me.campaign?.[list]).some((x) => x.public
       && x.id === (list === 'clocks' ? ev.payload?.clockId : ev.payload?.factionId));
   }
 
+  /** And of a line that they do get, what the server would have cut: a talk is over, but not how it ended. */
+  function asPlayersGet(ev) {
+    if (ev.type !== 'social_end') return ev;
+    const payload = { sceneId: ev.payload?.sceneId, title: ev.payload?.title };
+    return { ...ev, payload, summary: describe(ev.type, payload) };
+  }
+
+  const rulesInSight = () => some(getState().tableRules?.list).filter((r) => !r.secret).map((r) => r.id);
+
   async function takeLog(all) {
     const who = heroNames();
     const says = JSON.stringify([me.campaign?.id, [...who], some(me.campaign?.clocks).map((c) => [c.id, c.label, c.public]),
-      some(me.campaign?.factions).map((f) => [f.id, f.name, f.public])]);
+      some(me.campaign?.factions).map((f) => [f.id, f.name, f.public]), trim && rulesInSight()]);
     // The same log with more at its end: only that is new.
     const goesOn = log && log.says === says && log.n <= all.length && (!log.n || all[log.n - 1] === log.last);
     const next = goesOn ? { ...log } : { says, n: 0, last: null, list: [], kept: new Map() };
     const fresh = [];
     for (let i = next.n; i < all.length; i += 4000) {
       const some_ = all.slice(i, i + 4000);
-      for (const ev of me.campaign ? forCampaign(some_, me.campaign.id).events : some_) {
-        if (trim && !openToPlayers(ev)) continue;
+      for (const kept of me.campaign ? forCampaign(some_, me.campaign.id).events : some_) {
+        if (trim && !openToPlayers(kept)) continue;
+        const ev = trim ? asPlayersGet(kept) : kept;
         const hero = who.get(ev.characterId) || '';
         const line = lineOf(ev);
         const more = said(ev.payload?.text);
@@ -301,6 +341,9 @@ function makeHeld(seat) {
   const readLog = () => { logTurn = logTurn.then(() => reading('events',
     () => wholeLog({ own: dm ? null : getState().characterId || null }), takeLog)); return logTurn; };
 
+  // Where this screen holds the lines back itself, a rule made secret takes its old ones out.
+  me.rules = () => { drawHouse(); if (trim) readLog(); };
+
   function hideLog() {
     finder.set('events', [], { sentences: true });
     records.set('events', new Map());
@@ -311,10 +354,7 @@ function makeHeld(seat) {
   async function readCampaign() {
     await reading('places', () => db.list('campaigns'), (all) => {
       // As activeCampaign() picks it, but never from a list read before.
-      let last = null;
-      try { last = localStorage.getItem(CAMPAIGN_KEY); } catch { /* private mode */ }
-      const list = some(all);
-      me.campaign = list.find((c) => c.active) || list.find((c) => c.id === last) || list[0] || null;
+      me.campaign = pickFrom(some(all));
       drawCampaign();
       drawPeople();
       drawPages();
@@ -331,6 +371,7 @@ function makeHeld(seat) {
   me.start = () => {
     hideLog();
     drawHeroes();
+    drawHouse();
     const first = !begun;
     begun = true;
     // The Deck has just read them all.

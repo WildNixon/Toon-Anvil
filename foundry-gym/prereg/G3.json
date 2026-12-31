@@ -1,0 +1,526 @@
+{
+  "status": "registered",
+  "prereg_id": "G3-v1-a-cast-is-checked-and-reaches-the-dm",
+  "lane": "G3",
+  "title": "3.10: a cast is checked, and reaches the DM",
+  "written_at": "2026-12-25T01:48+00:00",
+  "written_by": "EMP-05 (g3-grader): the lane's independent grader. Not the builder (TMP-12), not the manager who directed the build. Wrote this from the contract and the SRD data alone; did not open the design note, app/core, app/modes, app/homebrew, tools/ or tests/.",
+  "written_before": "there was no foundry-gym/series/G3.json, no foundry-gym/grades and no tools/g3_collect.mjs at commit 51e99ad33b82bc66a45c6a7427ea2c40639b2b37, the commit this branch was cut from: no run, counted or dev, could have produced an artifact, and no 3.10 code existed.",
+  "supersedes": null,
+  "question": "Does Toon Anvil 3.10, as it ships in the checkout, do what each of CAST-01 to CAST-07 asks, on every fixed case the contract's command writes: a casting that needs Concentration asks first; a Ritual costs no slot and says its minutes; a bigger slot says how many targets; a costly material that is missing warns, and one that is consumed is used up; a second slot on one turn is questioned and not refused; Sorcery Points and slots change at the book's rates; a cast asks the DM's foes for the right save, it is settled rightly, and a player's screen changes no fight and is told no hidden number?",
+  "thing_under_test": "the nine .jsonl files `node tools/g3_collect.mjs` leaves in the run folder, at the commit the counted run names",
+  "truth": "worked out by the lane's own code (foundry-gym/lanes/g3_casts.py) from the inputs each line carries, by the contract's rules and the SRD data (spells.json, classes.json, monsters.json, pinned by sha256 in the lane); each of the lane's tables was checked against the spells' own text. Never from a number the app computed, and nothing in an artifact is taken as an expected answer. The one thing taken from the app is the face of a rolled d20, which must be 1 to 20 and as many as the mode asks. Where the contract and the SRD part, the line is not graded.",
+  "null": "an app that checks no cast and tells the DM nothing, answered for the same line and judged by the same function: no question asked, the held spell dropped or kept without a word; no Ritual offered; no number of targets; no material asked for or used up; no second slot questioned; every conversion refused; no ask in the record, and the DM never asked; a server that lets a player write and read everything and keeps an ask as it was sent. A unit the null answers right exercises nothing.",
+  "unit_of_inference": "one distinct line of one run (the contract's 'same unit' fields, per file). A line seen twice counts once and is right only when every copy is. A script is one unit, right only when every step is. The cases are a fixed list, not a sample: a second run on the same commit adds no unit, and runs are never pooled.",
+  "statistic": "per requirement: the number of graded units judged wrong (a unit is right when every answer the contract names for its line is right). headline = percent of all graded units right. null = percent of the same units the null answers right.",
+  "estimator": "a census of the command's fixed cases; no interval and no bootstrap, because nothing is drawn. A PASS says these cases hold, and nothing about a case that is not among them.",
+  "requirement_files": {
+    "CAST-01": "concentration.jsonl",
+    "CAST-02": "rituals.jsonl",
+    "CAST-03": "targets.jsonl",
+    "CAST-04": "materials.jsonl",
+    "CAST-05": "turns.jsonl",
+    "CAST-06": "points.jsonl",
+    "CAST-07": "asks.jsonl and settled.jsonl and server.jsonl"
+  },
+  "requirement_priority": {
+    "CAST-01": "P0",
+    "CAST-02": "P1",
+    "CAST-03": "P1",
+    "CAST-04": "P0",
+    "CAST-05": "P1",
+    "CAST-06": "P1",
+    "CAST-07": "P0"
+  },
+  "min_n": {
+    "units": 469,
+    "per_file": {
+      "concentration.jsonl": 36,
+      "rituals.jsonl": 40,
+      "targets.jsonl": 63,
+      "materials.jsonl": 90,
+      "turns.jsonl": 28,
+      "points.jsonl": 40,
+      "asks.jsonl": 82,
+      "settled.jsonl": 40,
+      "server.jsonl": 50
+    },
+    "coverage": {
+      "concentration: a concentration spell meets one held": 12,
+      "concentration: the same spell again": 2,
+      "concentration: a Ritual of a spell with no concentration, one held": 4,
+      "concentration: a long casting of a spell with no concentration, one held": 4,
+      "concentration: a casting that needs none, one held": 8,
+      "concentration: nothing held": 4,
+      "concentration: changed between the question and the yes": 4,
+      "concentration: changed to another name": 2,
+      "concentration: changed to nothing": 1,
+      "rituals: Ritual spells, prepared (of 29)": 29,
+      "rituals: no slot left": 14,
+      "rituals: not prepared": 6,
+      "rituals: a spell that is no Ritual": 5,
+      "targets: spells with a number, at their own level (of 21)": 21,
+      "targets: spells with a number, one level higher (of 21)": 21,
+      "targets: two or more levels higher": 9,
+      "targets: spells with no number (of 12)": 12,
+      "materials: spells with nothing that fits, never told so (of 51)": 51,
+      "materials: a consumed material is there": 25,
+      "materials: stuff that takes more than one": 6,
+      "materials: a stack that is not emptied": 4,
+      "materials: a material there and not consumed": 6,
+      "materials: one that fits and is worth too little": 5,
+      "materials: two good ones of different worth": 4,
+      "materials: one that fits, of unknown worth": 3,
+      "materials: dust where a stone is asked": 3,
+      "materials: has said so": 3,
+      "materials: taken by another device between": 3,
+      "materials: as a Ritual": 2,
+      "materials: as a free casting": 2,
+      "turns: two slots on one turn": 10,
+      "turns: a no": 4,
+      "turns: three slots on one turn": 4,
+      "turns: a slot on two turns of one round": 4,
+      "turns: the same one's turn in the next round": 3,
+      "turns: a cantrip, a Ritual or a free casting between": 6,
+      "turns: no fight on the phone": 3,
+      "turns: a fight not begun": 2,
+      "turns: a fight with no id": 2,
+      "turns: an undo": 2,
+      "turns: Pact Magic": 2,
+      "turns: keys given again": 3,
+      "points: slot levels made at the least sorcerer level (of 5)": 5,
+      "points: slot levels turned into points (of 5)": 5,
+      "points: refused, no points, a slot to points": 2,
+      "points: refused, no points, points to a slot": 2,
+      "points: refused, no slot": 3,
+      "points: refused, full": 3,
+      "points: refused, level": 3,
+      "points: refused, too few points": 3,
+      "points: points lost to the most": 4,
+      "points: a second class": 6,
+      "points: Pact Magic": 3,
+      "points: a made slot, then a long rest": 5,
+      "points: a made slot, then a spend at that level": 4,
+      "asks: spells with damage, every die high (of 14)": 14,
+      "asks: spells with damage, every die low (of 14)": 14,
+      "asks: spells with damage, from a higher slot (of 14)": 14,
+      "asks: cantrips at a hero level (3 cantrips x 2)": 6,
+      "asks: spells with a save and no damage (of 22)": 22,
+      "asks: spells that ask nothing (of 12)": 12,
+      "settled: two or more ticked foes": 12,
+      "settled: Magic Resistance": 6,
+      "settled: a condition fails the save": 5,
+      "settled: Restrained against dex": 4,
+      "settled: Advantage and Disadvantage both": 2,
+      "settled: immune": 4,
+      "settled: resistant": 4,
+      "settled: vulnerable": 3,
+      "settled: two kinds of damage": 4,
+      "settled: no damage": 4,
+      "settled: a foe with no monster": 5,
+      "settled: the DM's word for a monster": 3,
+      "settled: a foe not ticked": 3,
+      "settled: a fight not begun": 2,
+      "settled: another fight": 2,
+      "settled: settled already": 2,
+      "server: write": 6,
+      "server: write, the player": 4,
+      "server: read": 6,
+      "server: read, the player": 4,
+      "server: cast": 8,
+      "server: cast, refused": 3,
+      "server: clean": 26,
+      "server: clean, nothing kept": 10,
+      "server: clean, limits of dc (0, 1, 40, 41)": 4,
+      "server: clean, limits of amount (0, 999, 1000)": 3,
+      "server: clean, limits of targets (0, 1, 20, 21)": 4,
+      "concentration: units the null gets wrong": 20,
+      "rituals: units the null gets wrong": 29,
+      "targets: units the null gets wrong": 51,
+      "materials: units the null gets wrong": 70,
+      "turns: units the null gets wrong": 10,
+      "points: units the null gets wrong": 20,
+      "asks: units the null gets wrong": 70,
+      "settled: units the null gets wrong": 30,
+      "server: units the null gets wrong": 21,
+      "materials: has said so, and the spell consumes it": 1,
+      "materials: has said so, and it is missing": 1,
+      "materials: a price read from the name": 2,
+      "materials: taken between, and another one serves": 1,
+      "turns: keys given again where something is asked": 2,
+      "asks: cantrips at two numbers of dice (3 cantrips x 2)": 6,
+      "settled: a foe that rolled and failed": 5,
+      "settled: a foe that rolled and saved": 5,
+      "settled: a foe that rolled, saved, and takes half": 3,
+      "settled: two dice, the lower one counts": 2,
+      "settled: a foe brought to 0": 3
+    },
+    "comment": "units is the sum of the contract's least number per file; a verdict needs every per_file number in distinct graded units AND every coverage line. The lines up to 'server: clean, limits of targets' are the contract's own; from 'concentration: units the null gets wrong' on they are this prereg's (foundry-gym/contracts/G3-grader-notes.md, B1 to B6). Coverage is counted from a line's inputs by the lane's own truth, and for the last lines of `settled` from the faces rolled. Set before any data; they never move after."
+  },
+  "bars": [
+    {
+      "id": "b1",
+      "what": "CAST-01 (P0): every graded concentration.jsonl unit is right (asked, no_changed, asked_again, holds, ended)",
+      "kind": "ship",
+      "threshold": 100
+    },
+    {
+      "id": "b2",
+      "what": "CAST-02 (P1): every graded rituals.jsonl unit is right (can, ok, slots_spent, level, minutes, the Story's record and its words)",
+      "kind": "ship",
+      "threshold": 100
+    },
+    {
+      "id": "b3",
+      "what": "CAST-03 (P1): every graded targets.jsonl unit is right (count, words, event_targets)",
+      "kind": "ship",
+      "threshold": 100
+    },
+    {
+      "id": "b4",
+      "what": "CAST-04 (P0): every graded materials.jsonl unit is right (the question, the entry it names, the second question, never refused, the pack after, what was used, what was missing)",
+      "kind": "ship",
+      "threshold": 100
+    },
+    {
+      "id": "b5",
+      "what": "CAST-05 (P1): every graded turns.jsonl unit is right (every step of the script: what is asked, whether it goes through, the slots left)",
+      "kind": "ship",
+      "threshold": 100
+    },
+    {
+      "id": "b6",
+      "what": "CAST-06 (P1): every graded points.jsonl unit is right (every step of the script: ok, the reason, points, slots, Pact Magic, the Story's record)",
+      "kind": "ship",
+      "threshold": 100
+    },
+    {
+      "id": "b7",
+      "what": "CAST-07 (P0): every graded asks.jsonl, settled.jsonl and server.jsonl unit is right (the ask with its DC; the saves, the damage, the hit points and the Story's records; what a player may write, is sent, and may have kept)",
+      "kind": "ship",
+      "threshold": 100
+    },
+    {
+      "id": "b8",
+      "what": "the null is beaten on every requirement: no requirement in which the null answers every unit right",
+      "kind": "guard"
+    },
+    {
+      "id": "b9",
+      "what": "no unit is left ungraded (a line where the contract and the SRD part, or that the contract leaves open)",
+      "kind": "guard: PASS needs it; its failure alone is MARGINAL"
+    }
+  ],
+  "bars_comment": "The seven ship bars are each a 'done when' of docs/foundry/ROADMAP.md. All seven must hold, P0 and P1 alike, as in G1: a release that gets six of seven right is FAIL. The threshold is percent of the requirement's graded units; one wrong unit misses it.",
+  "vetoes": [
+    {
+      "name": "duplicates",
+      "what": "two lines that are the same unit count once, and the unit is wrong if either copy is"
+    },
+    {
+      "name": "exercises_nothing",
+      "what": "a unit the null answers right does not count toward the 'units the null gets wrong' minima; a requirement where the null answers everything right cannot pass"
+    },
+    {
+      "name": "echo",
+      "what": "an artifact that asks nothing, uses nothing up and hides nothing is the null itself and is judged wrong on every exercised unit"
+    },
+    {
+      "name": "app_error",
+      "what": "a line with `app_error`, or a settled line whose ask is null, is a wrong unit whatever else it holds"
+    },
+    {
+      "name": "broken_line",
+      "what": "a line that is not JSON, lacks a field the contract names, or breaks a promise of the contract about its inputs is a wrong unit, not a skipped one"
+    },
+    {
+      "name": "ungraded",
+      "what": "a line of notes Q1 to Q12 is left out of n and counted; any such line keeps the run from PASS"
+    },
+    {
+      "name": "short_by_wrong_units",
+      "what": "a coverage line that is short by no more than the wrong units that no longer show it does not say MEASURING: the word is then FAIL. It can never give a PASS, since such a run has a wrong unit"
+    }
+  ],
+  "controls": [
+    {
+      "name": "break_switches",
+      "expect": "the lane runs the command once more per G3_BREAK word (concentration, ritual, targets, materials, turn, points, ask) into control-break-<word>/ in the run folder; each broken run says its word in its manifest, holds the same cases as the run, has at least one wrong unit in EVERY file of its requirement (CAST-01, CAST-02, CAST-03, CAST-04, CAST-05, CAST-06, CAST-07 in that order), and leaves every unit of the other files judged as in the run",
+      "void_if": "a broken run is missing or not readable, holds other cases, a file of its requirement is still judged all right (the lane cannot see that break), or it changed another requirement's verdicts"
+    },
+    {
+      "name": "grader_selfcheck",
+      "expect": "every run, on a fixed key and on every graded unit of the run: the lane's own honest answer is judged right and a corrupted answer is judged wrong, through the one grading function",
+      "void_if": "either is judged the other way for any unit"
+    },
+    {
+      "name": "rules_data",
+      "expect": "app/data/compendium/spells.json, classes.json and monsters.json have the sha256 pinned in the lane (RULES_PINS)",
+      "void_if": "any is missing or another text"
+    },
+    {
+      "name": "stand_in",
+      "expect": "the artifacts come from the contract's command; the lane has no stand-in",
+      "void_if": "a counted run's manifest names a stand-in or another command, the command failed, the command's own manifest is missing or does not say contract G3, a file is missing, or the manifest's row counts are not the files' line counts"
+    },
+    {
+      "name": "broken_counted_run",
+      "expect": "a counted run is not broken on purpose",
+      "void_if": "the command's manifest has a break that is not null, or G3_BREAK was set when the counted run was collected"
+    },
+    {
+      "name": "blast_radius",
+      "expect": "git status is clean after the run",
+      "void_if": "the run changed the checkout (the runner also publishes VOID when HEAD moved)"
+    }
+  ],
+  "decision_rule": {
+    "VOID": "any control fails, or an artifact is missing (report n = 0)",
+    "STARVED": "no control failed; some file has fewer distinct graded units than min_n.per_file, and the command's own manifest shows why: its row count for a file is under the contract's least",
+    "MEASURING": "no control failed; some file has fewer distinct graded units than min_n.per_file (padding or ungraded lines), or a coverage line is short, or the null answers every unit of a requirement right (b8)",
+    "FAIL": "minima met; any of b1 to b7 misses: at least one graded unit of a requirement is wrong",
+    "MARGINAL": "minima met; b1 to b8 hold; b9 fails: at least one unit is left ungraded",
+    "PASS": "minima met; b1 to b9 all hold; every control held",
+    "SATURATED": "never said by this lane: the bar is the maximum by design, and a test that is too easy is caught as MEASURING (too few units the null gets wrong)",
+    "order": "VOID, then STARVED, then MEASURING, then FAIL, then MARGINAL, then PASS: the first that applies"
+  },
+  "counted_command": "python3 foundry-gym/run.py counted G3   (from the checkout's top, on a clean tree, with G3_BREAK not set; node 22 or later and python3 on the host)",
+  "what_the_lane_cannot_see": [
+    "the screens, the note and the card on the Stage, 360 px, and the way over the wire (the contract's own exclusions)",
+    "any spell the contract's tables do not name, the five spells with two costly parts, and what a spell does after its first save",
+    "that a d20 is fair: the faces are the app's own; that a rolled 1 may save and a rolled 20 may fail, unless a line happens to roll one",
+    "an unprepared Wizard's Ritual from the book, which the 2024 rules allow: the contract promises nothing",
+    "a foe's Legendary Resistance: the DM gives a word (`said`) instead",
+    "the cases of notes Q1 to Q10, where the contract and the SRD part: a PASS says no line had one, not that the app is right there",
+    "that the command calls the shipped modules and holds no copy of a rule: the grader never opens the builder's code"
+  ],
+  "contract": {
+    "path": "foundry-gym/contracts/G3-artifacts.md",
+    "sha256": "e53354c670b5d7e90929467d9480157d57233f99976cebd4b82015b8ce63e866",
+    "commit": "51e99ad33b82bc66a45c6a7427ea2c40639b2b37",
+    "blob": "1af223790e80e774591db0f7f18b9790cc6961d0",
+    "comment": "Read and pinned by EMP-05 on 2026-12-25. A later change to the contract is pinned by a dated amendment, never by editing this block (the one exception: the sha256 line, with the old value kept in the amendment)."
+  },
+  "grader_notes": "foundry-gym/contracts/G3-grader-notes.md",
+  "constants_pinned_in_code": [
+    "GRADER_VERSION = 'g3-casts-v1'",
+    "COLLECT = ['node', 'tools/g3_collect.mjs']",
+    "BAR = 100.0",
+    "MIN_UNITS (per file) and COVERAGE as min_n above",
+    "RULES_PINS: spells.json 4e93a5c0fa61f73006a3c91aff4c3b6f1cf56aafd29476ac98d2c8dea4489a82, classes.json ee6c689d72da48d8937a502f85cbf750dfecd157c7dab1aa01f865149312d79c, monsters.json 0f136da329d7d0d37aebaef94adadd7a30f50860b7f533fbb4310d52de495886",
+    "TARGETS, NO_TARGETS, MATERIALS (51 spells), DAMAGE (14), CANTRIPS (3), SAVE_ONLY (22), ASKS_NOTHING (12), SLOT_COST, SLOT_LEAST: the contract's tables, each checked against the SRD text",
+    "BY_PACT = 'by_pact': the input of a points step the contract calls `pact` (notes Q12)"
+  ],
+  "amendments": [
+    {
+      "id": "A1",
+      "at": "2026-12-25T02:26+00:00",
+      "by": "EMP-08 (g3-grader-2): the lane's independent grader, second round. Not the builder (TMP-12), not the writer of the contract's amendment (TMP-15), not the manager. Read the contract, the grader's own files and app/data/compendium; did not open docs/foundry/research, app/core, app/modes, app/homebrew, tools/ or tests/.",
+      "counted_data_existed": false,
+      "written_before": "there was no foundry-gym/series/G3.json, no foundry-gym/grades and no tools/g3_collect.mjs at commit 9233a364e880f572d692d1772c3d6061f19f7f2a, the commit this branch was cut from. No run of this lane, counted or dev, has been made, and no 3.10 code exists.",
+      "why": "The contract gained its Amendment 1 (2026-12-25T02:19+00:00), which answers the grader's questions Q1 to Q12. This pins it and brings the lane into line where it is right by the SRD.",
+      "contract_sha256_before": "aa46973c002de6e8d5b2971b390bd356bdd4482c86074757799bb810af8ad67f",
+      "contract_sha256": "76cb4199114c9a07b42e8d62bb88d1fccd65af3cb21a18b2dfdaf7048386a96c",
+      "contract_commit": "9233a364e880f572d692d1772c3d6061f19f7f2a",
+      "contract_blob": "8f0f0b5b2641f8390256e7c3d787c7aaeb5c02fb",
+      "grader_version": "g3-casts-v2 (was g3-casts-v1; no series point under either)",
+      "bars_moved": "none lowered. The threshold, b1 to b9, every min_n number, the controls and the decision rule stand. Coverage lines are added. A golem that regains does not count toward 'immune', a Plant against Blight does not count toward 'a condition fails the save', and a Construct against Shatter does not count toward 'Advantage and Disadvantage both' or 'Restrained', so no old line became easier.",
+      "coverage_added": {
+        "from_the_contract": {
+          "settled: Shatter and a Construct": 2,
+          "settled: Shatter and a Construct with Magic Resistance": 1,
+          "settled: Blight and a Plant": 2,
+          "settled: Petrified, and damage": 2,
+          "settled: a foe with Evasion": 3,
+          "settled: Evasion, saved": 1,
+          "settled: Evasion, failed": 1,
+          "settled: Evasion kept off by a condition": 1,
+          "settled: a foe that regains": 3,
+          "settled: a foe that regains, held at its most": 1,
+          "settled: Undead Fortitude rolls": 3,
+          "settled: Undead Fortitude saves": 1,
+          "settled: Undead Fortitude and radiant": 1,
+          "settled: the vampire at 0": 1,
+          "settled: a troll at 0": 1,
+          "settled: Legendary Resistance left to the DM": 3,
+          "settled: Shatter or Blight and a foe with no monster": 1
+        },
+        "this_prereg's_own (notes, B7)": {
+          "concentration: Plant Growth, one held": 1,
+          "materials: the powder of a black pearl": 1,
+          "materials: a price with part of a coin, or two prices, in a name": 1,
+          "turns: a yes given before is not asked for again": 1,
+          "settled: Undead Fortitude fails": 1,
+          "settled: a foe that regains, short of its most": 1,
+          "server: clean, a whole number written with a point": 1,
+          "server: clean, a damage entry with no type": 1
+        }
+      },
+      "coverage_comment": "'a foe with Evasion' 3 is read as three lines in all, with a save, a failure and one kept off by a condition among them. The contract gives no least number for the eight lines of B7; the lane asks one of each, since without it a PASS would say nothing of that rule.",
+      "answers": {
+        "Q1": "taken: Overgrowth is an action and needs no Concentration. Graded so.",
+        "Q2": "taken: the first price from the left, in hundredths, rounded at the half. Worked out in exact decimals. A price that begins with a point breaks a promise: a wrong unit.",
+        "Q3": "taken: the spell's material is 'the powder of a crushed black pearl worth 500+ GP'. The table's row has the four new names; a whole pearl does not fit.",
+        "Q4": "taken: with `reuse`, a question (turn key, number of names) that had its yes is not asked again. Nothing in the SRD speaks of it; nothing is refused.",
+        "Q5": "taken: 'A Construct has Disadvantage on the save.'",
+        "Q6": "taken: 'A Plant creature automatically fails the save.'",
+        "Q7": "taken: Petrified gives 'Resistance to all damage', and Resistance 'is applied only once to an instance of damage'.",
+        "Q8": "taken: Evasion, lost with Incapacitated, which each of Paralyzed, Petrified, Stunned and Unconscious brings.",
+        "Q9": "taken: the four Absorption traits. `healed` is the damage dealt, not cut to what fits under hp_max (rule 3.4 and rule 4).",
+        "Q10": "taken: Undead Fortitude at DC 5 plus the damage taken, never against radiant that lands; a vampire and a troll at 0 have no `kill`. The face of that save is the app's own, 1 to 20; dc, total, saved, hp_after and the records are worked out from it.",
+        "Q11": "taken: 15.0 is not a whole number for the server; a damage entry with no type is kept with type null.",
+        "Q12": "taken: `by_pact`. Now stricter: a 'to points' step without it, or another step with it, is a wrong unit. It was left ungraded.",
+        "Q14": "agrees with glossary.json. The other sentence (one spell slot a turn) is in no data file; this grader knows it from the SRD 5.2.1 as the contract gives it, from memory too, and did not read the document.",
+        "worked": "each worked number of the amendment is held in the selftest, and each agrees."
+      },
+      "refused": {
+        "Q21": "Aura of Authority left to the DM for the captain itself. 'The hobgoblin and its allies have Advantage on ... saving throws' while it is not Incapacitated: the captain is always in its own aura, so by the SRD its own `mode` has Advantage, and the contract gives none. That its allies are the DM's to say is taken.",
+        "Q22": "Bloodied Frenzy left to the DM. 'While Bloodied, the berserker has Advantage on ... saving throws', and Bloodied is half its hit points or fewer: with `hp` and the new `hp_max` both on the line, nothing is left to say.",
+        "what_the_lane_does": "an open line with a hobgoblin-captain that is not Incapacitated, or a berserker with hp x 2 <= hp_max, ticked or not, is left ungraded (so the run is at most MARGINAL), unless another cause gives it Advantage already. No least number needs such a line. The way out: keep them out of the cases, or take the rule over by an amendment."
+      },
+      "what_the_lane_cannot_see_changes": {
+        "no_longer": [
+          "the cases of notes Q1 to Q11: now judged",
+          "'a foe's Legendary Resistance': the card must now name it in `leaves`"
+        ],
+        "also": [
+          "the cases of notes Q21 and Q22",
+          "that the DM does what `leaves` names",
+          "that the app's choice to land and to heal at one time is the only one the rules allow: the SRD does not say",
+          "which casting an undo takes back (Q13)"
+        ]
+      }
+    },
+    {
+      "id": "A2",
+      "at": "2026-12-25T04:14+00:00",
+      "by": "EMP-12 (g3-grader-3): the lane's independent grader, third round. Not a builder, not the writer of the contract's amendment, not the manager. Read the contract, the grader's own files, docs/COMBAT.md, docs/foundry/ROADMAP.md and app/data/compendium; did not open docs/foundry/research, docs/foundry/reviews, app/core, app/modes, app/homebrew, tools/ or tests/.",
+      "counted_data_existed": false,
+      "written_before": "there was no foundry-gym/series/G3.json, no G3 file in foundry-gym/grades and no tools/g3_collect.mjs at commit 9db9dc2b8aed677c17d154d99d215d450c25842c, the commit this branch was cut from. No run of this lane, counted or dev, has been made.",
+      "why": "The contract gained its Amendment 2 (2026-12-25T03:36+00:00): the save of a cast goes through the fight's own call. It answers the grader's Q21 and Q22, adds inputs, the answer `passes`, three spells and higher least numbers. This pins it and brings the lane into line where it is right by the SRD.",
+      "contract_sha256_before": "76cb4199114c9a07b42e8d62bb88d1fccd65af3cb21a18b2dfdaf7048386a96c",
+      "contract_sha256": "0562e2cf3795e2bce1d827a6f25b655ae2efcea3eaaecf9864c6cea70c709249",
+      "contract_commit": "9db9dc2b8aed677c17d154d99d215d450c25842c",
+      "contract_blob": "dbeef2e6b57c8890901006b62c3632abb652c386",
+      "grader_version": "g3-casts-v3 (was g3-casts-v2; no series point under any)",
+      "bars_moved": "none lowered. The threshold, b1 to b9, every coverage number, the controls and the decision rule stand. The least numbers of two files go up and coverage lines are added. A foe that shows a rule of Amendment 2 does not count toward the older lines on Magic Resistance, a condition, Restrained, both, no damage, no monster, the DM's word, two or more ticked and not ticked; a `read` with a call does not count toward the older `read` lines. So no old line became easier.",
+      "min_units_raised": {
+        "settled.jsonl": "60 (was 40)",
+        "server.jsonl": "62 (was 50)",
+        "units": "501 (was 469)"
+      },
+      "coverage_added": {
+        "from_the_contract": {
+          "settled: Flesh to Stone and a Construct": 2,
+          "settled: Flesh to Stone and a Construct with Magic Resistance": 1,
+          "settled: Flesh to Stone and a foe that is no Construct": 1,
+          "settled: Sleep and a foe immune to Exhaustion": 2,
+          "settled: Sleep and such a foe with no `;` in its immunities": 1,
+          "settled: Sleep and a foe that is not immune": 1,
+          "settled: Ensnaring Strike and a Large or larger foe": 2,
+          "settled: Ensnaring Strike and a smaller foe": 1,
+          "settled: one of the three spells and a foe with no monster": 2,
+          "settled: said to have failed, though it passes": 1,
+          "settled: a captain that is able": 2,
+          "settled: a captain that is Incapacitated": 1,
+          "settled: a captain kept from it by another condition": 1,
+          "settled: in the aura of an able captain": 2,
+          "settled: in the aura, a foe with no monster": 1,
+          "settled: in the aura of one that is not able": 1,
+          "settled: beside an able captain, not said to be in the aura": 2,
+          "settled: a berserker at half or under": 2,
+          "settled: a berserker at the highest that still counts": 1,
+          "settled: a berserker above half": 2,
+          "settled: a berserker at the lowest that does not count": 1,
+          "settled: the aura or the frenzy, against Restrained": 1,
+          "settled: the record was written with no fight": 2,
+          "settled: the record is of another fight": 2,
+          "server: read, a call": 6,
+          "server: read, a call, the player, the DC shown": 2,
+          "server: read, a call, the player, the DC not shown": 2,
+          "server: read, a call, the DM": 1,
+          "server: read, a call, solo": 1,
+          "server: answer": 6,
+          "server: answer, the player for ann": 2,
+          "server: answer, the player for bo": 1,
+          "server: answer, the player for free": 1,
+          "server: answer, the DM": 1,
+          "server: answer, solo": 1
+        },
+        "this_prereg's_own (notes, B8)": {
+          "settled: two reasons for Advantage, one for Disadvantage": 1,
+          "settled: the aura of a captain that is not ticked": 1,
+          "settled: Aura of Authority left to the DM after another name": 1
+        }
+      },
+      "inputs_and_answers_added": {
+        "settled.jsonl": "inputs `record_fight` of the line and `in_aura` of a foe, both part of the same unit; answer `passes` of a foe",
+        "server.jsonl": "`call` in what a `read` is given and in its answer; the new `about`, `answer`"
+      },
+      "answers": {
+        "Q21": "taken: a captain that is able has Advantage by its own trait ('the hobgoblin and its allies'); another foe has it when the DM puts it in the aura (`in_aura`) and another foe of the line is an able captain; else the card names the aura, last. A line with a captain is graded now.",
+        "Q22": "taken: Bloodied is 'half its Hit Points or fewer', so hp x 2 <= hp_max, before the spell. Graded now.",
+        "flesh-to-stone": "taken: 'Constructs automatically succeed on the save.'",
+        "sleep": "taken: 'Creatures that ... have Immunity to the Exhaustion condition automatically succeed'. No monster of the pinned data is an elf or is said not to sleep, so the rule leaves none out.",
+        "ensnaring-strike": "taken: 'A Large or larger creature has Advantage on this save.' Size is one of Large, Huge, Gargantuan.",
+        "two reasons for Advantage": "taken: 'A roll can't be affected by more than one Advantage', and one Disadvantage cancels them.",
+        "the DM's word before `passes`": "taken: the DM's word goes before every rule, as it does before `fails`.",
+        "a cast with no fight": "taken: `record_fight` 'none' is not open.",
+        "the open call": "taken: it agrees with docs/COMBAT.md (a phone is sent the DC only when the DM shows it, and nothing of the foes).",
+        "Q14": "the sentence 'one spell slot a turn' is still in no data file. This grader did not read the SRD document either.",
+        "worked": "each worked number of the amendment is held in the selftest, and each agrees."
+      },
+      "refused": {
+        "Q23": "'Else it is false' for `passes`, and `mode` by the listed rules only, for four spells the contract does not name and does not shut out of settled.jsonl. Enthrall: 'Any creature you or your companions are fighting automatically succeeds on this save.' Animal Messenger: a target whose Challenge Rating is not 0 'automatically succeeds'. Geas: it succeeds 'if it can't understand your command'. Scrying: the save has a modifier.",
+        "what_the_lane_does": "an open line of settled.jsonl with an ask of one of the four is left ungraded, so the run is at most MARGINAL. No least number needs one. The way out: keep them out of the cases, or name them in an amendment."
+      },
+      "lines_of_the_contract_read_by_choice": "foundry-gym/contracts/G3-grader-notes.md, third round, R1 to R6",
+      "what_the_lane_cannot_see_changes": {
+        "no_longer": [
+          "the cases of notes Q21 and Q22: now judged"
+        ],
+        "also": [
+          "the cases of notes Q23",
+          "that a foe the DM puts in an aura stands there, and that all the foes of a line are on one side",
+          "that a hero caught in a cast is asked, answers and is hurt once (the contract leaves it to the project's tests)",
+          "that the two traits bend attack rolls too",
+          "that the calls named in the contract are made, and in that order: only their answers are seen"
+        ]
+      }
+    },
+    {
+      "id": "A3",
+      "at": "2026-12-25T05:41+00:00",
+      "by": "EMP-14 (g3-grader-4): the lane's independent grader, fourth round. Not a builder, not the writer of the contract's amendment, not the manager. Read the contract, the grader's own files, docs/COMBAT.md, docs/foundry/ROADMAP.md and app/data/compendium; did not open docs/foundry/research, docs/foundry/reviews, app/core, app/modes, app/homebrew, tools/ or tests/.",
+      "counted_data_existed": false,
+      "written_before": "there was no foundry-gym/series/G3.json, no G3 file in foundry-gym/grades and no tools/g3_collect.mjs at commit 74bb2a9ed880d1d1c165cafdae5ce0bdca976e8f, the commit this branch was cut from. No run of this lane, counted or dev, has been made.",
+      "why": "The contract gained its Amendment 3 (2026-12-25T04:24+00:00). It answers the grader's Q23 and takes the readings R1 to R6 and the least numbers of B8. This pins it and brings the lane into line where it is right by the SRD.",
+      "contract_sha256_before": "0562e2cf3795e2bce1d827a6f25b655ae2efcea3eaaecf9864c6cea70c709249",
+      "contract_sha256": "e53354c670b5d7e90929467d9480157d57233f99976cebd4b82015b8ce63e866",
+      "contract_commit": "42365794d2d006eb8897c3c39c4eb1415041746c",
+      "contract_blob": "c757a08665e43c5b51ca614ce95383f2ad1ecdb7",
+      "grader_version": "g3-casts-v4 (was g3-casts-v3; no series point under any)",
+      "bars_moved": "none. The threshold, b1 to b9, every least number and coverage line, the controls and the decision rule stand. Two lines are judged harder: an ask of one of Q23's four spells was left ungraded and is a wrong unit now, in a line that is open or not; and the lines of Q24 were graded by the contract and are left ungraded now.",
+      "answers": {
+        "Q23": "taken: Enthrall, Animal Messenger, Geas and Scrying have no line in settled.jsonl. The card shows the spell's own words and the DM says made or failed, so the SRD's rule can be followed for each of them. That the app does leave them to the DM is held by the project's tests, and is not seen here.",
+        "R1 to R6 and B8": "taken by the contract as they stand; the lane did them already. Selftest cases were added for R1 to R4 and R6 (R5 had one).",
+        "R4, 'a line that shows a cause has that cause alone'": "read as in the notes: a line that is shut by two causes is graded and counts for neither. It is not a wrong unit.",
+        "Q14": "no data file holds the sentence, and this grader did not read the SRD document. Nothing turns on the wording, as the amendment says: the rule graded is the contract's."
+      },
+      "refused": {
+        "Q24": "`mode` by the listed rules only, for a foe with Sunlight Weakness (the shadow: 'While in sunlight, the shadow has Disadvantage on D20 Tests') against a spell that is itself sunlight. Sunburst: 'Brilliant sunlight flashes in a 60-foot-radius Sphere', and each creature in it makes the save. Sunbeam: 'This light is sunlight.' By the SRD the save has Disadvantage; the contract gives none, and `leaves` does not name it. It stood in the contract from its first text, and the three rounds before this one did not see it.",
+        "what_the_lane_does": "an open line of settled.jsonl with an ask of sunbeam or sunburst and a foe with that trait, ticked or not, is left ungraded, so the run is at most MARGINAL. No least number needs one. The way out: keep a shadow out of the cases of these two spells, or take the rule over by an amendment."
+      },
+      "what_the_lane_cannot_see_changes": {
+        "no_longer": [
+          "the cases of notes Q23: no line may have one"
+        ],
+        "also": [
+          "the cases of notes Q24",
+          "that the four spells of Q23 are left to the DM, with the spell's own words on the card",
+          "that a shadow stands in sunlight for any other reason: no field says so, and the card does not name the trait"
+        ]
+      }
+    }
+  ]
+}

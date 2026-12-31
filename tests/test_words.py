@@ -12,6 +12,9 @@ import json
 import unittest
 
 import tests.test_link as link
+from tests._harness import hp_box, hurt
+from tests import _phone_pack as pack
+from tests.doors import cast, hero_page, spell_card
 from tests.test_link import Browser, hero
 
 SILENT = "Not saved: the server is not answering. Try again."
@@ -80,14 +83,78 @@ class Screens(Browser):
     def told(self, page, words):
         self.until(page, "(w) => window.said.some((s) => s.includes(w))", words)
         for said in page.evaluate("() => window.said"):
-            self.assertNotRegex(said, r"/api|\bPUT\b|\bPOST\b|->|(?<!,)\b[45]\d\d\b|fetch")
+            self.assertNotRegex(said, r"/api|\bPUT\b|\bPOST\b|->|\b[45]\d\d\b|fetch")
         self.assertEqual(page.crashed, [])
 
     def came(self, ask, want):
+        """Asked until it is so. What is not saved yet, a record or a part of one, is no answer yet."""
         end = link.time.monotonic() + 8
-        while (got := ask()) != want and link.time.monotonic() < end:
+
+        def now():
+            try:
+                return ask()
+            except (KeyError, IndexError, FileNotFoundError) as err:
+                return err
+        while (got := now()) != want and link.time.monotonic() < end:
             self.contexts[-1].pages[0].wait_for_timeout(50)
+        if isinstance(got, Exception):
+            raise got
         self.assertEqual(got, want)
+
+
+class ToldWhileItReads(Screens):
+    """A screen reads, somebody else changes the thing, and only then the old answer comes."""
+
+    def comes_late(self, mode, path, kind, record, role="player", first="now", words=None):
+        page = self.open(first, role=role)
+        self.heard_all(page)
+        held = []
+
+        def hold(route):
+            if held or route.request.method != "GET":
+                route.fallback()
+            else:
+                held.append((route, route.fetch()))
+        page.route(path, hold)
+        page.evaluate("(to) => { location.hash = to; }", mode)
+        for _ in range(200):
+            if held:
+                break
+            page.wait_for_timeout(50)
+        self.assertTrue(held, f"{mode} asked for nothing at {path}")
+        self.assertEqual(self.put(f"/api/{kind}/{record['id']}", record).status, 200)
+        self.heard_all(page)
+        route, answer = held[0]
+        route.fulfill(response=answer)
+        self.shows(page, words or record["name"], "main")
+        self.assertEqual(page.crashed, [])
+
+    def test_a_screen_that_takes_long_comes_all_the_same(self):
+        # The page says after a while that it takes long, and offers to load again. Then the answer comes.
+        page = self.page(last="kim")
+        held = []
+        page.route("**/api/shops*", lambda route: held.append(route))
+        page.goto(f"{self.base}/#shop")
+        self.shows(page, "This is taking a long time", "main")
+        page.unroute("**/api/shops*")
+        for route in held:
+            route.fallback()
+        self.shows(page, "Wick's", "main")
+        self.assertNotIn("taking a long time", page.inner_text("main"))
+
+    def test_the_market(self):
+        self.comes_late("shop", "**/api/shops*", "shops", {**SHOP, "name": "The Late Lantern"})
+
+    def test_the_lobby(self):
+        self.comes_late("lobby", "**/api/campaigns*", "campaigns", {**CAMPAIGN, "name": "The Late Lantern"}, role="dm", first="dm-setup")
+
+    def test_the_mechanics(self):
+        count = lambda name: {**CAMPAIGN, "tableRules": {"v": 1, "set": {}, "own": [{"id": "own-late1", "name": name, "on": "hero", "range": {"min": 0, "max": 5}, "state": {"on": True}, "steps": []}]}}
+        self.keep("campaigns", count("Old Dread"))
+        self.comes_late("dm-mechanics", "**/api/campaigns*", "campaigns", count("New Dread"), role="dm", first="dm-setup", words="New Dread")
+
+    def test_the_world_book(self):
+        self.comes_late("dm-book", "**/api/npcs*", "npcs", {"id": "late", "campaignId": "c", "name": "Lantern Lou"}, role="dm", first="dm-setup")
 
 
 class Refused(Screens):
@@ -101,13 +168,15 @@ class Refused(Screens):
         self.cut(page)
         self.press(page, "Record the promise")
         self.shows(page, SILENT, ".beat-form")
-        # Off to another form and back: the words are still there.
+        # Off to another form and back: the words are still there. Each is a sheet on a phone.
+        self.press(page, "Back", ".action-sheet")
         self.press(page, "Made a choice")
+        self.press(page, "Back", ".action-sheet")
         self.press(page, "Made a promise")
         self.assertEqual(page.input_value(".beat-form label:nth-of-type(2) input"), "Bring the ledger back")
         self.mend(page)
         self.press(page, "Record the promise")
-        self.shows(page, "Bring the ledger back", ".thread-cols")
+        self.shows(page, "Bring the ledger back", "[data-threads]")
         self.assertEqual(page.locator(".beat-form").count(), 0)
         self.came(lambda: [e["payload"]["to"] for e in self.story("promise_made")], ["Ilse"])
         self.press(page, "Made a promise")
@@ -131,15 +200,18 @@ class Refused(Screens):
 
     def test_chronicle_keeps_the_journal(self):
         page = self.open("chronicle")
-        page.fill("main textarea", "We lost the mule")
+        page.click(".s-write")                                   # on a phone the journal is a sheet
+        page.fill(".action-sheet textarea", "We lost the mule")
         self.cut(page)
-        self.press(page, "Add entry")
+        self.press(page, "Add to tonight")
         self.told(page, SILENT)
-        self.assertEqual(page.input_value("main textarea"), "We lost the mule")
+        self.assertEqual(page.input_value(".action-sheet textarea"), "We lost the mule")
         self.mend(page)
-        self.press(page, "Add entry")
-        self.shows(page, "We lost the mule", ".timeline")
-        self.assertEqual(page.input_value("main textarea"), "")
+        self.press(page, "Add to tonight")
+        self.shows(page, "We lost the mule", ".s-thing")
+        self.assertEqual(page.locator(".action-sheet").count(), 0)
+        page.click(".s-write")
+        self.assertEqual(page.input_value(".action-sheet textarea"), "")
         self.came(lambda: len(self.story("journal")), 1)
 
     def test_build_says_a_new_hero_was_not_made(self):
@@ -180,9 +252,10 @@ class Refused(Screens):
         for path, words in (("/api/table/close$", "Close the table"),
                             ("/api/table/forge$", "Close the forge")):
             lost = self.drop(page, path)
+            page.evaluate("() => { window.said.length = 0; }")       # or the first refusal answers for the second
             self.press(page, words)
-            self.shows(page, "The server is not answering")
-            self.assertEqual(len(lost), 1)
+            self.came(lambda: len(lost), 1)
+            self.told(page, "The server is not answering")
             self.assertNotIn("The table is closed", page.inner_text("body"))
         self.assertEqual(page.evaluate("() => localStorage.getItem('toonanvil.token')"), self.dm)
         self.press(page, "Close the table")
@@ -205,7 +278,7 @@ class Refused(Screens):
 
     def test_play_keeps_the_amount(self):
         page = self.open("sheet")
-        page.fill("#hp-amount", "9")
+        hp_box(page).fill("9")
         self.cut(page)
         self.press(page, "Damage")
         self.told(page, SILENT)
@@ -217,19 +290,25 @@ class Refused(Screens):
 
     def test_market_says_nothing_was_bought(self):
         page = self.open("shop")
-        page.click("main .shop-sign button")
+        pack.shop(page)
+        pack.ware(page, "Rope")
         self.cut(page)
-        page.click("main button[aria-label^='Buy Rope']")
+        page.click(f"{pack.OWN} button[aria-label^='Buy Rope']")
         self.told(page, SILENT)
         self.assertFalse([s for s in page.evaluate("() => window.said") if "Bought" in s])
 
     def test_the_story_missed_it_but_the_purse_did_not(self):
         page = self.open("shop")
-        page.click("main .shop-sign button")
         self.drop(page, "/api/events", method="POST")
-        page.click("main button[aria-label^='Buy Rope']")
+        # What is bought is written with its line in one go (tests/test_last_one.py). Coin spent elsewhere is two saves still.
+        page.click(".p-purse")
+        page.fill("[aria-label='How much coin']", "1")
+        self.press(page, "Lose", ".action-sheet")
         self.told(page, "Not saved in the Story: the server is not answering.")
-        self.shows(page, "4 PP\n9 GP", ".purse-bar")
+        self.came(lambda: sum((self.disk("characters", "kim")["currency"].get(c) or 0) * n
+                              for c, n in (("pp", 1000), ("gp", 100), ("ep", 50), ("sp", 10), ("cp", 1))), 4900)
+        pack.shut(page)
+        self.shows(page, "49 GP", ".p-purse")
 
     def test_a_refusal_is_a_sentence(self):
         self.keep("characters", hero("ren", "Ren"))
@@ -300,11 +379,17 @@ class People(Screens):
 class Selling(Screens):
     def test_one_of_a_stack_and_then_all_of_it(self):
         page = self.open("shop")
-        self.shows(page, "Javelin ×8", ".pack-lines")
+        page.click("[data-door='sell']")
+        self.shows(page, "Javelin ×8", ".sell-rows")
         # Half of 5 SP is 2 SP 5 CP for one, and 2 GP for eight.
+        page.click(".sell-rows .p-ware")
+        self.assertEqual(self.story("sale"), [], "a tap in the list sells nothing")
         page.click("button[aria-label='Sell one Javelin for 2 SP, 5 CP']")
-        self.shows(page, "Javelin ×7", ".pack-lines")
+        self.shows(page, "Javelin ×7", ".sell-rows")
         self.came(lambda: self.disk("characters", "kim")["inventory"][0]["qty"], 7)
+        page.wait_for_selector(".action-sheet", state="detached")
+        page.click(".sell-rows .p-ware")
+        self.press(page, "All of them", pack.OWN)
         page.click("button[aria-label='Sell all Javelin for 1 GP, 7 SP, 5 CP']")
         self.shows(page, "Your pack is empty", "main")
         now = self.disk("characters", "kim")
@@ -394,41 +479,71 @@ class Paid(Screens):
           at().click(); await new Promise((r) => { setTimeout(r, 600); }); at()?.click(); }""", where)
         page.wait_for_timeout(700)
 
+    def bounce(self, page, where):
+        """The same with a real thumb, that lands on one spot whatever stands there by then."""
+        box = page.locator(where).bounding_box()
+        for _ in range(2):
+            page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+            page.wait_for_timeout(150)
+        page.wait_for_timeout(700)
+
+    def attack(self, page, name="Unarmed Strike"):
+        """The sheet of an attack, where what goes with it is ticked."""
+        hero_page(page, "attacks")
+        page.click(f"main button[aria-label='Roll {name}']")
+        page.wait_for_selector(".action-sheet .f-main")
+
     def test_a_smite_the_story_missed_is_still_rolled(self):
         page = self.caster("paladin", 5, ["divine-smite"])
-        page.locator("main .extra", has_text="Divine Smite").locator("input").check()
+        self.attack(page)
+        page.locator(".action-sheet .extra", has_text="Divine Smite").locator("input").check()
         page.route("**/api/events", lambda r: r.abort() if r.request.method == "POST" else r.fallback())
-        page.locator("main .attack", has_text="Unarmed Strike").locator("button").last.click()
+        page.click(".action-sheet .f-main")
         self.shows(page, "Unarmed Strike to hit")
-        self.until(page, "() => !document.querySelector(\"main .extra input[aria-label='Divine Smite']\").checked")
+        self.attack(page)
+        self.until(page, "() => !document.querySelector(\".action-sheet .extra input[aria-label='Divine Smite']\").checked")
         self.assertEqual(self.disk("characters", "kim")["resourceState"], {"Free Divine Smite": 0})
 
     def test_a_double_tap_pays_once(self):
         page = self.caster("wizard", 5, ["fireball"])
-        page.click("main .tabs button:has-text('Spells')")
-        page.wait_for_selector("main .spell:has-text('Fireball') button.act")
-        self.twice(page, "main .spell button.act")
+        hero_page(page, "spells")
+        spell_card(page, "Fireball")
+        self.bounce(page, ".action-sheet .f-main")
         self.came(lambda: len(self.story("spell_cast")), 1)
         self.assertEqual(self.disk("characters", "kim")["slotState"], {"3": 1})
+        # And from the commands of Now, where the first tap only makes it ready.
+        page.keyboard.press("Escape")
+        page.click("#modes [data-place='now']")
+        page.locator(".f-cmd", has_text="Fireball").wait_for()
+        self.bounce(page, ".f-cmd:has-text('Fireball')")
+        self.assertEqual(len(self.story("spell_cast")), 1, "a bounce makes it ready and does not cast it")
+        self.bounce(page, "[data-keep='ready:go']")
+        self.came(lambda: len(self.story("spell_cast")), 2)
+        self.assertEqual(self.disk("characters", "kim")["slotState"], {"3": 2})
 
     def test_a_double_tap_on_rage_stays_raging(self):
         page = self.caster("barbarian", 3, [])
-        self.twice(page, "main .extra input[aria-label='Rage']")
-        self.assertTrue(page.locator("main .extra input[aria-label='Rage']").is_checked())
+        rage = ".action-sheet .extra input[aria-label='Rage']"
+        self.attack(page)
+        self.twice(page, rage)
+        # Paid for and in the Story: the first tap is all done, and the second changed nothing.
+        self.came(lambda: len(self.story("resource_spent")), 1)
+        self.until(page, "(w) => [...document.querySelectorAll(w)].find((b) => b.checkVisibility()).checked", rage)
+        page.wait_for_timeout(700)
+        self.assertTrue(page.locator(rage).is_checked())
+        self.assertEqual(self.disk("characters", "kim")["toggles"], {"rage": "raging"})
 
     def test_a_smite_can_wait_for_the_hit(self):
         page = self.caster("paladin", 5, ["divine-smite"])
-        page.click("main .tabs button:has-text('Spells')")
-        page.locator("main .spell", has_text="Divine Smite").locator("button.act").first.click()
-        if page.locator(".action-sheet").count():
-            page.click(".action-sheet button:has-text('2d8')")
+        hero_page(page, "spells")
+        cast(page, "Divine Smite")
         self.came(lambda: ["radiant damage" in e["payload"].get("result", "") for e in self.story("spell_cast")], [True])
 
     def test_dice_that_did_not_load_are_owned_up_to(self):
         page = self.caster("wizard", 5, ["fireball"])
         page.route("**/spell-mechanics.json*", lambda r: r.abort())
-        page.click("main .tabs button:has-text('Spells')")
-        page.click("main .spell:has-text('Fireball') button.act")
+        hero_page(page, "spells")
+        cast(page, "Fireball")
         self.told(page, "Roll it by hand from its text.")
 
 
@@ -447,6 +562,8 @@ class Doors(Screens):
         self.keep("npcs", {"id": "npc-old-tom", "name": "Old Tom", "disposition": 4, "notes": []})
         page = self.open("rp")
         People.meet(self, page, "old tom", "The docks")
+        self.shows(page, "1 you know. Newest: Old Tom", "main")
+        page.click("[data-door='people']")
         self.shows(page, "1 person you know", "main")
 
     def test_the_end_of_the_night_is_written_once(self):
@@ -485,7 +602,7 @@ class Doors(Screens):
         page.route("**/api/changes?since=0*", once)
         page.route("**/api/characters", read)
         page.goto(f"{self.base}/#sheet")
-        page.wait_for_selector("#hp-amount")
+        page.wait_for_selector(".hero-vitals")
         # The count first, or a hit between the two is never heard of.
         self.assertEqual(asked[:3], ["count", "count", "heroes"])
 
@@ -514,7 +631,7 @@ class LongLog(Screens):
     def visit(self, page, mode):
         page.asked.clear()
         page.evaluate("(m) => { location.hash = m; }", mode)
-        page.wait_for_selector(f"main [data-rendered='{mode}'] .panel:visible")
+        page.wait_for_selector(f"main [data-rendered='{mode}'] :is(.panel, .frame):visible")
         page.wait_for_timeout(400)         # the feed is a request that never ends
         # The dice rail asks for its own twenty.
         return sum(n for url, n in page.asked if "limit=20" not in url)
@@ -542,13 +659,38 @@ class LongLog(Screens):
         self.post("/api/events", {"id": "hit", "ts": now, "type": "damage_dealt", "cat": "combat", "v": 2,
                                   "characterId": "kim", "campaignId": "c", "sessionId": "tonight",
                                   "summary": "Dealt 17", "payload": {"amount": 17}})
-        page = self.open("sheet")
+        page = self.open("chronicle")                            # a phone has the night behind a door of the Story
+        # The opening asks by itself which deeds were given (ui/moments.js). On a busy machine that came after the click.
+        self.until(page, "() => Array.isArray(JSON.parse(localStorage.getItem('toonanvil.deeds') || '{}').kim)")
+        page.wait_for_timeout(400)
         self.watch(page)
-        page.click("main summary:has-text('Tonight')")
+        page.click("[data-door='night']")
         self.shows(page, "17", ".tonight-body")
+        page.wait_for_timeout(400)              # a second read would be here by now
         read = [n for url, n in page.asked if "limit=20" not in url]
         self.assertEqual(len(read), 1)
         self.assertLess(read[0], 2000)
+
+
+class TheSandbox(Browser):
+    def test_the_warning_on_leaving_names_the_button_that_is_there(self):
+        page = self.page(role="player", used=True)
+        page.goto(f"{self.base}/?storage=memory#sheet")
+        self.shows(page, "Leave sandbox", "#sandbox-bar")       # the app has opened its store
+        # The bar counts anew when the app's state moves, as it does after every save of a screen.
+        page.evaluate("""async (h) => { const { db } = await import('/core/db.js'); await db.put('characters', h);
+            (await import('/core/store.js')).setState({ characters: await db.list('characters') }); }""", hero("ann", "Ann"))
+        keep = page.locator("#sandbox-bar .keep")
+        for words in ("Save to my library", "Save again"):
+            with self.subTest(words):
+                page.wait_for_function("(w) => { const b = document.querySelector('#sandbox-bar .keep'); return b && !b.disabled && b.textContent === w; }", arg=words)
+                # Stay: what the warning says is asked for, and nothing is left.
+                page.evaluate("() => { window.confirm = (m) => { window.asked = m; return false; }; }")
+                self.press(page, "Leave sandbox")
+                self.assertIn(f'Use "{words}" first', page.evaluate("() => window.asked"))
+                self.assertEqual("unsaved item" in page.evaluate("() => window.asked"), words != "Save again", "what is in the library is not lost")
+                page.evaluate("() => { window.confirm = () => true; }")
+                keep.click()
 
 
 if __name__ == "__main__":

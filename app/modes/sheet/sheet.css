@@ -49,6 +49,7 @@
 
 :where([data-seat='player']) .hero-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px 16px; align-items: center; }
 :where([data-seat='player']) .hero-crest .crest { display: block; }
+:where([data-seat='player']) .hero-crest .pixel-art { display: block; width: 96px; height: 96px; }
 :where([data-seat='player']) .hero-initial {
   display: grid; place-items: center; width: 72px; height: 72px; border-radius: 50%;
   background: var(--accent); color: var(--on-accent); box-shadow: inset 0 0 0 3px var(--accent), inset 0 0 0 5px var(--on-accent);
@@ -115,6 +116,11 @@
 :where([data-seat='player']) .hero-hp .is-one .flask-number strong { font-size: 46px; }
 :where([data-seat='player']) .hero-hp .flask-state { justify-content: center; }
 :where([data-seat='player']) .hero-hp .chart-numbers { display: none; }
+/* On Now it lies beside its number, so that what you can do is not pushed down. */
+:where([data-seat='player']) .panel.hero-hp.is-now { padding-block: 10px; }
+:where([data-seat='player']) .hero-hp.is-now .flask-row.is-one .flask { flex-direction: row; gap: 14px; }
+:where([data-seat='player']) .hero-hp.is-now .is-one .flask-glass { width: 58px; }
+:where([data-seat='player']) .hero-hp.is-now .is-one .flask-number strong { font-size: 34px; }
 
 :where([data-seat='player']) .hero-hands { min-width: 0; }
 :where([data-seat='player']) .hero-adjust { display: grid; grid-template-columns: 76px 1.4fr 1fr 1fr; gap: 8px; margin-top: 4px; }
@@ -147,6 +153,7 @@
 @media (max-width: 480px) {
   :where([data-seat='player']) .hero-head { gap: 4px 10px; }
   :where([data-seat='player']) .hero-crest .crest { width: 60px; height: 60px; }
+  :where([data-seat='player']) .hero-crest .pixel-art { width: 64px; height: 64px; }
   :where([data-seat='player']) .hero-initial { width: 58px; height: 58px; }
   :where([data-seat='player']) .panel.hero h3 { font-size: calc(28px * var(--heading-scale)); }
   :where([data-seat='player']) .hero-inspired button { min-width: 58px; padding: 4px 2px; }
@@ -172,6 +179,9 @@
 .extra select { width: calc(100% - 24px); min-width: 0; margin: 0 12px 10px; }
 /* Ten dice of a Fireball take two lines on the card. */
 .rollcard .rc-faces { flex-wrap: wrap; }
+/* Nor do three added dice stand beside each other. */
+.rollcard .rc-detail { flex-wrap: wrap; }
+.rollcard .rc-added { white-space: nowrap; }
 :where([data-seat='player']) .attack {
   display: grid; align-items: center; gap: 2px 14px; padding: 10px 0;
   grid-template-columns: minmax(0, 1fr) auto; border-top: 1px solid var(--etch);
@@ -188,8 +198,59 @@ button.weapon-word { border: 0; background: none; cursor: pointer; text-decorati
 .goods tr:has(+ .goods-words), .goods tr:has(+ .goods-words) td { border-bottom: 0; }
 @media (max-width: 720px) { .weapon-word { min-height: 44px; min-width: 44px; } }
 .tools { margin: 0; padding: 0; }
-.tools li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; padding: 4px 0; }
-.tools small { color: var(--muted); }
+.tools li { list-style: none; }
+.tools small { display: block; font-size: 13px; font-weight: 400; color: var(--muted); }
+.tool > summary .tool-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.tool-roll { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.tool-roll .act { min-height: 48px; min-width: 96px; }
+.tool .in-hand { display: flex; flex-wrap: wrap; gap: 0 14px; margin: 6px 0 0; font-weight: 400; }
+.tool .in-hand[hidden] { display: none; }
+.tool-skill { display: flex; align-items: center; gap: 10px; margin: 10px 0 0; }
+.tool-skill select { flex: 1; min-width: 0; min-height: 44px; }
+.tool-tasks { margin-top: 10px; }
+.tool-task {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 44px; padding: 6px 2px;
+  border: 0; border-top: 1px solid var(--etch); background: none; color: var(--ink); cursor: pointer; font: inherit; line-height: 1.25; text-align: left;
+}
+.tool-task:hover { background: var(--etch); }
+.tool-dc { flex: none; font-weight: 700; font-variant-numeric: lining-nums tabular-nums; }
+.makes { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 0 12px; margin: 8px 0 0; font-size: 15px; }
+.makes > * { margin: 0; padding: 6px 0; border-top: 1px solid var(--etch); overflow-wrap: anywhere; }
+.makes dd { color: var(--muted); }
+.makes dd .make-it { display: block; margin: 6px 0 0; min-height: 44px; }
+
+/* What the hero is making with a tool: first under "Tools". */
+.making { margin: 0 0 12px; padding: 10px 12px; border: 1px solid var(--etch); border-radius: 8px; }
+.making p { margin: 0 0 6px; overflow-wrap: anywhere; }
+.making .btnrow { margin: 8px 0 0; }
+.making .btnrow .act { min-height: 44px; }
+.make-who { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+.make-who .act { min-height: 44px; }
+
+/* What a check is up against, and the chance it leaves. */
+.check-line { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 0 0 8px; font-size: 15px; }
+.check-line label { display: flex; align-items: center; gap: 8px; margin: 0; }
+.check-line label:last-child { flex: 1 1 140px; min-width: 0; }
+.check-line input { width: 56px; min-height: 44px; font-size: 16px; text-align: center; }
+.check-line select { flex: 1; min-width: 0; min-height: 44px; font-size: 16px; }
+.help-out { min-height: 44px; margin: 12px 0 0; }
+/* The DM's half of a check, on the Stage: a little air above who tries it. */
+:where([data-seat='dm']) .party .call-line + .fine { margin-top: 8px; }
+.chance { font-size: 14px; font-weight: 600; color: var(--accent-text); font-variant-numeric: lining-nums tabular-nums; white-space: nowrap; position: relative; }
+
+/* What may still change a roll, under it on its card. */
+.rc-tries { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+.rc-tries:empty { display: none; }
+.rc-tries p { flex: 1 0 100%; margin: 0; font-size: 14px; }
+.rc-tries button { pointer-events: auto; min-height: 44px; min-width: 64px; }
+/* On a phone the card lies over the skills: one small button, and the rest when it is asked for. */
+.rc-tries .rc-more { display: none; }
+@media (max-width: 720px) {
+  .rc-tries .rc-more { display: inline-flex; align-items: center; }
+  .rc-tries .rc-more ~ * { display: none; }
+}
+.rc-flag.is-passed { color: var(--ok); }
+.rc-flag.is-failed { color: var(--bad-text); }
 :where([data-seat='player']) .attack:first-of-type { border-top: 0; }
 :where([data-seat='player']) .attack-name { grid-area: name; overflow-wrap: anywhere; }
 :where([data-seat='player']) .attack-name strong { font-size: 18px; }
@@ -271,12 +332,6 @@ button.weapon-word { border: 0; background: none; cursor: pointer; text-decorati
   display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 4px 2px; text-align: left;
   border: 0; border-bottom: 1px solid var(--etch); background: none; color: var(--ink); cursor: pointer; font: inherit;
 }
-:where([data-seat='player']) .odds-switch { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: -6px 0 14px; }
-:where([data-seat='player']) .odds-switch .fine { flex: 1 1 220px; margin: 0; }
-:where([data-seat='player']) .roll-odds { flex: 1 0 100%; font: 400 13px/1.3 var(--ui); color: var(--muted); font-variant-numeric: lining-nums tabular-nums; }
-:where([data-seat='player']) :is(.skill, .ability-rows .stat):has(.roll-odds) { flex-wrap: wrap; }
-:where([data-seat='player']) .skill .roll-odds { padding-left: 19px; }
-:where([data-seat='player']) .attack .roll-odds { grid-column: 1 / -1; }
 :where([data-seat='player']) .skill:hover { background: var(--etch); }
 :where([data-seat='player']) .skill::before {
   content: ''; flex: none; width: 11px; height: 11px; border-radius: 50%; border: 1.5px solid var(--line);
@@ -288,7 +343,16 @@ button.weapon-word { border: 0; background: none; cursor: pointer; text-decorati
 :where([data-seat='player']) .skill-name { flex: 1; min-width: 0; font-weight: 500; line-height: 1.25; }
 :where([data-seat='player']) .skill:is(.is-prof, .is-expert) .skill-name { font-weight: 700; }
 :where([data-seat='player']) .skill-name small { display: block; font-size: 13px; font-weight: 400; color: var(--muted); }
-:where([data-seat='player']) .skill-mod { font-size: 18px; font-weight: 700; font-variant-numeric: lining-nums tabular-nums; }
+:where([data-seat='player']) .skill-mod .chance { display: block; }
+:where([data-seat='player']) .skill-mod .chance[hidden] { display: none; }
+:where([data-seat='player']) .skill-two { display: grid; align-content: start; }
+:where([data-seat='player']) .skill-two .skill { border-bottom: 0; }
+:where([data-seat='player']) .skill-other {
+  min-height: 44px; padding: 4px 2px 4px 21px; border: 0; border-bottom: 1px solid var(--etch); background: none;
+  color: var(--accent-text); cursor: pointer; font: 600 14px/1.25 var(--ui); text-align: left;
+}
+:where([data-seat='player']) .skill-other:hover { background: var(--etch); }
+:where([data-seat='player']) .skill-mod { font-size: 18px; text-align: right; font-weight: 700; font-variant-numeric: lining-nums tabular-nums; }
 
 /* ---------- spells, features, the pack ---------- */
 
@@ -322,13 +386,13 @@ button.weapon-word { border: 0; background: none; cursor: pointer; text-decorati
 :where([data-seat='player']) .item { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 0; border-top: 1px solid var(--etch); }
 :where([data-seat='player']) .item-name { flex: 1 1 150px; min-width: 0; overflow-wrap: anywhere; }
 :where([data-seat='player']) .item-name small { display: block; font-size: 13px; color: var(--muted); }
-:where([data-seat='player']) .item-about { flex: 1 1 100%; order: 9; min-width: 0; font-size: 14px; overflow-wrap: anywhere; }
-:where([data-seat='player']) .item-about summary { min-height: 32px; padding: 4px 0; cursor: pointer; color: var(--muted); }
-:where([data-seat='player']) .item-about summary.is-waiting { color: var(--warn); }
-:where([data-seat='player']) .item-about summary.is-working { color: var(--ok); }
-:where([data-seat='player']) .item-about ul { margin: 4px 0; padding-left: 20px; }
-:where([data-seat='player']) .deed-from { display: block; font-size: 13px; color: var(--muted); }
 :where([data-seat='player']) .item-on { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; font-size: 14px; cursor: pointer; }
+:where([data-seat='player']) .item-use { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; }
+:where([data-seat='player']) .item-use[hidden] { display: none; }
+:where([data-seat='player']) .item-charges { font-size: 14px; font-weight: 600; font-variant-numeric: lining-nums tabular-nums; }
+:where([data-seat='player']) .item-charges small { display: block; font-size: 13px; font-weight: 400; color: var(--muted); }
+:where([data-seat='player']) .item-charges.is-out { color: var(--muted); }
+.use-last { max-width: 52ch; margin: 0 0 12px; font-size: 15px; }
 :where([data-seat='player']) .found { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 14px; border-top: 1px solid var(--etch); }
 :where([data-seat='player']) .found .eyebrow { flex: 1 0 100%; }
 :where([data-seat='player']) .found input { flex: 1 1 160px; min-width: 0; }
@@ -374,3 +438,10 @@ button.weapon-word { border: 0; background: none; cursor: pointer; text-decorati
 .rest-over legend { font-weight: 700; padding: 0; }
 .rest-over label { display: flex; align-items: center; gap: 10px; min-height: 44px; }
 .rest-over input { flex: none; width: 22px; height: 22px; margin: 0; }
+:where([data-seat='player']) .hero-inspired:not(.is-lit) .pixel-art { filter: grayscale(1); opacity: .45; }
+:where([data-seat='player']) .spell-name > summary > .pixel-art { vertical-align: middle; margin-right: 8px; }
+.item-marks { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+:where([data-seat='player']) .item-name .item-worn { color: var(--ink); font-weight: 600; }
+:where([data-seat='player']) .item-name .item-grown, :where([data-seat='player']) .item-name .item-grown-does { color: var(--ink); }
+.room-counts { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--etch); }
+:where([data-seat='player']) .count-note { margin: 4px 0; }

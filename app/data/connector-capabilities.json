@@ -13,13 +13,16 @@
   },
   "pricesAsOf": "2026-12",
   "priceNote": "Published list prices, per million tokens, in US cents. They move, and this file does not move with them - treat every figure as 'roughly', and check your provider. The ledger's measured figures are the honest ones.",
+  "_priceRows": "`cacheReadPerMTok` and `cacheWritePerMTok` price words the service has remembered. `over` holds the prices of a call that sends more than `tokens`. `keptDays` is how long the company keeps what is sent to that model. `room` is how many tokens of a book may go to a model in one question, with some to spare: of the service, or of one model.",
   "prices": {
     "ollama": {
       "inPerMTok": 0,
       "outPerMTok": 0,
+      "room": 24000,
       "note": "Local. No key, no request off your machine, no cost."
     },
     "openai": {
+      "room": 100000,
       "inPerMTok": 15,
       "outPerMTok": 60,
       "model": "gpt-4o-mini",
@@ -99,25 +102,35 @@
       "note": "Pictures are asked for square, at the lowest quality: they are kept small."
     },
     "anthropic": {
+      "overnight": 0.5,
+      "room": 800000,
       "inPerMTok": 200,
       "outPerMTok": 1000,
       "model": "claude-sonnet-5-6",
       "models": {
         "claude-fable-5-2": {
           "inPerMTok": 800,
-          "outPerMTok": 4000
+          "outPerMTok": 4000,
+          "cacheReadPerMTok": 20,
+          "cacheWritePerMTok": 1000,
+          "keptDays": 30
         },
         "claude-fable-5-1": {
           "inPerMTok": 1000,
-          "outPerMTok": 5000
+          "outPerMTok": 5000,
+          "keptDays": 30
         },
         "claude-fable-5": {
           "inPerMTok": 1000,
-          "outPerMTok": 5000
+          "outPerMTok": 5000,
+          "keptDays": 30
         },
         "claude-opus-5-6": {
           "inPerMTok": 400,
-          "outPerMTok": 2000
+          "outPerMTok": 2000,
+          "cacheReadPerMTok": 20,
+          "cacheWritePerMTok": 500,
+          "keptDays": 30
         },
         "claude-opus-5-5": {
           "inPerMTok": 400,
@@ -141,7 +154,9 @@
         },
         "claude-sonnet-5-6": {
           "inPerMTok": 200,
-          "outPerMTok": 1000
+          "outPerMTok": 1000,
+          "cacheReadPerMTok": 10,
+          "cacheWritePerMTok": 250
         },
         "claude-sonnet-5-5": {
           "inPerMTok": 200,
@@ -157,19 +172,31 @@
         },
         "claude-haiku-5-5": {
           "inPerMTok": 10,
-          "outPerMTok": 50
+          "outPerMTok": 50,
+          "cacheReadPerMTok": 1,
+          "cacheWritePerMTok": 12.5,
+          "over": {
+            "tokens": 100000,
+            "inPerMTok": 50,
+            "outPerMTok": 250,
+            "cacheReadPerMTok": 5,
+            "cacheWritePerMTok": 62.5
+          }
         },
         "claude-haiku-4-5": {
+          "room": 160000,
           "inPerMTok": 100,
           "outPerMTok": 500
         },
         "claude-haiku-4-5-20251001": {
+          "room": 160000,
           "inPerMTok": 100,
           "outPerMTok": 500
         }
       }
     },
     "openrouter": {
+      "room": 100000,
       "note": "Every model has its own price, shown where you choose one. Each answer says what it really cost, and that is what the ledger keeps."
     },
     "sd-local": {
@@ -183,8 +210,171 @@
     "freesound": {
       "perSearch": 0,
       "note": "Free API, CC-licensed results. Attribution travels with them."
+    },
+    "retrodiffusion": {
+      "perImage": 5,
+      "models": {
+        "rd_lite__default": {
+          "name": "Any picture, Lite",
+          "perImage": 5
+        },
+        "rd_lite__dungeon_map": {
+          "name": "Dungeon map, Lite",
+          "perImage": 5
+        },
+        "rd_lite__topdown": {
+          "name": "Seen from above, Lite",
+          "perImage": 5
+        },
+        "rd_core__default": {
+          "name": "Any picture, Core",
+          "perImage": 10
+        },
+        "rd_core__inventory_items": {
+          "name": "Items, Core",
+          "perImage": 10
+        },
+        "rd_core__dungeon_map": {
+          "name": "Dungeon map, Core",
+          "perImage": 10
+        },
+        "rd_core__topdown": {
+          "name": "Seen from above, Core",
+          "perImage": 10
+        },
+        "rd_pro__default": {
+          "name": "Any picture, Pro",
+          "perImage": 18
+        },
+        "rd_pro__inventory_items": {
+          "name": "Items, Pro",
+          "perImage": 18
+        },
+        "rd_pro__dungeon_map": {
+          "name": "Dungeon map, Pro",
+          "perImage": 18
+        },
+        "rd_plus__topdown_map": {
+          "name": "Map seen from above, Plus",
+          "perImage": 6
+        },
+        "rd_fast__portrait": {
+          "name": "Portrait, Fast",
+          "perImage": 3
+        }
+      },
+      "note": "A flat price for each style, for one picture of 256 by 256."
     }
   },
+  "_rungs": "Which model does which work. A rung is a list in order: the first service that has a key does it, and the model on this computer comes last, for whoever has no key. A capability names its `rung`, and how hard the model is to think in `effort` (low, medium or high). The DM may put another model behind a rung in Settings. Work with the DM's own words in it (`contentClass` user) stays on the rung `here` whatever it names. The works marked `book` as well read a book: they are on their own rung once the DM has turned the switch for books on, and tools/connectors.py names them too. `est` is one typical press, for the price beside the rung.",
+  "rungs": [
+    {
+      "id": "here",
+      "name": "Here",
+      "for": "Any work, when nothing may leave this computer. It is slower and plainer.",
+      "try": [
+        {
+          "service": "ollama"
+        }
+      ],
+      "est": {
+        "inTokens": 1000,
+        "outTokens": 300
+      }
+    },
+    {
+      "id": "quick",
+      "name": "Quick",
+      "for": "In the middle of play: a line for a person, a name, a rule in plain words.",
+      "try": [
+        {
+          "service": "anthropic",
+          "model": "claude-haiku-5-5",
+          "name": "Claude Haiku 5.5"
+        },
+        {
+          "service": "openai",
+          "model": "gpt-4o-mini"
+        },
+        {
+          "service": "ollama"
+        }
+      ],
+      "est": {
+        "inTokens": 1000,
+        "outTokens": 300
+      }
+    },
+    {
+      "id": "steady",
+      "name": "Steady",
+      "for": "Preparing: filling what is open, ideas for a scene, the recap.",
+      "try": [
+        {
+          "service": "anthropic",
+          "model": "claude-sonnet-5-6",
+          "name": "Claude Sonnet 5.6"
+        },
+        {
+          "service": "openai",
+          "model": "gpt-6.1-terra"
+        },
+        {
+          "service": "ollama"
+        }
+      ],
+      "est": {
+        "inTokens": 8000,
+        "outTokens": 1200
+      }
+    },
+    {
+      "id": "deep",
+      "name": "Deep",
+      "for": "Hard reading: a messy text, a whole chapter checked.",
+      "try": [
+        {
+          "service": "anthropic",
+          "model": "claude-opus-5-6",
+          "name": "Claude Opus 5.6"
+        },
+        {
+          "service": "openai",
+          "model": "gpt-6.2-sol"
+        },
+        {
+          "service": "ollama"
+        }
+      ],
+      "est": {
+        "inTokens": 75000,
+        "outTokens": 1000
+      }
+    },
+    {
+      "id": "deepest",
+      "name": "Deepest",
+      "for": "The whole campaign at once, a few times in its life. One answer can take minutes.",
+      "try": [
+        {
+          "service": "anthropic",
+          "model": "claude-fable-5-2",
+          "name": "Claude Fable 5.2"
+        },
+        {
+          "service": "openai",
+          "model": "gpt-6.3-astra"
+        },
+        {
+          "service": "ollama"
+        }
+      ],
+      "est": {
+        "inTokens": 120000,
+        "outTokens": 2000
+      }
+    }
+  ],
   "capabilities": [
     {
       "id": "npc_voice",
@@ -193,6 +383,8 @@
       "kind": "llm",
       "status": "built",
       "contentClass": "none",
+      "rung": "quick",
+      "effort": "low",
       "providers": [
         "ollama",
         "openai",
@@ -200,10 +392,10 @@
         "openrouter"
       ],
       "est": {
-        "inTokens": 120,
+        "inTokens": 850,
         "outTokens": 180
       },
-      "what": "Turns the name, trait, want and secret you rolled into two lines of description and one line to say aloud. It is a draft you can change.",
+      "what": "Turns the name, trait, want and secret you rolled into two lines of description and one line to say aloud. With them goes how the campaign's book is written, in a few words. Short passages of the book go along only if you let a service read your books. It is a draft you can change.",
       "insteadOf": "You get the four facts, and you find the voice yourself."
     },
     {
@@ -213,6 +405,8 @@
       "kind": "llm",
       "status": "planned",
       "contentClass": "none",
+      "rung": "quick",
+      "effort": "low",
       "providers": [
         "ollama",
         "openai",
@@ -232,6 +426,8 @@
       "kind": "llm",
       "status": "built",
       "contentClass": "user",
+      "rung": "steady",
+      "effort": "low",
       "providers": [
         "ollama",
         "openai",
@@ -242,8 +438,365 @@
         "inTokens": 500,
         "outTokens": 500
       },
-      "what": "Rewrites the recap on Prep so that it reads aloud well. You ask for it, you see it first, and it only sends the words in the box.",
+      "what": "Rewrites the recap on Prep so that it reads aloud well. You ask for it, you see it first, and it only sends the words in the box and how the campaign's book is written, in a few words. Short passages of the book go along only if you let a service read your books.",
       "insteadOf": "Prep drafts the recap out of the Story by plain rules, and you edit it yourself."
+    },
+    {
+      "id": "social_cue",
+      "title": "Say a person's reaction another way",
+      "forSeat": "dm",
+      "kind": "llm",
+      "status": "built",
+      "contentClass": "user",
+      "rung": "quick",
+      "effort": "low",
+      "providers": [
+        "ollama"
+      ],
+      "est": {
+        "inTokens": 200,
+        "outTokens": 60
+      },
+      "what": "In a talk, says the same reaction in other words. You see it first and can change it. It reads how the person feels and what was said, so it stays on this computer.",
+      "insteadOf": "Every reaction has a line of its own already, put together from lists that come with the app."
+    },
+    {
+      "id": "dm_screen_draft",
+      "title": "Draft what a scene leaves open",
+      "forSeat": "dm",
+      "kind": "llm",
+      "status": "built",
+      "contentClass": "user",
+      "book": true,
+      "rung": "steady",
+      "effort": "low",
+      "providers": [
+        "ollama",
+        "openai",
+        "anthropic",
+        "openrouter"
+      ],
+      "est": {
+        "inTokens": 4500,
+        "outTokens": 500
+      },
+      "what": "On the Screen, while you set up: reads one scene and writes a line for each thing the book leaves open. You keep, change or throw away each one. It reads your book, so it stays on this computer until you let a service read parts of your books, in Settings under Helpers.",
+      "insteadOf": "The app has a line of its own for every gap, and you can write yours."
+    },
+    {
+      "id": "dm_chapter_draft",
+      "title": "Draft what a whole chapter leaves open",
+      "forSeat": "dm",
+      "kind": "llm",
+      "status": "built",
+      "contentClass": "user",
+      "book": true,
+      "rung": "steady",
+      "effort": "low",
+      "providers": [
+        "ollama",
+        "openai",
+        "anthropic",
+        "openrouter"
+      ],
+      "est": {
+        "inTokens": 12000,
+        "outTokens": 700
+      },
+      "what": "Reads one chapter and writes a line for each thing the book leaves open in it, a few at a time. It goes on while you do something else, and Stop ends it. The numbers here are for one question. It reads your book, so it stays on this computer until you let a service read parts of your books, in Settings under Helpers.",
+      "insteadOf": "One press fills a chapter with the app's own lines."
+    },
+    {
+      "id": "dm_book_holes",
+      "title": "Read the whole book for holes",
+      "forSeat": "dm",
+      "kind": "llm",
+      "status": "built",
+      "contentClass": "user",
+      "book": true,
+      "rung": "deep",
+      "effort": "high",
+      "providers": [
+        "ollama",
+        "openai",
+        "anthropic",
+        "openrouter"
+      ],
+      "est": {
+        "inTokens": 130000,
+        "outTokens": 4000
+      },
+      "what": "Reads the book three times over: for people who never get a name, doors that lead nowhere, and threads with no end. Each thing it finds waits as a note on its scene. The numbers here are for one question. It reads your book, so it stays on this computer until you let a service read parts of your books, in Settings under Helpers.",
+      "insteadOf": "You read the book yourself. The app finds what each scene leaves open without a model."
+    },
+    {
+      "id": "dm_fit_fight",
+      "title": "Say how a fight is made to fit the party",
+      "forSeat": "dm",
+      "kind": "llm",
+      "status": "built",
+      "contentClass": "user",
+      "book": true,
+      "rung": "steady",
+      "effort": "low",
+      "providers": [
+        "ollama",
+        "openai",
+        "anthropic",
+        "openrouter"
+      ],
+      "est": {
+        "inTokens": 4500,
+        "outTokens": 300
+      },
+      "what": "The app works out how many foes suit your party. A model then says in the scene why there are more or fewer of them. It never decides what is fair, and it sets no number. It reads your book, so it stays on this computer until you let a service read parts of your books, in Settings under Helpers.",
+      "insteadOf": "The app says how hard each fight is, and you change the number of foes on Combat."
+    },
+    {
+      "id": "dm_scene_idea",
+      "title": "A monster, item or map for a scene",
+      "forSeat": "dm",
+      "kind": "llm",
+      "status": "built",
+      "contentClass": "none",
+      "rung": "steady",
+      "effort": "low",
+      "providers": [
+        "ollama",
+        "openai",
+        "anthropic",
+        "openrouter"
+      ],
+      "est": {
+        "inTokens": 1250,
+        "outTokens": 350
+      },
+      "what": "On the DM's Screen, invents a monster, a magic item or the rooms of a map. A paid service gets the few words you type for it, which you see first, and how the campaign's book is written, in a few words, and never a page of your book. Short passages of the book go along only if you let a service read your books.",
+      "insteadOf": "A model on this computer does it too, and may read the whole scene. You can also write each one by hand."
+    },
+    {
+      "id": "dm_ask",
+      "title": "Answer a question of the DM's",
+      "forSeat": "dm",
+      "kind": "llm",
+      "status": "built",
+      "contentClass": "none",
+      "rung": "quick",
+      "effort": "low",
+      "providers": [
+        "ollama",
+        "openai",
+        "anthropic",
+        "openrouter"
+      ],
+      "est": {
+        "inTokens": 900,
+        "outTokens": 250
+      },
+      "what": "In the helper on the DM's Screen, answers a question in a few sentences. A paid service gets the words you type and how the campaign's book is written, in a few words, and nothing else. Short passages of the book go along only if you let a service read your books. A model on this computer reads the scene that is open as well.",
+      "insteadOf": "The app has a line of its own for what a scene leaves open, and rolls people, rumours and traps."
+    },
+    {
+      "id": "rule_words",
+      "title": "A rule in plain words",
+      "forSeat": "dm",
+      "kind": "llm",
+      "status": "built",
+      "contentClass": "none",
+      "rung": "quick",
+      "effort": "low",
+      "providers": [
+        "ollama",
+        "openai",
+        "anthropic",
+        "openrouter"
+      ],
+      "est": {
+        "inTokens": 450,
+        "outTokens": 150
+      },
+      "what": "Says one rule of the free rules in two or three plain sentences. It gets the text of that rule, so it words the rule and does not decide it. Nothing of yours is sent.",
+      "insteadOf": "Find shows the whole text of every rule the app has."
+    },
+    {
+      "id": "small_things",
+      "title": "A name, a rumour, a shop sign or a cry",
+      "forSeat": "dm",
+      "kind": "llm",
+      "status": "built",
+      "contentClass": "none",
+      "rung": "quick",
+      "effort": "low",
+      "providers": [
+        "ollama",
+        "openai",
+        "anthropic",
+        "openrouter"
+      ],
+      "est": {
+        "inTokens": 850,
+        "outTokens": 60
+      },
+      "what": "Writes one small thing to say at the table: a name, an inn, a rumour, a shop sign, or a cry in a fight. It gets the kind and the few words you give it. With them goes how the campaign's book is written, in a few words. Short passages of the book go along only if you let a service read your books.",
+      "insteadOf": "The app has lists of its own for every kind, and rolls one with a press."
+    },
+    {
+      "id": "foe_turn",
+      "title": "What a foe of the free rules does next",
+      "forSeat": "dm",
+      "kind": "llm",
+      "status": "built",
+      "contentClass": "none",
+      "rung": "quick",
+      "effort": "low",
+      "providers": [
+        "ollama",
+        "openai",
+        "anthropic",
+        "openrouter"
+      ],
+      "est": {
+        "inTokens": 1200,
+        "outTokens": 60
+      },
+      "what": "In a fight, picks one of the actions the foe really has and says why in a line. It gets the foe's stat block out of the free rules, and in words how hurt everybody is. Your heroes go without their names. It rolls nothing.",
+      "insteadOf": "Combat has a button for every attack of a foe, with the chance to hit."
+    },
+    {
+      "id": "foe_turn_own",
+      "title": "What a foe of your own does next",
+      "forSeat": "dm",
+      "kind": "llm",
+      "status": "built",
+      "contentClass": "user",
+      "book": true,
+      "rung": "quick",
+      "effort": "low",
+      "providers": [
+        "ollama",
+        "openai",
+        "anthropic",
+        "openrouter"
+      ],
+      "est": {
+        "inTokens": 1200,
+        "outTokens": 60
+      },
+      "what": "The same for a foe that you or your book wrote. Its stat block is your own words, so it stays on this computer until you let a service read parts of your books, in Settings under Helpers.",
+      "insteadOf": "Combat has a button for every attack of a foe, with the chance to hit."
+    },
+    {
+      "id": "three_ways",
+      "title": "Three ways on, from your words",
+      "forSeat": "dm",
+      "kind": "llm",
+      "status": "built",
+      "contentClass": "none",
+      "rung": "steady",
+      "effort": "low",
+      "providers": [
+        "ollama",
+        "openai",
+        "anthropic",
+        "openrouter"
+      ],
+      "est": {
+        "inTokens": 1100,
+        "outTokens": 300
+      },
+      "what": "When the party does what nobody planned: three short ways it can go on. A paid service gets what you type and how the campaign's book is written, in a few words, and nothing else. Short passages of the book go along only if you let a service read your books. A model on this computer reads the scene that is open as well.",
+      "insteadOf": "You write what happens next as a line of your own on the scene."
+    },
+    {
+      "id": "three_ways_book",
+      "title": "Three ways on, with the scene",
+      "forSeat": "dm",
+      "kind": "llm",
+      "status": "built",
+      "contentClass": "user",
+      "book": true,
+      "rung": "steady",
+      "effort": "low",
+      "providers": [
+        "ollama",
+        "openai",
+        "anthropic",
+        "openrouter"
+      ],
+      "est": {
+        "inTokens": 4500,
+        "outTokens": 300
+      },
+      "what": "The same with the open scene of your book beside your words. It reads your book, so it stays on this computer until you let a service read parts of your books, in Settings under Helpers.",
+      "insteadOf": "You write what happens next as a line of your own on the scene."
+    },
+    {
+      "id": "what_changed",
+      "title": "What changed in a session",
+      "forSeat": "dm",
+      "kind": "llm",
+      "status": "built",
+      "contentClass": "user",
+      "rung": "steady",
+      "effort": "low",
+      "providers": [
+        "ollama",
+        "openai",
+        "anthropic",
+        "openrouter"
+      ],
+      "est": {
+        "inTokens": 2500,
+        "outTokens": 700
+      },
+      "what": "After a session, reads the record of the evening, with the names of your open clocks, quests and steps, and lists what changed: who knows what now, which clock moved, who changed their mind, which quest moved. Nothing is changed until you keep a line. The switch for recaps counts for it too.",
+      "insteadOf": "You tick the clocks, the quests and the people yourself, on Campaign."
+    },
+    {
+      "id": "campaign_fates",
+      "title": "What became of them, a first try",
+      "forSeat": "dm",
+      "kind": "llm",
+      "status": "built",
+      "contentClass": "user",
+      "rung": "steady",
+      "effort": "medium",
+      "providers": [
+        "ollama",
+        "openai",
+        "anthropic",
+        "openrouter"
+      ],
+      "est": {
+        "inTokens": 6000,
+        "outTokens": 1200
+      },
+      "what": "At the end of a campaign, reads the record of all its evenings and writes a line on what became of each person and faction that mattered. Each line waits beside its field until you keep it, and it never touches one you wrote. The switch for recaps counts for it too.",
+      "insteadOf": "You write a line for each of them yourself, on the board Wind down."
+    },
+    {
+      "id": "campaign_check",
+      "title": "Check the whole campaign",
+      "forSeat": "dm",
+      "kind": "llm",
+      "status": "built",
+      "contentClass": "user",
+      "book": true,
+      "evenings": true,
+      "rung": "deepest",
+      "effort": "high",
+      "providers": [
+        "ollama",
+        "openai",
+        "anthropic",
+        "openrouter"
+      ],
+      "est": {
+        "inTokens": 130000,
+        "outTokens": 4000
+      },
+      "what": "Reads the whole book beside the record of every evening, and lists what does not fit: loose threads, promises nobody kept, somebody who was in one place and then in another. Each line says where it stands. When the campaign is over it also writes a first try of the last word. It reads your book and your evenings, so it stays on this computer until both switches are on: the one for books and the one for recaps.",
+      "insteadOf": "The app lists by itself what is open: quests, clocks, people met once, and what is ready to reveal and was not told."
     },
     {
       "id": "lore_readback",
@@ -252,6 +805,8 @@
       "kind": "llm",
       "status": "planned",
       "contentClass": "user",
+      "rung": "steady",
+      "effort": "low",
       "providers": [
         "ollama"
       ],
@@ -269,6 +824,8 @@
       "kind": "llm",
       "status": "planned",
       "contentClass": "user",
+      "rung": "steady",
+      "effort": "low",
       "providers": [
         "ollama"
       ],
@@ -286,6 +843,8 @@
       "kind": "llm",
       "status": "planned",
       "contentClass": "none",
+      "rung": "quick",
+      "effort": "low",
       "providers": [
         "ollama",
         "openai",
@@ -308,13 +867,52 @@
       "providers": [
         "sd-local",
         "openrouter",
-        "openai"
+        "openai",
+        "retrodiffusion"
       ],
       "est": {
         "images": 1
       },
-      "what": "Draws a portrait from a person's name and a few words, on your own computer or at a service you choose for it.",
+      "what": "Draws a portrait from a person's name and a few words, with the mood of the campaign's book in the app's own words, on your own computer or at a service you choose for it.",
       "insteadOf": "Without a choice from you, only your own computer draws, so no picture is ever bought by accident."
+    },
+    {
+      "id": "dm_scene_picture",
+      "title": "A picture of a monster or an item",
+      "forSeat": "dm",
+      "kind": "image",
+      "status": "built",
+      "contentClass": "none",
+      "providers": [
+        "sd-local",
+        "openrouter",
+        "openai",
+        "retrodiffusion"
+      ],
+      "est": {
+        "images": 1
+      },
+      "what": "Draws a monster or a magic item that you added to a scene, from its name and look and the mood of the campaign's book, in the app's own words. You see the words before they go.",
+      "insteadOf": "Without a choice from you, only your own computer draws, so no picture is ever bought by accident."
+    },
+    {
+      "id": "dm_scene_map",
+      "title": "A drawn map",
+      "forSeat": "dm",
+      "kind": "image",
+      "status": "built",
+      "contentClass": "none",
+      "providers": [
+        "sd-local",
+        "openrouter",
+        "openai",
+        "retrodiffusion"
+      ],
+      "est": {
+        "images": 1
+      },
+      "what": "Draws a map from the names of its rooms and the look of the campaign's book, in the app's own words, and puts it among the campaign's maps, hidden from the players. You see the words before they go.",
+      "insteadOf": "The app draws a plain map out of the list of rooms by itself, for nothing."
     },
     {
       "id": "table_sfx",
@@ -341,6 +939,8 @@
       "status": "built",
       "internal": true,
       "contentClass": "none",
+      "rung": "quick",
+      "effort": "low",
       "providers": [
         "ollama",
         "openai",

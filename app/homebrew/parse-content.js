@@ -196,11 +196,17 @@ export function parseStatblock(text, meta = {}) {
 
   const crText = labelled(src, 'challenge', 'cr');
   const cr = parseCr(crText);
-  const xp = crText ? firstInt(/XP\s*([\d,]+)/i.exec(crText)?.[1]) : null;
+  const xp = crText ? firstInt(/([\d,]+)\s*XP\b/i.exec(crText)?.[1]?.replace(/,/g, '')
+    ?? /XP\s*([\d,]+)/i.exec(crText)?.[1]?.replace(/,/g, '')) : null;
   const pbMatch = crText ? /PB\s*\+?(\d+)/i.exec(crText) : null;
 
   const typeLine = src.split('\n')[1] || '';
   const typeMatch = /(tiny|small|medium|large|huge|gargantuan)\s+([a-z]+)/i.exec(typeLine);
+
+  // "Saving Throws Dex +5, Wis +3" is a line of its own in the older form.
+  for (const [, k, n] of (labelled(src, 'saving throws', 'saves') || '').matchAll(/\b(str|dex|con|int|wis|cha)\w*\s*([+-]\s*\d+)/gi)) {
+    if (abilities[k.toLowerCase()]) abilities[k.toLowerCase()].save = Number(n.replace(/\s+/g, ''));
+  }
 
   const record = {
     id: slug(name),
@@ -240,6 +246,11 @@ export function parseStatblock(text, meta = {}) {
     const end = i + 1 < found.length ? found[i + 1].at : src.length;
     record[s.key] = parseEntries(src.slice(start, end));
   }
+  if (!found.some((s) => s.key === 'traits')) {
+    // The older form has no word over them: they stand between the challenge and the actions.
+    const top = /^[ \t]*(?:challenge(?: rating)?|cr)\b[^\n]*\n/im.exec(src);
+    if (top) record.traits = parseEntries(src.slice(top.index + top[0].length, found.find((s) => s.at > top.index)?.at ?? src.length));
+  }
 
   // Coverage: the fields that make a statblock usable, not every field.
   const REQUIRED = { ac, hp, speed, cr, abilities: gotAbilities === 6 ? 1 : null };
@@ -266,72 +277,6 @@ export function parseStatblock(text, meta = {}) {
 
 const RARITIES = ['common', 'uncommon', 'rare', 'very rare', 'legendary', 'artifact'];
 
-const upper = (r) => r.replace(/\b\w/g, (ch) => ch.toUpperCase());
-/** The rarities a line names, in its own order: some items have two. */
-const raritiesIn = (words) => [...String(words).matchAll(/\b(very rare|uncommon|common|rare|legendary|artifact)\b/gi)].map((m) => upper(m[1].toLowerCase()));
-
-/** "Weapon (crossbow, hand), rare" cut at the comma that stands outside the brackets. */
-const beforeComma = (l) => /^(?:\([^)]*\)|[^,(])*/.exec(l)[0].replace(/(\))\s*(?:very rare|uncommon|common|rare|legendary|artifact)\b.*$/i, '$1').trim();
-
-/** What a star on the type line stands for, said below it: "* A greataxe, greatsword, lance, or maul". */
-function starred(kind, body) {
-  if (!/\(\s*\*\s*\)/.test(kind)) return kind;
-  const note = /^\*\s*(?!requires)([^\n]+)$/im.exec(body)?.[1]
-    || /\(\s*\*\s*\) from [^.:]*: an? ([a-z][a-z ,]{2,60}?)\./i.exec(body)?.[1]
-    || /\(\s*\*\s*\)\s*(any [^.]*?weapon|an? [^.]*?weapon|any [^.]*?armou?r)/i.exec(body)?.[1]
-    || /\(\s*\*\s*\)\s*([a-z][a-z ,]{2,50}?)\s+(?:is|was|has|can|requires|deals|gives|grants)\b/i.exec(body)?.[1];
-  return kind.replace(/\s*\(\s*\*\s*\)/, note ? ` (${note.replace(/^an?\s+/i, '').replace(/\.$/, '')})` : '');
-}
-
-const PLAIN_PLUS = /\+([1-3]) bonus to (?:the )?attack (?:rolls )?and damage rolls (?:made with|you make with) (?:this|it|these|the)\b([^.]*)/i;
-/** "against dragons", "while you hold one in each hand": then it does not always count. */
-const UNDER = /^[^,]*\b(?:against|if|when|until|during|while (?!(?:wearing|holding|wielding|attuned)\b))\b/i;
-
-/** What a weapon's plus asks for, when it does not always count: {value, when}, or null. */
-export function plusUnder(text) {
-  const said = PLAIN_PLUS.exec(String(text || ''));
-  if (!said || !UNDER.test(said[2])) return null;
-  return { value: Number(said[1]), when: /\b(?:against|if|when|until|during|while)\b[^,]*/i.exec(said[2])[0].trim() };
-}
-
-/** +1, +2 or +3 of the weapon or armour itself. Under a condition it is a rule, not this. */
-export function plainBonus(kind, text) {
-  if (/^weapon\b/i.test(kind || '')) {
-    const said = PLAIN_PLUS.exec(text);
-    return said && !UNDER.test(said[2]) ? Number(said[1]) : 0;
-  }
-  if (!/^armou?r\b/i.test(kind || '')) return null;
-  const said = /[^.]*\+([1-3]) bonus to (?:your )?(?:AC|armou?r class)\b([^.]*)/i.exec(text);
-  return said && !/\b(?:against|between|instead|if|when|until|during|for \d)\b/i.test(said[0]) ? Number(said[1]) : 0;
-}
-
-const CURSE_AT = [/(?:^|\n|[.!?]["\u201d]?\s+)(\**(?:curse|cursed)\**[.:])/i, /(?:^|\n)(\**curse\**)(?=\n|$)/i,
-  /(?:^|\n|[.!?]["\u201d]?\s+)((?:this|the) (?![\w'\u2019 -]*\b(?:target|creature|foe|enemy|bearer|wearer|wielder|attacker|victim)\b)[\w'\u2019 -]{1,40}? is cursed\b)/i];
-/** "Ember." at the head of a line: the next power, and no more of the curse. */
-const NEXT_HEAD = /^\**(?!curse)((?![^.]*\b(?:has|have|is|are|[Yy]ou|can)\b)[A-Z0-9][\w'\u2019 -]{2,40})\.\**(?:\s|$)/;
-
-/** A line that gives something and takes nothing is no part of a curse. */
-const GIFT = /\byou can\b|\b(?:advantage|resistance|immunity|darkvision|bonus)\b/i;
-const HARM = /\bcurse|\bdisadvantage|\bvulnerab|\bunwilling|\bremove|\bpenalty|\breduced|\b(?:can(?:'|\u2019)t|cannot) (?!be used)|\byou (?:must|take)\b/i;
-
-/**
- * What an item's words say, and what only its DM should read yet: {text, curse}.
- * A curse runs from where it is named to the next headed line, or to the end.
- * Too much kept back is a box to tick; too little is the secret told.
- */
-export function splitCurse(text) {
-  const src = String(text || '');
-  const found = CURSE_AT.map((re) => re.exec(src)).filter(Boolean).map((m) => m.index + m[0].length - m[1].length);
-  if (!found.length) return { text: src, curse: null };
-  const from = Math.min(...found);
-  const lines = src.slice(from).split('\n');
-  const next = lines.findIndex((l, i) => i > 0 && l.trim() && (NEXT_HEAD.exec(l.trim())?.[1].split(' ').length <= 6 || (GIFT.test(l) && !HARM.test(l))));
-  const curse = (next < 0 ? lines : lines.slice(0, next)).join('\n').trim();
-  // It may be named again further down.
-  const more = next < 0 ? { text: '', curse: null } : splitCurse(lines.slice(next).join('\n'));
-  return { text: [src.slice(0, from).trimEnd(), more.text].filter(Boolean).join('\n'), curse: [curse, more.curse].filter(Boolean).join('\n') };
-}
-
 export function parseMagicItem(text, meta = {}) {
   const src = String(text || '').replace(/\r/g, '');
   const lines = src.split('\n').map((l) => l.trim()).filter(Boolean);
@@ -340,49 +285,38 @@ export function parseMagicItem(text, meta = {}) {
 
   // The type line: "Wondrous item, rare (requires attunement by a wizard)".
   const typeLine = lines.slice(0, 4)
-    .find((l) => RARITIES.some((r) => l.toLowerCase().includes(r)) || /,\s*rarity varies\b/i.test(l)) || lines.slice(1, 4).find((l) => /,\s*(?:rarity )?varies\b/i.test(l)) || '';
-  const body = lines.slice(typeLine ? lines.indexOf(typeLine) + 1 : 1);
+    .find((l) => RARITIES.some((r) => l.toLowerCase().includes(r))) || '';
 
-  const rarities = [...new Set(raritiesIn(typeLine))];
-  const rarity = rarities[0] || null;
+  const rarity = RARITIES
+    .slice()
+    .sort((a, b) => b.length - a.length)
+    .find((r) => typeLine.toLowerCase().includes(r)) || null;
 
-  // On the type line, or in a note to a star there. Elsewhere it is about something else.
-  const attuneMatch = /requires attunement(?:\s+by\s+([^)*]+))?/i.exec(typeLine || src)
-    || (/\*/.test(typeLine) && /^\*\s*requires attunement\b/im.exec(body.join('\n')));
-  const byWhom = attuneMatch?.[1] || (/\*/.test(typeLine) && /^\*\s*requires attunement by ([^\n]+?)\.?$/im.exec(body.join('\n'))?.[1]);
+  const attuneMatch = /requires attunement(?:\s+by\s+([^)]+))?/i.exec(src);
 
-  const said = typeLine ? beforeComma(clean(typeLine)) : '';
-  const kind = said ? cap(starred(said === said.toUpperCase() ? said.toLowerCase() : said, body.join('\n'))) : null;
+  const kind = typeLine
+    ? cap(clean(typeLine.split(',')[0])) : null;
 
   if (!rarity) missing.push('rarity');
   if (!kind) missing.push('kind');
 
-  // The notes to a star are read already.
-  const words = body.filter((l) => !/^\*\s*\S/.test(l) || !/\*/.test(typeLine));
-  const { text: rest, curse } = splitCurse(words.join('\n'));
-  const told = clean(rest);
-  if (!told) missing.push('description');
-  const bonus = plainBonus(kind, told);
-  const choices = rarities.length > 1 ? rarities : /varies/i.test(typeLine) ? [...new Set(raritiesIn(told))] : [];
+  const body = lines.slice(typeLine ? lines.indexOf(typeLine) + 1 : 1).join('\n');
+  if (!clean(body)) missing.push('description');
 
   const required = 3;
   return {
-    ok: Boolean(rarity || kind) && Boolean(told),
+    ok: Boolean(rarity || kind) && Boolean(clean(body)),
     kind: 'magic-item',
     record: {
       id: slug(name),
       name,
       kind,
-      rarity,
+      rarity: rarity ? rarity.replace(/\b\w/g, (ch) => ch.toUpperCase()) : null,
       attunement: Boolean(attuneMatch),
-      attunementNote: byWhom ? clean(byWhom).toLowerCase() === clean(byWhom) || byWhom !== byWhom.toUpperCase() ? clean(byWhom) : clean(byWhom).toLowerCase() : null,
-      text: told,
+      attunementNote: attuneMatch?.[1] ? clean(attuneMatch[1]) : null,
+      text: clean(body),
       source: meta.source || null,
       custom: true,
-      // A plus that only counts sometimes is said as nought, or the forge would read it out of the words.
-      ...(bonus || (/^weapon\b/i.test(kind || '') && plusUnder(told)) ? { bonus } : {}),
-      ...(curse ? { curse: clean(curse) } : {}),
-      ...(choices.length > 1 ? { rarities: choices } : {}),
     },
     coverage: (required - missing.length) / required,
     missing,
@@ -462,8 +396,9 @@ export function parseSpell(text, meta = {}) {
 }
 
 function labelledSpell(src, label) {
-  const re = new RegExp(`${label}\\s*:?\\s*([^\\n]+)`, 'i');
-  const m = re.exec(src);
+  // At the head of a line first: "Range" is also the beginning of "Ranger".
+  const m = new RegExp(`^[ \\t*_-]*${label}\\b[ \\t]*:?\\s*([^\\n]+)`, 'im').exec(src)
+    || new RegExp(`\\b${label}\\b\\s*:?\\s*([^\\n]+)`, 'i').exec(src);
   return m ? clean(m[1]) : null;
 }
 
@@ -502,7 +437,7 @@ const HEADING_TITLE = new RegExp(
 const ANCHORS = {
   monster: /Armor Class\s*\d+/gi,
   spell: /Casting Time\s*:/gi,
-  'magic-item': /^(?:wondrous item|weapon|armou?r|ring|potion|rod|staff|wand|scroll)\b[^.\n]*,[^.\n]*\b(?:common|uncommon|rare|legendary|artifact)\b[^.\n]*$/gim,
+  'magic-item': /requires attunement/gi,
 };
 
 export function containerCheck(kind, text, name) {
@@ -524,6 +459,35 @@ export function containerCheck(kind, text, name) {
     }
   }
   return null;
+}
+
+/**
+ * What the reader of PDFs made of an entry, when it did.
+ *
+ * It has the page before it: which words are bold, and where a column ends. Its
+ * text, read once more here, loses what only the looks said. A creature is of use
+ * with its armour and hit points; all that the page did not give is named.
+ */
+function fromReader(kind, block, meta) {
+  const r = block?.record;
+  if (!r || !clean(r.name)) return null;
+  const has = {
+    monster: r.ac !== null && r.ac !== undefined && r.hp !== null && r.hp !== undefined && Array.isArray(r.actions),
+    'magic-item': Boolean(clean(r.text)) && Boolean(r.rarity || r.kind),
+    spell: typeof r.level === 'number' && Boolean(r.castingTime || r.range),
+  }[kind];
+  if (!has) return null;
+  const missing = block.missing || [];
+  return {
+    ok: true, kind, record: { ...r, source: meta.source || r.source || null, custom: true },
+    coverage: missing.length ? Math.max(0, 1 - missing.length / 6) : 1, missing, warnings: [],
+  };
+}
+
+/** One entry of a book that was read: {title, text, page, record?, missing?}. */
+export function parseBlock(kind, block, meta = {}) {
+  const norm = String(kind || '').replace(/_/g, '-');
+  return fromReader(norm, block, meta) || parseContent(kind, block.text, { name: block.title, ...meta });
 }
 
 /** Route a block to the right parser. */

@@ -10,17 +10,19 @@
 import { changeRecord, db } from './db.js';
 import { getState, inTurn, setState } from './store.js';
 import { logAfter } from './events.js';
+import { settleDeathSaves } from './engine.js';
 import * as session from './session.js';
 import * as g from './giving.js';
 import { given, nowOver } from './owed.js';
+import { worldDay } from './worldtime.js';
 
 const random = () => Math.random().toString(36).slice(2, 12);
 /** One name for one act. Kept through every retry, so that it happens once. */
 export const newAct = () => `a-${Date.now().toString(36)}-${random()}${random()}`;
 
 /** What the clock and the door need of a fight, and the page of who is in it. The rows' own business stays here. */
-const bare = (f) => f && { fightId: f.fightId, started: f.started, round: f.round, turn: f.turn,
-  combatants: (f.combatants || []).map((c) => ({ id: c.id, name: c.name, side: c.side || null, characterId: c.characterId || null,
+export const bare = (f) => f && { fightId: f.fightId, started: f.started, round: f.round, turn: f.turn,
+  combatants: (f.combatants || []).map((c) => ({ id: c.id, kind: c.kind || (c.characterId ? 'pc' : null), name: c.name, side: c.side || null, characterId: c.characterId || null,
     concentrating: c.concentrating || null, concentrationId: c.concentrationId || null, concentrationLast: c.concentrationLast || null })) };
 
 const table = () => session.isOpen();
@@ -99,7 +101,7 @@ async function settleLocal(fight, was, day = null, timed = true) {
 
 /** With no server: a hero let go of a spell, or a campaign's day moved. */
 export const settleHere = (kind, now) => oneByOne(() => settleLocal(bare(shownFight()), null,
-  kind === 'campaigns' && Number.isInteger(now.day) ? { campaign: now.id, day: now.day } : null, Boolean(here())));
+  kind === 'campaigns' && Number.isInteger(now.day) ? { campaign: now.id, day: worldDay(now) } : null, Boolean(here())));
 
 /** A foe who can take no action by what is on them lets go of their spell too. */
 const keepRows = ({ fight, keep }, effects) => keep(effects, g.stopRows({ ...fight, effects }));
@@ -151,8 +153,8 @@ const handedOver = (ask, entry, fight, bearers, day) => (giver) => ({
 async function daysOf(giver) {
   const camps = await db.list('campaigns');
   return (hero) => {
-    const day = camps.find((c) => c.id === (hero.campaignId || giver?.campaignId))?.day;
-    return Number.isInteger(day) ? { day } : {};
+    const camp = camps.find((c) => c.id === (hero.campaignId || giver?.campaignId));
+    return Number.isInteger(camp?.day) ? { day: worldDay(camp) } : {};
   };
 }
 
@@ -190,6 +192,27 @@ async function giveLocal(ask, fight) {
   if (giver) await tell([{ type: 'effect_given', characterId: ask.by, payload: { name: entry.name, to: names } }]);
 }
 
+/** Hit points to heroes kept on this device: as healed() in tools/giving.py has it. */
+async function healLocal({ by, to, amount, name }) {
+  const done = [];
+  for (const t of to) {
+    let got = 0;
+    // eslint-disable-next-line no-await-in-loop
+    const hero = await changeRecord('characters', await db.get('characters', t.hero), (c) => {
+      const was = Number(c.hp?.current);
+      if (!Number.isFinite(was)) { got = 0; return c; }
+      const now = Math.max(was, Math.min(t.max || Infinity, was + amount));
+      got = now - was;
+      return settleDeathSaves({ ...c, hp: { ...c.hp, current: now } });
+    });
+    done.push({ name: hero.name || 'somebody', amount: got });
+    const from = t.hero !== by && getState().characters.find((c) => c.id === by)?.name;
+    // eslint-disable-next-line no-await-in-loop
+    if (got) await tell([{ type: 'healed', characterId: t.hero, payload: { target: hero.name, amount: got, with: name, ...(from ? { from } : {}) } }]);
+  }
+  return { ok: true, healed: done };
+}
+
 /**
  * Do one act: { act, do, key | own, by, to: [{hero} | {row}], level, amount, choice, time, on, effect }.
  * `rows` is {fight, keep} for a fight that is only on this screen; left out, it
@@ -210,6 +233,12 @@ export async function hand(ask, rows = null) {
     if (!at) throw Object.assign(new Error('That fight is over.'), { refused: true });
     keepRows(at, next);
   };
+  if (ask.do === 'heal') {
+    // With no table the rows of a fight are another screen's: heroes only.
+    const out = db.mode === 'server' ? await db.give({ ...ask, fight }) : await oneByOne(() => healLocal(ask));
+    await readHeroes();
+    return out;
+  }
   if (ask.do !== 'give') {
     const { hero, row } = ask.on;
     if (row) {

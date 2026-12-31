@@ -10,30 +10,34 @@
  * gitignored secrets.json and only says that there is one.
  */
 
-import { el, inWords, toast, getState } from '../../core/store.js';
+import { el, inWords, ownOf, toast, getState, refs } from '../../core/store.js';
 import {
   compendium, db, getDataSource, serverBase, setDataSource,
 } from '../../core/db.js';
 import { saveRecord } from '../../core/export.js';
 import {
-  copiesInOrder, countOf, makeBackup, nounOf, planRestore, privateLines, readFile, restore, restoreQuestion,
+  copiesInOrder, countOf, makeBackup, nounOf, oddHeroes, planRestore, privateLines, readFile, restore, restoreQuestion,
 } from '../../core/transfer.js';
 import {
   capabilities, forget, spendSummary,
-  BEDS, playBed, stopBed, nowPlaying,
+  bedsHere, playBed, stopBed, nowPlaying,
 } from '../../core/providers.js';
 import {
   catalogueSection, serviceSections, spendSection,
 } from './connectors-panel.js';
+import { helpersPanel } from './helpers.js';
+import { eveningPanel, forgetFree, readFree } from './free.js';
 import { fresh, keepingFocus, whyNoKeys } from './keys.js';
 import { forgetList } from './jobs.js';
-import { startSandbox, refreshChrome, wearLook } from '../../app.js';
+import { creditsPanel } from './credits.js';
+import { go, startSandbox, refreshChrome, wearLook } from '../../app.js';
 import * as session from '../../core/session.js';
 import * as theme from '../../ui/theme.js';
 import { soundButton } from '../../ui/soundtoggle.js';
 import * as audio from '../../core/audio.js';
 import * as sfx from '../../core/sfx.js';
 import { VERSION } from '../../version.js';
+import { pageLogo } from '../../ui/logo.js';
 
 export const title = 'Settings';
 
@@ -43,9 +47,12 @@ let spendInfo = null;
 
 export async function render(root) {
   container = root;
+  odd = [];
   copies = null;            // they were read for the last visit
   if (!fresh()) forgetList();
+  forgetFree();
   draw();
+  if (session.isDm()) readFree(() => { if (container?.isConnected) draw(); });
   const done = sessionStorage.getItem('toonanvil.restored');
   if (done) {
     sessionStorage.removeItem('toonanvil.restored');
@@ -75,16 +82,38 @@ function draw() {
 }
 
 function drawAll() {
+  // The page is drawn again when an answer arrives: what was opened stays open.
+  const open = [...container.querySelectorAll('details[id]')].filter((d) => d.open).map((d) => d.id);
   container.innerHTML = '';
+  container.append(pageLogo());
   container.append(storagePanel());
   container.append(backupPanel());
   container.append(appearancePanel());
+  if (session.isDm()) container.append(eveningPanel(draw));
+  container.append(movedPanel());
   container.append(seatPanel());
+  container.append(rulesPanel());
+  // Wherever the keys and the cap are. At a table the server tells only the DM.
+  if (caps?.rungs) container.append(helpersPanel(context()));
   container.append(connectorPanel());
   container.append(ambiencePanel());
+  container.append(creditsPanel());
+  for (const id of open) {
+    const fold = container.querySelector(`#${id}`);
+    if (fold) fold.open = true;
+  }
 }
 
 /* ------------------------------------------------------------------ */
+
+/** The menu changed in 3.14, and people know the old one by heart. */
+function movedPanel() {
+  const moves = session.isDm()
+    ? [['The Stage', 'Combat'], ['The Deck', 'Campaign, at The world'], ['Prep, World, World book, Story, Setup, Lobby', 'Workshop, at the foot of the rail'], ['The rules your table plays by', 'Mechanics, in the Workshop']]
+    : [['Play', 'Now for your turn, Hero for your numbers'], ['Inventory and Market', 'Pack'], ['Chronicle and Roleplay', 'Story'], ['Build, Lobby and Settings', "behind your hero's name, at the top"]];
+  return el('details', { class: 'panel rivets', id: 'moved' }, el('summary', {}, 'Where did the old screens go?'),
+    el('ul', {}, moves.map(([was, now]) => el('li', {}, el('strong', {}, `${was}: `), `${now}.`))));
+}
 
 function appearancePanel() {
   const panel = el('div', { class: 'panel rivets' });
@@ -168,6 +197,9 @@ function storagePanel() {
 /** A backup that has been read and not yet restored: { name, file, plan }. */
 let staged = null;
 let busy = '';
+/** What the last copy that was saved holds and could not give back as it is. Said on the day it is
+ * saved, while the hero is here to be put right, and not on the day the copy is needed. */
+let odd = [];
 
 /** "2 heroes, 1 campaign and 340 Story entries" */
 function tally(rows, events = 0) {
@@ -196,6 +228,7 @@ async function saveBackup(prefix = 'toon-anvil-backup') {
   const kept = privateLines(data.events);
   toast(`Saved ${tally(rows, data.events.length)}.${kept
     ? ` ${kept} of them ${kept === 1 ? 'is a line' : 'are lines'} only the writer reads in the app.` : ''}`, 'ok');
+  odd = oddHeroes(data.records.characters);
 }
 
 function chooseBackup() {
@@ -203,7 +236,7 @@ function chooseBackup() {
   input.addEventListener('change', () => during('Reading the file...', async () => {
     const chosen = input.files?.[0];
     if (!chosen) return;
-    const got = readFile(await chosen.text(), (await compendium('classes')).map((c) => c.id));
+    const got = readFile(await chosen.text(), [...await compendium('classes'), ...ownOf(getState().homebrew, 'class')].map((c) => c.id));
     if (got.error) throw new Error(got.error);
     if (!got.records) throw new Error('That file is a single hero. Import it in Build.');
     staged = { name: chosen.name, file: got, plan: await planRestore(db, got) };
@@ -255,6 +288,11 @@ function backupPanel() {
       onClick: chooseBackup }, 'Restore from a file'));
   }
   panel.append(row);
+  if (odd.length) {
+    panel.append(el('div', { class: 'backup-odd', role: 'status' },
+      el('p', {}, el('strong', {}, 'The copy is saved. Put this right now, and save it again:')),
+      el('ul', {}, odd.map((line) => el('li', {}, line)))));
+  }
   if (session.isOpen()) say('Close the table to restore a backup.');
   if (session.isDm()) {
     const notes = (act) => import('../dm/notes-io.js').then(act).catch((err) => toast(err.message, 'bad'));
@@ -342,6 +380,7 @@ function stagedBox() {
   if (plan.add.length) say(`New here: ${tally(plan.add)}.`);
   if (plan.same) say(`Already here and the same: ${plan.same}.`);
   if (plan.differ.length) say(`Already here but different: ${tally(plan.differ)}.`);
+  for (const w of file.warnings || []) say(w);
   if (plan.events.length) say(`${countOf('events', plan.events.length)}. Any you already have are skipped.`);
   const row = el('div', { class: 'btnrow' });
   if (plan.add.length || plan.events.length) {
@@ -359,6 +398,17 @@ function stagedBox() {
 }
 
 /* ------------------------------------------------------------------ */
+
+/** The rules of the table: the DM changes them, a player reads what the DM has shown. */
+function rulesPanel() {
+  const dm = session.isDm();
+  return el('div', { class: 'panel rivets' }, el('span', { class: 'lvl' }, 'The table'),
+    el('h3', {}, dm ? 'The rules of your table' : 'House rules at this table'),
+    el('p', { class: 'muted', style: 'font-size:14px' }, dm ? 'Every rule the app knows, what is on, and what a change would do.'
+      : 'What your DM plays in another way than the book.'),
+    el('button', { class: 'act ghost', onClick: async () => (dm ? go('dm-mechanics')
+      : (await import('../sheet/houserules.js')).openHouseRules()) }, dm ? 'Open Mechanics' : 'Read the house rules'));
+}
 
 function seatPanel() {
   const panel = el('div', { class: 'panel rivets' });
@@ -383,7 +433,7 @@ function seatPanel() {
   const dm = session.isDm();
   panel.append(el('p', { class: 'muted', style: 'font-size:14px' },
     `This device is ${dm ? "in the DM's seat: the whole app is the "
-      + "captain's screens - Stage, Deck, Prep, World, World book, Story, Setup"
+      + "captain's screens - Stage, Screen, Deck, Prep, World, World book, Story, Mechanics, Setup"
       : "in a player's seat: the whole app is about playing"}. `
     + 'The plaque in the top bar switches it too. At a real table the '
     + 'server decides what you may change, whatever the menu shows.'));
@@ -411,6 +461,8 @@ async function recheck() {
   return caps;
 }
 
+const context = () => ({ caps, spend: spendInfo, sandbox: Boolean(getState().ephemeral), redraw: draw, recheck });
+
 function connectorPanel() {
   const panel = el('div', { class: 'panel rivets' });
   panel.append(el('span', { class: 'lvl' }, 'Connectors'));
@@ -436,7 +488,7 @@ function connectorPanel() {
     panel.append(el('p', { class: 'muted' }, 'Checking...'));
     return panel;
   }
-  const ctx = { caps, spend: spendInfo, sandbox: Boolean(getState().ephemeral), redraw: draw, recheck };
+  const ctx = context();
   const why = whyNoKeys(ctx);
   if (why) panel.append(el('p', { class: 'keys-why', style: 'margin:12px 0' }, why));
   if (!caps.available) {
@@ -518,6 +570,21 @@ function volumeRow(says) {
     el('label', { for: 'volume', style: 'margin:0' }, 'Volume'), slider, figure, note);
 }
 
+let ownList = null;         // its rows keep what is typed while the page is drawn again
+function ownSounds() {
+  const box = el('details', { class: 'own-sounds', style: 'margin-top:16px', open: Boolean(ownList?.open) }, el('summary', {}, 'Your own sounds'));
+  const fill = async () => {
+    ownList ||= { open: false, node: null };
+    ownList.open = box.open;
+    if (!box.open || box.children.length > 1) return;
+    try { ownList.node ||= (await import('./sounds.js')).ownSounds(); } catch { toast('The list could not be read. Try again.', 'bad'); return; }
+    box.append(ownList.node);
+  };
+  box.addEventListener('toggle', fill);
+  if (box.open) fill();
+  return box;
+}
+
 function ambiencePanel() {
   const panel = el('div', { class: 'panel rivets' });
   panel.append(el('span', { class: 'lvl' }, 'Ambience'));
@@ -537,7 +604,7 @@ function ambiencePanel() {
 
   const row = el('div', { class: 'btnrow' });
   const current = nowPlaying();
-  for (const [id, bed] of Object.entries(BEDS)) {
+  for (const [id, bed] of Object.entries(bedsHere())) {
     row.append(el('button', {
       class: `act ${current === id ? '' : 'ghost'} small`,
       onClick: () => {
@@ -558,5 +625,7 @@ function ambiencePanel() {
       onClick: () => { stopBed(); draw(); },
     }, 'Stop'));
   }
+  // Each costs the DM money and goes to every phone, so it is the DM's.
+  if (refs.seat() === 'dm') panel.append(ownSounds());
   return panel;
 }

@@ -24,10 +24,11 @@ const gutter = (list, unit) => Math.max(...list.map((v) => (
 /**
  * Lines. `step` draws a value that holds until somebody changes it, such as a
  * standing; without it the points are joined. `refY` with `refLabel` is a
- * dashed line of reference. Points are { x, y, note }.
+ * dashed line of reference. Points are { x, y, note }. What comes after
+ * `guessFrom` is worked out and not measured, and is drawn in dashes.
  */
 export function lines({ series = [], title, xLabel = '', unit = '', refY = null,
-  refLabel = '', yMin = null, yMax = null, step = false, signed = false, ...o } = {}) {
+  refLabel = '', yMin = null, yMax = null, step = false, signed = false, guessFrom = null, ...o } = {}) {
   const data = series.map((q, i) => ({ label: String(q.label ?? ''), colour: tone(q.colour, i),
     // Past the six colours the lines are grey, and told apart by their dashes.
     dash: !q.colour && i > 5 ? DASHES[(i - 6) % 3] : null,
@@ -86,14 +87,19 @@ export function lines({ series = [], title, xLabel = '', unit = '', refY = null,
       marks.push(s('line', { x1: x0, x2: x1, y1: Y(refY), y2: Y(refY), class: 'chart-ref' }));
     }
     for (const q of data) {
-      const d = q.points.map((p, i) => {
+      const way = (points) => points.map((p, i) => {
         if (!i) return `M${X(p.x)} ${Y(p.y)}`;
         return step ? `H${X(p.x)}V${Y(p.y)}` : `L${X(p.x)} ${Y(p.y)}`;
       }).join('');
-      if (data.length === 1 && !step && q.points.length > 1) {
+      const d = way(guessFrom === null ? q.points : q.points.filter((p) => p.x <= guessFrom));
+      if (guessFrom !== null) {
+        const guess = way(q.points.filter((p) => p.x >= guessFrom));
+        if (guess) marks.push(s('path', { d: guess, stroke: q.colour, class: 'chart-line', 'stroke-dasharray': '6 5' }));
+      }
+      if (data.length === 1 && !step && guessFrom === null && q.points.length > 1) {
         marks.push(s('path', { d: `${d}V${base}H${X(q.points[0].x)}Z`, fill: q.colour, class: 'chart-wash-area' }));
       }
-      marks.push(s('path', { d, stroke: q.colour, class: 'chart-line', 'stroke-dasharray': q.dash }));
+      if (d) marks.push(s('path', { d, stroke: q.colour, class: 'chart-line', 'stroke-dasharray': q.dash }));
       if (q.points.length <= 12) {
         q.points.slice(0, -1).forEach((p) => marks.push(s('circle', { cx: X(p.x), cy: Y(p.y), r: 3, fill: q.colour })));
       }

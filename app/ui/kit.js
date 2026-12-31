@@ -8,6 +8,7 @@
  */
 
 import { el } from '../core/store.js';
+import { isPhone, layer } from './layers.js';
 
 /** Tab goes round inside `box`, among what `stops` names. */
 export function tabRound(e, box, stops = 'button, input') {
@@ -19,11 +20,15 @@ export function tabRound(e, box, stops = 'button, input') {
 }
 
 const nameOf = (n) => n.getAttribute('aria-label') || (n.tagName === 'SELECT' ? '' : n.textContent.trim());
-const canTake = (n) => n.isConnected && !n.disabled && n.offsetParent;
+// Not offsetParent: what is fixed to the screen has none.
+const canTake = (n) => n.isConnected && !n.disabled && n.getClientRects().length > 0;
 const lost = () => (document.activeElement || document.body) === document.body;
 
 const CONTROLS = 'button, input, select, textarea, summary, a[href]';
 const HEADS = 'h1, h2, h3, h4';
+
+/** On the page itself, which a sheet lies over. */
+const behind = (node) => Boolean(node?.closest?.('main, #modes'));
 
 /**
  * Remember who has the focus. What this returns gives it back when it was lost
@@ -61,7 +66,8 @@ export function holdFocus(at = document.activeElement) {
         to ||= all.find((n) => n.tagName === at.tagName && nameOf(n) === name) || all[0];
       }
     }
-    to?.focus({ preventScroll: true });
+    // Not to the page behind a sheet: the keys belong to the sheet while it is up.
+    if (to && !(document.querySelector('.sheet-backdrop') && behind(to))) to.focus({ preventScroll: true });
   };
 }
 
@@ -115,20 +121,22 @@ export function loadSheet(href, lost = 'It did not open. Try again.') {
 
 /**
  * The frame of every sheet: `fill(done)` returns what goes in it and calls
- * done(answer). While it is up the keys belong to it: Escape shuts it, Tab goes
+ * done(answer). While it is up the keys belong to it: Escape shuts it (and Back, on a phone), Tab goes
  * round inside it, and the control that opened it gets the focus back.
  */
 function openSheet(title, fill, first = '.sheet-act') {
   return new Promise((resolve) => {
     const back = holdFocus();
     const backdrop = el('div', { class: 'sheet-backdrop' });
-    const done = (v) => { document.removeEventListener('keydown', keys); backdrop.remove(); giveBack(back); resolve(v); };
-    // With the focus nowhere, Escape still belongs to the sheet on top.
-    const keys = (e) => { if (e.key === 'Escape' && lost() && !backdrop.nextElementSibling?.matches('.sheet-backdrop')) done(null); };
+    let off = () => {};
+    const done = (v) => { off(); document.removeEventListener('keydown', keys); backdrop.remove(); giveBack(back); resolve(v); };
+    // With the focus nowhere, or fallen to the page behind, Escape still belongs to the sheet on top.
+    const keys = (e) => { if (e.key === 'Escape' && (lost() || behind(document.activeElement)) && !backdrop.nextElementSibling?.matches('.sheet-backdrop')) done(null); };
     document.addEventListener('keydown', keys);
     backdrop.addEventListener('click', (e) => { if (e.target === backdrop) done(null); });
     const sheet = el('div', { class: 'action-sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
-      el('h3', {}, title), fill(done));
+      // On a phone only: the words at the foot of a long sheet are not in sight.
+      el('div', { class: 'sheet-head' }, el('h3', {}, title), el('button', { type: 'button', class: 'sheet-x', 'aria-label': 'Close this', onClick: () => done(null) }, '\u00d7')), fill(done));
     backdrop.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') { e.stopPropagation(); done(null); }
       if (e.key === 'Tab') tabRound(e, sheet);
@@ -136,9 +144,11 @@ function openSheet(title, fill, first = '.sheet-act') {
     backdrop.append(sheet);
     keepsFocus(sheet);
     document.body.append(backdrop);
+    off = layer(() => done(null));
     const go = sheet.querySelector(first);
     // A button that waits for a choice takes no focus, and the keys would stay behind the sheet.
-    (go?.disabled ? sheet.querySelector('input:enabled, select:enabled, .sheet-act:enabled') : go)?.focus();
+    // On a phone a long sheet is read from its top, also when the button is at its foot.
+    (go?.disabled ? sheet.querySelector('input:enabled, select:enabled, .sheet-act:enabled') : go)?.focus({ preventScroll: isPhone() });
   });
 }
 
@@ -147,9 +157,10 @@ const cancel = (done, words = 'Cancel') => choice(words, () => done(null), 'ghos
 
 /**
  * A question of our own making: `fill(done)` returns what goes in the sheet,
- * and calls done(answer). Resolves null when it is called off.
+ * and calls done(answer). Resolves null when it is called off, which is what
+ * the last button does: `no` is its word.
  */
-export const askSheet = (title, fill, shut) => openSheet(title, (done) => [fill(done), cancel(done, shut)].flat());
+export const askSheet = (title, fill, no) => openSheet(title, (done) => [fill(done), cancel(done, no)].flat());
 
 /** Something to read, with one way out. */
 export const showSheet = (title, fill) => openSheet(title, (done) => [fill(done), choice('Close', () => done(null), 'ghost ')].flat());

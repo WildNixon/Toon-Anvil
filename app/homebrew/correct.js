@@ -4,42 +4,38 @@
  * record at once, so a redraw or a refused save loses none of it.
  */
 
-import { cap, el, md, toast } from '../core/store.js';
+import { cap, classNamed, el, md, toast } from '../core/store.js';
 import { db, notSaved } from '../core/db.js';
-import { slug } from '../core/rules2024.js';
-import { CLASS_NAMES, firstLevel, idFor, levelGaps } from './reader.js';
+import { ABILITIES, ABILITY_NAMES, slug } from '../core/rules2024.js';
+import { CLASS_NAMES, firstLevel, idFor, levelGaps, ownClasses } from './reader.js';
 import { reguess } from './rules.js';
-import { changeCopies, giveItem, itemBench, itemWrong, openItem, reread } from './item-bench.js';
-import { suggestForItem } from './item-rules.js';
+import { isOn } from './mapping.js';
 
-/** Kinds nothing in the app can use yet. Saying so is better than saving something dead. */
-export const DEAD_WORDS = {
-  species: { called: 'species', say: 'is a species. Build cannot use a species of your own yet, so it cannot be saved here.' },
-  background: { called: 'background', say: 'is a background. Build cannot use a background of your own yet, so it cannot be saved here.' },
-  feat: { called: 'feat', say: 'is a feat. Build cannot use a feat of your own yet, so it cannot be saved here.' },
-  class: { called: 'whole class', say: 'is a whole class. Build cannot use a class of your own yet, only a subclass for one of the twelve, so it cannot be saved here.' },
-};
 const KIND_NAMES = { subclass: 'Subclass', monster: 'Monster', 'magic-item': 'Magic item', spell: 'Spell' };
 
 // Leaving a field by pressing a button must not redraw the button away under the
 // finger: what follows a change waits until the press is over.
 let pressed = false;
-let waiting = null;
-const settled = () => { pressed = false; const fn = waiting; waiting = null; if (fn) setTimeout(fn, 30); };
-document.addEventListener('pointerdown', () => { pressed = true; }, true);
+let letGo = 0;
+const waiting = new Set();
+const work = () => { if (pressed) return; const all = [...waiting]; waiting.clear(); all.forEach((fn) => fn()); };
+const settled = () => { clearTimeout(letGo); letGo = setTimeout(() => { pressed = false; work(); }, 30); };
+document.addEventListener('pointerdown', (e) => { if (e.button) return; clearTimeout(letGo); pressed = true; }, true);
 for (const over of ['pointerup', 'pointercancel']) document.addEventListener(over, settled, true);
-function afterPress(fn) { if (pressed) waiting = fn; else setTimeout(fn); }
+if (typeof window !== 'undefined') window.addEventListener('blur', settled);      // the readers are also asked without a page (tests in Node)
+/** Do this now, or when the finger is up. The same function asked for twice is done once. */
+export function afterPress(fn) { waiting.add(fn); if (!pressed) setTimeout(work); }
 
 /** The record has every letter already, so the redraw has nothing of its own to bring back. */
-const typed = (fn) => (e) => { e.target.defaultValue = e.target.value; fn(e); };
+export const typed = (fn) => (e) => { e.target.defaultValue = e.target.value; fn(e); };
 
 let n = 0;
-const field = (label, input, wide = false) => {
+export const field = (label, input, wide = false) => {
   const id = `hb-f${n += 1}`;
   input.id = id;
   return el('div', { class: `field${wide ? ' is-wide' : ''}` }, el('label', { for: id }, label), input);
 };
-const select = (options, value, onChange, keep) => {
+export const select = (options, value, onChange, keep) => {
   const s = el('select', { 'data-keep': keep, onChange: (e) => onChange(e.target.value) },
     options.map(([v, label]) => el('option', { value: v, selected: String(v) === String(value) }, label)));
   s.value = String(value);
@@ -64,7 +60,8 @@ export function headFields(brew, { draw, readAs = null }) {
   const asked = brew._asked && !brew.class;
   const name = el('input', { type: 'text', value: brew.name, 'data-keep': `${at}:name`, maxlength: '120', class: 'hb-name',
     onInput: typed((e) => rename(brew, e.target.value)), onChange: () => afterPress(draw) });
-  const cls = select([...(brew.class ? [] : [['', 'Choose the class']]), ...CLASS_NAMES.map((c) => [c, cap(c)])], brew.class || '', (v) => {
+  const cls = select([...(brew.class ? [] : [['', 'Choose the class']]), ...CLASS_NAMES.map((c) => [c, cap(c)]), ...ownClasses().map((c) => [c.id, `${c.name} (homebrew)`]),
+    ...(brew.class && !CLASS_NAMES.includes(brew.class) && !ownClasses().some((c) => c.id === brew.class) ? [[brew.class, `${cap(brew.class)} (not here)`]] : [])], brew.class || '', (v) => {
     brew.class = v || null;
     // Levels nobody wrote down begin where this class gets its subclass.
     const start = firstLevel(v, brew.ruleset);
@@ -77,8 +74,23 @@ export function headFields(brew, { draw, readAs = null }) {
     field('Class', cls), field('Edition', select([['2014', '2014'], ['2024', '2024']], brew.ruleset || '2014', (v) => { brew.ruleset = v; draw(); }, `${at}:rules`)),
     readAs ? field('What it is', select(Object.entries(KIND_NAMES), 'subclass', readAs, `${at}:kind`)) : null);
   const say = !brew.class ? `${brew._otherClass ? `The page names ${brew._otherClass}, which is not one of the twelve classes here. ` : 'The page does not say which class this is for. '}Choose one, or no hero can pick it in Build.`
-    : brew._was && brew._classSure === false && brew.class === brew._was.class ? `The class is a guess from the words on the page. Is it ${cap(brew.class)}?` : '';
+    : brew._was && brew._classSure === false && brew.class === brew._was.class ? `The class is a guess from the words on the page. Is it ${classNamed(brew.class)}?` : '';
+  box.append(...ownMagic(brew, at, draw));
   return [box, brew._blank && !brew.class ? null : say && el('p', { class: 'is-warn hb-ask' }, say)].filter(Boolean);
+}
+
+/** A subclass of a class of the table's own may cast with another ability, or pay for its spells from a pool. */
+function ownMagic(brew, at, draw) {
+  const cls = ownClasses().find((c) => c.id === brew.class);
+  if (!cls) return [];
+  const { ability = null, points = null } = brew.casting || {};
+  const set = (patch) => { const next = { ability, points, ...patch }; brew.casting = next.ability || next.points ? next : null; draw(); };
+  const resources = [...cls.features.flatMap((f) => f.effects), ...brew.features.flatMap((f) => (f.suggestions || []).filter((s) => isOn(s)).map((s) => s.effect))];
+  const pools = [...new Set([...resources.filter((e) => e.type === 'resource').map((e) => e.name), ...(points ? [points.pool] : [])])];
+  const numbers = (cls.columns || []).filter((c) => c.kind === 'number');
+  return [field('It casts with', select([['', `As the ${cls.name} does`], ...ABILITIES.map((a) => [a, ABILITY_NAMES[a]])], ability || '', (v) => set({ ability: v || null }), `${at}:casts`)),
+    pools.length ? field('It pays for spells with', select([['', `As the ${cls.name} does`], ...pools.map((p) => [p, p])], points?.pool || '', (v) => set({ points: v ? { cost: 'level', most: null, ...points, pool: v } : null }), `${at}:pays`)) : null,
+    points ? field('The most a spell may take', select([['', 'No limit'], ...numbers.map((c) => [c.key, c.name])], points.most || '', (v) => set({ points: { ...points, most: v || null } }), `${at}:most`)) : null].filter(Boolean);
 }
 
 /** What has to be there before a save, and where to put the cursor. */
@@ -244,28 +256,21 @@ export function contentRow(x, { draw, saved }) {
   const gaps = fields.filter(([k]) => record[k] === null || record[k] === undefined || record[k] === '').map(([k]) => CALLED[k]);
   const about = { monster: `challenge ${record.crText ?? record.cr ?? 'not known'}, ${countWords(record)}`, 'magic-item': record.rarity || 'rarity not known',
     spell: record.level === 0 ? 'cantrip' : `level ${record.level ?? 'not known'}` }[kind];
-  const item = kind === 'magic-item';
-  if (item && x.open) openItem(x);
-  const rules = item && !x.done ? (record.effects || suggestForItem(record).rules).length : 0;
-  const live = rules ? ` ${rules} ${rules === 1 ? 'rule' : 'rules'} ${record.effects ? 'ticked' : 'found in it'}.` : '';
   const row = el('div', { class: 'hb-found' }, el('span', { class: 'chip' }, KIND_NAMES[kind]),
-    el('span', { class: 'hb-info' }, `${record.name || 'No name yet'}: ${about}. ${x.done ? 'It is in your library.' : gaps.length ? `Not found: ${gaps.join(', ')}.` : x.had ? 'It is in your library. Saving changes it.' : 'It is not saved yet.'}${live}`),
+    el('span', { class: 'hb-info' }, `${record.name || 'No name yet'}: ${about}. ${x.done ? 'It is in your library.' : gaps.length ? `Not found: ${gaps.join(', ')}.` : 'It is not saved yet.'}`),
     x.done ? null : el('button', { type: 'button', class: 'act ghost small', 'aria-expanded': String(Boolean(x.open)), 'aria-label': `Look at ${record.name || 'it'} and change it`, onClick: () => { x.open = !x.open; draw(); } }, x.open ? 'Close' : 'Look and change'),
-    x.done && item ? el('button', { type: 'button', class: 'act small', 'aria-label': `Give ${record.name} to a hero`, onClick: () => giveItem(record) }, 'Give to a hero') : null,
-    x.done || !x.leave ? null : el('button', { type: 'button', class: 'act ghost small', onClick: x.leave }, 'Leave it'),
     x.done ? null : el('button', { type: 'button', class: 'act small', 'aria-label': `Save ${record.name || 'it'}`, disabled: Boolean(x.busy), onClick: () => keep(x, { draw, saved }) }, 'Save'));
   if (!x.open || x.done) return row;
   x.uid ||= `x${n += 1}`;
   const form = el('div', { class: 'hb-words-form' }, el('div', { class: 'hb-head' }, [['name', 'Name'], ...fields].map(([k, label, as]) => {
     const long = k === 'text';
     const input = el(long ? 'textarea' : 'input', { 'data-keep': `${x.uid}:${k}`, ...(long ? { rows: '6' } : { type: 'text', value: record[k] === null || record[k] === undefined ? '' : k === 'cr' ? record.crText ?? record.cr : record[k] }),
-      onInput: typed((e) => { record[k] = as ? as(e.target.value) : e.target.value; if (k === 'cr') record.crText = e.target.value.trim() || null; }), onFocus: () => { x.before = structuredClone(record); }, onChange: () => { if (item && x.before) { reread(x, x.before); x.before = structuredClone(record); } afterPress(draw); } }, long ? record.text || '' : null);
+      onInput: typed((e) => { record[k] = as ? as(e.target.value) : e.target.value; if (k === 'cr') record.crText = e.target.value.trim() || null; }), onChange: () => afterPress(draw) }, long ? record.text || '' : null);
     return field(label, input, long);
   })));
   for (const [k, label] of [['traits', 'Traits'], ['actions', 'Actions'], ['bonusActions', 'Bonus actions'], ['reactions', 'Reactions'], ['legendaryActions', 'Legendary actions']]) {
     if (record[k]?.length) form.append(el('h4', {}, label), el('div', { html: md(record[k].map((a) => `**${a.name}.** ${a.text}`).join('\n\n')) }));
   }
-  if (item) form.append(itemBench(x, { draw, at: x.uid }));
   return el('div', {}, row, form);
 }
 
@@ -275,25 +280,16 @@ async function keep(x, { draw, saved }) {
   if (x.busy) return;
   const { record } = x;
   if (!String(record.name || '').trim()) { x.open = true; draw(); toast('Give it a name first.', 'warn'); return; }
-  if (x.kind === 'magic-item') {
-    // Nobody lets a rule count that they have not seen.
-    if (!x.looked && (record.effects?.length || suggestForItem(record).rules.length)) { x.open = true; draw(); toast('Look over what the sheet will do, then save it.', 'info'); return; }
-    const wrong = itemWrong(x);
-    if (wrong) { x.open = true; draw(); toast(wrong, 'warn'); return; }
-    // "None of these" is an answer, and is kept, or the next look would tick them all again.
-    if (!record.effects?.length && !suggestForItem(record).rules.length) delete record.effects;
-  }
-  if (!x.had) record.id = idFor(record.name);
+  record.id = idFor(record.name);
   x.busy = true;
   try {
-    const got = x.had ? { made: await db.put(STORES[x.kind], record) } : await db.add(STORES[x.kind], record, { wait: 8000 });
-    if (x.had) await changeCopies(x.had, record);
-    else if (!got.made) {
+    const got = await db.add(STORES[x.kind], record, { wait: 8000 });
+    if (!got.made) {
       if (!window.confirm(`You have "${got.record.name || record.name}" already. Put this one in its place?`)) { x.busy = false; draw(); return; }
-      await db.put(STORES[x.kind], record);
+      // Kept from the players stays so: new words are no word about that.
+      await db.put(STORES[x.kind], got.record.dmOnly ? { ...record, dmOnly: true } : record);
     }
     x.done = true;
-    x.leave?.();
     toast(`Saved ${record.name}. ${{ monster: 'You find it in encounters.', 'magic-item': 'You find it among the magic items.', spell: 'You find it among the spells.' }[x.kind]}`, 'ok');
     await saved();
   } catch (err) {

@@ -29,6 +29,18 @@ export function laidOn(mod, { effects, conditions = [] } = {}, ...keys) {
     dice: about('roll_die').filter((r) => !r.one).map((r) => ({ from: r.from, dice: r.dice, less: Boolean(r.less) })) };
 }
 
+/**
+ * What of it bends such a roll, by name, for a screen that says why: { mod,
+ * dice, up: [name], down: [name] }. The conditions it brings are not in here:
+ * who asks has them from counted(), with the creature's own.
+ */
+export function bends(effects, ...keys) {
+  const { mod, dice } = laidOn(0, { effects }, ...keys);
+  const says = asFeatures(effects).flatMap((f) => f.effects.filter((r) => r.type === 'advantage_rule'
+    && readRolls(r.on)?.some((k) => keys.includes(k))).map((r) => [f.name, r.mode === 'disadvantage']));
+  return { mod, dice, up: says.filter(([, less]) => !less).map(([n]) => n), down: says.filter(([, less]) => less).map(([n]) => n) };
+}
+
 /** What a creature without a sheet has from its effects: {ac, conditions, resistances, immunities}. */
 export function counted(c, effects) {
   const rules = rulesNow(effects);
@@ -39,6 +51,7 @@ export function counted(c, effects) {
     resistances: [...new Set([...(c.resistances || []), ...of('resistance').flatMap((r) => r.types)])],
     immunities: [...new Set([...(c.immunities || []), ...of('immunity').flatMap((r) => r.types)])],
     more: of('hp_max').reduce((n, r) => n + r.value, 0),
+    less: of('hp_less').reduce((n, r) => n + r.value, 0),
     temp: counting(effects).filter((e) => e.rules?.some((r) => r.type === 'temp_hp'))
       .map((e) => [e.id, e.rules.find((r) => r.type === 'temp_hp').value]),
   };

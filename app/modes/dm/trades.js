@@ -10,8 +10,9 @@ import { el, getState, toast } from '../../core/store.js';
 import { dayWords, calendarOf } from '../../core/calendar.js';
 import { fromCopper } from '../../core/rules2024.js';
 import * as session from '../../core/session.js';
-import { CHEST, DM, readChest, running, sideSays, WAYS } from '../../core/trade.js';
-import { builder, card, shows, step, trades } from '../../ui/trade.js';
+import { CHEST, DM, readChest, running, WAYS, wornIn } from '../../core/trade.js';
+import { isVeiled } from '../../core/veil.js';
+import { builder, card, shows, sideTells, step, trades } from '../../ui/trade.js';
 
 const PAGE = 20;
 let who = '';                 // the log of one hero, by id
@@ -53,8 +54,8 @@ function logRow(t, cal) {
   const worth = (s) => (s.worth && s.items.length ? ` (worth ${fromCopper(s.worth)})` : '');
   const row = el('li', { 'data-trade': t.id },
     el('p', { class: 'trade-when' }, when(t.ended || t.startedAt, last.day, cal)),
-    el('p', {}, el('strong', {}, `${a.name} to ${b.name}: `), sideSays(a), worth(a),
-      b.items.length || Object.keys(b.coins || {}).length ? `, for ${sideSays(b)}${worth(b)}` : ''),
+    el('p', {}, el('strong', {}, `${a.name} to ${b.name}: `), sideTells(a), worth(a),
+      b.items.length || Object.keys(b.coins || {}).length ? `, for ${sideTells(b)}${worth(b)}` : ''),
     el('p', { class: 'trade-end' }, el('strong', {}, `${ending(t)}.`), t.note ? ` "${t.note}"` : '',
       t.missing?.length ? ` Not there any more: ${t.missing.join(', ')}.` : ''));
   const foot = el('div', { class: 'trade-foot' });
@@ -90,9 +91,9 @@ export function tradesPanel({ campaign, redraw }) {
       () => { chest = null; chestSays.textContent = 'The party chest could not be read. Look again in a moment.'; });
   };
   const sayChest = (c) => {
-    const items = (c.inventory || []).map((i) => ({ name: i.name, qty: i.qty || 1 }));
+    const items = (c.inventory || []).map((i) => ({ name: isVeiled(i) ? `${i.name} (veiled)` : i.name, qty: i.qty || 1, ...wornIn(i) }));
     chestSays.replaceChildren(el('strong', {}, 'Party chest: '), items.length || Object.values(c.currency || {}).some(Boolean)
-      ? sideSays({ items, coins: c.currency }) : 'empty');
+      ? sideTells({ items, coins: c.currency }) : 'empty');
   };
   const again = () => {
     readTheChest();

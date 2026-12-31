@@ -6,16 +6,30 @@
  * be reproduced: a DM who rolls something they like before the session can
  * write down the seed and get it back at the table.
  *
- * Everything returned says where it came from. Magic items are the SRD's;
- * coins, gems and art objects are authored for this tool, and the UI labels
- * them differently. A generator that presents its own inventions as
+ * Everything returned says where it came from. Coin bands and gem values
+ * follow the SRD; art objects and flavour are authored for this tool, and the
+ * UI labels them differently. A generator that presents its own inventions as
  * official is the kind of thing that gets repeated at a table as fact.
  */
 
 import { seededRng } from '../../core/rng.js';
 import { roll } from '../../core/dice.js';
-import { ruled } from '../../core/items.js';
-import { magicPrice, mayTurnUp, packId } from '../shop/stock.js';
+import { stampDay } from '../../core/campaign.js';
+import { carry, magicPrice, mayTurnUp, packId } from '../shop/stock.js';
+
+/**
+ * A DM's own item is in no book, so its words and its rules travel with it:
+ * out of the records, through a hoard, into a pack, as carry() has them.
+ */
+const ownWords = (m) => (m.custom ? { custom: true,
+  ...(m.text ? { text: m.text } : {}),
+  ...(m.effects?.length ? { effects: m.effects } : {}) } : {});
+
+/** A magic item as it lies in a hoard. */
+const inHoard = (m) => ({
+  id: m.id, name: m.name, rarity: m.rarity, kind: m.kind, attunement: m.attunement,
+  source: 'srd', costCp: magicPrice(m) || 0, ...ownWords(m),
+});
 
 /** Coin totals are written as dice expressions with a multiplier: "6d6*100". */
 export function rollCoinExpr(expr, rng) {
@@ -29,46 +43,14 @@ export function bandFor(tables, cr) {
   return bands.find((b) => cr >= b.minCr && cr <= b.maxCr) || bands[bands.length - 1];
 }
 
-/** "Ioun Stone (insight)" and its sisters are one family; "Weapon, +1" and "+2" are not. */
-const familyOf = (item) => /^(.+?) \(/.exec(item.magic || item.name || '')?.[1]?.toLowerCase() || null;
-/** Of what is drunk, read or shot, one more is welcome. */
-const isSupply = (item) => /^(?:potion|scroll)\b/i.test(item.kind || '') || /^(?:potion|spell scroll|ammunition)\b/i.test(item.name || '');
-
-/** What a party has, for rollHoard(): its heroes, and what lies in its chest. */
-export function partyHas(heroes, chest = null) {
-  const things = [...heroes, chest].flatMap((x) => (Array.isArray(x?.inventory) ? x.inventory : [])).filter((i) => i?.name);
-  return { heroes, ids: new Set(things.flatMap((i) => [i.inBook, i.from].filter(Boolean))),
-    names: new Set(things.flatMap((i) => [i.magic, i.name].filter(Boolean).map((n) => n.toLowerCase()))),
-    families: new Set(things.map(familyOf).filter(Boolean)) };
-}
-
-const owns = (party, m) => !isSupply(m) && (party.ids.has(m.inBook || m.shadowed || m.id) || party.names.has(m.name.toLowerCase()) || party.families.has(familyOf(m)));
-
-const CASTS = /^(?:bard|cleric|druid|paladin|ranger|sorcerer|warlock|wizard)$/;
-/** "By a Cleric or Paladin", and nobody is one. Only where the words name nothing but classes. */
-function nobodyCan({ heroes }, { attunement, attunementNote }) {
-  const who = String(attunementNote || '').toLowerCase().replace(/^by /, '').replace(/\ban? /g, '');
-  const names = who.split(/,\s*(?:or )?| or /).map((x) => x.trim()).filter(Boolean);
-  const classes = heroes.flatMap((h) => (h.classes || []).map((c) => String(c.class).toLowerCase()));
-  // An Eldritch Knight casts too, and so may a class that is not in the book.
-  const may = heroes.some((h) => (h.classes || []).some((c) => c.subclass || c.subclassId || !/^(?:barbarian|fighter|monk|rogue)$/i.test(c.class)));
-  if (names.includes('spellcaster') && may) return false;
-  if (!attunement || !classes.length || !names.length || !names.every((n) => n === 'spellcaster' || CASTS.test(n) || /^(?:barbarian|fighter|monk|rogue)$/.test(n))) return false;
-  return !names.some((n) => (n === 'spellcaster' ? classes.some((c) => CASTS.test(c)) : classes.includes(n)));
-}
-
 /**
  * Roll a hoard.
  *
  * `cr` is the challenge rating of the encounter the hoard belongs to, not of
  * any single monster - a pack of CR 1/4 kobolds guarding a dragon's floor is
  * still the dragon's floor.
- *
- * With `party` (partyHas) nothing they own comes again, and one of a family is
- * enough; `dry` says that too little was left, and `nobody` on an item that
- * none of them can attune to it.
  */
-export function rollHoard({ tables, magicItems, cr = 5, seed = 1, individual = false, party = null }) {
+export function rollHoard({ tables, magicItems, cr = 5, seed = 1, individual = false }) {
   const rng = seededRng(seed, `hoard:${cr}`);
   const band = bandFor(tables, cr);
 
@@ -83,7 +65,8 @@ export function rollHoard({ tables, magicItems, cr = 5, seed = 1, individual = f
 
   const valuables = [];
   if (!individual) {
-    // A hoard that is only coins and a wand reads as oddly thin.
+    // Gems and art are the bulk of a hoard's value in the SRD's own bands, so
+    // a hoard that is only coins and a wand reads as oddly thin.
     //
     // Both a FLOOR and a ceiling. Filtering only by "no more than" let a
     // 317,000gp dragon hoard contain a 25gp set of bone dice - technically
@@ -101,7 +84,7 @@ export function rollHoard({ tables, magicItems, cr = 5, seed = 1, individual = f
     const gemCount = Math.max(0, roll('1d4-1', { rng }).total);
     for (let i = 0; i < gemCount; i += 1) {
       const g = rng.pick(inBand(tables.treasure.gems.entries));
-      if (g) valuables.push({ ...g, kind: 'gem', source: 'authored' });
+      if (g) valuables.push({ ...g, kind: 'gem', source: 'srd' });
     }
 
     // Art objects are individual pieces, so two of the same one in a single
@@ -120,40 +103,28 @@ export function rollHoard({ tables, magicItems, cr = 5, seed = 1, individual = f
   }
 
   const items = [];
-  let dry = false;
   if (!individual) {
     const want = Math.max(0, roll(band.magicItems.count, { rng }).total);
-    let pool = magicItems.filter(
+    const pool = magicItems.filter(
       (m) => mayTurnUp(m) && band.magicItems.rarities.includes(m.rarity),
     );
-    if (party) {
-      const fresh = pool.filter((m) => !owns(party, m));
-      dry = pool.length > 0 && fresh.length < want;
-      if (!dry) pool = fresh;
-    }
     // Draw without replacement: a hoard of three identical wands is a bug
     // report waiting to happen.
     const taken = new Set();
     for (let i = 0; i < want && taken.size < pool.length; i += 1) {
       let pick = rng.pick(pool);
       let guard = 0;
-      const again = (m) => taken.has(m.id) || (party && !dry && items.some((x) => familyOf(x) && familyOf(x) === familyOf(m)));
-      while (pick && again(pick) && guard < 40) { pick = rng.pick(pool); guard += 1; }
-      if (pick && !again(pick)) {
+      while (pick && taken.has(pick.id) && guard < 40) { pick = rng.pick(pool); guard += 1; }
+      if (pick && !taken.has(pick.id)) {
         taken.add(pick.id);
-        items.push({
-          id: pick.id, name: pick.name, rarity: pick.rarity,
-          kind: pick.kind, attunement: pick.attunement, source: pick.custom ? 'homebrew' : 'srd',
-          costCp: magicPrice(pick) || 0, ...ruled(pick),
-          ...(party && nobodyCan(party, pick) ? { nobody: true } : {}),
-        });
+        items.push(inHoard(pick));
       }
     }
   }
 
   return {
     cr, seed, band: band.id, individual,
-    coins, valuables, items, ...(dry ? { dry } : {}),
+    coins, valuables, items,
     totalGp: totalGp(coins, valuables),
   };
 }
@@ -175,12 +146,12 @@ export function hoardFromWords(words, magicItems = []) {
   const coins = Object.entries(sums).filter(([, amount]) => amount > 0).map(([unit, amount]) => ({ unit, amount }));
   let left = ` ${text.toLowerCase()} `;
   const items = [];
-  for (const m of [...magicItems].filter((x) => x?.name).sort((a, b) => b.name.length - a.name.length || Boolean(b.custom) - Boolean(a.custom))) {
+  for (const m of [...magicItems].filter((x) => x?.name).sort((a, b) => b.name.length - a.name.length)) {
     const name = m.name.toLowerCase();
     const at = left.indexOf(name);
     if (at < 0 || /[a-z0-9]/.test(left[at - 1]) || /[a-z0-9]/.test(left[at + name.length])) continue;
     left = `${left.slice(0, at)}|${left.slice(at + name.length)}`;
-    items.push({ id: m.id, name: m.name, rarity: m.rarity, kind: m.kind, attunement: m.attunement, source: m.custom ? 'homebrew' : 'srd', costCp: magicPrice(m) || 0, ...ruled(m) });
+    items.push(inHoard(m));
   }
   return { words: text, coins, valuables: [], items, totalGp: totalGp(coins) };
 }
@@ -199,21 +170,58 @@ export function applyToCharacter(character, hoard) {
   for (const c of hoard.coins) currency[c.unit] = (currency[c.unit] || 0) + c.amount;
 
   const inventory = [...(character.inventory || [])];
-  for (const item of hoard.items) {
-    // Already the weapon it is to be, when the DM said which before giving it.
-    if (item.made) { inventory.push({ ...item.made, id: packId() }); continue; }
-    inventory.push({
-      ...ruled({ ...item, custom: item.source === 'homebrew' }),
+  for (const item of hoard.items) inventory.push(packed.items(item));
+  for (const v of hoard.valuables) inventory.push(packed.valuables(v));
+  return { ...character, currency, inventory };
+}
+
+/** One thing of a hoard as it lies in a pack: a magic item, or a gem or a piece of art. */
+const packed = {
+  items: (item) => {
+    const { custom, ...words } = ownWords(item);
+    return {
       id: packId(), name: item.name, kind: 'magic', qty: 1, equipped: false,
       costCp: item.costCp ?? (magicPrice(item) || 0),
-      magical: true, rarity: item.rarity, attunement: item.attunement,
-    });
-  }
-  for (const v of hoard.valuables) {
-    inventory.push({
-      id: packId(), name: v.name,
-      qty: 1, equipped: false, valueGp: v.gp, kind: v.kind,
-    });
-  }
-  return { ...character, currency, inventory };
+      magical: true, rarity: item.rarity, attunement: item.attunement, ...words,
+    };
+  },
+  valuables: (v) => ({
+    id: packId(), name: v.name,
+    qty: 1, equipped: false, valueGp: v.gp, kind: v.kind,
+  }),
+};
+
+/**
+ * One thing out of a hoard, to one hero. `from` is 'items' or 'valuables' and
+ * `index` its place in that list. The thing leaves the hoard and goes into the
+ * pack as it would have with the whole hoard; the coins stay where they are.
+ * A place that holds nothing changes nothing, and `given` is null.
+ */
+export function giveOne(hoard, from, index, character) {
+  const list = packed[from] && Array.isArray(hoard?.[from]) ? hoard[from] : [];
+  const thing = Number.isInteger(index) ? list[index] : undefined;
+  if (!thing || !character) return { hoard, character, given: null };
+  const left = { ...hoard, [from]: list.filter((_, i) => i !== index) };
+  return {
+    hoard: { ...left, totalGp: totalGp(left.coins || [], left.valuables || []) },
+    character: { ...character, inventory: [...(character.inventory || []), packed[from](thing)] },
+    given: { name: thing.name, kind: from === 'items' ? 'magic' : thing.kind },
+  };
+}
+
+/** A magic item of a hoard as it would lie in a pack, with nobody given it yet; null for a place that has none. */
+export const itemOf = (hoard, index) => giveOne(hoard, 'items', index, {}).character.inventory?.[0] || null;
+
+/** One thing from the books, by its catalog entry, into a pack: a gift that was in no hoard. */
+export function giveNamed(character, entry) {
+  if (!entry?.name || !character) return character;
+  return { ...character, inventory: [...(character.inventory || []), carry(entry)] };
+}
+
+/**
+ * The Story's record of a gift, as it is logged: `names` is what one hero was
+ * given in one go. Every give on the desk is written down through here.
+ */
+export function itemGivenEvent(characterId, names, campaign = null) {
+  return { type: 'item_gained', characterId, payload: stampDay({ items: [...names], given: true }, campaign) };
 }

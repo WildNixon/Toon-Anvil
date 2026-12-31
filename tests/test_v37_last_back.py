@@ -6,6 +6,7 @@ import unittest
 
 import tests.test_v37_effects as effects
 import tests.test_v37_fix_screens as screens
+from tests import doors
 from tests import test_v37_fix_rules as rules
 from tests._harness import serve
 from tests.test_v37_given import Table
@@ -246,7 +247,7 @@ class NoServer(unittest.TestCase):
         self.assertEqual(got, [answers(c) for c in cases])
 
 
-class AtATable(screens.Table):
+class AtATable(doors.Doors, screens.Table):
     def test_haste_stays_on_bob_when_hold_person_is_called_off(self):
         self.table()
         a = self.disk("characters", "ann")
@@ -259,8 +260,8 @@ class AtATable(screens.Table):
         for off in (True, False):
             ann.wait_for_selector(".action-sheet", state="detached")
             ann.wait_for_timeout(700)
-            self.cast(ann, "Hold Person")
-            self.level(ann, 2)
+            self.cast(ann, "Hold Person", level=2)
+            self.anyway(ann)
             ann.wait_for_selector(".give-who")
             self.assertEqual(self.has("bob"), ["Haste"], "it only waits to end")
             if off:
@@ -283,8 +284,7 @@ class AtATable(screens.Table):
         fight = self.disk("encounters", "current")
         self.keep("encounters", {**fight, "started": False, "combatants": []})
         ann = self.phone("ann", self.ann)
-        self.cast(ann, "Bestow Curse")
-        self.level(ann, 5)
+        self.cast(ann, "Bestow Curse", level=5)
         self.came(self.spent, {"5": 1})
         self.assertEqual(self.disk("characters", "ann")["concentrationId"], "b-1")
         self.overview(ann)

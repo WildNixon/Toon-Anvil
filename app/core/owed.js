@@ -11,14 +11,10 @@ const HELD = ['concentration', 'concentrationId', 'concentrationSaves', 'concent
 /** How it stands with what somebody holds, to be put back as it was. */
 export const heldNow = (hero) => Object.fromEntries(HELD.map((k) => [k, hero[k] ?? null]));
 
-/** What payFor() in spellcast.js took: {slot: level}, {pact: true}, {use, n, of}, or null for nothing. `of` is all there are. */
-export const priceOf = (how, { patch, level }, d) => (how.pool
-  ? { use: how.pool, n: 1, of: d.resources.find((r) => r.name === how.pool)?.max }
-  : 'pactUsed' in patch ? { pact: true } : patch.slotState ? { slot: level } : null);
-
 /**
  * Write down what was paid for and is not given yet, in the same save as the
- * price: {act, name, spell | feature, level, took, was, held}. The clock adds
+ * price: {act, name, spell | feature, level, took, was, held}. `took` is what
+ * tookBy() in casting.js says, or {use, n, of} of a feature. The clock adds
  * `since`, the turn it was cast in, and makes `was` into `late` once that has
  * passed (_waited() in tools/giving.py). It stays on the
  * hero until somebody has it or it was taken back, whatever becomes of the page.
@@ -92,5 +88,19 @@ export function giveBack(hero, act) {
   if (took?.use && Number.isFinite(now.resourceState?.[took.use])) {
     now.resourceState = { ...now.resourceState, [took.use]: Math.min(took.of ?? Infinity, now.resourceState[took.use] + took.n) };
   }
+  if (took?.turn && now.slotTurn?.turn === took.turn.turn) {
+    const spells = [...(now.slotTurn.spells || [])];
+    const at = spells.lastIndexOf(took.turn.spell);
+    if (at >= 0) spells.splice(at, 1);
+    now.slotTurn = spells.length ? { ...now.slotTurn, spells } : null;
+  }
+  for (const thing of took?.things || []) {
+    const pack = now.inventory || [];
+    now.inventory = pack.some((e) => e.id === thing.id)
+      ? pack.map((e) => (e.id === thing.id ? { ...e, qty: (Number(e.qty) || 1) + thing.qty } : e)) : [...pack, thing];
+  }
+  // Only while nothing else has happened to it since.
+  const { ended } = took || {};
+  if (ended && !now.concentration && now.concentrationLast?.id === ended.last) Object.assign(now, ended.held);
   return { hero: now, back: one };
 }

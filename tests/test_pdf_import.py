@@ -15,6 +15,7 @@ from unittest import mock
 from urllib.parse import quote
 
 from tests._harness import LiveServer, serve
+from tests.doors import hero_page
 from tests.test_v36_homebrew import Bench, setUpModule, tearDownModule  # noqa: F401
 import extras
 import pdf_guard
@@ -35,6 +36,7 @@ def own_library(sandbox):
         (sandbox.dir / sub).mkdir()
         sandbox._rebind(serve, name, sandbox.dir / sub)
     sandbox._rebind(serve, "MANIFEST", sandbox.dir / "_manifest.json")
+    sandbox._rebind(serve, "_split_now", [])
 
 
 def inbox_done():
@@ -85,7 +87,9 @@ class Shapes(unittest.TestCase):
             report = split_pdf.split(pdf, out)
             files = {p.name: p.read_text(encoding="utf-8") for p in out.iterdir()}
         for name, text in files.items():
-            self.assertNotRegex(text, r"40404040|Atall|Not for resale", name)       # the buyer, the credits, the foot
+            self.assertNotIn("40404040", text, name)                                # the buyer goes into no file
+            if name != "unclassified.json":                                         # the credits and the foot are no part of the story
+                self.assertNotRegex(text, r"Atall|Not for resale", name)
         secs, beasts, items = (json.loads(files[f]) for f in ("sections.json", "monster.json", "magic_item.json"))
 
         def told(p):
@@ -259,6 +263,34 @@ class Upload(Shelf):
         docs = self.get("/api/library").body["documents"]
         self.assertEqual([s["name"] for d in docs for s in d["subclasses"]], ["Path of the Avalanche"])
 
+    def test_a_book_sent_from_any_screen_is_named_once_as_read_just_now(self):
+        start = self.get("/api/library").body
+        self.assertEqual(start["justSplit"], [])
+        data = pdfs.CASES["word_like"]()[0]
+        got = self.drop(data, "Rime Almanac.pdf").body
+        # Asking uses nothing up: the DM's tablet and the workshop each hear of it, whoever asks first.
+        self.assertEqual(self.get("/api/library").body["justSplit"], ["Rime Almanac.pdf"])
+        listed = self.get(f"/api/library?news={start['news']}").body
+        self.assertEqual(listed["justSplit"], ["Rime Almanac.pdf"])
+        self.assertEqual([(d["document"], d["source"]) for d in listed["documents"]], [(got["document"], "Rime Almanac.pdf")])
+        heard = f"/api/library?news={listed['news']}"
+        self.assertEqual(self.get(heard).body["justSplit"], [], "and each screen hears it once")
+        self.assertTrue(self.drop(data, "Rime Almanac.pdf").body["alreadyKnown"])
+        self.assertEqual(self.get(heard).body["justSplit"], [], "one that was here already is no news")
+        for other in ("another-1", "x", f"{serve.RUN}-99999999999999999999", f"{serve.RUN}-\u00b2"):
+            self.assertEqual(self.get(f"/api/library?news={quote(other)}").body["justSplit"], ["Rime Almanac.pdf"], "a number of another run says nothing")
+
+    def test_only_what_was_read_and_is_still_here_is_news(self):
+        self.assertTrue(self.drop(pdfs.locked(), "Locked.pdf").body["error"])
+        gone = self.drop(pdfs.CASES["word_like"]()[0], "Gone.pdf").body
+        self.assertEqual(self.post("/api/shelf/remove", {"hash": gone["hash"]}).status, 200)
+        (serve.INBOX / "Shut.pdf").write_bytes(pdfs.locked() + b"\n")
+        self.drop(pdfs.CASES["machine_read"]()[0], "Here.pdf")
+        self.get("/api/library")
+        inbox_done()
+        got = self.get("/api/library").body
+        self.assertEqual((got["justSplit"], [f["why"] for f in got["inbox"]]), (["Here.pdf"], ["locked"]))
+
     def test_a_failed_reading_leaves_the_old_one(self):
         got = self.drop(pdfs.CASES["word_like"]()[0]).body
         folder = serve.EXTRACTED / got["document"]
@@ -338,7 +370,7 @@ class Heavy(Shelf):
         self.assertEqual([(r["name"], r["hash"]) for r in got["reading"]], [("laughs.pdf", got["inbox"][0]["hash"])])
         inbox_done()
         got = self.get("/api/library").body
-        self.assertEqual((got["reading"], got["justSplit"], got["inbox"][0]["why"]), ([], ["laughs.pdf"], "heavy"))
+        self.assertEqual((got["reading"], got["justSplit"], got["inbox"][0]["why"]), ([], [], "heavy"), "one that was not read is not said to be split")
         self.assertIn("too heavy", self.get("/library/inbox/laughs.pdf").body["error"])
         self.assertEqual(readers.call_count, 1)
 
@@ -463,7 +495,7 @@ class FromDropToSheet(Bench):
             sheet = self.page(role="player", last="kim")
             sheet.goto(f"{self.base}/#sheet")
             sheet.wait_for_selector("main [data-rendered='sheet']")
-            sheet.get_by_role("button", name="Features", exact=True).or_(sheet.get_by_role("tab", name="Features", exact=True)).first.click()
+            hero_page(sheet, "features")
             self.shows(sheet, "Skin and Sinew")
             text = sheet.inner_text("main")
             for title, at, _ in want["features"]:

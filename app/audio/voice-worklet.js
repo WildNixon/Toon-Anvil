@@ -1,7 +1,7 @@
 /**
  * toon-pitch - a pitch shifter for the DM's voice, as an AudioWorklet.
  *
- * Original code, written for Toon Anvil (MIT with the rest of the source;
+ * Original code, written for Toon Anvil (Apache 2.0 with the rest of the source;
  * nothing vendored). The idea is the old delay-line trick: a delay that
  * GROWS at r samples per sample plays its contents back at pitch ratio
  * (1 - r). So a read head sweeping the delay up from 0 to N plays the voice

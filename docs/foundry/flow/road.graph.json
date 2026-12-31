@@ -1,0 +1,99 @@
+{
+ "v": 1,
+ "head": "0feff40b9a8b25b48b62274c03273ed17dbe0407e9dd104699eb849b016467e4",
+ "nodes": {
+  "M1": {
+   "type": "milestone"
+  },
+  "M2": {
+   "type": "milestone"
+  },
+  "M3": {
+   "type": "milestone"
+  },
+  "M4": {
+   "type": "milestone"
+  },
+  "D1": {
+   "type": "decision"
+  },
+  "D2": {
+   "type": "decision"
+  },
+  "D3": {
+   "type": "decision"
+  },
+  "D4": {
+   "type": "decision"
+  },
+  "D5": {
+   "type": "decision"
+  },
+  "D6": {
+   "type": "decision"
+  },
+  "3.11": {
+   "type": "stage"
+  },
+  "R1": {
+   "type": "stage"
+  },
+  "R2": {
+   "type": "stage"
+  },
+  "R3": {
+   "type": "stage"
+  }
+ },
+ "edges": [
+  {
+   "from": "R1",
+   "out": "reached",
+   "to": "3.11",
+   "in": "exit",
+   "why": "3.11 is every release, so it needs 3.8 out"
+  },
+  {
+   "from": "R2",
+   "out": "reached",
+   "to": "3.11",
+   "in": "exit",
+   "why": "3.11 is every release, so it needs 3.9 out"
+  },
+  {
+   "from": "R3",
+   "out": "reached",
+   "to": "3.11",
+   "in": "exit",
+   "why": "3.11 is every release, so it needs 3.10 out"
+  },
+  {
+   "from": "M1",
+   "out": "done",
+   "to": "M2",
+   "in": "after",
+   "why": "restocking fills the shelf the 3.8 editor changes; one release at a time on one branch"
+  },
+  {
+   "from": "M2",
+   "out": "done",
+   "to": "M3",
+   "in": "after",
+   "why": "one release at a time on one branch"
+  },
+  {
+   "from": "M1",
+   "out": "done",
+   "to": "M4",
+   "in": "after",
+   "why": "a made item carries the effects 3.8 gives items"
+  },
+  {
+   "from": "M3",
+   "out": "done",
+   "to": "M4",
+   "in": "after",
+   "why": "one release at a time on one branch"
+  }
+ ]
+}

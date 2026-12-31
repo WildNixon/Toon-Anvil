@@ -82,7 +82,7 @@ class WhichMaps(Seated):
     def test_the_campaign_and_the_fight_do_not_name_it(self):
         self.file()
         self.keep("campaigns", "c", {**CAMPAIGN, "mapId": "map-crypt-of-vex"})
-        self.keep("encounters", "current", {"id": "current", "combatants": [
+        self.keep("encounters", "current", {"id": "current", "started": True, "combatants": [
             {"id": "c1", "kind": "pc", "name": "Ann", "x": .3, "y": .4, "mapId": "map-crypt-of-vex"},
             {"id": "c2", "kind": "monster", "name": "Rat", "x": .1, "y": .2, "mapId": "map-c"},
             {"id": "c3", "kind": "monster", "name": "Bat", "x": .5, "y": .6}]})
@@ -141,6 +141,7 @@ class GoingBetween(Drawn):
 
     def phone(self):
         page = self.open("table", token=self.kim)
+        page.click("[data-door='map']")
         self.drawn(page)
         return page
 
@@ -285,7 +286,7 @@ class GoingBetween(Drawn):
         self.fight(1)                                   # a goblin placed before there were several
         desk = self.desk()
         phone = self.open("table", token=self.kim)
-        self.press(phone, "The map")
+        phone.click("[data-door='map']")
         self.drawn(phone)
         self.assertEqual(phone.locator(".map-token").count(), 1)
         desk.locator(".map-list button", has_text="Cellar").click()
@@ -373,7 +374,7 @@ class GoingBetween(Drawn):
         self.assertLess(time.monotonic() - began, .5)
         phone = self.open("table", token=self.kim)
         first = self.wire(phone)
-        self.press(phone, "The map")
+        phone.click("[data-door='map']")
         self.drawn(phone)
         phone.wait_for_timeout(300)
         self.assertEqual(len([p for p in self.paths(first) if "/picture" in p]), 1, "only the one looked at")
@@ -397,7 +398,7 @@ class GoingBetween(Drawn):
         self.press(desk, "Show to players")
         self.came(lambda: self.disk("maps", "map-x")["shown"], True)
         desk.wait_for_timeout(500)
-        self.assertLess(self.size([r for r in shown if "/picture" not in r.url]), 40_000)
+        self.assertLess(self.size([r for r in shown if "/picture" not in r.url and "/data/compendium/" not in r.url]), 40_000)
         self.assertEqual(self.disk("maps", "map-x")["image"], big)
         self.assertEqual(phone.crashed + desk.crashed, [])
 

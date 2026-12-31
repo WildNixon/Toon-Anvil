@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import time
 import unittest
 from unittest import mock
@@ -210,9 +211,71 @@ class Log(LiveServer):
         self.assertEqual(says(dragon="red"), 403)                 # nor taken back
         self.assertEqual(self.put("/api/characters/k", hero, token=kim).status, 403)
         self.assertEqual(self.put("/api/characters/k", dict(hero, choices=["x"]),
-                                  token=kim).status, 403)
+                                  token=kim).status, 400)         # no answers at all: tools/shape.py
         self.post("/api/table/forge", {"open": True}, token=dm["token"])
         self.assertEqual(says(dragon="gold"), 200)
+
+
+class OddLines(LiveServer):
+    """One line that cannot be read to a player is that line, not the Story."""
+    ids = Log.ids
+
+    def text(self, value):
+        # json.dumps of what is this deep is refused by an older Python.
+        return json.dumps(value).replace('"DEEP"', "[" * 1500 + "0" + "]" * 1500)
+
+    ODD = [line(1, payload={"x": "DEEP"}), line(2, "journal", characterId="DEEP"), line(3, "spell_cast", payload="DEEP"),
+           line(4, ["roll"]), line(5, {"a": 1}), line(6, "clock_advanced", campaignId=["c"], payload={}),
+           line(7, "note_shown", payload={"pageId": "DEEP", "what": ["page"]}, **{"for": "party"})]
+
+    def seats(self):
+        dm = self.open_table()
+        return dm["token"], self.join(dm["code"], "Kim")["token"]
+
+    def odd_log(self):
+        rows = [line(0), *self.ODD, line(9)]
+        (self.sandbox.data / "events.jsonl").write_text("".join(self.text(r) + "\n" for r in rows), encoding="utf-8")
+
+    def test_a_player_reads_the_lines_around_it(self):
+        self.odd_log()
+        _, kim = self.seats()
+        for token in (kim, None):
+            self.assertEqual(self.ids("/api/events", token=token), ["e0", "e9"])
+            self.assertEqual(self.ids("/api/events?type=roll", token=token), ["e0", "e9"])
+            self.assertEqual([e["id"] for e in self.get("/api/events?cursor=", token=token).body["events"]], ["e0", "e9"])
+            self.assertEqual([e["id"] for e in self.get("/api/events?cursor=&type=roll", token=token).body["events"]], ["e0", "e9"])
+
+    @unittest.skipIf(sys.version_info < (3, 12), "this Python cannot parse a line so deep for anybody")
+    def test_the_dm_does_not_lose_it(self):
+        self.odd_log()
+        dm, _ = self.seats()
+        every = ["e0", *(e["id"] for e in self.ODD), "e9"]
+        self.assertEqual(self.ids("/api/events?own=*", token=dm), every)
+        self.assertEqual(self.ids("/api/events", token=dm), [i for i in every if i != "e7"])     # its page is not there
+        res = self.get("/api/events?cursor=&type=roll", token=dm)
+        self.assertEqual([e["id"] for e in res.body["events"]], ["e0", "e1", "e9"])
+
+    @unittest.skipIf(sys.version_info < (3, 12), "this Python cannot parse a line so deep for anybody")
+    def test_a_backup_with_such_a_line_still_goes_back(self):
+        raw = "[" + ",".join(self.text(r) for r in (line(0), *self.ODD, line(9))) + "]"
+        res = self.post("/api/events/restore", raw=raw.encode())
+        self.assertEqual((res.status, res.body), (200, {**(res.body or {}), "added": 9}))
+        dm, kim = self.seats()
+        self.assertEqual(len(self.ids("/api/events?own=*", token=dm)), 9)
+        self.assertEqual(self.ids("/api/events", token=kim), ["e0", "e9"])
+
+    @unittest.skipIf(sys.version_info < (3, 12), "this Python cannot parse a record so deep for anybody")
+    def test_a_record_so_deep_is_one_damaged_entry(self):
+        dm, kim = self.seats()
+        for kind in sorted(serve.KINDS):
+            with self.subTest(kind):
+                folder = self.sandbox.data / kind
+                folder.mkdir(exist_ok=True)
+                (folder / "bad.json").write_text(self.text({"id": "bad", "name": "b", "notes": "DEEP", "x": "DEEP"}), encoding="utf-8")
+                self.assertEqual(self.get(f"/api/{kind}", token=kim).status, 200)
+                self.assertEqual([r["id"] for r in self.get(f"/api/{kind}", token=dm).body], ["bad"])
+                res = self.put(f"/api/{kind}/bad", {"id": "bad", "name": "z"}, token=dm)
+                self.assertIn(res.status, (200, 400), "a save that is not answered")
 
 
 if __name__ == "__main__":

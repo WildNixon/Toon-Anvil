@@ -1,0 +1,485 @@
+{
+ "_about": "The sounds the app can play, and words to ask for each. Ours, from docs/SFX-HANDOFF.md. No sound file is named here.",
+ "sounds": {
+  "dice": {
+   "set": "A",
+   "when": "Any roll",
+   "seconds": 0.6,
+   "ask": 1.1,
+   "influence": 0.6,
+   "prompt": "A handful of resin dice tumbling onto a thick oak table, close, dry, quick stop. Single sound effect, dry close recording, starts immediately, no music, no speech."
+  },
+  "crit": {
+   "set": "A",
+   "when": "A natural 20",
+   "seconds": 1.5,
+   "ask": 2.0,
+   "influence": 0.6,
+   "prompt": "Bright bronze bell struck once with a sharp steel ring on top, triumphant, short shimmer tail. Single sound effect, dry close recording, starts immediately, no music, no speech."
+  },
+  "fumble": {
+   "set": "A",
+   "when": "A natural 1",
+   "seconds": 0.7,
+   "ask": 1.2,
+   "influence": 0.6,
+   "prompt": "Single die wobbling and dropping off a table edge onto floorboards, dull final thud. Single sound effect, dry close recording, starts immediately, no music, no speech."
+  },
+  "hit": {
+   "set": "A",
+   "when": "Damage taken; the DM presses Hit",
+   "seconds": 0.5,
+   "ask": 1,
+   "influence": 0.6,
+   "prompt": "Heavy blow on leather armour, tight low thud with a little buckle rattle, dry. Single sound effect, dry close recording, starts immediately, no music, no speech."
+  },
+  "heal": {
+   "set": "A",
+   "when": "Hit points back",
+   "seconds": 0.8,
+   "ask": 1.3,
+   "influence": 0.6,
+   "prompt": "Soft warm chime with a gentle breath of air rising, soothing, clean ending. Single sound effect, dry close recording, starts immediately, no music, no speech."
+  },
+  "downed": {
+   "set": "A",
+   "when": "A hero at 0",
+   "seconds": 1.2,
+   "ask": 1.7,
+   "influence": 0.6,
+   "prompt": "Sword and shield dropped on stone, then a low muffled drum hit, sudden quiet. Single sound effect, dry close recording, starts immediately, no music, no speech."
+  },
+  "death-tick": {
+   "set": "A",
+   "when": "A death save",
+   "seconds": 0.8,
+   "ask": 1.3,
+   "influence": 0.6,
+   "prompt": "One slow, deep human heartbeat, muffled, close, dark room. Single sound effect, dry close recording, starts immediately, no music, no speech."
+  },
+  "revive": {
+   "set": "A",
+   "when": "A 20 on a death save",
+   "seconds": 1.6,
+   "ask": 2.1,
+   "influence": 0.6,
+   "prompt": "Sharp gasp of air, then a rising warm shimmer of small bells, hopeful. Single sound effect, dry close recording, starts immediately, no music, no speech."
+  },
+  "your-turn": {
+   "set": "A",
+   "when": "Your turn begins",
+   "seconds": 0.7,
+   "ask": 1.2,
+   "influence": 0.6,
+   "prompt": "Two short knocks on a wooden shield followed by one clear small bell, inviting. Single sound effect, dry close recording, starts immediately, no music, no speech."
+  },
+  "round": {
+   "set": "A",
+   "when": "A new round",
+   "seconds": 1.4,
+   "ask": 1.9,
+   "influence": 0.6,
+   "prompt": "Medium bronze gong struck once with a soft mallet, warm, fades quickly. Single sound effect, dry close recording, starts immediately, no music, no speech."
+  },
+  "session-start": {
+   "set": "A",
+   "when": "The session begins",
+   "seconds": 2.2,
+   "ask": 2.7,
+   "influence": 0.6,
+   "prompt": "Heavy tavern door opens, fire crackle inside, one short lute strum of welcome. Single sound effect, dry close recording, starts immediately, no speech."
+  },
+  "table-closed": {
+   "set": "A",
+   "when": "The table is closed",
+   "seconds": 0.92,
+   "ask": 1.4,
+   "influence": 0.6,
+   "prompt": "Large old book closed firmly, soft puff of dust, wooden latch click. Single sound effect, dry close recording, starts immediately, no music, no speech."
+  },
+  "level-up": {
+   "set": "A",
+   "when": "A level gained",
+   "seconds": 2.5,
+   "ask": 3.0,
+   "influence": 0.6,
+   "prompt": "Short heroic rise of strings and horn ending on a bright bell chord, fantasy, no drums. Single sound effect, dry close recording, starts immediately, no speech."
+  },
+  "clock-tick": {
+   "set": "A",
+   "when": "A clock moves one step",
+   "seconds": 0.4,
+   "ask": 1,
+   "influence": 0.6,
+   "prompt": "Single heavy tick of a large iron tower clock, dry mechanical clack. Single sound effect, dry close recording, starts immediately, no music, no speech."
+  },
+  "clock-strike": {
+   "set": "A",
+   "when": "A clock is full",
+   "seconds": 2.0,
+   "ask": 2.5,
+   "influence": 0.6,
+   "prompt": "Distant tower bell tolls once, ominous, cold night air, long low decay. Single sound effect, dry close recording, starts immediately, no music, no speech."
+  },
+  "spell-cast": {
+   "set": "A",
+   "when": "A spell is cast",
+   "seconds": 0.9,
+   "ask": 1.4,
+   "influence": 0.6,
+   "prompt": "Quick swirl of energy gathering then releasing with a soft glassy burst, airy. Single sound effect, dry close recording, starts immediately, no music, no speech."
+  },
+  "rest-long": {
+   "set": "A",
+   "when": "A long rest",
+   "seconds": 2.2,
+   "ask": 2.7,
+   "influence": 0.6,
+   "prompt": "Campfire settling to embers, night crickets, one distant early morning bird. Single sound effect, dry close recording, starts immediately, no music, no speech."
+  },
+  "dm-asks": {
+   "set": "B",
+   "when": "The DM asks for a save or a check",
+   "seconds": 0.9,
+   "ask": 1.4,
+   "influence": 0.6,
+   "prompt": "Three quick firm raps of a wooden gavel on an oak table, commanding, dry. Single sound effect, dry close recording, starts immediately, no music, no speech."
+  },
+  "letter": {
+   "set": "B",
+   "when": "A letter, note or word arrives",
+   "seconds": 0.7,
+   "ask": 1.2,
+   "influence": 0.6,
+   "prompt": "Folded parchment sliding across a wooden table, soft wax seal tap. Single sound effect, dry close recording, starts immediately, no music, no speech."
+  },
+  "coins": {
+   "set": "B",
+   "when": "Something bought or sold",
+   "seconds": 0.7,
+   "ask": 1.2,
+   "influence": 0.6,
+   "prompt": "Small pouch of gold coins poured into a palm, bright, close. Single sound effect, dry close recording, starts immediately, no music, no speech."
+  },
+  "item": {
+   "set": "B",
+   "when": "Something comes into your pack",
+   "seconds": 0.7,
+   "ask": 1.2,
+   "influence": 0.6,
+   "prompt": "Object dropped into a leather backpack, canvas rustle, buckle closing. Single sound effect, dry close recording, starts immediately, no music, no speech."
+  },
+  "fight-starts": {
+   "set": "B",
+   "when": "Initiative is rolled",
+   "seconds": 1.8,
+   "ask": 2.3,
+   "influence": 0.6,
+   "prompt": "Swords drawn from scabbards one after another, then one deep war drum hit. Single sound effect, dry close recording, starts immediately, no music, no speech."
+  },
+  "fight-won": {
+   "set": "B",
+   "when": "A fight ends as won",
+   "seconds": 2.2,
+   "ask": 2.7,
+   "influence": 0.6,
+   "prompt": "Weapons lowered, relieved breath, short warm horn call of victory. Single sound effect, dry close recording, starts immediately, no speech."
+  },
+  "foe-falls": {
+   "set": "B",
+   "when": "A foe drops to 0",
+   "seconds": 0.9,
+   "ask": 1.4,
+   "influence": 0.6,
+   "prompt": "Large body in armour collapsing on dirt, short grunt without words. Single sound effect, dry close recording, starts immediately, no music, no speech."
+  },
+  "offer": {
+   "set": "B",
+   "when": "Another player offers a trade",
+   "seconds": 0.7,
+   "ask": 1.2,
+   "influence": 0.6,
+   "prompt": "Two coins clinked together twice, questioning, light. Single sound effect, dry close recording, starts immediately, no music, no speech."
+  },
+  "blessing": {
+   "set": "B",
+   "when": "A good effect lands on you",
+   "seconds": 1.0,
+   "ask": 1.5,
+   "influence": 0.6,
+   "prompt": "Soft choir-like shimmer without words, warm light settling, gentle. Single sound effect, dry close recording, starts immediately, no music, no speech."
+  },
+  "condition": {
+   "set": "B",
+   "when": "A condition lands on you",
+   "seconds": 0.8,
+   "ask": 1.3,
+   "influence": 0.6,
+   "prompt": "Low sour string slide downward with a faint hiss, unsettling. Single sound effect, dry close recording, starts immediately, no music, no speech."
+  },
+  "focus-lost": {
+   "set": "B",
+   "when": "Concentration breaks",
+   "seconds": 0.8,
+   "ask": 1.3,
+   "influence": 0.6,
+   "prompt": "Thin glass thread snapping, magical hum cuts off suddenly. Single sound effect, dry close recording, starts immediately, no music, no speech."
+  },
+  "inspired": {
+   "set": "B",
+   "when": "Heroic Inspiration gained",
+   "seconds": 1.0,
+   "ask": 1.5,
+   "influence": 0.6,
+   "prompt": "Spark catching into a small bright flame, rising sparkle. Single sound effect, dry close recording, starts immediately, no music, no speech."
+  },
+  "rest-short": {
+   "set": "B",
+   "when": "A short rest",
+   "seconds": 1.2,
+   "ask": 1.7,
+   "influence": 0.6,
+   "prompt": "Pack set down, water flask uncorked, small campfire crackle. Single sound effect, dry close recording, starts immediately, no music, no speech."
+  },
+  "potion": {
+   "set": "B",
+   "when": "A potion is drunk",
+   "seconds": 1.0,
+   "ask": 1.5,
+   "influence": 0.6,
+   "prompt": "Cork pulled from a glass vial, two quick gulps, faint magical fizz. Single sound effect, dry close recording, starts immediately, no music, no speech."
+  },
+  "made": {
+   "set": "B",
+   "when": "A craft is finished",
+   "seconds": 1.2,
+   "ask": 1.7,
+   "influence": 0.6,
+   "prompt": "Three hammer taps on an anvil, then hot metal quenched in water. Single sound effect, dry close recording, starts immediately, no music, no speech."
+  },
+  "attuned": {
+   "set": "B",
+   "when": "Attuned to a magic item",
+   "seconds": 1.2,
+   "ask": 1.7,
+   "influence": 0.6,
+   "prompt": "Deep resonant hum locking into tune, one soft pulse, metallic glow. Single sound effect, dry close recording, starts immediately, no music, no speech."
+  },
+  "talk": {
+   "set": "B",
+   "when": "A talk opens",
+   "seconds": 1.0,
+   "ask": 1.5,
+   "influence": 0.6,
+   "prompt": "Tavern murmur hushes, chair pulled closer on wooden floor. Single sound effect, dry close recording, starts immediately, no music, no speech."
+  },
+  "quest-done": {
+   "set": "B",
+   "when": "A quest is finished",
+   "seconds": 1.8,
+   "ask": 2.3,
+   "influence": 0.6,
+   "prompt": "Quill makes a firm check mark on parchment, then a warm brass chord. Single sound effect, dry close recording, starts immediately, no speech."
+  },
+  "day-turns": {
+   "set": "B",
+   "when": "The DM moves the day on",
+   "seconds": 1.5,
+   "ask": 2.0,
+   "influence": 0.6,
+   "prompt": "Rooster far away, soft morning wind, wooden shutters opening. Single sound effect, dry close recording, starts immediately, no music, no speech."
+  },
+  "secret": {
+   "set": "B",
+   "when": "A secret or rumour is heard",
+   "seconds": 1.0,
+   "ask": 1.5,
+   "influence": 0.6,
+   "prompt": "Unintelligible whisper passing from left to right, candle flicker. Single sound effect, dry close recording, starts immediately, no music, no speech."
+  },
+  "reaction": {
+   "set": "B",
+   "when": "A player calls a reaction",
+   "seconds": 0.6,
+   "ask": 1.1,
+   "influence": 0.6,
+   "prompt": "Quick steel parry, two blades meet once, sharp and short. Single sound effect, dry close recording, starts immediately, no music, no speech."
+  },
+  "turn-done": {
+   "set": "B",
+   "when": "You end your turn",
+   "seconds": 0.4,
+   "ask": 1,
+   "influence": 0.6,
+   "prompt": "One wooden game piece set down softly on a board. Single sound effect, dry close recording, starts immediately, no music, no speech."
+  },
+  "joined": {
+   "set": "B",
+   "when": "A player sits down at the table",
+   "seconds": 0.8,
+   "ask": 1.3,
+   "influence": 0.6,
+   "prompt": "Wooden chair pulled up to a table, mug set down. Single sound effect, dry close recording, starts immediately, no music, no speech."
+  },
+  "page": {
+   "set": "B",
+   "when": "\"Show it to them\": the DM shows a handout or a place",
+   "seconds": 0.8,
+   "ask": 1.3,
+   "influence": 0.6,
+   "prompt": "Old map unrolled on a table, thick paper, brief. Single sound effect, dry close recording, starts immediately, no music, no speech."
+  },
+  "deed": {
+   "set": "B",
+   "when": "The DM sends a deed",
+   "seconds": 3.0,
+   "ask": 3.5,
+   "influence": 0.6,
+   "prompt": "A medal struck on an anvil, then a bright brass flourish rising and ringing out. Single sound effect, dry close recording, starts immediately, no speech."
+  },
+  "rain": {
+   "set": "C",
+   "when": "A loop for the Ambience",
+   "seconds": 24.0,
+   "ask": 25,
+   "influence": 0.4,
+   "loop": true,
+   "prompt": "Steady rain on leaves and a wooden roof, calm, no thunder"
+  },
+  "wind": {
+   "set": "C",
+   "when": "A loop for the Ambience",
+   "seconds": 24.0,
+   "ask": 25,
+   "influence": 0.4,
+   "loop": true,
+   "prompt": "Low steady wind across open hills, grass moving"
+  },
+  "tavern": {
+   "set": "C",
+   "when": "A loop for the Ambience",
+   "seconds": 24.0,
+   "ask": 25,
+   "influence": 0.4,
+   "loop": true,
+   "prompt": "Busy medieval tavern at night, murmuring crowd without clear words, mugs, hearth fire"
+  },
+  "cave": {
+   "set": "C",
+   "when": "A loop for the Ambience",
+   "seconds": 24.0,
+   "ask": 25,
+   "influence": 0.4,
+   "loop": true,
+   "prompt": "Dark cave, slow echoing water drips, faint air movement"
+  },
+  "fire": {
+   "set": "C",
+   "when": "A loop for the Ambience",
+   "seconds": 24.0,
+   "ask": 25,
+   "influence": 0.4,
+   "loop": true,
+   "prompt": "Close campfire crackling steadily, soft pops, quiet night"
+  },
+  "sea": {
+   "set": "C",
+   "when": "A loop for the Ambience",
+   "seconds": 24.0,
+   "ask": 25,
+   "influence": 0.4,
+   "loop": true,
+   "prompt": "Waves rolling onto a pebble shore, distant gulls"
+  },
+  "forest": {
+   "set": "C",
+   "when": "A loop for the Ambience",
+   "seconds": 24.0,
+   "ask": 25,
+   "influence": 0.4,
+   "loop": true,
+   "prompt": "Deep pine forest by day, scattered birds, light wind in branches"
+  },
+  "forest-night": {
+   "set": "C",
+   "when": "A loop for the Ambience",
+   "seconds": 24.0,
+   "ask": 25,
+   "influence": 0.4,
+   "loop": true,
+   "prompt": "Forest at night, crickets, an owl far away, leaves"
+  },
+  "swamp": {
+   "set": "C",
+   "when": "A loop for the Ambience",
+   "seconds": 24.0,
+   "ask": 25,
+   "influence": 0.4,
+   "loop": true,
+   "prompt": "Swamp at dusk, frogs, insects, slow bubbling water"
+  },
+  "town": {
+   "set": "C",
+   "when": "A loop for the Ambience",
+   "seconds": 24.0,
+   "ask": 25,
+   "influence": 0.4,
+   "loop": true,
+   "prompt": "Medieval market street, carts on cobbles, distant hammering, crowd without clear words"
+  },
+  "underground": {
+   "set": "C",
+   "when": "A loop for the Ambience",
+   "seconds": 24.0,
+   "ask": 25,
+   "influence": 0.4,
+   "loop": true,
+   "prompt": "Vast underground hall, deep low rumble, distant stone settling"
+  },
+  "desert": {
+   "set": "C",
+   "when": "A loop for the Ambience",
+   "seconds": 24.0,
+   "ask": 25,
+   "influence": 0.4,
+   "loop": true,
+   "prompt": "Dry desert wind, sand hissing over dunes, empty"
+  },
+  "snow": {
+   "set": "C",
+   "when": "A loop for the Ambience",
+   "seconds": 24.0,
+   "ask": 25,
+   "influence": 0.4,
+   "loop": true,
+   "prompt": "Blizzard wind over snow, muffled and cold"
+  },
+  "graveyard": {
+   "set": "C",
+   "when": "A loop for the Ambience",
+   "seconds": 24.0,
+   "ask": 25,
+   "influence": 0.4,
+   "loop": true,
+   "prompt": "Night graveyard, thin wind, creaking iron gate, one crow far off"
+  },
+  "other-plane": {
+   "set": "C",
+   "when": "A loop for the Ambience",
+   "seconds": 24.0,
+   "ask": 25,
+   "influence": 0.4,
+   "loop": true,
+   "prompt": "Strange shimmering drone, slow shifting tones, unearthly, no melody"
+  },
+  "battle": {
+   "set": "C",
+   "when": "A loop for the Ambience",
+   "seconds": 24.0,
+   "ask": 25,
+   "influence": 0.4,
+   "loop": true,
+   "prompt": "Low steady war drums and distant clash of steel, tense, no melody"
+  }
+ }
+}

@@ -1,0 +1,194 @@
+{
+  "_comment": "The tables that rules of the table are rolled on: app/core/ruletables.js. Written for this app, and in no book. A row counts up to `to`; `lay` is an effect that can be given, `hurt` damage that can be landed, `down` what a card means upside down.",
+  "version": 1,
+  "tables": [
+    {"id": "fumbles", "rule": "fumbles", "name": "A bad miss", "rows": [
+      {"to": 4, "says": "The swing goes wide and nothing else goes wrong."},
+      {"to": 7, "says": "Off balance. The next one to strike back has an easier time.", "lay": {"name": "Off balance", "says": "Armor Class is 2 lower.", "rules": [{"type": "ac_bonus", "value": -2}], "harm": true, "time": {"turn": "end", "of": "bearer"}}},
+      {"to": 10, "says": "A slip. They end up on the ground.", "lay": {"name": "On the ground", "rules": [{"type": "condition", "condition": "Prone"}], "harm": true, "time": {}}},
+      {"to": 12, "says": "The weapon turns in the hand. The next attacks are unsure.", "lay": {"name": "Unsure grip", "rules": [{"type": "advantage_rule", "mode": "disadvantage", "on": "attack rolls"}], "harm": true, "time": {"turn": "end", "of": "bearer"}}},
+      {"to": 14, "says": "The weapon flies out of the hand and lands 10 feet away. A spell or a claw only stings its owner."},
+      {"to": 16, "says": "Something strains.", "hurt": {"dice": "1d4", "type": "bludgeoning"}},
+      {"to": 18, "says": "They stumble and lose their stride.", "lay": {"name": "Lost stride", "says": "Speed is 10 feet lower.", "rules": [{"type": "speed_bonus", "value": -10}], "harm": true, "time": {"turn": "end", "of": "bearer"}}},
+      {"to": 19, "says": "Sand, sweat or blood in the eyes.", "lay": {"name": "Cannot see", "rules": [{"type": "condition", "condition": "Blinded"}], "harm": true, "time": {"turn": "end", "of": "bearer"}}},
+      {"to": 20, "says": "The blow finds a friend who stands close, if there is one. It does half its damage there."}
+    ]},
+    {"id": "injuries", "rule": "lingering-injuries", "name": "A wound that stays", "rows": [
+      {"to": 4, "says": "A scar, and a story to go with it."},
+      {"to": 7, "says": "Bruised ribs. Every deep breath hurts.", "lay": {"name": "Bruised ribs", "says": "Checks are 1 lower.", "rules": [{"type": "check_bonus", "value": -1}], "harm": true, "time": {"rest": "long"}}},
+      {"to": 10, "says": "A gash that opens again whenever they strain.", "lay": {"name": "Open gash", "says": "Most hit points are 5 lower.", "rules": [{"type": "hp_less", "value": 5}], "harm": true, "time": {"rest": "long"}}},
+      {"to": 12, "says": "A twisted knee.", "lay": {"name": "Twisted knee", "says": "Speed is 10 feet lower.", "rules": [{"type": "speed_bonus", "value": -10}], "harm": true, "time": {"minutes": "1d4*1440"}}},
+      {"to": 14, "says": "A blow to the head. The world swims.", "lay": {"name": "Swimming head", "rules": [{"type": "advantage_rule", "mode": "disadvantage", "on": "ability checks"}], "harm": true, "time": {"minutes": "1d6*60"}}},
+      {"to": 16, "says": "The fighting hand is hurt.", "lay": {"name": "Hurt hand", "says": "Attack rolls are 2 lower.", "rules": [{"type": "attack_bonus", "value": -2}], "harm": true, "time": {"minutes": "1d6*1440"}}},
+      {"to": 18, "says": "One eye is swollen shut.", "lay": {"name": "Swollen eye", "rules": [{"type": "advantage_rule", "mode": "disadvantage", "on": "attack rolls"}], "harm": true, "time": {"minutes": "1d4*1440"}}},
+      {"to": 19, "says": "A broken leg. It wants a splint, and time or magic.", "lay": {"name": "Broken leg", "says": "Half speed until it is healed.", "rules": [{"type": "speed_times", "value": 0.5}], "harm": true, "time": {}}},
+      {"to": 20, "says": "Something is lost for good: a finger, an ear, a tooth. The table decides what, and what it means."}
+    ]},
+    {"id": "wild-magic", "rule": "wild-magic", "name": "The spell runs wild", "rows": [
+      {"to": 2, "says": "Every flame within 30 feet burns blue for a minute."},
+      {"to": 4, "says": "The caster floats a hand above the ground until their next turn ends."},
+      {"to": 6, "says": "A clap of thunder. Everybody within a mile hears where they are."},
+      {"to": 8, "says": "Sparks jump back at the caster.", "hurt": {"dice": "1d6", "type": "lightning"}},
+      {"to": 10, "says": "A warm light settles on the caster.", "lay": {"name": "Warm light", "rules": [{"type": "temp_hp", "value": 5}], "time": {"minutes": 60}}},
+      {"to": 12, "says": "Colours nobody has a name for fill the eyes of the caster.", "lay": {"name": "Strange colours", "rules": [{"type": "condition", "condition": "Blinded"}], "harm": true, "time": {"turn": "end", "of": "bearer"}}},
+      {"to": 14, "says": "The caster fades from sight.", "lay": {"name": "Faded from sight", "rules": [{"type": "condition", "condition": "Invisible"}], "time": {"rounds": "1d4"}}},
+      {"to": 16, "says": "Roots or cobwebs grab the feet of the caster.", "lay": {"name": "Held fast", "rules": [{"type": "condition", "condition": "Restrained"}], "harm": true, "time": {"turn": "end", "of": "bearer"}}},
+      {"to": 17, "says": "The caster can speak only in rhymes for an hour, or say nothing."},
+      {"to": 18, "says": "Luck leans their way.", "lay": {"name": "Luck leans in", "rules": [{"type": "advantage_rule", "mode": "advantage", "on": "saving throws"}], "time": {"minutes": 1}}},
+      {"to": 19, "says": "The spell happens again at once, with a new target that the DM picks. It costs no slot."},
+      {"to": 20, "says": "For a moment the magic listens. The slot that was spent comes back. The player puts it back on the sheet."}
+    ]},
+    {"id": "potion-mixing", "rule": "potion-mixing", "name": "Two potions in one stomach", "rows": [
+      {"to": 3, "says": "Both turn to swamp water. Neither does anything.", "lay": {"name": "Sick stomach", "rules": [{"type": "condition", "condition": "Poisoned"}], "harm": true, "time": {"minutes": 10}}},
+      {"to": 6, "says": "They fight each other all the way down.", "hurt": {"dice": "2d6", "type": "acid"}},
+      {"to": 10, "says": "Only the second one works."},
+      {"to": 15, "says": "Both work. The tongue is green until tomorrow."},
+      {"to": 17, "says": "Both work, and the drinker hiccups small bubbles of light for an hour."},
+      {"to": 19, "says": "Both work, and last twice as long."},
+      {"to": 20, "says": "One of them never wears off. The DM says which, and what it costs."}
+    ]},
+    {"id": "gamble", "rule": "gamble-on-a-spell", "name": "How the gamble went", "rows": [
+      {"to": 1, "says": "It bites back. The spell works as written, and the caster pays.", "hurt": {"dice": "1d8", "type": "force"}},
+      {"to": 2, "says": "It comes out thin. Whoever saves against it does so with Advantage, and an attack with it has Disadvantage."},
+      {"to": 3, "says": "It works as written."},
+      {"to": 4, "says": "It works as written, and looks far grander than it is."},
+      {"to": 5, "says": "It comes out strong. Roll its damage or healing dice again where they show a 1."},
+      {"to": 6, "says": "It roars. Its damage or healing counts as if one slot higher had been spent."}
+    ]},
+    {"id": "odd-deck", "rule": "odd-tables", "name": "A deck of odd cards", "pile": true, "rows": [
+      {"to": 1, "says": "The Lantern. A question about this place is answered with the truth.", "down": "The Lantern, upside down. Every light within 60 feet goes out."},
+      {"to": 2, "says": "The Well. The one who drew it drinks, and is well.", "lay": {"name": "Water of the well", "rules": [{"type": "temp_hp", "value": 10}], "time": {"rest": "long"}}, "down": "The Well, upside down. A thirst that no water helps until the next rest."},
+      {"to": 3, "says": "The Beggar. All the coins in one purse are gone.", "down": "The Beggar, upside down. A stranger owes them a meal and a bed."},
+      {"to": 4, "says": "The Tower. Something close by falls down.", "down": "The Tower, upside down. A way that was closed stands open."},
+      {"to": 5, "says": "The Hound. A dog follows them from now on. It is nobody's, and it is good.", "down": "The Hound, upside down. Something has their scent."},
+      {"to": 6, "says": "The Mask. Until dawn nobody here remembers their name.", "down": "The Mask, upside down. A lie told today comes to light."},
+      {"to": 7, "says": "The Smith. One blade in their hands never rusts again.", "down": "The Smith, upside down. One thing of iron they carry crumbles."},
+      {"to": 8, "says": "The Storm. The weather turns within the hour.", "down": "The Storm, upside down. A calm day, wherever they go tomorrow."},
+      {"to": 9, "says": "The Friend. Somebody they thought was gone sends word.", "down": "The Friend, upside down. Somebody they trust wants something else."},
+      {"to": 10, "says": "The Shield. The next blows slide off.", "lay": {"name": "The Shield", "says": "Armor Class is 2 higher.", "rules": [{"type": "ac_bonus", "value": 2}], "time": {"minutes": 60}}, "down": "The Shield, upside down. The next lock, knot or door gives way when they lean on it."},
+      {"to": 11, "says": "The Child. They remember something small from long ago, and it matters here.", "down": "The Child, upside down. They cannot stop laughing for a minute."},
+      {"to": 12, "says": "The Empty Card. It is blank. The player says what stood on it.", "down": "The Empty Card, upside down. It is still blank. The DM says what stood on it."}
+    ]},
+    {"id": "small-powers", "rule": "small-powers", "name": "Something small about it", "hint": "What is good about it", "rows": [
+      {"to": 1, "says": "It is always warm to the touch."},
+      {"to": 2, "says": "It hums when it rains."},
+      {"to": 3, "says": "It shines like a candle when its owner asks it to."},
+      {"to": 4, "says": "It never gets dirty."},
+      {"to": 5, "says": "It points north when it hangs from a thread."},
+      {"to": 6, "says": "Whoever holds it knows what hour it is."},
+      {"to": 7, "says": "It floats on water."},
+      {"to": 8, "says": "It feels lighter each time its owner tells the truth."}
+    ]},
+    {"id": "small-flaws", "rule": "small-powers", "name": "And what is wrong with it", "hint": "What is odd about it", "rows": [
+      {"to": 1, "says": "It smells of the sea, wherever it is."},
+      {"to": 2, "says": "Cats cannot stand it."},
+      {"to": 3, "says": "It is cold in the morning and will not be hurried."},
+      {"to": 4, "says": "It whispers when nobody else is in the room."},
+      {"to": 5, "says": "It wants to be thanked. Until it is, it is hard to draw or to open."},
+      {"to": 6, "says": "It leaves a stain on whatever it lies on."},
+      {"to": 7, "says": "Somebody is looking for it, and has been for years."},
+      {"to": 8, "says": "It creaks whenever its owner tries to be quiet."}
+    ]},
+    {"id": "madness-short", "rule": "madness", "name": "For a few minutes", "hint": "Short", "rows": [
+      {"to": 2, "says": "They freeze and stare.", "lay": {"name": "Frozen", "rules": [{"type": "condition", "condition": "Stunned"}], "harm": true, "time": {"rounds": "1d4"}}},
+      {"to": 4, "says": "They want only to get away.", "lay": {"name": "Must get away", "rules": [{"type": "condition", "condition": "Frightened"}], "harm": true, "time": {"minutes": "1d10"}}},
+      {"to": 5, "says": "They laugh or weep and cannot stop.", "lay": {"name": "Laughing and weeping", "rules": [{"type": "advantage_rule", "mode": "disadvantage", "on": "D20 Tests"}], "harm": true, "time": {"minutes": "1d10"}}},
+      {"to": 6, "says": "They hear a voice that nobody else hears. It is right about one thing."},
+      {"to": 7, "says": "They go for whoever is closest, friend or not, on their next turn."},
+      {"to": 8, "says": "They see everybody here as they were long ago.", "lay": {"name": "Lost in time", "rules": [{"type": "advantage_rule", "mode": "disadvantage", "on": "ability checks"}], "harm": true, "time": {"minutes": "1d10"}}}
+    ]},
+    {"id": "madness-long", "rule": "madness", "name": "For hours", "hint": "Long", "rows": [
+      {"to": 2, "says": "They must count, sort or wash something again and again.", "lay": {"name": "Must do it again", "rules": [{"type": "advantage_rule", "mode": "disadvantage", "on": "ability checks"}], "harm": true, "time": {"minutes": "1d10*60"}}},
+      {"to": 4, "says": "They jump at every shadow.", "lay": {"name": "Jumpy", "says": "Saves are 2 lower.", "rules": [{"type": "save_bonus", "value": -2}], "harm": true, "time": {"minutes": "1d10*60"}}},
+      {"to": 5, "says": "Their hands will not stop shaking.", "lay": {"name": "Shaking hands", "says": "Attack rolls are 2 lower.", "rules": [{"type": "attack_bonus", "value": -2}], "harm": true, "time": {"minutes": "1d10*60"}}},
+      {"to": 6, "says": "They cannot see what is right in front of them.", "lay": {"name": "Looks away", "rules": [{"type": "condition", "condition": "Blinded"}], "harm": true, "time": {"minutes": "1d10*60"}}},
+      {"to": 7, "says": "They are sure that one of the party has been swapped for somebody else."},
+      {"to": 8, "says": "They do not say a word. The player shows by signs what they mean."}
+    ]},
+    {"id": "madness-lasting", "rule": "madness", "name": "Until it is healed", "hint": "Without end", "rows": [
+      {"to": 1, "says": "They collect one kind of thing, and need more of it."},
+      {"to": 2, "says": "They cannot sleep without a light and a guard. The DM says what a night without them costs."},
+      {"to": 3, "says": "They keep a list of who is against them, and it grows."},
+      {"to": 4, "says": "A friend nobody else can see gives them advice."},
+      {"to": 5, "says": "Deep water, high places or closed rooms: one of them is too much from now on.", "lay": {"name": "A fear that stays", "says": "What they fear gives them Disadvantage on every check while it is near. The DM says when.", "rules": [], "harm": true, "time": {}}},
+      {"to": 6, "says": "They tell the truth, whatever it costs."},
+      {"to": 7, "says": "They no longer know one face that they loved."},
+      {"to": 8, "says": "They are calm, wholly calm, and that is what worries the others."}
+    ]},
+    {"id": "chase-town", "rule": "chases", "name": "In a town", "hint": "Town", "rows": [
+      {"to": 8, "says": "The way is clear."},
+      {"to": 10, "says": "A cart rolls out. Get over it, under it or around it: an Acrobatics check, or lose 10 feet."},
+      {"to": 12, "says": "A crowd. An Athletics or Acrobatics check to push through, or it counts as Difficult Terrain."},
+      {"to": 14, "says": "A dog gives chase, and it cannot tell who is who."},
+      {"to": 16, "says": "Wet stones. A Dexterity save, or down they go.", "lay": {"name": "On the ground", "rules": [{"type": "condition", "condition": "Prone"}], "harm": true, "time": {}}},
+      {"to": 18, "says": "Stairs, a wall or a roof: a way that is shorter and harder. Whoever climbs well gains 10 feet."},
+      {"to": 19, "says": "Laundry in the face.", "lay": {"name": "Laundry in the face", "rules": [{"type": "condition", "condition": "Blinded"}], "harm": true, "time": {"turn": "end", "of": "bearer"}}},
+      {"to": 20, "says": "The watch wants to know why everybody is running."}
+    ]},
+    {"id": "chase-wild", "rule": "chases", "name": "In the wild", "hint": "Wild", "rows": [
+      {"to": 8, "says": "The way is clear."},
+      {"to": 10, "says": "A fallen tree. An Acrobatics or Athletics check, or lose 10 feet."},
+      {"to": 12, "says": "Thorns.", "hurt": {"dice": "1d4", "type": "piercing"}},
+      {"to": 14, "says": "A stream. Jump it, or wade and lose 10 feet."},
+      {"to": 16, "says": "Soft ground. An Athletics check, or the feet are stuck.", "lay": {"name": "Stuck feet", "rules": [{"type": "condition", "condition": "Restrained"}], "harm": true, "time": {"turn": "end", "of": "bearer"}}},
+      {"to": 18, "says": "Birds go up. Everybody for a mile knows where they are."},
+      {"to": 19, "says": "A slope of loose stones. A Dexterity save, or it goes down fast.", "hurt": {"dice": "1d6", "type": "bludgeoning"}},
+      {"to": 20, "says": "Something that lives here wakes up, and it is not on anybody's side."}
+    ]},
+    {"id": "meeting-distance", "rule": "first-meeting", "name": "How far away they are", "hint": "Distance", "rows": [
+      {"to": 1, "says": "Close enough to touch. They came around the same corner."},
+      {"to": 3, "says": "Close: 30 feet or so."},
+      {"to": 6, "says": "A stone's throw: 60 feet or so."},
+      {"to": 8, "says": "Across the field: 120 feet or so."},
+      {"to": 9, "says": "Far off. There is time to hide, to talk or to turn around."},
+      {"to": 10, "says": "Only heard, or seen as smoke or tracks. Nobody has met anybody yet."}
+    ]},
+    {"id": "meeting-mood", "rule": "first-meeting", "name": "What they make of the party", "hint": "Mood", "rows": [
+      {"to": 1, "says": "They want a fight, and they want it now."},
+      {"to": 3, "says": "They do not like the look of this. A wrong word is enough."},
+      {"to": 5, "says": "Wary. They keep their distance and their hands near their weapons."},
+      {"to": 8, "says": "They would rather be left alone, and will talk to get there."},
+      {"to": 10, "says": "Curious. They have a question of their own."},
+      {"to": 11, "says": "Friendly, and in need of something."},
+      {"to": 12, "says": "Glad. They took the party for somebody else, or know them."}
+    ]},
+    {"id": "order-ground", "rule": "marching-order", "name": "How much room there is", "hint": "Room", "rows": [
+      {"to": 2, "says": "So narrow that they go one behind the other. The narrow order counts, and only the first and the last can fight."},
+      {"to": 5, "says": "Narrow. Two can go side by side: the narrow order counts."},
+      {"to": 8, "says": "Room enough. The wide order counts."},
+      {"to": 9, "says": "Wide and open. The wide order counts, and nobody has a wall at their back."},
+      {"to": 10, "says": "Broken ground. The order falls apart: each player says where they were."}
+    ]},
+    {"id": "order-light", "rule": "marching-order", "name": "How much light there is", "hint": "Light", "rows": [
+      {"to": 3, "says": "Bright light."},
+      {"to": 6, "says": "Dim light, and long shadows."},
+      {"to": 8, "says": "Dark beyond what the party carries."},
+      {"to": 9, "says": "Dark, and the light they carry gutters."},
+      {"to": 10, "says": "Light from somewhere ahead. Somebody else is here."}
+    ]},
+    {"id": "oracle-likely", "rule": "solo-oracle", "name": "It is likely", "hint": "Likely", "rows": [
+      {"to": 1, "says": "No, and it gets worse."},
+      {"to": 4, "says": "No."},
+      {"to": 6, "says": "No, but something helps."},
+      {"to": 9, "says": "Yes, but there is a catch."},
+      {"to": 17, "says": "Yes."},
+      {"to": 20, "says": "Yes, and more than was asked."}
+    ]},
+    {"id": "oracle-even", "rule": "solo-oracle", "name": "It could go either way", "hint": "Even", "rows": [
+      {"to": 2, "says": "No, and it gets worse."},
+      {"to": 7, "says": "No."},
+      {"to": 10, "says": "No, but something helps."},
+      {"to": 13, "says": "Yes, but there is a catch."},
+      {"to": 18, "says": "Yes."},
+      {"to": 20, "says": "Yes, and more than was asked."}
+    ]},
+    {"id": "oracle-unlikely", "rule": "solo-oracle", "name": "It is unlikely", "hint": "Unlikely", "rows": [
+      {"to": 3, "says": "No, and it gets worse."},
+      {"to": 11, "says": "No."},
+      {"to": 14, "says": "No, but something helps."},
+      {"to": 16, "says": "Yes, but there is a catch."},
+      {"to": 19, "says": "Yes."},
+      {"to": 20, "says": "Yes, and more than was asked."}
+    ]}
+  ]
+}

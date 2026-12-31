@@ -82,7 +82,7 @@ const shutOwn = (rec) => Object.fromEntries(Object.entries(rec).map(([k, x]) => 
 
 export const HIDDEN = { people: { shown: false }, pages: { shown: false }, places: {}, factions: { public: false } };
 /** Fields of an entry that no player is ever sent. */
-const DMS = { people: ['notes'], pages: [], places: ['note'], factions: ['agenda'] };
+const DMS = { people: ['notes', 'social'], pages: [], places: ['note'], factions: ['agenda'] };
 
 /* ------------------------------------------------------------------ */
 /* the meeting                                                         */

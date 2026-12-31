@@ -22,21 +22,21 @@
  * server already gates on a DM token.
  */
 
-import { getState, el, keeping, toast } from '../../core/store.js';
+import { classNamed, getState, el, keeping, toast } from '../../core/store.js';
 import * as session from '../../core/session.js';
 import * as live from '../../core/live.js';
 import { actionSheet } from '../../ui/kit.js';
-import { qrSvg } from '../../ui/qr.js';
-import { listCampaigns, activeCampaign, setActive } from '../../core/campaign.js';
+import { listCampaigns, activeCampaign, isAway, setActive, toPlay } from '../../core/campaign.js';
 import { listShelf, uploadPdf, verdictLine } from '../../core/shelf.js';
 import { campaignStartBlock, deckBooks } from '../dm/founding.js';
-import { log } from '../../core/events.js';
 import * as sfx from '../../core/sfx.js';
-import { show as showMoment, SESSION_MOMENT } from '../../ui/moments.js';
 import { go, newHero, refreshChrome, selectCharacter } from '../../app.js';
 import { closeForTonight, endedPanel } from './close.js';
+import { hostTable, startSession } from './begin.js';
+import { inviteParts } from './invite.js';
 import { nextPanel, readAnswers } from '../table/next.js';
 import { classOf, crest } from '../../ui/classes.js';
+import { pageLogo } from '../../ui/logo.js';
 import { seatCard, heroPicks } from '../../ui/welcome.js';
 
 export const title = 'Lobby';
@@ -58,6 +58,8 @@ let filing = null;
 async function refreshCampaigns() {
   campaigns = await listCampaigns().catch(() => []);
   activeCamp = await activeCampaign(campaigns).catch(() => null);
+  campaigns = toPlay(campaigns);
+  if (isAway(activeCamp)) activeCamp = null;       // it is only read
   await readAnswers(activeCamp);
 }
 
@@ -74,6 +76,7 @@ function ensureShelf() {
 
 export async function render(root) {
   container = root;
+  const feed = live.fromHere();
   // Entering the mode re-reads the shelf: it is server state another surface
   // (the Deck, the workshop drop, the CLI) may have grown since we looked.
   shelfListing = null;
@@ -86,7 +89,7 @@ export async function render(root) {
   // and on characters - a claim changes a row without changing the table.
   // Campaigns too: the host face lists them, and a founding in another tab
   // should appear here without a reload.
-  unsubscribe = live.subscribe(['table', 'characters', 'campaigns', 'pages'], async ({ changes, gap }) => {
+  unsubscribe = feed.subscribe(['table', 'characters', 'campaigns', 'pages'], async ({ changes, gap }) => {
     if (container?.dataset.rendered !== 'lobby') {
       unsubscribe?.(); unsubscribe = null; return;
     }
@@ -110,7 +113,7 @@ export async function render(root) {
     // behaving like a bug.
     if (!wasStarted && session.started()) {
       toast('The session has started', 'ok');
-      return go(session.isDm() ? 'dm-stage' : 'sheet');
+      return go(session.isDm() ? 'dm-screen/main' : 'now');
     }
     draw();
   });
@@ -120,6 +123,7 @@ function draw() { if (container) keeping(container, paint); }
 
 function paint() {
   container.innerHTML = '';
+  container.append(pageLogo());
   const open = session.isOpen();
   const status = session.current() || {};
 
@@ -187,7 +191,7 @@ function drawHost() {
   // -- then the table -----------------------------------------------------
   const host = el('div', { class: 'host-row' });
   panel.append(host);
-  const over = endedPanel(draw);
+  const over = endedPanel(activeCamp, draw);
   if (over) container.append(over);
   host.append(el('p', {}, activeCamp
     ? `Playing: ${activeCamp.name}`
@@ -203,26 +207,9 @@ function drawHost() {
     onClick: async () => {
       if (busy) return;
       busy = true;
-      let out;
       // finally, not a trailing assignment: anything that throws between
       // here and there would leave busy set and every later press dead.
-      try {
-        // Resolved at click time, not draw time: the campaign picked ten
-        // seconds ago is the one the table should carry.
-        const camp = await activeCampaign().catch(() => null);
-        out = await session.openTable(draft.host.trim() || 'DM',
-          camp ? { campaignId: camp.id, campaignName: camp.name } : {});
-      } finally { busy = false; }
-      if (out?.error || out?.status === 403) {
-        // The server only lets the machine it runs on open a table - a
-        // player who could open one could rotate the code and lock the DM out.
-        toast(out.error || 'Only the machine running the server can host', 'bad');
-        return;
-      }
-      await session.setLocalRole('dm');
-      await refreshChrome().catch(() => {});
-      toast('The table is open', 'ok');
-      draw();
+      try { if (await hostTable(draft.host)) draw(); } finally { busy = false; }
     },
   }, 'Host a game'));
   host.append(row);
@@ -236,9 +223,9 @@ function drawHost() {
   solo.append(el('div', { class: 'seat-cards' },
     seatCard('player', { label: 'Play on my own', hero: character,
       line: character ? `Open ${character.name || 'your hero'}'s book` : 'Your hero\'s own book',
-      onClick: async () => { await session.setLocalRole('player'); go('sheet'); } }),
+      onClick: async () => { await session.setLocalRole('player'); go('now'); } }),
     seatCard('dm', { label: 'Prep as the DM', line: 'The desk: fights, places, the story so far',
-      onClick: async () => { await session.setLocalRole('dm'); go('dm-stage'); } })));
+      onClick: async () => { await session.setLocalRole('dm'); go('dm-screen/main'); } })));
   container.append(solo);
 }
 
@@ -372,8 +359,8 @@ function startedBanner(isDm) {
   box.append(el('h3', {}, 'The session has started'));
   box.append(el('div', { class: 'btnrow' }, el('button', {
     class: 'act',
-    onClick: () => go(isDm ? 'dm-stage' : 'sheet'),
-  }, isDm ? 'Go to the Stage' : 'Go to my character')));
+    onClick: () => go(isDm ? 'dm-screen/main' : 'now'),
+  }, isDm ? 'Go to the desk' : 'Go to my character')));
   return box;
 }
 
@@ -381,38 +368,21 @@ function startedBanner(isDm) {
 function hostCard(status) {
   const panel = el('div', { class: 'panel rivets accent' });
   panel.append(el('span', { class: 'lvl accent' }, 'How they get in'));
-  if (status.code) panel.append(el('div', { class: 'code big-code' }, status.code));
-  // The server reports where it actually bound, port drift and all. The
-  // link carries the CODE, which is shoutable by design; the join token
-  // never rides in a URL.
-  const lan = (status.addresses || []).find((a) => !a.includes('127.0.0.1'));
-  if (status.lanHint && lan && status.code) {
-    const url = `${lan}/?code=${status.code}`;
-    panel.append(el('p', { class: 'muted' },
-      'Point a phone\'s camera here, or open this address:'));
-    panel.append(el('input', {
-      type: 'text', readonly: true, value: url, class: 'code join-link',
-      'aria-label': 'Join link',
-      onFocus: (e) => e.target.select(),
-    }));
-    panel.append(el('div', {
-      class: 'qr', html: qrSvg(url),
-    }));
-  } else if (status.lanHint === false) {
-    panel.append(el('p', { class: 'muted' },
-      'This server is bound to this machine only, so phones cannot reach '
-      + 'it yet. Restart with "python run.py --lan" to let them in.'));
-  }
+  panel.append(...inviteParts(status));
   return panel;
 }
 
-const lineOf = (c) => (c?.classes || []).map((k) => `${String(k.class || '').replace(/^./, (x) => x.toUpperCase())} ${k.level}`).join(' / ');
+const lineOf = (c) => (c?.classes || []).map((k) => `${classNamed(k.class)} ${k.level}`).join(' / ');
+
+let seated = null;          // how many players there were at the last look
 
 /** Who is here, what they have picked, and who is still deciding. */
 function rosterCard(status, isDm) {
   const panel = el('div', { class: 'panel rivets' });
   panel.append(el('span', { class: 'lvl' }, 'In the lobby'));
   const players = (status.profiles || []).filter((p) => p.role === 'player');
+  if (isDm && seated !== null && players.length > seated) sfx.play('joined');
+  seated = players.length;
   const chars = getState().characters || [];
 
   if (!players.length) {
@@ -479,7 +449,7 @@ function pickCard(status) {
       'You are ready. The DM starts when the room is.'));
     panel.append(el('div', { class: 'btnrow' }, el('button', {
       class: 'act ghost',
-      onClick: async () => { await selectCharacter(mine[0]); go('sheet'); },
+      onClick: async () => { await selectCharacter(mine[0]); go('now'); },
     }, 'Look at my sheet'), leaveButton()));
     return panel;
   }
@@ -534,27 +504,17 @@ function dmControls(status, started) {
     onClick: async () => {
       if (busy) return;
       busy = true;
-      let out;
-      try { out = await session.setStarted(!started); }
-      finally { busy = false; }
-      if (!out?.ok) return toast(out?.error || 'The server said no', 'bad');
-      await session.refresh().catch(() => {});
-      // Every other seat is watching the same flag and leaves the queue on
-      // its own - nobody has to be told to navigate.
-      toast(started ? 'Back to the lobby' : 'Session started', 'ok');
-      if (!started) {
-        // The DM's own write never comes back over the wire, so the moment
-        // every other seat gets from the table edge is fired here - and the
-        // start goes on the record as a real event, for the Chronicle and
-        // for anything that counts sessions.
-        showMoment(SESSION_MOMENT);
-        sfx.play('session-start');
-        const campaignId = session.current()?.campaignId;
-        await log('session_start', { at: new Date().toISOString(), via: 'lobby' },
-          { characterId: null, ...(campaignId ? { campaignId } : {}) }).catch(() => {});
-      }
-      draw();
-      if (!started) go('dm-stage');
+      try {
+        if (!started) {
+          if (await startSession('lobby')) { draw(); go('dm-screen/main'); }
+          return;
+        }
+        const out = await session.setStarted(false);
+        if (!out?.ok) { toast(out?.error || 'The server said no', 'bad'); return; }
+        await session.refresh().catch(() => {});
+        toast('Back to the lobby', 'ok');
+        draw();
+      } finally { busy = false; }
     },
   }, started ? 'Back to the lobby' : 'Start the session'));
 

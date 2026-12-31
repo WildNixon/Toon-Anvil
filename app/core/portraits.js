@@ -28,6 +28,21 @@ function shrink(src) {
   });
 }
 
+/** What came back, no bigger than it has to be. Pixel art is small already and stays as it is. */
+async function small(src) {
+  const img = new Image();
+  img.src = src;
+  await img.decode();
+  return img.naturalWidth <= EDGE && img.naturalHeight <= EDGE && src.length < 200000 ? src : shrink(src);
+}
+
+/** A picture for another job than a face. The DM always reads the words first. { ok, image } or { ok, reason }. */
+export async function drawFor(job, prompt, { full = false } = {}) {
+  const r = await onTerms(job, (agreed) => generateImage({ capability: job, prompt, agreed }), { words: prompt, always: true });
+  if (!r.ok) return r;
+  try { return { ok: true, image: full ? r.image : await small(r.image) }; } catch { return { ok: false, reason: 'What came back is not a picture.' }; }
+}
+
 const running = new Map();   // the words -> the picture on its way: asked for twice is still one
 
 /**
@@ -36,10 +51,11 @@ const running = new Map();   // the words -> the picture on its way: asked for t
  * A name and a place on a person's page are the DM's own words. Before they
  * leave for a paid service the DM reads exactly what goes, to whom and for how
  * much. `rolled` says they came off the app's own tables; then the terms `shown`
- * beside the button are enough, while they still hold.
+ * beside the button are enough, while they still hold. `look` is how it should look, in words
+ * of the app's own (lookWords() in book-voice.js): it stands beside the button too.
  */
-export function drawPortrait(name, about = [], { rolled = false, shown = null } = {}) {
-  const prompt = `Fantasy character portrait, head and shoulders, painted. ${name}. ${about.filter(Boolean).join('. ')}`.trim();
+export function drawPortrait(name, about = [], { rolled = false, shown = null, look = '' } = {}) {
+  const prompt = `Fantasy character portrait, head and shoulders, painted. ${name}. ${about.filter(Boolean).join('. ')}`.trim().replace(/([^.!?])$/, look ? '$1.' : '$1') + (look ? ` ${look}` : '');
   if (!running.has(prompt)) running.set(prompt, draw(prompt, rolled, shown).finally(() => running.delete(prompt)));
   return running.get(prompt);
 }

@@ -4,6 +4,7 @@
     python tools/run_tests.py                 every file in tests/
     python tools/run_tests.py table find      only test_table.py and test_find.py
     python tools/run_tests.py --jobs 2        two at a time (default: 4, or one per core)
+    python tools/run_tests.py --part 1/2      the first half; 2/2 is the rest
 
 The same tests as `python -m unittest discover -s tests -t .`, which goes on
 working. Each file gets a process of its own, so nothing is shared between
@@ -32,6 +33,18 @@ def test_files(root: Path = ROOT) -> list[Path]:
     return sorted((root / "tests").rglob("test*.py"), key=lambda p: -p.stat().st_size)
 
 
+def part_of(files: list, part: str) -> list:
+    """`2/3` is every third file from the second on. The parts together are all
+    of them, each once, and with the biggest first they take about as long."""
+    try:
+        k, n = (int(x) for x in part.split("/"))
+    except ValueError:
+        k, n = 0, 0
+    if not 1 <= k <= n:
+        raise ValueError(f"a part is 1/2 or 2/2, not {part}")
+    return files[k - 1::n]
+
+
 def run_file(path: Path, root: Path = ROOT, timeout: float = TIMEOUT_S) -> dict:
     module = ".".join(path.relative_to(root).with_suffix("").parts)
     t0, late = time.monotonic(), False
@@ -58,12 +71,19 @@ def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("only", nargs="*", help="files to run: `table` is tests/test_table.py")
     ap.add_argument("--jobs", type=int, default=min(4, os.cpu_count() or 1))
+    ap.add_argument("--part", default="1/1", help="one of several parts, like 1/2")
     args = ap.parse_args(argv)
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="replace")      # Windows prints in an old code page, and a red file is printed whole
     files = test_files()
     if args.only:
         files = [p for p in files if p.stem in {f"test_{n}" for n in args.only}]
         if len(files) != len(set(args.only)):
             ap.error("there is no such test file")
+    try:
+        files = part_of(files, args.part)
+    except ValueError as err:
+        ap.error(str(err))
     t0, done = time.monotonic(), []
     with ThreadPoolExecutor(max(1, args.jobs)) as pool:
         for job in as_completed([pool.submit(run_file, p) for p in files]):

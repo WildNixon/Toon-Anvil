@@ -10,19 +10,23 @@
  * entitled to know whether they are quoting the rules or quoting me.
  */
 
-import { getState, setState, el, toast } from '../../core/store.js';
-import { changeRecord, db } from '../../core/db.js';
-import { rollHoard, applyToCharacter, partyHas } from './loot.js';
+import { getState, el, keeping, toast } from '../../core/store.js';
+import { db, notSaved } from '../../core/db.js';
+import { rollHoard, applyToCharacter, giveNamed, giveOne, itemGivenEvent, itemOf } from './loot.js';
+import { askCover, giftCampaign, giveVeiled, intoPack, mayVeil, saidNo } from './drawer-panel.js';
+import { carry, findInCatalog, loadCatalog } from '../shop/stock.js';
+import { askMade, smithy } from '../shop/magic.js';
 import * as gen from './generators.js';
-import { capabilities, dealFor, dealName, generateText, inCents, onTerms } from '../../core/providers.js';
+import { trapCalls } from './callit.js';
+import { capabilities, costWords, dealFor, dealName, dealNotes, generateText, goesOut, inCents, onTerms } from '../../core/providers.js';
 import { drawPortrait } from '../../core/portraits.js';
-import { asInBook, bookEntry } from '../../core/items.js';
-import { log } from '../../core/events.js';
+import { getContext, logAfter } from '../../core/events.js';
 import { activeCampaign, stampDay, writePerson } from '../../core/campaign.js';
+import { lookWords } from '../../core/book-voice.js';
+import { along, lookLine } from './voice.js';
 import { toCopper } from '../../core/rules2024.js';
-import { readChest, trade } from '../../core/trade.js';
+import { CHEST, trade } from '../../core/trade.js';
 import { homeOf } from './trades.js';
-import * as session from '../../core/session.js';
 
 /** Label + control, matching the layout dm.js uses elsewhere. */
 function field(label, control) {
@@ -34,7 +38,6 @@ function field(label, control) {
 
 /** SRD or mine - shown on every generated result. */
 function sourceChip(source) {
-  if (source === 'homebrew') return el('span', { class: 'chip', title: 'From your own library' }, 'yours');
   return el('span', {
     class: 'chip',
     style: source === 'srd' ? '' : 'background:rgba(154,106,18,.25)',
@@ -48,48 +51,130 @@ function sourceChip(source) {
 /* treasure                                                            */
 /* ------------------------------------------------------------------ */
 
-/** The heroes of a campaign; all of them when it has none yet. */
-const heroesOf = (home) => {
-  const all = getState().characters || [];
-  const own = all.filter((c) => home && c.campaignId === home);
-  return own.length ? own : all;
-};
-
-/** The campaign loot belongs to. An open table has its own, or none, whatever else is being played. */
-async function lootCampaign() {
-  const camp = await activeCampaign().catch(() => null);
-  if (!session.isOpen()) return camp;
-  const id = homeOf(camp);
-  return !id ? null : camp?.id === id ? camp : db.get('campaigns', id).catch(() => null);
+/**
+ * One gift at a time: a second press while the first is being saved is told
+ * so. `loot.giving` is kept with the hoard, so a panel drawn again minds it
+ * too.
+ */
+async function oneGift(loot, work) {
+  if (loot.giving) { toast('The gift before this one is still being saved. Press again in a moment.', 'warn'); return; }
+  loot.giving = true;
+  try { await work(); } catch (err) {
+    // The hero in hand is saved by saveCharacter, which has said why already.
+    if (!err.told) toast(notSaved(err), 'bad');
+  } finally { loot.giving = false; }
 }
 
-/** What the heroes carry of the book that is cursed, while they do not know it. The one place that says so, and it is the DM's. */
-function secretCurses(magicItems, redraw, saveCharacter) {
-  const found = (getState().characters || []).flatMap((c) => (c.inventory || []).map((it) => ({ c, it, entry: bookEntry(it, magicItems || []) })))
-    .filter(({ it, entry }) => entry?.curse && !String(it.text || '').includes(entry.curse));
-  if (!found.length) return '';
-  const box = el('div', {}, el('h3', { style: 'margin-top:16px;font-size:16px' }, 'Curses they do not know'),
-    el('p', { class: 'muted fine' }, 'Only you see this. When you tell one, its words and rules go on the sheet of the hero.'));
-  for (const { c, it, entry } of found) {
-    const tell = async () => {
-      const over = (x) => ({ ...x, inventory: (x.inventory || []).map((i) => (i.id === it.id ? asInBook(i, entry, { told: true }) : i)) });
-      if (getState().characterId === c.id) { if (!await saveCharacter(over)) return; } else {
-        const now = await db.get('characters', c.id);
-        if (!now) { toast(`${c.name || 'That hero'} is gone`, 'bad'); return; }
-        await changeRecord('characters', now, over);
-      }
-      setState({ characters: await db.list('characters') });
-      toast(`${c.name || 'The hero'} knows the curse of ${it.name} now`, 'ok');
-      redraw();
-    };
-    box.append(el('div', { style: 'display:flex;gap:8px;align-items:center;padding:4px 0;border-bottom:1px solid var(--etch)' },
-      el('details', { style: 'flex:1;font-size:14px' }, el('summary', {}, `${it.name}, ${c.name || 'Unnamed'}`), el('p', { class: 'fine' }, entry.curse.replace(/^_Curse\._\s*/, '').replace(/[_*]/g, ''))),
-      el('button', { type: 'button', class: 'act ghost small', 'aria-label': `Tell ${c.name || 'the hero'} the curse of ${it.name}`, onClick: tell }, 'Tell its curse')));
+/** One gift to a hero. `work` gets them as they are NOW, not as this list was drawn. */
+const handOver = (loot, heroId, work) => oneGift(loot, async () => {
+  const now = await db.get('characters', heroId);
+  if (!now) { toast('That hero is gone', 'bad'); return; }
+  await work(now);
+});
+
+/** The gift is in the pack, and now the Story says so. A line that is lost does not undo the gift. */
+async function tellGift(hero, names, cp = 0) {
+  const camp = await giftCampaign();
+  if (names.length) {
+    const { type, characterId, payload } = itemGivenEvent(hero.id, names, camp);
+    await logAfter(type, payload, { characterId, campaignId: camp?.id });
   }
+  if (cp) await logAfter('gold_change', stampDay({ delta: cp }, camp), { characterId: hero.id, campaignId: camp?.id });
+}
+
+/**
+ * Which hero, and the button that gives. Choosing gives nothing: the arrow keys
+ * choose too. `veil`, when there is something to keep back, gives it as its
+ * look; `chest` puts the party chest among the ones to give to.
+ */
+function giveTo(what, chosen, choose, give, { veil = null, chest = false, ...attrs } = {}) {
+  const who = el('select', { 'aria-label': `Give ${what} to one hero`, ...attrs, onChange: (e) => choose(e.target.value) },
+    el('option', { value: '' }, 'Give to ...'),
+    ...(getState().characters || []).map((ch) => el('option', { value: ch.id, selected: ch.id === chosen }, ch.name || 'Unnamed')),
+    chest ? el('option', { value: CHEST, selected: chosen === CHEST }, 'The party chest') : null);
+  const press = (label, words, then) => el('button', {
+    class: 'act ghost', 'aria-label': label,
+    onClick: () => {
+      if (!who.value) { toast('Choose a hero first', 'warn'); who.focus(); return; }
+      then(who.value);
+    },
+  }, words);
+  return el('div', { class: 'loot-give' }, who, press(`Give ${what}`, 'Give', give),
+    veil ? press(`Give ${what} veiled`, 'Veiled', veil) : null);
+}
+
+/**
+ * Give a thing as its look. It goes into the drawer first and out of it from
+ * there, so its truth is kept in the one place. `item` is the thing as a pack
+ * holds it, and is asked which weapon or armour it is first, so that the hero
+ * has something to swing. `kept` runs once the drawer has it.
+ */
+async function veiledGift(loot, item, to, saveCharacter, kept) {
+  const books = await smithy();
+  const thing = await askMade(item, books);
+  if (!thing) return;
+  if (!mayVeil(thing)) { toast(`There is nothing to keep back about ${thing.name}: it is a plain thing`, 'warn'); return; }
+  const cover = await askCover(thing, books);
+  if (!cover) return;
+  await oneGift(loot, async () => {
+    const out = await giveVeiled(thing, to, { cover, books, saveCharacter, kept });
+    toast(out.say, out.kind);
+  });
+}
+
+/** One thing from the books by its name, for a gift that is in no hoard. */
+function giftByName({ loot, redraw, saveCharacter }) {
+  const box = el('div', { class: 'loot-gift', 'data-gift': '' }, el('h3', {}, 'Give a thing by name'));
+  if (!(getState().characters || []).length) {
+    box.append(el('p', { class: 'muted' }, 'There is no hero here to give it to yet.'));
+    return box;
+  }
+  const names = el('datalist', { id: 'gift-names' });
+  loadCatalog({ unpriced: true }).then((all) => names.append(
+    ...[...new Set(all.map((i) => i.name))].sort().map((value) => el('option', { value }))), () => {});
+  const name = el('input', { type: 'text', autocomplete: 'off', value: loot.gift || '',
+    placeholder: 'Rope, Longsword, Cloak of Protection', onInput: (e) => { loot.gift = e.target.value; } });
+  name.setAttribute('list', 'gift-names');
+  const give = (heroId) => {
+    const typed = name.value.trim();
+    if (!typed) { toast('Write the name of the thing first', 'warn'); name.focus(); return; }
+    handOver(loot, heroId, async (now) => {
+      // Read again: the DM may have made it, or given it a rule, a moment ago.
+      const thing = findInCatalog(await loadCatalog({ unpriced: true }), typed);
+      if (!thing) { toast(`No book here has a thing called "${typed}", so nothing was given`, 'bad'); return; }
+      await intoPack(now, (c) => giveNamed(c, thing), saveCharacter);
+      if (loot.gift?.trim() === typed) loot.gift = '';
+      await tellGift(now, [thing.name]);
+      toast(`${thing.name} to ${now.name || 'Unnamed'}`, 'ok');
+    }).then(redraw);
+  };
+  const veil = async (heroId) => {
+    const typed = name.value.trim();
+    if (!typed) { toast('Write the name of the thing first', 'warn'); name.focus(); return; }
+    try {
+      const thing = findInCatalog(await loadCatalog({ unpriced: true }), typed);
+      if (!thing) { toast(`No book here has a thing called "${typed}", so nothing was given`, 'bad'); return; }
+      await veiledGift(loot, carry(thing), heroId, saveCharacter, () => { if (loot.gift?.trim() === typed) loot.gift = ''; });
+    } catch (err) { toast(notSaved(err), 'bad'); }
+    redraw();
+  };
+  box.append(el('p', { class: 'muted', style: 'font-size:13px' },
+    'One thing out of the books, or one of your own, with no hoard rolled. The name as the book spells it. '
+    + 'Veiled, the hero gets what it looks like, and nobody is told what it is until you say so in the drawer.'),
+  el('div', { class: 'loot-line' }, field('Its name', name), names,
+    giveTo('the thing named', loot.giftTo, (id) => { loot.giftTo = id; }, give, { veil })));
   return box;
 }
 
-export function lootPanel({ tables, magicItems, loot, redraw, saveCharacter }) {
+export function lootPanel(opts) {
+  // Drawn again after a gift, the button that was pressed keeps the focus.
+  const redraw = () => (panel.parentNode ? keeping(panel.parentNode, opts.redraw) : opts.redraw());
+  const panel = hoardPanel({ ...opts, redraw });
+  panel.append(giftByName({ ...opts, redraw }));
+  return panel;
+}
+
+function hoardPanel({ tables, magicItems, loot, redraw, saveCharacter }) {
   const panel = el('div', { class: 'panel rivets' });
   panel.append(el('span', { class: 'lvl' }, 'Treasure'));
 
@@ -101,7 +186,7 @@ export function lootPanel({ tables, magicItems, loot, redraw, saveCharacter }) {
 
   panel.append(el('h3', {}, 'Roll a hoard'));
   panel.append(el('p', { class: 'muted', style: 'font-size:13px' },
-    'Magic items are the official ones, and yours. Coins, gems and art objects are written for this tool '
+    'Coin bands and gems follow the SRD; art objects are written for this tool '
     + 'and labelled so. Rolls are seeded — write the seed down and you can get '
     + 'the same hoard back at the table.'));
 
@@ -121,28 +206,21 @@ export function lootPanel({ tables, magicItems, loot, redraw, saveCharacter }) {
   row.append(field('Seed', seedIn));
 
   const indivWrap = el('label', {
+    class: 'loot-one',
     style: 'display:flex;gap:6px;align-items:center;font-size:13px;padding-bottom:6px',
   });
   indivWrap.append(indiv);
   indivWrap.append(el('span', {}, 'One creature, not a hoard'));
   row.append(indivWrap);
 
-  const mine = el('input', { type: 'checkbox' });
-  mine.checked = Boolean(loot.party);
-  row.append(el('label', { style: 'display:flex;gap:6px;align-items:center;font-size:13px;padding-bottom:6px',
-    title: 'Leaves out what the heroes and their chest have, and says when nobody can attune' }, mine, el('span', {}, 'For this party')));
-
   row.append(el('button', {
     class: 'act',
-    onClick: async () => {
+    onClick: () => {
       loot.cr = Number(crIn.value) || 0;
       loot.seed = Number(seedIn.value) || 1;
       loot.individual = indiv.checked;
-      loot.party = mine.checked;
-      const home = loot.party ? homeOf(await lootCampaign()) || null : null;
-      const party = loot.party ? partyHas(heroesOf(home), await readChest(home).catch(() => null)) : null;
       loot.result = rollHoard({
-        tables, magicItems, cr: loot.cr, seed: loot.seed, individual: loot.individual, party,
+        tables, magicItems, cr: loot.cr, seed: loot.seed, individual: loot.individual,
       });
       redraw();
     },
@@ -155,7 +233,7 @@ export function lootPanel({ tables, magicItems, loot, redraw, saveCharacter }) {
 
   const h = loot.result;
   if (!h) {
-    panel.append(el('div', { class: 'empty' }, 'Nothing rolled yet.'), secretCurses(magicItems, redraw, saveCharacter));
+    panel.append(el('div', { class: 'empty' }, 'Nothing rolled yet.'));
     return panel;
   }
 
@@ -163,12 +241,10 @@ export function lootPanel({ tables, magicItems, loot, redraw, saveCharacter }) {
     `${h.totalGp.toLocaleString()} gp total`));
   if (h.words) {
     panel.append(el('p', {}, el('strong', {}, `The reward of ${h.from || 'a quest'}: `), h.words),
-      h.coins.length || h.items.length ? '' : el('p', { class: 'muted' },
-        'It names no coins and no magic item in the books, so there is nothing here to hand out. Write "200 gp", or an item by its name.'));
+      h.coins.length || h.items.length ? '' : el('p', { class: 'muted' }, h.handedOut ? 'All of it has been handed out.'
+        : 'It names no coins and no magic item in the books, so there is nothing here to hand out. Write "200 gp", or an item by its name.'));
   } else panel.append(el('p', { class: 'mono', style: 'font-size:12px;color:var(--muted)' },
     `CR band ${h.band} · seed ${h.seed}${h.individual ? ' · single creature' : ''}`));
-
-  if (h.dry) panel.append(el('p', { class: 'muted fine' }, 'Too few things of this rarity are left that the party does not have, so some may come again.'));
 
   if (h.coins.length) {
     panel.append(el('p', { style: 'font-size:15px' },
@@ -176,29 +252,73 @@ export function lootPanel({ tables, magicItems, loot, redraw, saveCharacter }) {
         .join(' · ')));
   }
 
-  for (const [heading, list] of [['Gems & art', h.valuables], ['Magic items', h.items]]) {
+  // One thing, to one hero. It leaves the hoard before the save, so nothing
+  // can hand it over a second time, and it is put back if the save fails.
+  const handOne = (from, thing, heroId) => handOver(loot, heroId, async (now) => {
+    const was = loot.result;
+    const at = was?.[from]?.indexOf(thing) ?? -1;
+    const { given, hoard } = giveOne(was, from, at, now);
+    if (!given) return;
+    const left = { ...hoard, handedOut: true };
+    loot.result = left;
+    const put = (c) => giveOne(was, from, at, c).character;
+    try { await intoPack(now, put, saveCharacter); } catch (err) {
+      // Unless another hoard was rolled while this one was being saved.
+      if (loot.result === left) loot.result = was;
+      throw err;
+    }
+    await tellGift(now, [given.name]);
+    toast(`${given.name} to ${now.name || 'Unnamed'}`, 'ok');
+  }).then(redraw);
+  /** The line is gone from the hoard as soon as something else has the thing; and back when nothing has. */
+  const outOf = (thing) => {
+    const was = loot.result;
+    const { given, hoard } = giveOne(was, 'items', was?.items?.indexOf(thing) ?? -1, {});
+    if (!given) return null;
+    const left = { ...hoard, handedOut: true };
+    loot.result = left;
+    return () => { if (loot.result === left) loot.result = was; };
+  };
+  const veilOne = async (thing, to) => {
+    const item = itemOf(loot.result, loot.result?.items?.indexOf(thing) ?? -1);
+    if (!item) return;
+    try { await veiledGift(loot, item, to, saveCharacter, () => outOf(thing)); } catch (err) { toast(notSaved(err), 'bad'); }
+    redraw();
+  };
+  const chestOne = (thing) => oneGift(loot, async () => {
+    const item = itemOf(loot.result, loot.result?.items?.indexOf(thing) ?? -1);
+    const undo = item && outOf(thing);
+    if (!undo) return;
+    const { id, ...bare } = item;
+    try {
+      const home = homeOf(await giftCampaign());
+      await trade('loot', { items: [bare], coins: {}, ...(home ? { campaign: home } : {}) });
+      toast(`${item.name} into the party chest`, 'ok');
+    } catch (err) {
+      // Not known if it was done: it stays off the list, or it could be put in twice.
+      if (!saidNo(err)) { toast(`It is not known if ${item.name} is in the party chest. Look there.`, 'warn'); return; }
+      undo();
+      toast(err.message, 'bad');
+    }
+  }).then(redraw);
+  const heroes = getState().characters || [];
+  const chosen = loot.chosen || (loot.chosen = new WeakMap());
+
+  for (const [heading, list, from] of [['Gems & art', h.valuables, 'valuables'], ['Magic items', h.items, 'items']]) {
     if (!list.length) continue;
     panel.append(el('h3', { style: 'margin-top:14px;font-size:16px' }, heading));
-    for (const v of list) {
-      const line = el('div', {
-        style: 'display:flex;gap:8px;align-items:center;padding:4px 0;'
-          + 'border-bottom:1px solid var(--etch)',
-      });
-      line.append(el('span', { style: 'flex:1;font-size:14px' },
-        v.name + (v.rarity ? ` — ${v.rarity}` : ''),
-        v.nobody ? el('small', { class: 'muted', style: 'display:block' }, 'Nobody in this party can attune to it') : null));
+    for (const [index, v] of list.entries()) {
+      const line = el('div', { class: 'loot-line' });
+      line.append(el('span', { class: 'loot-name' },
+        v.name + (v.rarity ? ` — ${v.rarity}` : '')));
       if (v.gp) line.append(el('span', { class: 'mono' }, `${v.gp} gp`));
-      // "Weapon (any sword)": the DM says which, and the hero gets it ready to swing.
-      if (v.made) line.append(el('span', { class: 'chip ok' }, v.made.name));
-      else if (/^(?:weapon|armou?r)\b/i.test(v.kind || '')) {
-        line.append(el('button', { type: 'button', class: 'act ghost small', 'aria-label': `Say what ${v.name} is`, onClick: async () => {
-          const { askMade, smithy } = await import('../shop/magic.js');
-          const { id, ...thing } = applyToCharacter({}, { coins: [], valuables: [], items: [v] }).inventory[0];
-          const made = await askMade(thing, await smithy()).catch(() => null);
-          if (made && made !== thing) { v.made = made; redraw(); } else if (made) toast('The books have no weapon or armour to make it from', 'info');
-        } }, 'Say which'));
-      }
       line.append(sourceChip(v.source));
+      if (heroes.length) {
+        // Who was chosen for the other lines is still chosen when one line goes.
+        line.append(giveTo(v.name, chosen.get(v), (id) => chosen.set(v, id),
+          (id) => (id === CHEST ? chestOne(v) : handOne(from, v, id)),
+          { 'data-give': `${from}:${index}`, ...(from === 'items' ? { chest: true, veil: (id) => veilOne(v, id) } : {}) }));
+      }
       panel.append(line);
     }
   }
@@ -210,46 +330,33 @@ export function lootPanel({ tables, magicItems, loot, redraw, saveCharacter }) {
     for (const ch of chars) {
       give.append(el('button', {
         class: 'act ghost small',
-        onClick: async () => {
-          // Added to the hero as they are NOW. This list was drawn when the
-          // hoard was rolled, and writing that copy back undid every hit
-          // they had taken since.
-          const now = await db.get('characters', ch.id);
-          if (!now) { toast(`${ch.name || 'That hero'} is gone`, 'bad'); return; }
-          // The active character goes through saveCharacter so its derived
-          // sheet refreshes; anybody else is a plain write.
-          if (getState().characterId === ch.id) {
-            await saveCharacter((c) => applyToCharacter(c, h));
-          } else await changeRecord('characters', now, (c) => applyToCharacter(c, h));
-          setState({ characters: await db.list('characters') });
-          const got = [...h.items, ...h.valuables].map((x) => x.name);
-          const cp = toCopper(Object.fromEntries(h.coins.map((x) => [x.unit, x.amount])));
-          const camp = await lootCampaign();
-          const whose = { characterId: ch.id, campaignId: camp?.id };
-          if (got.length) await log('item_gained', stampDay({ items: got }, camp), whose);
-          if (cp) await log('gold_change', stampDay({ delta: cp }, camp), whose);
+        onClick: () => handOver(loot, ch.id, async (now) => {
+          await intoPack(now, (c) => applyToCharacter(c, h), saveCharacter);
+          await tellGift(now, [...h.items, ...h.valuables].map((x) => x.name),
+            toCopper(Object.fromEntries(h.coins.map((x) => [x.unit, x.amount]))));
           toast(`${h.totalGp.toLocaleString()} gp of loot to ${ch.name}`, 'ok');
-        },
+        }),
       }, `Give to ${ch.name || 'Unnamed'}`));
     }
     give.append(el('button', {
       class: 'act ghost small',
-      onClick: async (e) => {
-        const button = e.currentTarget;
-        button.disabled = true;
+      onClick: () => oneGift(loot, async () => {
+        // The things as they would lie in a pack, whole. The chest names them itself.
         const pile = applyToCharacter({}, h);
-        const home = homeOf(await lootCampaign());
+        const home = homeOf(await giftCampaign());
         try {
           await trade('loot', { items: pile.inventory.map(({ id, ...it }) => it), coins: pile.currency,
             ...(home ? { campaign: home } : {}) });
           toast(`${h.totalGp.toLocaleString()} gp of loot into the party chest`, 'ok');
         } catch (err) { toast(err.message, 'bad'); }
-        button.disabled = false;
-      },
+      }),
     }, 'Put in the party chest'));
     panel.append(give);
+    if (h.items.length) {
+      panel.append(el('p', { class: 'muted', style: 'font-size:13px' },
+        'These give all of it as itself. To keep back what a thing is, give it alone with "Veiled" beside it, first.'));
+    }
   }
-  panel.append(secretCurses(magicItems, redraw, saveCharacter));
   return panel;
 }
 
@@ -263,10 +370,25 @@ function askWhoDoes(redraw) {
   capabilities().then((c) => { if (c !== caps) { caps = c; redraw(); } });
 }
 
-/** Who would do a job for money, as shown beside its button, or null. */
-function paidFor(job) {
+/* Whose book it sounds like: the campaign that is on. Read again when another one is on, and now and then, for it may be changed elsewhere. */
+let camp = null;
+let campRead = 0;
+let campAsked = null;
+function askCampaign(redraw) {
+  const { campaignId } = getContext();
+  if (campAsked || (Date.now() - campRead < 20000 && (campaignId || null) === (camp?.id || null))) return;
+  campAsked = activeCampaign().then((c) => {
+    campRead = Date.now();
+    const other = JSON.stringify([camp?.id, camp?.voice]) !== JSON.stringify([c?.id, c?.voice]);
+    camp = c;
+    if (other) redraw();
+  }, () => { campRead = Date.now(); }).finally(() => { campAsked = null; });
+}
+
+/** Who would have the words of a job, as shown beside its button, or null when they stay on this computer. */
+function sentTo(job) {
   const deal = dealFor(caps, job);
-  return deal?.paid ? deal : null;
+  return goesOut(deal) ? deal : null;
 }
 
 /**
@@ -286,10 +408,13 @@ function paidFor(job) {
  *   - not a rules answer. Nothing here decides anything - it writes.
  *
  * contentClass is 'none' in the catalogue because the four facts came from
- * local tables, so pressing this sends nothing of yours anywhere.
+ * local tables. With them goes how the campaign's book is written (voice.js),
+ * in words of the app's own, and passages of it only where the DM lets them go.
  */
 function npcVoice(npc, redraw) {
   askWhoDoes(redraw);
+  askCampaign(redraw);
+  const goes = along(camp, 'npc_voice', {}, caps?.booksAway === true);
   const box = el('div', { style: 'margin:2px 0 10px' });
 
   if (npc._voice) {
@@ -309,7 +434,7 @@ function npcVoice(npc, redraw) {
     box.append(draft);
   }
 
-  const who = paidFor('npc_voice');
+  const who = sentTo('npc_voice');
   const row = el('div', { class: 'btnrow' });
   row.append(el('button', {
     class: 'act ghost small',
@@ -323,16 +448,19 @@ function npcVoice(npc, redraw) {
         + 'Write two short lines describing how they look and carry '
         + 'themselves, then one line of dialogue they might open with. '
         + 'Do not mention the secret outright.';
-      const r = await onTerms('npc_voice', (agreed) => generateText({
+      const r = await onTerms('npc_voice', (agreed, deal) => generateText({
         agreed,
         capability: 'npc_voice',
         maxTokens: 220,
-        system: 'You write short, concrete NPC descriptions for a tabletop '
-          + 'game master. No rules, no dice, no stat blocks.',
+        system: goes.system('You write short, concrete NPC descriptions for a tabletop '
+          + 'game master. No rules, no dice, no stat blocks.'),
+        samples: goes.samples(deal),
         prompt,
-      }), { shown: who, words: prompt });
+      }), { shown: who, words: `${prompt}${goes.leaves ? `\n\n(With them goes ${goes.leaves.replace(/^, and /, '')}.)` : ''}` });
+      const copied = r.ok ? goes.wrong(r.text) : '';
       npc._voiceBusy = false;
-      if (r.ok) {
+      if (copied) toast(copied, 'bad');
+      else if (r.ok) {
         npc._voice = r.text;
         // What it actually cost, from the ledger row the server just wrote -
         // measured where the provider reports usage, and labelled when it is
@@ -354,7 +482,7 @@ function npcVoice(npc, redraw) {
   box.append(row);
   if (who) {
     box.append(el('p', { class: 'muted', style: 'font-size:13px;margin:6px 0 0' },
-      `Sends the rolled name, trait, want and secret above to ${dealName(who)}, and nothing you wrote. It costs: ${inCents(who.cents)}.`));
+      `Sends the rolled name, trait, want and secret above${goes.leaves} to ${dealName(who)}, and nothing else. ${costWords(who)} ${dealNotes(who)}`.trim()));
   }
   return box;
 }
@@ -365,7 +493,8 @@ function npcVoice(npc, redraw) {
  * secret stays here: once shown, every player can read that list.
  */
 function npcFace(npc, redraw) {
-  const paid = paidFor('npc_portrait');
+  const out = sentTo('npc_portrait');
+  const look = lookWords(camp?.voice, 'npc_portrait');
   const box = el('div', { style: 'margin:2px 0 10px' });
   if (npc._face) {
     box.append(el('img', {
@@ -380,13 +509,13 @@ function npcFace(npc, redraw) {
         if (npc._drawing) return;
         npc._drawing = true;
         redraw();
-        const r = await drawPortrait(npc.name, [npc.trait], { rolled: true, shown: paid });
+        const r = await drawPortrait(npc.name, [npc.trait], { rolled: true, shown: out, look });
         npc._drawing = false;
         if (r.ok) npc._face = r.portrait; else toast(r.reason || 'no answer', 'bad');
         redraw();
       },
     }, npc._drawing ? 'Drawing...' : (npc._face ? 'Draw again' : 'Draw a portrait')
-      + (paid ? ` (${inCents(paid.cents)})` : '')),
+      + (out ? ` (${inCents(out.cents)})` : '')),
     el('button', {
       class: 'act ghost small',
       onClick: async () => {
@@ -396,10 +525,11 @@ function npcFace(npc, redraw) {
         toast(`${npc.name} is in People now, hidden from the players and without their secret`, 'ok');
       },
     }, 'Add to People')));
-  if (paid) {
+  if (out) {
     box.append(el('p', { class: 'muted', style: 'font-size:13px;margin:6px 0 0' },
-      `The portrait is drawn by ${dealName(paid)}, from the rolled name and trait.`));
+      `The portrait is drawn by ${dealName(out)}, from the rolled name and trait.`));
   }
+  if (look) box.append(lookLine(camp, 'npc_portrait'));
   return box;
 }
 
@@ -490,6 +620,9 @@ export function improvPanel({ tables, monsters, improv, redraw, sendToFight }) {
     `DC ${r.trap.dc} ${String(r.trap.save).toUpperCase()} save — ${r.trap.effect}`,
     r.trap.damage ? `Damage: ${r.trap.damage}` : null,
   ], 'authored');
+  // Its DC is a save's. Disarming it is the tool's own task, from the book.
+  const calls = trapCalls(r.trap);
+  if (calls) panel.append(calls);
 
   const e = r.encounter;
   block(`Encounter — ${e.terrain}`,

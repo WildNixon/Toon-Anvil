@@ -71,7 +71,7 @@ function capabilityRow(cap, labels) {
     row.append(el('p', {
       style: 'font-size:12px;margin:4px 0 0;color:var(--accent-text)',
     }, 'It sends your own writing, so only a model on this computer may do it'
-      + `${cap.id === 'session_recap' ? ', unless you turn on the switch for it above' : ''}.`));
+      + `${cap.id === 'campaign_check' ? ', unless you turn on both switches above, for books and for recaps' : ['session_recap', 'what_changed', 'campaign_fates'].includes(cap.id) || cap.book ? ', unless you turn on the switch for it above' : ''}.`));
   }
   if (cap.blockedBy) {
     row.append(el('p', { class: 'muted', style: 'font-size:12px;margin:4px 0 0' },
@@ -117,7 +117,7 @@ export function catalogueSection(caps) {
 
   const no = caps.notOffered;
   if (no) {
-    const box = el('details', { style: 'margin-top:10px' });
+    const box = el('details', { id: 'not-offered', style: 'margin-top:10px' });
     box.append(el('summary', { style: 'cursor:pointer;font-size:13px;padding:12px 0' },
       'What is deliberately not offered'));
     // Every key except the intro, rather than a hardcoded list: a refusal
@@ -137,7 +137,7 @@ export function catalogueSection(caps) {
 /** What the DM wants to do, the services that can do it, and who does each job. */
 const GROUPS = [
   ['llm', 'Writing', ['openrouter', 'anthropic', 'openai', 'ollama']],
-  ['image', 'Pictures', ['sd-local']],
+  ['image', 'Pictures', ['retrodiffusion', 'sd-local']],
   ['sfx', 'Sound', ['elevenlabs', 'freesound']],
 ];
 
@@ -172,13 +172,14 @@ export function spendSection(ctx) {
   if (!spendInfo) return [];
   const out = [el('div', { class: 'rule' }),
     el('h3', { style: 'margin-top:14px' }, 'What you have spent')];
-  if (!spendInfo.calls) return [...out, capBox(ctx)];
+  if (!spendInfo.calls && !spendInfo.overnight) return [...out, capBox(ctx)];
   const total = money(spendInfo.cents) || 'free';
   out.push(el('p', { style: 'font-size:14px;margin:2px 0' },
     spendInfo.budgetCents
       ? `${total} of your ${money(spendInfo.budgetCents)} cap, over `
         + `${spendInfo.calls} calls.`
       : `${total} over ${spendInfo.calls} calls. No cap set.`));
+  if (spendInfo.overnight) out.push(el('p', { style: 'font-size:14px;margin:2px 0' }, `${money(spendInfo.overnight)} of it is for work that is out overnight. What it really took is known when it is back.`));
   if (spendInfo.estimatedShare > 0) {
     out.push(el('p', { class: 'muted', style: 'font-size:12px;margin:0' },
       `${Math.round(spendInfo.estimatedShare * 100)}% of that is estimated `

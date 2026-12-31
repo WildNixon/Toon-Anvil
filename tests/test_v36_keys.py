@@ -31,7 +31,8 @@ import tests.test_words as words
 setUpModule, tearDownModule = words.setUpModule, words.tearDownModule
 
 NAMES = {"anthropic": "ANTHROPIC_API_KEY", "openai": "OPENAI_API_KEY", "openrouter": "OPENROUTER_API_KEY",
-         "elevenlabs": "ELEVENLABS_API_KEY", "freesound": "FREESOUND_API_KEY"}
+         "elevenlabs": "ELEVENLABS_API_KEY", "freesound": "FREESOUND_API_KEY",
+         "retrodiffusion": "RETRODIFFUSION_API_KEY"}
 # No word in them: a piece of a key is blotted out wherever it stands.
 GOOD = {s: "k-" + hashlib.sha256(s.encode()).hexdigest()[:26] for s in NAMES}
 WRONG = "Hj4Tn8Pb2Rc6Xk1Vd9QwZs3"
@@ -69,7 +70,7 @@ class StandIn(BaseHTTPRequestHandler):
 
     def key(self):
         h = self.headers
-        return (h.get("x-api-key") or h.get("xi-api-key") or (h.get("Authorization") or "").removeprefix("Bearer ")
+        return (h.get("x-api-key") or h.get("xi-api-key") or h.get("X-RD-Token") or (h.get("Authorization") or "").removeprefix("Bearer ")
                 or (re.search(r"token=([^&]+)", self.path) or [None, ""])[1])
 
     def say(self, body, status=200, ctype="application/json"):
@@ -117,6 +118,13 @@ class StandIn(BaseHTTPRequestHandler):
                              "usage": {"cost": 0.0456}})
         if path == "images/generations":
             return self.say({"data": [{"b64_json": base64.b64encode(png()).decode()}], "usage": {"input_tokens": 100, "output_tokens": 200}})
+        if path == "inferences":
+            return self.say({"status": "accepted", "task_id": "t-1"}, 202)
+        if path == "inferences/tasks/t-1":
+            box.looks = getattr(box, "looks", 0) + 1
+            return self.say(box.task if box.looks > 1 else {"status": "queued"})
+        if path == "inferences/credits":
+            return self.say({"credits": 0, "balance": 7.5})
         if path == "key":
             return self.say({"data": {"label": f"{key[:6]}...{key[-4:]}", "limit": 5, "limit_remaining": 4.2, "usage": 0.8}})
         if path == "sound-generation":
@@ -138,16 +146,18 @@ class Kept:
         self.box = ThreadingHTTPServer(("127.0.0.1", 0), StandIn)
         self.box.asked, self.box.text, self.box.instead, self.box.lists = [], "Rain on the quay.", None, True
         self.box.hangs, self.box.gate = False, None
+        self.box.task = {"status": "succeeded", "result": {"base64_images": [base64.b64encode(png(64)).decode()], "balance_cost": 0.05, "model": "rd_lite"}}
         threading.Thread(target=self.box.serve_forever, kwargs={"poll_interval": .05}, daemon=True).start()
         self.addCleanup(self.box.server_close)
         self.addCleanup(self.box.shutdown)
         at = f"http://127.0.0.1:{self.box.server_address[1]}"
         for name, path in (("ANTHROPIC_URL", "anthropic"), ("OPENAI_URL", "openai"), ("OPENROUTER_URL", "router"),
-                           ("ELEVENLABS_URL", "elevenlabs"), ("FREESOUND_URL", "freesound")):
+                           ("ELEVENLABS_URL", "elevenlabs"), ("FREESOUND_URL", "freesound"), ("RETRO_URL", "retrodiffusion")):
             self.patch(mock.patch.object(connectors, name, f"{at}/{path}"))
         self.patch(mock.patch.object(connectors, "_reachable", lambda *_a, **_k: False))
         gone = {n: "" for n in (*NAMES.values(), connectors.CAP, "OPENAI_URL", "OPENAI_MODEL", "ANTHROPIC_MODEL")}
         self.patch(mock.patch.dict(os.environ, gone))
+        self.patch(mock.patch.object(connectors, "RETRO_PAUSE", .01))
         connectors._lists.clear()
         local = serve.Handler._is_local
         self.patch(mock.patch.object(serve.Handler, "_is_local",
@@ -467,7 +477,7 @@ class WhoDoesWhat(Kept, LiveServer):
                          [("npc_voice", "ink/quill-1", 1.23, False), ("npc_portrait", "paint/brush", 4.56, False)])
         jobs = self.get("/api/providers").body["jobs"]
         self.assertEqual(jobs["npc_portrait"], {"service": "openrouter", "model": "paint/brush", "name": "Paint: Brush", "cents": 4.0})
-        self.assertAlmostEqual(jobs["npc_voice"]["cents"], 0.204)      # 120 in at 2, 180 out at 10 dollars a million
+        self.assertAlmostEqual(jobs["npc_voice"]["cents"], 0.35)       # 850 in at 2, 180 out at 10 dollars a million
 
     def test_automatic_never_buys_a_picture_and_no_request_can(self):
         for s in NAMES:
@@ -555,15 +565,15 @@ class WhoDoesWhat(Kept, LiveServer):
         self.assertEqual([r["id"] for r in ask("npc_voice", "openai")], ["gpt-4o-mini", "gpt-6-luna"])
         self.assertEqual([r["id"] for r in ask("npc_portrait", "openai")], ["gpt-image-2.5-flare"])
         self.assertEqual([r["name"] for r in ask("npc_voice", "anthropic")], ["Claude Haiku 5.5"])
-        self.assertAlmostEqual(ask("npc_voice", "anthropic")[0]["cents"], 0.0102)
+        self.assertAlmostEqual(ask("npc_voice", "anthropic")[0]["cents"], 0.0175)
 
     def test_claude_and_openai_are_asked_as_they_want_it(self):
         self.give("anthropic")
         self.give("openai")
         self.assertTrue(self.voice(maxTokens=220).body["ok"])
         _w, _p, _k, body = self.box.asked[-1]
-        self.assertEqual((body["model"], "temperature" in body, body["output_config"]), ("claude-sonnet-5-6", False, {"effort": "low"}))
-        self.assertAlmostEqual(self.ledger()[-1]["cents"], 0.22)       # 100 in, 200 out
+        self.assertEqual((body["model"], "temperature" in body, body["output_config"]), ("claude-haiku-5-5", False, {"effort": "low"}))
+        self.assertAlmostEqual(self.ledger()[-1]["cents"], 0.011)      # 100 in, 200 out, on the rung Quick
         self.choose("npc_voice", "openai", "gpt-6-luna")
         self.assertTrue(self.voice().body["ok"])
         self.assertNotIn("max_tokens", self.box.asked[-1][3])
@@ -577,6 +587,87 @@ class WhoDoesWhat(Kept, LiveServer):
         self.assertEqual((res["ok"], res["leftCents"]), (True, 420))
         self.assertEqual([p for _w, p, *_ in self.box.asked], ["key"])
         self.assertEqual(self.ledger(), [])
+
+    MAP = {"prompt": "Map of a cellar.", "capability": "dm_scene_map"}
+
+    def pixels(self, style="rd_lite__dungeon_map"):
+        self.give("retrodiffusion")
+        self.choose("dm_scene_map", "retrodiffusion", style)
+        return self.buy("/api/image", self.MAP)
+
+    def test_pixel_art_is_ordered_once_and_fetched(self):
+        res = self.pixels()
+        self.assertEqual((res.status, res.body["ok"], res.body["image"][:31]), (200, True, "data:image/png;base64,iVBORw0KG"))
+        orders = [b for _w, p, _k, b in self.box.asked if p == "inferences"]
+        self.assertEqual(orders, [{"prompt": "Map of a cellar.", "prompt_style": "rd_lite__dungeon_map", "width": 256, "height": 256, "num_images": 1}])
+        self.assertEqual({k for _w, _p, k, _b in self.box.asked}, {GOOD["retrodiffusion"]})
+        self.assertEqual([(r["capability"], r["cents"], r["centsAreEstimate"]) for r in self.ledger()], [("dm_scene_map", 5.0, False)])
+
+    def test_the_answer_may_have_no_result_around_it(self):
+        self.box.task = {"base64_images": [base64.b64encode(png(64)).decode()], "balance_cost": 0.06, "model": "rd_plus"}
+        self.assertTrue(self.pixels().body["ok"])
+        self.assertEqual(self.ledger()[0]["cents"], 6.0)
+
+    def test_pixel_art_they_could_not_draw_costs_nothing(self):
+        self.box.task = {"status": "failed", "error": {"code": "inference_failed", "message": GOOD["retrodiffusion"]}}
+        res = self.pixels()
+        self.assertIn("gives the money back", res.body["error"])
+        self.assertNotIn(GOOD["retrodiffusion"].encode(), res.raw)
+        self.assertEqual(self.ledger(), [])
+
+    def test_pixel_art_that_never_comes_is_counted_as_paid(self):
+        self.box.task = {"status": "running"}
+        with mock.patch.object(connectors, "RETRO_WAIT", .3):
+            self.assertIn("did not answer in time", self.pixels().body["error"])
+        self.assertEqual([r["centsAreEstimate"] for r in self.ledger()], [True])
+
+    def test_a_silent_service_is_told_so_on_an_old_python_too(self):
+        """Up to Python 3.9 a socket that waited too long raises a class of its own, and not TimeoutError."""
+        class Old(OSError):
+            pass
+        with mock.patch.object(connectors.socket, "timeout", Old):
+            for exc in (Old("timed out"), OSError(), TimeoutError()):
+                said = connectors._why("openai", exc)
+                self.assertEqual("did not answer in time" in said, type(exc) is not OSError, said)
+
+    def test_an_error_while_it_draws_is_no_money_back(self):
+        self.box.task = {"status": "running", "error": {"code": 429}}
+        with mock.patch.object(connectors, "RETRO_WAIT", .3):
+            self.assertNotIn("money back", self.pixels().body["error"])
+        self.assertEqual(len(self.ledger()), 1)
+
+    def test_a_price_beyond_all_numbers_is_no_price(self):
+        self.box.task = {"status": "succeeded", "result": {"base64_images": [base64.b64encode(png(64)).decode()], "balance_cost": 10 ** 400}}
+        self.assertTrue(self.pixels().body["ok"])
+        self.assertEqual([r["centsAreEstimate"] for r in self.ledger()], [True])
+
+    def test_trying_a_key_is_never_a_free_picture(self):
+        for s in ("retrodiffusion", "openrouter"):
+            self.give(s)
+            self.assertNotEqual(connectors.plan("connector_test", "image", s).get("cents"), 0, s)
+
+    def test_something_else_than_a_picture_is_not_passed_on(self):
+        self.box.task = {"status": "succeeded", "result": {"base64_images": ["PHN2Zz4="], "balance_cost": 0.05}}
+        self.assertIn("sent no picture", self.pixels().body["error"])
+        self.assertEqual(self.ledger()[0]["cents"], 5.0)
+
+    def test_trying_the_pixel_key_costs_nothing(self):
+        self.give("retrodiffusion")
+        res = self.buy("/api/llm", {"prompt": "x", "provider": "retrodiffusion", "capability": "connector_test"}).body
+        self.assertEqual((res["ok"], res["leftCents"]), (True, 750))
+        self.assertEqual([p for _w, p, *_ in self.box.asked], ["inferences/credits"])
+        self.assertEqual(self.ledger(), [])
+        self.box.instead = ({"error": {"code": "invalid_token"}}, 401)
+        res = self.buy("/api/llm", {"prompt": "x", "provider": "retrodiffusion", "capability": "connector_test"}).body
+        self.assertIn("refused by Retro Diffusion", res["error"])
+
+    def test_the_pages_of_a_book_go_to_no_key(self):
+        for s in NAMES:
+            self.give(s)
+        res = self.buy("/api/llm", {"prompt": "x", "capability": "dm_screen_draft"})
+        self.assertFalse(res.body["ok"])
+        self.assertEqual(self.keys({"job": "dm_screen_draft", "service": "openrouter", "model": "ink/quill-1"}).status, 400)
+        self.assertEqual([p for _w, p, *_ in self.box.asked], [])
 
     def test_trying_one_key_never_spends_another(self):
         self.give("anthropic")
@@ -647,6 +738,19 @@ class OnlyWhatWasAgreed(Kept, LiveServer):
         for name in ("jobs", "willDo", "tries"):
             self.assertIn(name, self.get("/api/providers", token=dm["token"]).body)
             self.assertNotIn(name, self.get("/api/providers", token=kim["token"]).body)
+
+    def test_players_are_not_told_who_draws_the_pictures(self):
+        self.give("openai")
+        self.give("openrouter")
+        self.choose("npc_portrait", "openrouter", "paint/brush")
+        dm = self.open_table()
+        kim = self.join(dm["code"], "Kim")
+        ready = {c["id"]: c["readyProviders"] for c in self.get("/api/providers", token=dm["token"]).body["capabilities"]}
+        self.assertEqual([p for p in ready["npc_portrait"] if p in ("openai", "openrouter")], ["openrouter"])
+        for token in (kim["token"], None):
+            said = self.get("/api/providers", token=token)
+            self.assertTrue(said.body["capabilities"])
+            self.assertNotIn(b"readyProviders", said.raw)
 
 
 class TheCapHolds(Kept, LiveServer):
@@ -726,7 +830,11 @@ class TheCapHolds(Kept, LiveServer):
         res = self.buy("/api/image", face)
         self.assertEqual((res.status, "gives no price" in res.body["error"], self.box.asked), (402, True, []))
         self.assertEqual(self.keys({"name": connectors.CAP, "remove": True}).status, 200)
-        self.assertEqual(self.buy("/api/image", face).status, 200)
+        # Without a cap it goes, once the DM has said yes a second time: it may cost more than a press is meant to.
+        res = self.buy("/api/image", face)
+        self.assertEqual((res.status, res.body["askTwice"], res.body["cents"], len(self.box.asked)), (409, True, None, 0))
+        agreed = {**self.terms("/api/image", face), "twice": {"cents": None}}
+        self.assertEqual(self.post("/api/image", {**face, "agreed": agreed}).status, 200)
 
     def test_a_call_nobody_answered_is_written_down_as_not_known(self):
         self.choose("npc_portrait", "openrouter", "paint/brush")
@@ -906,7 +1014,7 @@ class OnTheScreen(Kept, words.Screens):
         self.press(page, "Try it", "[data-card='openrouter']")
         self.shows(page, "$4.20 is left on it.", "[data-card='openrouter']")
         self.pick(page, "npc_voice", "openrouter", "quill", "Ink: Quill One")
-        self.shows(page, "about 0.2 cents a use", "[data-card='job-npc_voice']")
+        self.shows(page, "about 0.3 cents a use", "[data-card='job-npc_voice']")
         self.pick(page, "npc_portrait", "openrouter", "brush", "Paint: Brush")
         self.shows(page, "about 4 cents a picture", "[data-card='job-npc_portrait']")
         self.box.asked.clear()
@@ -914,7 +1022,7 @@ class OnTheScreen(Kept, words.Screens):
         page.wait_for_selector("main [data-rendered='dm-world'] button:visible")
         page.locator("main button", has_text="Improvise").first.click()
         page.locator("button", has_text="Roll everything").first.click()
-        self.shows(page, "and nothing you wrote")
+        self.shows(page, "and nothing else")
         page.evaluate("() => { const b = [...document.querySelectorAll('button')].find((n) => n.textContent === 'Give them a voice'); b.click(); b.click(); }")
         self.shows(page, "Rain on the quay.")
         page.evaluate("() => { const b = [...document.querySelectorAll('button')].find((n) => n.textContent === 'Draw a portrait (about 4 cents)'); b.click(); b.click(); }")
@@ -1064,6 +1172,91 @@ class OnTheScreen(Kept, words.Screens):
         self.assertEqual(self.box.asked[-1][2], GOOD["elevenlabs"])
         page.wait_for_timeout(300)
         self.assertNotIn("That sound would not play", page.evaluate("() => window.said"))
+
+
+class PretendOllama(BaseHTTPRequestHandler):
+    """An Ollama on a port of its own. What it answers is in the server's `answer`."""
+
+    log_message = StandIn.log_message
+    say = StandIn.say
+
+    def do_GET(self):
+        self.say({"models": [{"name": "small:1b"}]})
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        self.server.asked.append((self.path, body))
+        self.say(*self.server.answer)
+
+
+class Ollama(Kept, LiveServer):
+    """The model on this computer, told apart from one that said nothing."""
+
+    NOTHING = "The model sent no words back. Try again, or choose another in Settings."
+
+    def setUp(self):
+        super().setUp()
+        self.local = ThreadingHTTPServer(("127.0.0.1", 0), PretendOllama)
+        self.local.asked, self.local.answer = [], ({"response": ""},)
+        threading.Thread(target=self.local.serve_forever, kwargs={"poll_interval": .05}, daemon=True).start()
+        self.addCleanup(self.local.server_close)
+        self.addCleanup(self.local.shutdown)
+        self.at = f"http://127.0.0.1:{self.local.server_address[1]}"
+        self.patch(mock.patch.dict(os.environ, {"OLLAMA_URL": self.at, "OLLAMA_MODEL": "small:1b"}))
+        self.patch(mock.patch.object(connectors, "_reachable_all", lambda urls, **_k: {u: u.startswith(self.at) for u in urls}))
+
+    def ask(self, job="social_cue"):
+        res = self.post("/api/llm", {"prompt": "x", "capability": job, "provider": "ollama"})
+        return res.status, res.body
+
+    def jobs(self):
+        got = [c["id"] for c in connectors.catalogue()["capabilities"] if "ollama" in (c.get("providers") or [])]
+        self.assertGreaterEqual(set(got), {"social_cue", "session_recap", "npc_voice", "connector_test"})
+        # Those that read a whole chapter or book go by /api/lot (test_helper_books).
+        return [j for j in got if j not in ("dm_chapter_draft", "dm_book_holes", "campaign_check")]
+
+    def test_ollama_with_no_words_is_no_answer(self):
+        for said in ({"response": ""}, {"response": " \n "}, {}, {"response": None}, {"response": 7}):
+            self.local.answer = (said,)
+            status, body = self.ask()
+            self.assertEqual((status, body["ok"], body["error"], body["provider"]), (502, False, self.NOTHING, "ollama"), said)
+            self.assertNotIn("text", body)
+
+    def test_no_words_is_no_answer_for_every_ollama_job(self):
+        for job in self.jobs():
+            status, body = self.ask(job)
+            self.assertEqual((status, body["ok"], body.get("error")), (502, False, self.NOTHING), job)
+
+    def test_ollama_with_words_is_as_before(self):
+        self.local.answer = ({"response": " words ", "prompt_eval_count": 3, "eval_count": 2},)
+        for job in self.jobs():
+            status, body = self.ask(job)
+            self.assertEqual((status, body["ok"], body["text"], body["model"]), (200, True, "words", "small:1b"), job)
+            self.assertEqual(body["usage"], {"inTokens": 3, "outTokens": 2, "measured": True}, job)
+            self.assertNotIn("cut", body)
+
+    def test_ollama_cut_short_says_so(self):
+        self.local.answer = ({"response": "words", "done_reason": "length"},)
+        self.assertIs(self.ask()[1]["cut"], True)
+
+    def test_room_used_up_before_a_word_is_said_as_that(self):
+        """A model that thinks can spend it all on that. "Try again" would not help."""
+        self.local.answer = ({"response": "", "thinking": "Let me think", "done_reason": "length", "eval_count": 120},)
+        for job in self.jobs():
+            status, body = self.ask(job)
+            self.assertEqual((status, body["ok"], body.get("cut")), (502, False, True), job)
+            self.assertEqual(body["error"], "The model used up its room before it wrote a word. Choose another in Settings.", job)
+        self.assertNotIn("cut", connectors._told({"provider": "ollama"}, ""))
+
+    def test_the_answer_says_whether_ollama_is_here(self):
+        for said in ({"response": "words"}, {"response": ""}):
+            self.local.answer = (said,)
+            self.assertIs(self.ask()[1].get("here"), True)
+        for url, here in (("http://127.0.0.1:1", True), ("http://localhost:1", True), ("http://LOCALHOST", True), ("http://[::1]:1", True),
+                          ("http://192.168.1.4:11434", False), ("http://127.0.0.1.example.com", False), ("http://localhost@far.example", False),
+                          ("http://[", False), ("nothing", False)):
+            with mock.patch.dict(os.environ, {"OLLAMA_URL": url}):
+                self.assertIs(connectors._ollama_here(), here, url)
 
 
 if __name__ == "__main__":

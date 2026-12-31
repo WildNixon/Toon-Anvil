@@ -3,33 +3,38 @@ from __future__ import annotations
 
 import unittest
 
+from tests import doors
 from tests import test_v37_effects as fx
 
 setUpModule, tearDownModule = fx.setUpModule, fx.tearDownModule
 
 
-class HeldSpells(fx.Effects):
+class HeldSpells(doors.Doors, fx.Effects):
     def test_over_taken_back_and_extended(self):
         self.table()
         ann, dm = self.phone("ann", self.ann), self.desk()
-        self.cast(ann)
-        ann.click(".action-sheet button:has-text('Level 1')")
+        self.cast(ann, level=1)
         self.pick(ann, "Bob")
         self.came(lambda: self.has("bob"), ["Bless"])
-        ann.click("main .tabs button:text-is('Overview')")
+        ann.click("#modes [data-place='now']")
         self.next(dm, 50)
         self.shows(ann, "The time of Bless is over", "main .focus-note")
         self.press(ann, "OK")
         self.came(lambda: self.disk("characters", "ann")["concentrationLast"], None)
+        ann.wait_for_selector("main .focus-note", state="detached")
         dm.click("button[data-keep='fight:back']")
-        self.shows(ann, "Concentrating on Bless", "main .focus-note")
+        doors.you(ann)
+        self.shows(ann, "Concentrating on Bless", ".action-sheet .focus-note")
         self.came(lambda: self.has("bob"), ["Bless"])
+        ann.click(".action-sheet .sheet-act:text-is('Back')")
         self.next(dm)
         self.shows(ann, "The time of Bless is over", "main .focus-note")
         self.shoot(ann, "over", "main .focus-note")
         ann.wait_for_timeout(500)
         self.press(ann, "It was extended")
-        self.shows(ann, "Concentrating on Bless", "main .focus-note")
+        ann.wait_for_selector("main .focus-note", state="detached")
+        doors.you(ann)
+        self.shows(ann, "Concentrating on Bless", ".action-sheet .focus-note")
         self.came(lambda: (self.has("bob"), self.disk("characters", "bob")["effects"][0]["ends"]["round"]), (["Bless"], 21))
 
     def test_on_this_device_the_giver_holds_it_as_long(self):

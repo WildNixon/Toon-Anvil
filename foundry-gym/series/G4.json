@@ -1,0 +1,19 @@
+{
+ "meta": {
+  "lane": "G4",
+  "grader": "g4-forge-v4",
+  "prereg": "G4-v1-a-forge-the-players-cannot-see"
+ },
+ "points": [
+  {
+   "run_id": "20261225-175531-d961",
+   "verdict": "PASS",
+   "n": 683,
+   "why": "all three requirements hold on every unit: 683 of 683 distinct units right, the null 35; each of the three break switches was seen to fail its requirement",
+   "headline": 100.0,
+   "commit": "b4a1865a6c8f8ced542965261e8dc92dbb2f1381",
+   "run_dir": "out/gym/G4/20261225-175531-d961",
+   "ts": 1798221337.338808
+  }
+ ]
+}

@@ -9,6 +9,8 @@ than a dropped connection, a 500, or a 200 it did not deserve.
 from __future__ import annotations
 
 import json
+import select
+import socket
 import unittest
 
 from tests._harness import LiveServer, serve, table
@@ -68,6 +70,30 @@ class BodyShapes(LiveServer):
         for raw in (b"{", b"", b"\xff\xfe", b"{'single': 1}"):
             res = self.put("/api/characters/probe", raw=raw)
             self.assert_refused(res, repr(raw))
+
+    def test_a_body_nested_too_deep_is_a_400(self):
+        # 200000 is more than json.loads itself will follow.
+        for deep in (serve.MOST_DEEP + 1, 1500, 200000):
+            nest = "[" * deep + "]" * deep
+            for method, path in (("POST", "/api/events"), ("POST", "/api/table/join"), ("POST", "/api/give"),
+                                 *(("PUT", f"/api/{kind}/x") for kind in sorted(serve.KINDS))):
+                with self.subTest(path, deep=deep):
+                    res = self.request(method, path, raw=b'{"type": "roll", "name": "x", "x": %s}' % nest.encode())
+                    self.assertEqual(res.status, 400, res.raw[:200])
+                    self.assertIn("nested too deep", res.body["error"])
+        self.assertEqual(self.get("/api/events").body, [])
+        self.assertEqual(self.get("/api/npcs").body, [])
+
+    def test_a_body_as_deep_as_it_may_be_is_read_by_everybody(self):
+        dm = self.open_table()
+        kim = self.join(dm["code"], "Kim")["token"]
+        x = 0
+        for i in range(serve.MOST_DEEP - 1):       # the body itself is one
+            x = {"a": x} if i % 2 else [x]
+        self.assertEqual(self.post("/api/events", {"type": "roll", "x": x}, token=kim).status, 200)
+        self.assertEqual(self.put("/api/homebrew/x", {"name": "x", "x": x}, token=dm["token"]).status, 200)
+        self.assertEqual(self.get("/api/events", token=kim).body[0]["x"], x)
+        self.assertEqual(self.get("/api/homebrew", token=kim).body[0]["x"], x)
 
     def test_a_bad_content_length_is_a_400(self):
         res = self.put("/api/characters/probe", raw=b"{}",
@@ -260,6 +286,30 @@ class PdfExport(LiveServer):
         for p in sheets.iterdir() if sheets.exists() else []:
             self.assertEqual(p.parent, sheets)
             self.assertNotIn("..", p.name)
+
+
+class Refusals(LiveServer):
+    """A refusal is an answer, so it has to arrive.
+
+    A connection closed on a body nobody read is reset and not ended, and
+    Windows then throws away the answer that was already sent.
+    """
+
+    def test_a_refused_body_is_read_before_the_answer(self):
+        body = b'{"name": "x", "value": "y"}'
+        end = (f"Host: 127.0.0.1:{self.port}\r\nContent-Type: application/json\r\n"
+               f"Content-Length: {len(body)}\r\nConnection: close\r\n")
+        for line, more in (("POST /api/keys", "Origin: https://evil.example\r\n"),
+                           ("POST /api/events?as=kim", ""), ("PUT /api/keys", ""), ("PUT /api/characters/..", "")):
+            with self.subTest(line), socket.create_connection(("127.0.0.1", self.port), timeout=10) as s:
+                s.sendall(f"{line} HTTP/1.1\r\n{end}{more}\r\n".encode())
+                early = select.select([s], [], [], 0.3)[0]
+                self.assertEqual(early, [], "answered before the body was read")
+                s.sendall(body)
+                got = b""
+                while part := s.recv(65536):
+                    got += part
+                self.assertRegex(got, rb"^HTTP/1.1 40[034] ")
 
 
 if __name__ == "__main__":

@@ -8,12 +8,17 @@ import { el, toast } from '../../core/store.js';
 import { calendarOf, dayWords } from '../../core/calendar.js';
 import { readWhen } from '../../core/calendar-text.js';
 import { finishStrikes, strikesOf, undoStrike, canUndo, tellStrike, isFull } from '../../core/strikes.js';
+import { logAfter } from '../../core/events.js';
+import * as sfx from '../../core/sfx.js';
+import { show as showMoment, strikeMoment } from '../../ui/moments.js';
 import { STATES } from '../../core/quests.js';
+import { standingWords } from '../../core/regard.js';
+import { clampRepute } from '../shop/pricing.js';
 import { questsOf } from './quests.js';
+import { landMade } from './landing.js';
 import { once, readEvents, repaintDays } from './days.js';
 
 const signed = (n) => `${n > 0 ? '+' : ''}${n}`;
-const held = (n) => Math.max(-10, Math.min(10, n));
 const factionOf = (campaign, id) => (campaign.factions || []).find((f) => f.id === id);
 const questOf = (campaign, id) => questsOf(campaign).find((q) => q.id === id);
 
@@ -22,8 +27,7 @@ function says(s, campaign) {
   if (s.kind === 'standing') {
     const f = factionOf(campaign, s.factionId);
     if (!f) return 'A faction that was removed: nothing happens';
-    const now = Number(f.standing) || 0;
-    return `${f.name}: standing ${signed(s.by)}, from ${now} to ${held(now + s.by)}`;
+    return `${f.name}: standing ${signed(s.by)}, from ${standingWords(f.standing)} to ${standingWords(clampRepute(f.standing) + s.by)}`;
   }
   if (s.kind === 'quest') {
     const q = questOf(campaign, s.questId);
@@ -33,7 +37,7 @@ function says(s, campaign) {
 }
 
 const did = (fired, campaign) => [
-  ...(fired.standing || []).filter((s) => s.by).map((s) => `${factionOf(campaign, s.factionId)?.name || 'A faction'}: standing ${signed(s.by)}`),
+  ...(fired.standing || []).filter((s) => s.by).map((s) => `${factionOf(campaign, s.factionId)?.name || 'A faction'}: standing ${signed(s.by)}, to ${standingWords(s.value)}`),
   ...(fired.did || []).filter((d) => !d.failed).map((d) => (d.kind === 'quest' ? `${questOf(campaign, d.questId)?.name || 'A quest'}: ${(STATES[d.state] || '').toLowerCase()}`
     : 'a reminder was written'))].join('. ');
 
@@ -43,7 +47,8 @@ const undoable = (fired, campaign) => (fired.did || []).filter((d) => d.failed).
   : `This reminder could not be written: ${d.text}`));
 
 /** What was left alone when a strike was taken back. */
-const stayed = (stays, campaign) => stays.map((d) => {
+export const stayed = (stays, campaign) => stays.map((d) => {
+  if (d.kind === 'clock') return `${d.label || 'A clock'} was changed since, so it stays as it is.`;
   const name = d.kind === 'quest' ? questOf(campaign, d.questId)?.name || 'A quest' : 'The reminder';
   if (d.failed) return `${name} could not be ${d.kind === 'quest' ? 'put back' : 'removed'}.`;
   return `${name} was changed since, so it stays as it is.`;
@@ -53,7 +58,7 @@ const stayed = (stays, campaign) => stays.map((d) => {
 export function effectLine(ev, campaign) {
   const p = ev.payload || {};
   const clock = (campaign?.clocks || []).find((c) => c.id === p.clockId)?.label || 'A clock that was removed';
-  const what = [...(p.standing || []).map((s) => `${factionOf(campaign, s.factionId)?.name || 'a faction'} ${signed(s.by)}, now ${s.value}`),
+  const what = [...(p.standing || []).map((s) => `${factionOf(campaign, s.factionId)?.name || 'a faction'} ${signed(s.by)}, now ${standingWords(s.value)}`),
     ...(p.quests || []).map((q) => `${questOf(campaign, q.questId)?.name || 'a quest'}: ${(STATES[q.state] || '').toLowerCase()}`),
     p.reminders ? 'a reminder' : ''].filter(Boolean).join('; ');
   return `${clock}${p.undone ? ' was taken back' : ' did its work'}${what ? `: ${what}` : ''}`;
@@ -80,6 +85,44 @@ export async function strikesSaved(campaign, struck, keep) {
     if (fired) await tellStrike(campaign, clock, fired);
   }
   await finishThem(campaign, keep);
+}
+
+/**
+ * The rest of setting a clock by hand, once that is saved: `did` is what
+ * fillClock() answered. The Deck and the DM's one screen both do it here.
+ */
+export async function clockSet(campaign, { clock, struck, fired }, keep) {
+  sfx.play('clock-tick');
+  if (!struck) return;
+  // The id, not the label. The event log is read by every seat, and "the
+  // ritual completes" is the whole spoiler. The MOMENT names the clock,
+  // because it is drawn on this screen and nowhere else.
+  showMoment(strikeMoment(clock.label));
+  sfx.play('clock-strike');
+  await logAfter('clock_advanced', { clockId: clock.id, public: !!clock.public, filled: clock.filled, size: clock.size, struck: true },
+    { campaignId: campaign.id });
+  await strikesSaved(campaign, [{ clock, fired }], keep);
+}
+
+/** The rest of a day that was turned and saved: `struck` is what turnDay()
+    answered. True when something a hero was making is finished and in their pack. */
+export async function dayTurned(campaign, struck, keep, { jumped = false } = {}) {
+  const { day } = campaign;
+  const here = { campaignId: campaign.id };
+  // One moment per clock that struck: only the ones that came to full on THIS
+  // tick are handed back.
+  for (const s of struck) showMoment(strikeMoment(s.clock.label));
+  sfx.play(struck.length ? 'clock-strike' : 'day-turns');
+  const named = dayWords(calendarOf(campaign), day);
+  toast(struck.length ? `${named}: ${struck.map((s) => s.clock.label).join(', ')}` : `${named} dawns`, struck.length ? 'warn' : 'ok');
+  await logAfter('day_advanced', jumped ? { day, jumped: true } : { day }, here);
+  for (const { clock: s } of struck) {
+    // eslint-disable-next-line no-await-in-loop
+    await logAfter('clock_advanced', { clockId: s.id, public: !!s.public,
+      filled: s.filled, size: s.size, struck: true, day }, here);
+  }
+  await strikesSaved(campaign, struck, keep);
+  return landMade(campaign);
 }
 
 /**

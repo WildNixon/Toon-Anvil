@@ -1,0 +1,19 @@
+{
+ "meta": {
+  "lane": "G3",
+  "grader": "g3-casts-v4",
+  "prereg": "G3-v1-a-cast-is-checked-and-reaches-the-dm"
+ },
+ "points": [
+  {
+   "run_id": "20261225-135137-22a9",
+   "verdict": "PASS",
+   "n": 702,
+   "why": "all seven requirements hold on every unit: 702 of 702 distinct units right, the null 126; each of the seven break switches was seen to fail its requirement",
+   "headline": 100.0,
+   "commit": "393a63eed569aeacce47f6dcd05fa32f790e372b",
+   "run_dir": "out/gym/G3/20261225-135137-22a9",
+   "ts": 1798206709.9304113
+  }
+ ]
+}

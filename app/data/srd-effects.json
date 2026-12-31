@@ -23,7 +23,13 @@
     "A table such as [[1, 2], [4, 3]] reads: 2 from level 1, 3 from level 4.",
     "'shortRest' on a pool is how many a short rest gives back when it is not",
     "all of them; 'gives' is what using the pool gives back; a spell with a",
-    "'pool' is cast from that pool before it costs a slot."
+    "'pool' is cast from that pool before it costs a slot.",
+    "",
+    "A 'check_floor' is the least that the d20 counts for on a check that uses",
+    "a proficiency. A 'skill_ability' lets these skills be rolled with another",
+    "ability, when the player says so. A 'skill_bonus' with an 'ability' is there",
+    "with that ability only. A 'chance_aside' is a rule that no roll and no",
+    "chance has in it: the sheet names it beside the chance."
   ],
 
   "lists": {
@@ -107,7 +113,7 @@
       "Otherworldly Leap": [{"type": "always_prepared_spells", "byLevel": {"1": ["Jump"]}, "atWill": true}],
       "Visions of Distant Realms": [{"type": "always_prepared_spells", "byLevel": {"1": ["Arcane Eye"]}, "atWill": true}],
       "Whispers of the Grave": [{"type": "always_prepared_spells", "byLevel": {"1": ["Speak with Dead"]}, "atWill": true}],
-      "Pact of the Chain": [{"type": "always_prepared_spells", "byLevel": {"1": ["Find Familiar"]}, "atWill": true}],
+      "Pact of the Chain": [{"type": "always_prepared_spells", "byLevel": {"1": ["Find Familiar"]}, "atWill": true, "castingTime": "Action"}],
       "Eldritch Mind": [{"type": "advantage_rule", "mode": "advantage", "on": "Constitution saves to keep Concentration"}],
       "Gift of the Depths": [
         {"type": "speed_grant", "mode": "swim", "value": "equal"},
@@ -189,6 +195,11 @@
         ] }
       ]
     },
+    "halfling": {
+      "Luck": [
+        {"type": "chance_aside"}
+      ]
+    },
     "goliath": {
       "Giant Ancestry": [
         { "type": "choice", "key": "giant-ancestry", "name": "Giant ancestry", "options": [
@@ -239,7 +250,8 @@
       {"type": "advantage_rule", "mode": "advantage", "on": "Dexterity saving throws", "unlessIdle": true}
     ],
     "Primal Knowledge": [
-      {"type": "choice", "key": "primal-knowledge", "name": "Primal Knowledge skill", "from": "skills", "only": ["animal handling", "athletics", "intimidation", "nature", "perception", "survival"], "pool": "skill"}
+      {"type": "choice", "key": "primal-knowledge", "name": "Primal Knowledge skill", "from": "skills", "only": ["animal handling", "athletics", "intimidation", "nature", "perception", "survival"], "pool": "skill"},
+      {"type": "skill_ability", "ability": "str", "skills": ["acrobatics", "intimidation", "perception", "stealth", "survival"], "requiresToggle": "rage:raging"}
     ],
     "Fast Movement": [
       {"type": "speed_bonus", "value": 10, "unless": "heavy"}
@@ -249,6 +261,9 @@
     ],
     "Persistent Rage": [
       {"type": "resource", "name": "Persistent Rage", "max": "1", "recharge": "long", "gives": {"pool": "Rage", "amount": "rageUses"}}
+    ],
+    "Indomitable Might": [
+      {"type": "chance_aside", "ability": "str"}
     ],
     "Primal Champion": [
       {"type": "ability_increase", "add": {"str": 4, "con": 4}, "max": 25}
@@ -306,7 +321,7 @@
       {"type": "choice", "key": "divine-order", "name": "Divine order", "options": [
         {"key": "protector", "label": "Protector", "text": "Proficiency with Martial weapons and training with Heavy armor.",
           "effects": [{"type": "proficiency", "kind": "weapon", "values": ["martial"]}, {"type": "proficiency", "kind": "armor", "values": ["heavy"]}]},
-        {"key": "thaumaturge", "label": "Thaumaturge", "text": "One extra Cleric cantrip, and your Wisdom modifier (at least +1) on Arcana and Religion checks.", "effects": [{"type": "skill_bonus", "skills": ["arcana", "religion"], "value": "wis", "min": 1}, {"type": "choice", "key": "cantrip", "name": "Thaumaturge cantrip", "from": "spells", "lists": ["cleric"], "levels": [0]}]}
+        {"key": "thaumaturge", "label": "Thaumaturge", "text": "One extra Cleric cantrip, and your Wisdom modifier (at least +1) on Arcana and Religion checks.", "effects": [{"type": "skill_bonus", "skills": ["arcana", "religion"], "ability": "int", "value": "wis", "min": 1}, {"type": "choice", "key": "cantrip", "name": "Thaumaturge cantrip", "from": "spells", "lists": ["cleric"], "levels": [0]}]}
       ]}
     ],
     "Blessed Strikes": [
@@ -332,7 +347,7 @@
     ],
     "Primal Order": [
       {"type": "choice", "key": "primal-order", "name": "Primal order", "options": [
-        {"key": "magician", "label": "Magician", "text": "One extra Druid cantrip, and your Wisdom modifier (at least +1) on Arcana and Nature checks.", "effects": [{"type": "skill_bonus", "skills": ["arcana", "nature"], "value": "wis", "min": 1}, {"type": "choice", "key": "cantrip", "name": "Magician cantrip", "from": "spells", "lists": ["druid"], "levels": [0]}]},
+        {"key": "magician", "label": "Magician", "text": "One extra Druid cantrip, and your Wisdom modifier (at least +1) on Arcana and Nature checks.", "effects": [{"type": "skill_bonus", "skills": ["arcana", "nature"], "ability": "int", "value": "wis", "min": 1}, {"type": "choice", "key": "cantrip", "name": "Magician cantrip", "from": "spells", "lists": ["druid"], "levels": [0]}]},
         {"key": "warden", "label": "Warden", "text": "Proficiency with Martial weapons and training with Medium armor.",
           "effects": [{"type": "proficiency", "kind": "weapon", "values": ["martial"]}, {"type": "proficiency", "kind": "armor", "values": ["medium"]}]}
       ]}
@@ -557,6 +572,9 @@
     "Weapon Mastery": [
       {"type": "choice", "key": "weapon-mastery-rogue", "name": "Weapon mastery", "from": "weapons", "count": [[1, 2]], "pool": "weapon-mastery", "changes": "rest", "match": "simple|light|finesse"}
     ],
+    "Reliable Talent": [
+      {"type": "check_floor", "value": 10}
+    ],
     "Slippery Mind": [
       {"type": "proficiency", "kind": "save", "values": ["wis", "cha"]}
     ],
@@ -599,7 +617,7 @@
     ],
     "Dragon Companion": [
       {"type": "resource", "name": "Free Summon Dragon", "max": "1", "recharge": "long"},
-      {"type": "always_prepared_spells", "byLevel": {"18": ["Summon Dragon"]}, "pool": "Free Summon Dragon"}
+      {"type": "always_prepared_spells", "byLevel": {"18": ["Summon Dragon"]}, "pool": "Free Summon Dragon", "noMaterial": true}
     ],
     "Elemental Affinity": [
       { "type": "choice", "key": "elemental-affinity", "name": "Elemental affinity", "options": [

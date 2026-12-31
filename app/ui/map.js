@@ -18,9 +18,11 @@
  */
 
 import { el, linked, md, plainLinks, whenTyped, giveBack, bothWordings, settle } from '../core/store.js';
+import { pinArt } from './art.js';
 import { db } from '../core/db.js';
 import { castOf, mapIsShown, trailTo } from '../core/campaign.js';
 import { isShownPage } from '../core/pages.js';
+import { standingWords } from '../core/regard.js';
 import * as session from '../core/session.js';
 
 export const PIN_KINDS = ['location', 'npc', 'faction', 'quest', 'party'];
@@ -104,9 +106,8 @@ function placeOf(campaign, { linkKind, linkId }) {
   const list = { region: campaign?.regions, faction: campaign?.factions }[linkKind];
   const it = (list || []).find((x) => x.id === linkId);
   if (!it) return null;
-  const n = Number(it.standing) || 0;
   return { name: it.name, line: linkKind === 'region' ? it.terrain
-    : `Regard for the party: ${n >= 0 ? '+' : ''}${n}` };
+    : `Regard for the party: ${standingWords(it.standing)}` };
 }
 
 // Where each map was left, by the screen that shows it, and which pin was
@@ -408,7 +409,7 @@ export function mapView(host, {
         },
         onKeydown: editable ? (e) => nudge(e, pin, btn) : null,
         onBlur: editable ? setDown : null,
-      }, PIN_GLYPH[pin.kind] || '◆');
+      }, pinArt(pin.kind) || PIN_GLYPH[pin.kind] || '◆');
       layer.append(btn);
     }
   }

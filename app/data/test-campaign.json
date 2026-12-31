@@ -1,0 +1,359 @@
+{
+ "id": "written-1",
+ "name": "The written campaign",
+ "about": "The second test campaign of the balancer: levels 1 to 20, the same fights for every hero. Our own days and places, monsters of the free rules only. The first campaign (app/sim/campaign.js) is kept for the answers of before, and is not touched by this file.",
+ "numbersFrom": {
+  "fights": "How hard, which shape, how many foes, second waves: from the added-up numbers of 17 adventures (296 fights placed in a story). Difficulty is priced with today's budget for four heroes. Fights above the high budget are held to 7 in 100, not 17, because many of those in the books can be talked round or passed by, and nobody here can.",
+  "days": "Fights in a level and in a day: from the added-up numbers of 17 adventures, days from 10 of them. Levels 11 to 20 rest on five adventures only, taken together, and one of them has four in ten of their fights: half a guess.",
+  "gear": "A guess of our own, for all twenty levels. The prices of the armour and the rarity of plain +1, +2 and +3 items are those of the free rules; at which level a hero has them is our judgement, and rests on no book. Nothing was counted for it.",
+  "allies": "By the sheets of the twelve standard heroes, and a guess where it says so. Not from any book.",
+  "kinds": "Which kinds of foe: from the added-up numbers of 17 adventures (446 fights and table entries). Levels 11 to 20 are one row, from five adventures: too few to part them."
+ },
+ "hero": {
+  "picks": true,
+  "about": "How every hero grows, the same worth for all classes. Species and background are neutral: they give no fighting rule. Feats other than higher abilities are left out.",
+  "background": [2,1],
+  "increaseAt": [4,8,12,16],
+  "increase": 2,
+  "epicAt": 19,
+  "epic": 1,
+  "most": 20,
+  "strike": [[5,1],[11,2],[17,3]],
+  "guard": [[11,1],[17,2]],
+  "strikeWords": "A guess. An uncommon item from level 5, a rare one from 11, a very rare one from 17: that is +1, +2, +3 on whatever the hero fights with, weapon, fists or spells. What guards comes one step later, for nobody finds everything at once: from level 11 and 17 a +1, +2 item to armour class and saves.",
+  "armor": [["Chain Mail","Splint Armor",5],["Splint Armor","Plate Armor",11],["Chain Shirt","Breastplate",5],["Breastplate","Half Plate Armor",11],["Leather Armor","Studded Leather Armor",3]],
+  "armorWords": "A guess. Armour by its price in the free rules: up to 50 GP after the first adventures, at level 3; up to 500 GP at level 5; what costs more at level 11.",
+  "shield": ["cleric","druid","paladin"],
+  "mageArmor": "A hero without armour whose class has Mage Armor casts it each morning when it helps, and pays the slot.",
+  "increaseWords": "The levels at which a class gets a feat are read from the class: a Fighter has two more and a Rogue one. increaseAt is for a class that does not say it.",
+  "weapon": {"bard":"Dagger"},
+  "choices": {"fighter":{"fighting-style-fighter":"great-weapon-fighting","fighting-style-champion":"defense"},"paladin":{"fighting-style-paladin":"defense"},"ranger":{"fighting-style-ranger":"archery","hunters-prey":"colossus-slayer"},"cleric":{"divine-order":"thaumaturge","blessed-strikes":"potent-spellcasting"},"druid":{"primal-order":"magician","elemental-fury":"potent-spellcasting"},"sorcerer":{"elemental-affinity":"fire"},"warlock":{"eldritch-invocation-1":"agonizing-blast","eldritch-invocation-1-cantrip":"eldritch-blast"}},
+  "choiceWords": "What the rules let a hero choose and the sheet can play. SET by us: the usual pick for the weapon or the magic of this hero. The rest is left open and does nothing."
+ },
+ "allies": {
+  "about": "Three plain helpers, the same for every hero. Armour class, hit points, saves and bonus to hit are those of the middle one of the twelve standard heroes by their sheets at that level. Damage, bursts and healing are a guess at a hero played well with everything on the sheet. The first of them heals, the third has a burst that catches several foes.",
+  "columns": "level, armour class, hit points, save bonus, bonus to hit, swings a turn, damage of a swing that hits, burst damage, bursts a day, save DC of a burst, hit points one healing gives, healings a day",
+  "rows": [
+   [1,14,10,2,5,1,8,8,1,13,9,3],
+   [2,14,17,2,5,1,10,8,1,13,10,3],
+   [3,15,24,2,5,1,12,8,1,14,12,3],
+   [4,16,31,2,6,1,13,8,1,14,13,3],
+   [5,16,38,2,8,2,12,18,2,14,14,4],
+   [6,16,45,2,8,2,12,18,2,15,15,4],
+   [7,16,52,2,8,2,13,18,2,15,16,4],
+   [8,17,67,3,9,2,13,18,2,15,18,4],
+   [9,17,75,3,10,2,13,18,2,16,19,5],
+   [10,17,83,3,10,2,13,18,2,16,20,5],
+   [11,18,91,4,11,3,14,28,3,16,21,5],
+   [12,18,111,4,11,3,14,28,3,17,22,5],
+   [13,18,120,4,12,3,14,28,3,17,24,6],
+   [14,18,129,4,12,3,14,28,3,17,25,6],
+   [15,18,138,4,12,3,15,28,3,18,26,6],
+   [16,18,163,5,12,3,15,28,3,18,27,6],
+   [17,19,173,6,14,3,15,36,3,18,28,7],
+   [18,19,183,6,14,3,15,36,3,19,30,7],
+   [19,19,193,6,14,3,16,36,3,19,31,7],
+   [20,19,203,6,14,3,16,36,3,19,32,7]
+  ]
+ },
+ "stances": {
+  "about": "What a stance of the standard classes costs. One whose name is also a pool pays one from that pool; any other is free.",
+  "sacred-weapon": ["Channel Divinity",1],
+  "superior-defense": ["Focus Points",3],
+  "innate-sorcery": ["Innate Sorcery",1],
+  "dragon-wings": null
+ },
+ "moves": {
+  "about": "What a class does in every fight that the sheet has no rule for: more unarmed strikes, a second action, healing oneself. The same for a homebrew subclass and its sibling.",
+  "monk": [{"strikes":1},{"strikes":2,"cost":["Focus Points",1]},{"strikes":3,"cost":["Focus Points",1],"from":10}],
+  "fighter": [{"again":true,"cost":["Action Surge",1],"from":2},{"heals":"1d10","perLevel":1,"cost":["Second Wind",1]}],
+  "paladin": [{"pool":"Lay On Hands"}]
+ },
+ "friends": {
+  "about": "What the standard classes do for their friends that the sheet has no rule for: Bardic Inspiration, the healing of the Life Domain and the like. By the name of the feature, so that a homebrew subclass of the class and its sibling have what is the class's alike. How each kind is played stands in app/sim/friends.js. Only what came of it is counted.",
+  "leftOut": "Aid, Shield of Faith, Haste, Warding Bond, Beacon of Hope and other spells the machine did not read; immunity of friends to conditions; cover; moving without being struck.",
+  "classes": {"bard":{"Bardic Inspiration":[{"action":"bonus","cost":{"resource":"Bardic Inspiration","amount":1},"helps":{"gives":"roll","amount":[[1,"1d6"],[5,"1d8"],[10,"1d10"],[15,"1d12"]],"to":1,"lasts":"fight"}}],"Cutting Words":[{"when":"always","gives":"foil","amount":[[1,"1d6"],[5,"1d8"],[10,"1d10"],[15,"1d12"]],"cost":{"resource":"Bardic Inspiration","amount":1}}]},"paladin":{"Aura of Protection":[{"when":"always","gives":"save","amount":"cha","min":1,"to":"all","feet":[[6,10],[18,30]]}]},"cleric":{"Preserve Life":[{"action":"magic","cost":{"resource":"Channel Divinity","amount":1},"helps":{"gives":"heal","amount":"5 * level","to":"all","shared":true,"half":true}}],"Disciple of Life":[{"when":"healing","gives":"heal","amount":2,"perSlot":true}],"Blessed Healer":[{"when":"healing","gives":"heal","amount":2,"perSlot":true,"self":true}],"Improved Blessed Strikes":[{"when":"cantrip","gives":"temp","amount":"2 * wis","to":1}]}}
+ },
+ "foes": {
+  "whole": true,
+  "about": "There is no map. A foe that has to come near, has no clear line or chooses badly loses a blow, so only this share of them is aimed at somebody. SET, not measured: the number at which the twelve standard heroes and their party are beaten in 3 to 4 of 100 fights, and the hero falls in about 14.",
+  "reach": 0.6
+ },
+ "notCast": {
+  "about": "Spells whose damage falls on nobody the hero means, or needs a map: a machine read them as attacks.",
+  "spells": ["alter-self","dimension-door","fire-shield","meld-into-stone","spike-growth","teleport","wish"]
+ },
+ "levels": [
+  {"level": 1, "place": "The mill road", "days": [
+   {"kind": "town", "name": "A day of talks and one fight", "steps": [
+    {"fight":"a group","hard":"low","foes":[["cultist",6]]}
+   ]},
+   {"kind": "wild", "name": "A day in the wild", "steps": [
+    {"fight":"one foe","hard":"low","foes":[["ghoul",1]]},
+    {"fight":"a group","hard":"low","foes":[["giant-weasel",4]]},
+    {"rest":"short"},
+    {"fight":"a pair","hard":"low","foes":[["warhorse-skeleton",2]]}
+   ]}
+  ]},
+  {"level": 2, "place": "The old quarry", "days": [
+   {"kind": "journey", "name": "A journey with one hard fight", "steps": [
+    {"fight":"one foe","hard":"beyond high","foes":[["guard-captain",1]]}
+   ]},
+   {"kind": "boss", "name": "The day of the boss", "steps": [
+    {"fight":"a group","hard":"low","foes":[["violet-fungus",2],["mastiff",1]]},
+    {"rest":"short"},
+    {"fight":"a boss with helpers","hard":"high","foes":[["gargoyle",1],["gnoll-warrior",1]],"wave":{"round":3,"foes":[["gnoll-warrior",1]]}}
+   ]}
+  ]},
+  {"level": 3, "place": "The flooded cellar", "days": [
+   {"kind": "delve", "name": "One push through a whole stronghold", "steps": [
+    {"fight":"a group","hard":"low","foes":[["scout",3],["tough",2]]},
+    {"fight":"a pair","hard":"low","foes":[["brown-bear",2]]},
+    {"rest":"short"},
+    {"fight":"a crowd","hard":"low","foes":[["bandit",4]],"wave":{"round":3,"foes":[["bandit",4]]}},
+    {"fight":"a pair","hard":"moderate","foes":[["druid",1],["spy",1]]},
+    {"rest":"short"},
+    {"fight":"a group","hard":"low","foes":[["gray-ooze",5]]},
+    {"fight":"a boss with helpers","hard":"moderate","foes":[["minotaur-skeleton",1],["warhorse-skeleton",3]]}
+   ]}
+  ]},
+  {"level": 4, "place": "The hill farms", "days": [
+   {"kind": "town", "name": "A day of talks and one fight", "steps": [
+    {"fight":"a pair","hard":"moderate","foes":[["knight",2]]}
+   ]},
+   {"kind": "journey", "name": "A journey with one hard fight", "steps": [
+    {"fight":"a pair","hard":"beyond high","foes":[["ghost",2]]}
+   ]},
+   {"kind": "boss", "name": "The day of the boss", "steps": [
+    {"fight":"a crowd","hard":"moderate","foes":[["scout",14]]},
+    {"rest":"short"},
+    {"fight":"a boss with helpers","hard":"beyond high","foes":[["gladiator",1],["giant-toad",2]],"wave":{"round":3,"foes":[["giant-toad",1]]}}
+   ]}
+  ]},
+  {"level": 5, "place": "The bandit fort", "days": [
+   {"kind": "delve", "name": "One push through a whole stronghold", "steps": [
+    {"fight":"a group","hard":"low","foes":[["ogre-zombie",4]]},
+    {"fight":"one foe","hard":"low","foes":[["night-hag",1]]},
+    {"rest":"short"},
+    {"fight":"a group","hard":"low","foes":[["will-o-wisp",4]]},
+    {"fight":"a pair","hard":"low","foes":[["tough-boss",1],["ochre-jelly",1]]},
+    {"rest":"short"},
+    {"fight":"a group","hard":"low","foes":[["bugbear-warrior",5]]},
+    {"fight":"a boss with helpers","hard":"high","foes":[["earth-elemental",1],["bandit-captain",5]]}
+   ]},
+   {"kind": "town", "name": "A day of talks and one fight", "steps": [
+    {"fight":"a group","hard":"low","foes":[["priest",4]]}
+   ]}
+  ]},
+  {"level": 6, "place": "The long marsh", "days": [
+   {"kind": "wild", "name": "A day in the wild", "steps": [
+    {"fight":"one foe","hard":"low","foes":[["mage",1]]},
+    {"fight":"a crowd","hard":"low","foes":[["darkmantle",8]]},
+    {"rest":"short"},
+    {"fight":"a group","hard":"moderate","foes":[["nightmare",4]]}
+   ]},
+   {"kind": "journey", "name": "A journey with one hard fight", "steps": [
+    {"fight":"one foe","hard":"high","foes":[["bone-devil",1]]}
+   ]},
+   {"kind": "boss", "name": "The day of the boss", "steps": [
+    {"fight":"a group","hard":"low","foes":[["gelatinous-cube",5]]},
+    {"rest":"short"},
+    {"fight":"a boss with helpers","hard":"moderate","foes":[["oni",1],["death-dog",3]],"wave":{"round":3,"foes":[["death-dog",2]]}}
+   ]}
+  ]},
+  {"level": 7, "place": "The salt mine", "days": [
+   {"kind": "delve", "name": "One push through a whole stronghold", "steps": [
+    {"fight":"a group","hard":"low","foes":[["cultist-fanatic",5]]},
+    {"fight":"a pair","hard":"low","foes":[["salamander",1],["elephant",1]]},
+    {"rest":"short"},
+    {"fight":"a crowd","hard":"low","foes":[["magma-mephit",7]],"wave":{"round":3,"foes":[["magma-mephit",7]]}},
+    {"fight":"a pair","hard":"moderate","foes":[["barbed-devil",1],["otyugh",1]]},
+    {"rest":"short"},
+    {"fight":"a group","hard":"low","foes":[["berserker",6]]},
+    {"fight":"a boss with helpers","hard":"low","foes":[["roper",1],["giant-vulture",6]]}
+   ]},
+   {"kind": "journey", "name": "A journey with one hard fight", "steps": [
+    {"fight":"a boss with helpers","hard":"beyond high","foes":[["aboleth",1],["minotaur-skeleton",4]]}
+   ]}
+  ]},
+  {"level": 8, "place": "The river town", "days": [
+   {"kind": "town", "name": "A day of talks and one fight", "steps": [
+    {"fight":"a group","hard":"low","foes":[["vampire-familiar",4]]}
+   ]},
+   {"kind": "wild", "name": "A day in the wild", "steps": [
+    {"fight":"one foe","hard":"low","foes":[["pirate-captain",1]]},
+    {"fight":"a group","hard":"low","foes":[["phase-spider",4]]},
+    {"rest":"short"},
+    {"fight":"one foe","hard":"moderate","foes":[["treant",1]]}
+   ]},
+   {"kind": "boss", "name": "The day of the boss", "steps": [
+    {"fight":"a crowd","hard":"moderate","foes":[["bandit-captain",14]]},
+    {"rest":"short"},
+    {"fight":"a boss with helpers","hard":"beyond high","foes":[["efreeti",1],["knight",2]],"wave":{"round":3,"foes":[["knight",2]]}}
+   ]}
+  ]},
+  {"level": 9, "place": "The broken tower", "days": [
+   {"kind": "delve", "name": "One push through a whole stronghold", "steps": [
+    {"fight":"a group","hard":"low","foes":[["lamia",4]]},
+    {"fight":"one foe","hard":"low","foes":[["werebear",1]]},
+    {"rest":"short"},
+    {"fight":"a group","hard":"low","foes":[["bugbear-stalker",2],["grick",2]]},
+    {"fight":"a pair","hard":"low","foes":[["night-hag",2]]},
+    {"rest":"short"},
+    {"fight":"a group","hard":"low","foes":[["swarm-of-crawling-claws",2],["giant-boar",2]]},
+    {"fight":"a boss with helpers","hard":"moderate","foes":[["cloud-giant",1],["hobgoblin-captain",3]]}
+   ]},
+   {"kind": "town", "name": "A day of talks and one fight", "steps": [
+    {"fight":"a pair","hard":"moderate","foes":[["assassin",2]]}
+   ]}
+  ]},
+  {"level": 10, "place": "The high pass", "days": [
+   {"kind": "journey", "name": "A journey with one hard fight", "steps": [
+    {"fight":"one foe","hard":"beyond high","foes":[["adult-bronze-dragon",1]]}
+   ]},
+   {"kind": "wild", "name": "A day in the wild", "steps": [
+    {"fight":"one foe","hard":"low","foes":[["frost-giant",1]]},
+    {"fight":"a crowd","hard":"low","foes":[["giant-scorpion",5],["giant-constrictor-snake",5]]},
+    {"rest":"short"},
+    {"fight":"a pair","hard":"low","foes":[["mage",1],["wight",1]]}
+   ]},
+   {"kind": "boss", "name": "The day of the boss", "steps": [
+    {"fight":"a group","hard":"low","foes":[["ogre",5]]},
+    {"rest":"short"},
+    {"fight":"a boss with helpers","hard":"high","foes":[["roc",1],["killer-whale",3]],"wave":{"round":3,"foes":[["killer-whale",3]]}}
+   ]}
+  ]},
+  {"level": 11, "place": "The grey wood", "days": [
+   {"kind": "delve", "name": "One push through a whole stronghold", "steps": [
+    {"fight":"a group","hard":"low","foes":[["pirate-captain",3]]},
+    {"fight":"a pair","hard":"low","foes":[["cloaker",1],["chuul",1]]},
+    {"rest":"short"},
+    {"fight":"a crowd","hard":"low","foes":[["centaur-trooper",7],["pirate",4]],"wave":{"round":3,"foes":[["pirate",3]]}},
+    {"fight":"a pair","hard":"moderate","foes":[["spirit-naga",2]]},
+    {"rest":"short"},
+    {"fight":"a group","hard":"low","foes":[["succubus",3]]},
+    {"fight":"a boss with helpers","hard":"moderate","foes":[["cloud-giant",1],["ettin",3]]}
+   ]}
+  ]},
+  {"level": 12, "place": "The harbour", "days": [
+   {"kind": "town", "name": "A day of talks and one fight", "steps": [
+    {"fight":"a group","hard":"low","foes":[["tough-boss",3],["warrior-veteran",3]]}
+   ]},
+   {"kind": "journey", "name": "A journey with one hard fight", "steps": [
+    {"fight":"a pair","hard":"beyond high","foes":[["ice-devil",2]]}
+   ]},
+   {"kind": "boss", "name": "The day of the boss", "steps": [
+    {"fight":"a crowd","hard":"moderate","foes":[["werewolf",14]]},
+    {"rest":"short"},
+    {"fight":"a boss with helpers","hard":"beyond high","foes":[["marilith",1],["hezrou",1]],"wave":{"round":3,"foes":[["hezrou",1]]}}
+   ]}
+  ]},
+  {"level": 13, "place": "The glass desert", "days": [
+   {"kind": "wild", "name": "A day in the wild", "steps": [
+    {"fight":"one foe","hard":"low","foes":[["erinyes",1]]},
+    {"fight":"a group","hard":"low","foes":[["polar-bear",5]]},
+    {"rest":"short"},
+    {"fight":"a group","hard":"moderate","foes":[["werebear",6]]}
+   ]},
+   {"kind": "boss", "name": "The day of the boss", "steps": [
+    {"fight":"a group","hard":"low","foes":[["barbed-devil",4]]},
+    {"rest":"short"},
+    {"fight":"a boss with helpers","hard":"moderate","foes":[["hydra",1],["incubus",3]],"wave":{"round":3,"foes":[["incubus",3]]}}
+   ]}
+  ]},
+  {"level": 14, "place": "The sunken temple", "days": [
+   {"kind": "delve", "name": "One push through a whole stronghold", "steps": [
+    {"fight":"a group","hard":"low","foes":[["chimera",5]]},
+    {"fight":"one foe","hard":"low","foes":[["remorhaz",1]]},
+    {"rest":"short"},
+    {"fight":"a group","hard":"low","foes":[["oni",4]]},
+    {"fight":"a pair","hard":"low","foes":[["archmage",1],["barbed-devil",1]]},
+    {"rest":"short"},
+    {"fight":"a group","hard":"low","foes":[["succubus",6]]},
+    {"fight":"a boss with helpers","hard":"high","foes":[["storm-giant",1],["troll",6]]}
+   ]},
+   {"kind": "town", "name": "A day of talks and one fight", "steps": [
+    {"fight":"a group","hard":"low","foes":[["gladiator",3]]}
+   ]}
+  ]},
+  {"level": 15, "place": "The giants' stair", "days": [
+   {"kind": "journey", "name": "A journey with one hard fight", "steps": [
+    {"fight":"one foe","hard":"high","foes":[["balor",1]]}
+   ]},
+   {"kind": "town", "name": "A day of talks and one fight", "steps": [
+    {"fight":"a pair","hard":"moderate","foes":[["archmage",2]]}
+   ]},
+   {"kind": "wild", "name": "A day in the wild", "steps": [
+    {"fight":"one foe","hard":"low","foes":[["fire-giant",1]]},
+    {"fight":"a crowd","hard":"low","foes":[["basilisk",10]]},
+    {"rest":"short"},
+    {"fight":"one foe","hard":"moderate","foes":[["marilith",1]]}
+   ]}
+  ]},
+  {"level": 16, "place": "The iron keep", "days": [
+   {"kind": "delve", "name": "One push through a whole stronghold", "steps": [
+    {"fight":"a group","hard":"low","foes":[["chain-devil",2],["guard-captain",2]]},
+    {"fight":"a pair","hard":"low","foes":[["aboleth",1],["roper",1]]},
+    {"rest":"short"},
+    {"fight":"a crowd","hard":"low","foes":[["wererat",6]],"wave":{"round":3,"foes":[["wererat",6]]}},
+    {"fight":"a pair","hard":"moderate","foes":[["iron-golem",1],["shield-guardian",1]]},
+    {"rest":"short"},
+    {"fight":"a group","hard":"low","foes":[["stone-giant",2],["air-elemental",2]]},
+    {"fight":"a boss with helpers","hard":"low","foes":[["nalfeshnee",1],["drider",2]]}
+   ]}
+  ]},
+  {"level": 17, "place": "The burning coast", "days": [
+   {"kind": "wild", "name": "A day in the wild", "steps": [
+    {"fight":"one foe","hard":"low","foes":[["purple-worm",1]]},
+    {"fight":"a group","hard":"low","foes":[["hill-giant",5]]},
+    {"rest":"short"},
+    {"fight":"a pair","hard":"low","foes":[["erinyes",2]]}
+   ]},
+   {"kind": "boss", "name": "The day of the boss", "steps": [
+    {"fight":"a crowd","hard":"moderate","foes":[["flesh-golem",12]]},
+    {"rest":"short"},
+    {"fight":"a boss with helpers","hard":"high","foes":[["pit-fiend",1],["lamia",3]],"wave":{"round":3,"foes":[["lamia",3]]}}
+   ]}
+  ]},
+  {"level": 18, "place": "The buried city", "days": [
+   {"kind": "delve", "name": "One push through a whole stronghold", "steps": [
+    {"fight":"a group","hard":"low","foes":[["ettin",4]]},
+    {"fight":"one foe","hard":"low","foes":[["glabrezu",1]]},
+    {"rest":"short"},
+    {"fight":"a group","hard":"low","foes":[["gorgon",5]]},
+    {"fight":"a pair","hard":"low","foes":[["bone-devil",1],["vrock",1]]},
+    {"rest":"short"},
+    {"fight":"a group","hard":"low","foes":[["medusa",2],["hell-hound",2]]},
+    {"fight":"a boss with helpers","hard":"moderate","foes":[["adult-red-dragon",1],["wyvern",3]]}
+   ]}
+  ]},
+  {"level": 19, "place": "The court of storms", "days": [
+   {"kind": "town", "name": "A day of talks and one fight", "steps": [
+    {"fight":"a group","hard":"low","foes":[["assassin",4]]}
+   ]},
+   {"kind": "journey", "name": "A journey with one hard fight", "steps": [
+    {"fight":"a boss with helpers","hard":"high","foes":[["lich",1],["wraith",6]]}
+   ]},
+   {"kind": "boss", "name": "The day of the boss", "steps": [
+    {"fight":"a group","hard":"low","foes":[["fire-elemental",3],["vampire-spawn",3]]},
+    {"rest":"short"},
+    {"fight":"a boss with helpers","hard":"high","foes":[["pit-fiend",1],["hezrou",3]],"wave":{"round":3,"foes":[["hezrou",2]]}}
+   ]}
+  ]},
+  {"level": 20, "place": "The last gate", "days": [
+   {"kind": "delve", "name": "One push through a whole stronghold", "steps": [
+    {"fight":"a group","hard":"low","foes":[["manticore",4]]},
+    {"fight":"a pair","hard":"low","foes":[["cloud-giant",2]]},
+    {"rest":"short"},
+    {"fight":"a crowd","hard":"low","foes":[["quasit",4],["tiger",2]],"wave":{"round":3,"foes":[["tiger",2]]}},
+    {"fight":"a pair","hard":"moderate","foes":[["balor",2]]},
+    {"rest":"short"},
+    {"fight":"a group","hard":"low","foes":[["chain-devil",4]]},
+    {"fight":"a boss with helpers","hard":"moderate","foes":[["kraken",1],["doppelganger",3]]}
+   ]},
+   {"kind": "journey", "name": "A journey with one hard fight", "steps": [
+    {"fight":"one foe","hard":"high","foes":[["ancient-red-dragon",1]]}
+   ]}
+  ]}
+ ]
+}

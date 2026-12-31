@@ -21,6 +21,8 @@
 
 import * as audio from './audio.js';
 import { authHeaders, serverBase } from './db.js';
+import * as sfx from './sfx.js';
+import { refs } from './store.js';
 
 /* ------------------------------------------------------------------ */
 /* capability discovery                                                */
@@ -57,6 +59,25 @@ export async function capabilities({ refresh = false } = {}) {
 }
 
 export function forget() { cached = null; }
+
+const hears = new Set();
+/** `fn` is called when money was spent, and when a key or a limit was changed here. */
+export const onSpent = (fn) => { hears.add(fn); return () => hears.delete(fn); };
+const tellSpent = () => hears.forEach((fn) => fn());
+
+const onRung = new WeakMap();      // what capabilities() said -> rung -> what it says of that rung
+/** capabilities() with every written job on another rung, for one press. Null when nobody answered. */
+export async function capabilitiesOn(rung) {
+  const caps = await capabilities();
+  if (!caps.available) return null;
+  if (!onRung.has(caps)) onRung.set(caps, new Map());
+  const known = onRung.get(caps);
+  if (!known.has(rung)) {
+    known.set(rung, fetch(`${serverBase()}/api/providers?${new URLSearchParams({ rung })}`, { headers: authHeaders() })
+      .then((res) => (res.ok ? res.json() : null)).catch(() => null).then((said) => { if (!said) known.delete(rung); return said; }));
+  }
+  return known.get(rung);
+}
 
 /**
  * Money, at the size it actually is.
@@ -95,7 +116,8 @@ export function inCents(cents) {
  */
 export async function spendSummary() {
   try {
-    const res = await fetch(`${serverBase()}/api/spend`);
+    // With the seat: the limits are the DM's own to know.
+    const res = await fetch(`${serverBase()}/api/spend`, { headers: authHeaders() });
     if (!res.ok) throw new Error(String(res.status));
     return await res.json();
   } catch {
@@ -115,6 +137,10 @@ export async function spendSummary() {
  * would take the working thing down with it.
  */
 async function call(path, body, { timeout = 60000 } = {}) {
+  // Only the DM's seat has things made. The trial of a key is Settings' own.
+  if (refs.seat() !== 'dm' && !String(body.capability || '').endsWith('_test')) {
+    return { ok: false, reason: 'Only the DM can have things made.' };
+  }
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), timeout);
   try {
@@ -126,8 +152,11 @@ async function call(path, body, { timeout = 60000 } = {}) {
       signal: ctl.signal,
     });
     const data = await res.json().catch(() => ({}));
+    // An answer nobody could use was paid for too.
+    if (data.spend) tellSpent();
     if (!res.ok) {
-      return { ok: false, reason: data.error || `server said ${res.status}`, status: res.status, askAgain: data.askAgain };
+      return { ok: false, reason: data.error || `server said ${res.status}`, status: res.status, askAgain: data.askAgain,
+        askTwice: data.askTwice, waits: data.waits, cents: data.cents, terms: data.terms, spend: data.spend };
     }
     return { ok: true, ...data };
   } catch (err) {
@@ -150,6 +179,7 @@ async function call(path, body, { timeout = 60000 } = {}) {
 async function change(body) {
   const r = await call('/api/keys', body, { timeout: 30000 });
   forget();              // every screen asks again
+  tellSpent();
   return r;
 }
 
@@ -160,11 +190,34 @@ export const chooseFor = (job, service = null, model = null) => change({ job, se
 
 /** May a service outside this computer smooth recaps? Off until the DM says so. */
 export const letRecapsAway = (on) => change({ recapAway: on });
+/** May a service outside this computer read parts of the DM's books? Off until the DM says so. */
+export const letBooksAway = (on) => change({ booksAway: on });
+
+/**
+ * Several questions about one book, asked one after the other by the server (tools/lots.py), or sent to be done overnight
+ * (tools/overnight.py). `body.do` is terms, start, overnight, stop, taken or close.
+ */
+export const askLot = (body) => call('/api/lot', body);
+/** How far they are: { lot, nights }, `lot` null for none, or undefined when nobody said. */
+export async function lotsNow() {
+  try {
+    const res = await fetch(`${serverBase()}/api/lot`, { headers: authHeaders() });
+    return res.ok ? await res.json() : undefined;
+  } catch { return undefined; }
+}
+export const spentNow = () => tellSpent();
+
+/** Put another model behind a rung. `service` null puts back the one it came with. */
+export const chooseRung = (rung, service = null, model = null) => change({ rung, service, model });
 
 /** The models that can do a job at a service: { ok, models } or { ok, reason }. */
-export async function modelsFor(job, service) {
+export const modelsFor = (job, service) => listOf({ job, service });
+/** The same for a rung. */
+export const modelsOnRung = (rung, service) => listOf({ rung, service });
+
+async function listOf(asked) {
   try {
-    const res = await fetch(`${serverBase()}/api/models?${new URLSearchParams({ job, service })}`, { headers: authHeaders() });
+    const res = await fetch(`${serverBase()}/api/models?${new URLSearchParams(asked)}`, { headers: authHeaders() });
     const data = await res.json();
     return res.ok ? data : { ok: false, reason: data.error || `server said ${res.status}` };
   } catch { return { ok: false, reason: 'The app did not answer.' }; }
@@ -176,27 +229,51 @@ export function dealFor(caps, job, how = null) {
   return deal?.service ? deal : null;
 }
 
-/** "OpenRouter (Ink: Quill One)" */
-export const dealName = (deal) => `${deal.label}${deal.name ? ` (${deal.name})` : ''}`;
+/** Do the words leave this computer? A paid service has them, and so has an Ollama on another one, which is free. */
+export const goesOut = (deal) => Boolean(deal?.paid || deal?.away);
+
+/** "OpenRouter (Ink: Quill One)", "Ollama (quill:7b), on another computer" */
+export const dealName = (deal) => `${deal.label}${deal.name ? ` (${deal.name})` : ''}${deal.away ? ', on another computer' : ''}`;
+
+/** Who wrote it, for "Written by ...". */
+export const writerName = (deal) => (goesOut(deal) ? dealName(deal) : 'the model on this computer');
+
+/** "It costs: about 0.2 cents.", "It is free." */
+export const costWords = (deal) => (deal.cents === 0 ? 'It is free.' : `It costs: ${inCents(deal.cents)}.`);
+
+/** Whoever is sent to by the order of the lists and not by a choice is said so,
+ * and so is a company that keeps what is sent. '' when there is neither. */
+export const dealNotes = (deal) => [
+  deal?.automatic && 'Nobody was chosen for this, so it is Automatic: a service with a key comes before the model on this computer. You can choose in Settings.',
+  deal?.paid && deal.keptDays && `The company keeps what is sent for up to ${deal.keptDays} days.`].filter(Boolean).join(' ');
 
 /** How long words are to the server: in UTF-8. */
 export const lettersIn = (words) => new TextEncoder().encode(words).length;
 
 const terms = (deal) => deal && { service: deal.service, model: deal.model, cents: deal.cents };
-const same = (a, b) => JSON.stringify(terms(a) || null) === JSON.stringify(terms(b) || null);
+// The same model may answer on another computer since: that is another place to send to.
+const same = (a, b) => JSON.stringify(terms(a) || null) === JSON.stringify(terms(b) || null) && Boolean(a?.away) === Boolean(b?.away);
 
 /**
- * Do a job that may be paid for, on terms the DM has seen.
+ * Do a job that may be paid for, or whose words may leave this computer, on terms the DM has seen.
  *
  * What a page knows can be hours old, and the choice made on another device
  * since. So it is read anew first, and `send` is given the terms to hand to the
- * server, which refuses when they are not the ones of that moment. The DM is
- * asked when `always`, or when the terms are not those `shown` beside the button.
+ * server (and after them all that is known of who does it), which refuses when they are not the ones of that moment. The DM is
+ * asked when `always`, or when the terms are not those `shown` beside the button. What stays on this computer is
+ * never asked about. An Ollama on another one is free, and is asked about all the same: goesOut().
  *
- * `letters` is how long the words are, for a job whose price goes by that. `ask`
+ * `words` are what the DM reads that goes, and `too` what goes along with them: the `leaves` of along() in voice.js.
+ * `letters` is how long the words are, for a job whose price goes by that: a number, or a
+ * function of what the server says now, where it goes by a switch what is sent. And
+ * `seconds` how long a sound is to be. `ask`
  * is another way to ask than the browser's own box, which cuts long words short.
+ *
+ * `rung` is another rung for this one press: `send` hands the same one to
+ * generateText. A press dearer than the DM's limit for one is asked about a
+ * second time, when the server says so.
  */
-export async function onTerms(job, send, { how = null, shown = null, words = '', always = false, letters = 0, ask: asking = null } = {}) {
+export async function onTerms(job, send, { how = null, shown = null, words = '', too = '', always = false, letters = 0, seconds = 0, rung = null, ask: asking = null } = {}) {
   let ask = always;
   for (let i = 0; i < 4; i += 1) {
     const before = cached;
@@ -206,21 +283,29 @@ export async function onTerms(job, send, { how = null, shown = null, words = '',
     // The same answer again is the same object, so that no screen is drawn for nothing.
     if (JSON.stringify(before) === JSON.stringify(caps)) cached = before;
     let deal = dealFor(caps, job, how);
-    if (deal?.paid && letters) {
+    const long = typeof letters === 'function' ? letters(caps) : letters;
+    if (rung || (deal?.paid && (long || seconds))) {
       try {
-        const res = await fetch(`${serverBase()}/api/providers?letters=${letters}`, { headers: authHeaders() });
-        deal = dealFor(await res.json(), job, how);
+        const query = new URLSearchParams({ ...(long ? { letters: long } : {}), ...(seconds ? { seconds } : {}), ...(rung ? { rung } : {}) });
+        const res = await fetch(`${serverBase()}/api/providers?${query}`, { headers: authHeaders() });
+        const said = await res.json();
+        deal = dealFor(said, job, how);
+        if (rung && said.willDo?.[job]?.refusal) return { ok: false, reason: said.willDo[job].refusal };
       } catch { deal = null; }
       if (!deal) return { ok: false, reason: 'The app did not give a price, so nothing was sent.' };
     }
-    if (deal?.paid && (ask || !same(deal, shown))) {
+    if (goesOut(deal) && (ask || !same(deal, shown))) {
       const yes = asking ? await asking(deal)
-        : window.confirm(`These words go to ${dealName(deal)}:\n\n${words}\n\nIt costs: ${inCents(deal.cents)}. Send them?`);
+        : window.confirm(`These words go to ${dealName(deal)}:\n\n${words}\n\n${too ? `With them goes ${too.replace(/^, and /, '')}.\n\n` : ''}${costWords(deal)}${dealNotes(deal) ? `\n\n${dealNotes(deal)}\n\n` : ' '}Send them?`);
       if (!yes) {
         return { ok: false, reason: 'Nothing was sent.' };
       }
     }
-    const r = await send(terms(deal));
+    let r = await send(terms(deal), deal);
+    if (r.askTwice) {
+      if (!window.confirm(`${r.reason}\n\nSend it all the same?`)) return { ok: false, reason: 'Nothing was sent.' };
+      r = await send({ ...terms(deal), twice: { cents: r.cents ?? null } }, deal);
+    }
     if (!r.askAgain) return { ...r, deal };
     ask = true;
   }
@@ -255,7 +340,7 @@ export async function tryKey(service) {
  */
 export async function generateText({
   prompt, system = null, provider = null, maxTokens = 400, temperature = 0.9,
-  capability = null, agreed = undefined,
+  capability = null, agreed = undefined, rung = undefined, form = undefined, samples = undefined,
 } = {}) {
   if (!prompt || !String(prompt).trim()) {
     return { ok: false, reason: 'nothing to write about' };
@@ -267,7 +352,9 @@ export async function generateText({
   // nothing of the user's. Naming one that is not in the catalogue is refused
   // by the server, because otherwise a typo would pick the privacy policy.
   return call('/api/llm', {
-    prompt, system, provider, maxTokens, temperature, capability, agreed,
+    prompt, system, provider, maxTokens, temperature, capability, agreed, rung, form,
+    // Passages of the DM's book, in a field of their own: the server says whether they go.
+    samples,
   }, { timeout: 130000 });     // longer than the server waits: an answer is paid for
 }
 
@@ -304,11 +391,11 @@ export async function searchSounds({ query, limit = 8, capability = null, agreed
 }
 
 /** Generate a sound effect from a description. */
-export async function generateSound({ prompt, seconds = 4, capability = null, agreed = undefined } = {}) {
+export async function generateSound({ prompt, seconds = 4, influence = undefined, loop = undefined, capability = null, agreed = undefined } = {}) {
   if (!prompt || !String(prompt).trim()) {
     return { ok: false, reason: 'nothing to make a sound of' };
   }
-  return call('/api/sfx/generate', { prompt, seconds, capability, agreed }, { timeout: 130000 });
+  return call('/api/sfx/generate', { prompt, seconds, influence, loop, capability, agreed }, { timeout: 130000 });
 }
 
 /* ------------------------------------------------------------------ */
@@ -331,11 +418,20 @@ export const BEDS = {
   sea: { label: 'Sea', gain: 0.22 },
 };
 
+/** Beds the browser does not make: there when the DM has a recording (tools/soundpack.py). */
+export const OWN_BEDS = {
+  forest: { label: 'Forest' }, 'forest-night': { label: 'Forest at night' }, swamp: { label: 'Swamp' }, town: { label: 'Town' },
+  underground: { label: 'Underground' }, desert: { label: 'Desert' }, snow: { label: 'Snow' }, graveyard: { label: 'Graveyard' },
+  'other-plane': { label: 'Another plane' }, battle: { label: 'Battle' },
+};
+/** The beds there are to choose from here, as { id: { label } }. */
+export const bedsHere = () => ({ ...BEDS, ...Object.fromEntries(Object.entries(OWN_BEDS).filter(([id]) => sfx.own(id))) });
+
 let playing = null;
 
 /** `ready` in the answer says later whether it really plays: { ok, reason }. */
 export function playBed(id, { volume = 1 } = {}) {
-  const bed = BEDS[id];
+  const bed = BEDS[id] || (sfx.own(id) && OWN_BEDS[id]);
   if (!bed) return { ok: false, reason: `no bed called "${id}"` };
   stopBed();
   // The core owns the context and the master gain. A bed tap is its own
@@ -345,16 +441,24 @@ export function playBed(id, { volume = 1 } = {}) {
   if (!ctx) return { ok: false, reason: 'this browser has no Web Audio' };
   const mine = { id, stop: null };
   playing = mine;
-  const ready = import('./beds.js').then((beds) => {
+  const made = () => import('./beds.js').then((beds) => {
     // Stopped or changed while it was fetched: only the last one asked for plays.
     if (playing === mine) mine.stop = beds.startBed(ctx, audio.master(), id, { gain: bed.gain * volume });
     return { ok: true };
-  }).catch(() => {
+  });
+  // A recording of the DM's own comes first, and one that is broken leaves the made one.
+  const recorded = () => import('./ownbeds.js').then((beds) => beds.loadBed(ctx, id)).then((buf) => {
+    if (playing === mine) mine.stop = buf.start(audio.master(), volume);
+    return { ok: true };
+  });
+  const ready = (sfx.own(id) ? recorded().catch((err) => { if (!BEDS[id]) throw err; return made(); }) : made()).catch(() => {
     if (playing === mine) playing = null;
     return { ok: false, reason: `${bed.label} could not be played. Try again.` };
   });
   return { ok: true, id, label: bed.label, ready };
 }
+
+const LAND_BEDS = { forest: 'forest', swamp: 'swamp', desert: 'desert', arctic: 'snow', urban: 'town', grave: 'graveyard', planar: 'other-plane' };
 
 export function stopBed() {
   const was = playing;
@@ -369,11 +473,12 @@ export function nowPlaying() { return playing?.id || null; }
  * weather is the input (core/weather.js: precip, wind, terrain). OFFERED,
  * never auto-played - the Stage shows one chip and the DM decides.
  */
-export function bedForSky(sky) {
+export function bedForSky(sky, has = sfx.own) {
   if (!sky) return null;
   if (['downpour', 'rain', 'drizzle'].includes(sky.precip)) return 'rain';
   if (sky.wind === 'gale') return 'wind';
   if (sky.terrain === 'coast') return 'sea';
-  if (sky.terrain === 'underdark' || sky.terrain === 'cave') return 'cave';
-  return null;
+  if (sky.terrain === 'underdark' || sky.terrain === 'cave') return has('underground') && sky.terrain === 'underdark' ? 'underground' : 'cave';
+  const own = sky.precip === 'snow' ? 'snow' : LAND_BEDS[sky.terrain];
+  return own && has(own) ? own : null;
 }

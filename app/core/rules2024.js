@@ -74,14 +74,75 @@ export const CASTER_PROGRESSION = {
  * level worth two slots, as the Paladin table says. (2014 rounded down.)
  * Rounded per class, not on the sum.
  */
-export function spellSlotsFor(classes = []) {
+export function spellSlotsFor(classes = [], defs = []) {
   let casterLevel = 0;
   for (const c of classes) {
-    const rate = CASTER_PROGRESSION[String(c.class || '').toLowerCase()] ?? 0;
+    const rate = CASTER_PROGRESSION[castingOf(c, defs).as] ?? 0;
     casterLevel += rate === 1 ? c.level : Math.ceil(c.level * rate);
   }
   if (casterLevel <= 0) return [];
   return FULL_CASTER_SLOTS[Math.min(20, casterLevel)] || [];
+}
+
+/** The ability each caster of the rules casts with. */
+export const CASTING_ABILITY = {
+  bard: 'cha', cleric: 'wis', druid: 'wis', paladin: 'cha', ranger: 'wis',
+  sorcerer: 'cha', warlock: 'cha', wizard: 'int',
+};
+
+/**
+ * Which ability of a class of the table's own gets the best score, for a hero
+ * nobody made: those it calls primary, what it casts with, its saving throws,
+ * then the body. `entry` is the hero's { class, subclass }.
+ */
+export function scoreOrder(cls, entry, homebrew = []) {
+  const said = String(cls.primaryAbility || '').toLowerCase();
+  const at = (a) => said.indexOf(ABILITY_NAMES[a].toLowerCase());
+  const how = castingOf(entry, [cls], homebrew);
+  return [...new Set([...ABILITIES.filter((a) => at(a) >= 0).sort((a, b) => at(a) - at(b)), how.ability || CASTING_ABILITY[how.as],
+    ...(cls.savingThrows || []), 'con', 'dex', 'str', 'wis', 'cha', 'int'])].filter((a) => ABILITIES.includes(a));
+}
+
+/** At which level a class chooses its subclass; Infinity for one that never does. */
+export const subclassAt = (cls) => (cls?.custom ? cls.subclassLevel || 3
+  : Math.min(...(cls?.subclasses || []).flatMap((s) => (s.features || []).map((f) => f.level))));
+
+/** What the columns of a class of the table's own say at a level: [{ name, value }], as a sheet prints them. */
+export const columnsAt = (columns, level) => (columns || []).map((c) => ({ name: c.name,
+  value: String(atSteps(c.steps, level) || '').replace(/^1(?=d)/, '') })).filter((c) => c.value);
+
+/**
+ * How far a leap goes after 10 feet on foot (SRD 5.2.1, "Long Jump" and "High
+ * Jump"): in feet, the Strength score and 3 with its modifier. Null for a hero
+ * who cannot leave the spot. `d` is a derived sheet.
+ */
+export const leapOf = (d) => (d.speeds?.walk > 0 ? { far: d.abilities.str, high: Math.max(0, 3 + d.mods.str) } : null);
+export const leapSays = (d) => {
+  const at = leapOf(d);
+  return at ? `Jump: ${at.far} feet long, ${at.high} feet high. Half as far without a run of 10 feet.` : null;
+};
+
+/** The same for every class of a derived hero, by the class's name. One that is how many a pool of its own name holds is said by the pool. */
+export function columnsOf(d) {
+  const by = new Map(d.features.filter((f) => f.columns?.length).map((f) => [f.className, f]));
+  const pool = (c, f) => d.features.some((x) => x.className === f.className && (x.effects || []).some((e) => e.type === 'resource' && e.name === c.name && e.max === c.key));
+  return [...by.values()].flatMap((f) => columnsAt(f.columns.filter((c) => !pool(c, f)), f.classLevel).map((c) => ({ ...c, className: f.className })));
+}
+
+/**
+ * How a class of the hero casts: { as, ability, points }. `as` is the bundled
+ * class whose slots it has, or null; a class of the table's own says it in
+ * `casting`, and a subclass of one may give another ability, or points to pay
+ * with. Pact Magic is counted by the warlock's own levels and is not borrowed.
+ */
+export function castingOf(entry, classes, homebrew) {
+  const id = String(entry?.class || '').toLowerCase();
+  const own = (classes || []).find((c) => c.id === id && c.custom);
+  if (!own) return { as: id, ability: null, points: null };
+  const said = own.casting || {};
+  const sub = (homebrew || []).find((h) => h.id === entry.subclass && h.class === id)?.casting || {};
+  return { as: Object.hasOwn(CASTER_PROGRESSION, said.castsAs || '') && said.castsAs !== 'warlock' ? said.castsAs : null,
+    ability: ABILITIES.find((a) => a === (sub.ability || said.ability)) || null, points: sub.points || said.points || null };
 }
 
 /* ------------------------------------------------------------------ */
@@ -148,6 +209,18 @@ export function toCopper(purse = {}) {
     .reduce((n, [coin, mult]) => n + (Number(purse[coin]) || 0) * mult, 0);
 }
 
+/** Spend copper, making change from larger coins as needed. */
+export function subtractCoins(purse, cp) {
+  let remaining = toCopper(purse) - cp;
+  const out = { pp: 0, gp: 0, ep: 0, sp: 0, cp: 0 };
+  for (const coin of ['pp', 'gp', 'sp', 'cp']) {
+    const mult = COIN_CP[coin];
+    out[coin] = Math.floor(remaining / mult);
+    remaining -= out[coin] * mult;
+  }
+  return out;
+}
+
 /**
  * Render copper as the largest sensible coins: 1234 -> "12 GP, 3 SP, 4 CP".
  *
@@ -182,9 +255,25 @@ export function pounds(weight) {
   return m ? Number(m[1] || 0) + Number(m[2]) / (Number(m[3]) || 1) : parseFloat(weight) || 0;
 }
 
-export function encumbrance(strScore, pounds, size = 'Medium') {
+/** The parts of the most a hero can carry, as the rule "Carrying by steps" names them. */
+const PARTS = { quarter: 1 / 4, third: 1 / 3, half: 1 / 2, twothirds: 2 / 3, threequarters: 3 / 4 };
+
+/**
+ * The step a load is over, by the settings of the rule "Carrying by steps":
+ * { word, n, heavy }, or null. On the line is not over it. The heavier step
+ * takes the place of the lighter one.
+ */
+export function loadStep(most, pounds, steps) {
+  const over = (part) => pounds > most * PARTS[part] + 1e-6;
+  if (over(steps.second)) return { word: 'heavily slowed', n: steps.secondBy, heavy: true };
+  return over(steps.first) ? { word: 'slowed', n: steps.firstBy, heavy: false } : null;
+}
+
+/** How heavy a load is, in words. `steps` are the settings of "Carrying by steps", where that rule is on. */
+export function encumbrance(strScore, pounds, size = 'Medium', steps = null) {
   const str = Number(strScore || 10) * (SIZE_CARRIES[size] ?? 1);
   if (pounds > str * 15) return 'over capacity';
+  if (steps) return loadStep(str * 15, pounds, steps)?.word || 'unencumbered';
   if (pounds > str * 10) return 'heavily encumbered';
   if (pounds > str * 5) return 'encumbered';
   return 'unencumbered';
@@ -241,7 +330,7 @@ function stepValue(table, level) {
  * The same shape as STEPS, for tables written out in srd-effects.json.
  */
 export function atSteps(table, level) {
-  return level < table[0][0] ? 0 : stepValue(table, level);
+  return !table?.length || level < table[0][0] ? 0 : stepValue(table, level);
 }
 
 /** "Hunter's Mark" -> "hunter-s-mark", the compendium's own ids. */
@@ -258,7 +347,14 @@ export function martialArtsDie(monkLevel) {
  * Resolve a named class-progression formula.
  * @returns {number|string|null} null when `name` is not a known progression.
  */
-export function classFormula(name, classLevel = 1) {
+export function classFormula(name, classLevel = 1, columns = null) {
+  // A column of a class of the table's own: "spark_limit", "spark_die", "2 spark_die".
+  const said = columns?.length ? /^(?:(\d+) )?([a-z_]+)$/.exec(name) : null;
+  const column = said && columns.find((c) => c.key === said[2]);
+  if (column) {
+    const value = atSteps(column.steps, classLevel);
+    return said[1] && value ? String(value).replace(/^\d*(?=d)/, said[1]) : value;
+  }
   if (name === 'classLevel') return classLevel;
   if (name === 'layOnHands') return classLevel * 5;
   if (name === 'martialArtsDie') return martialArtsDie(classLevel);
@@ -435,90 +531,6 @@ export function arrayAssignment(abilities = {}, array = STANDARD_ARRAY) {
   };
 }
 
-/** The abilities a class leads with. `any`: one of them is enough ("Strength or Dexterity"). */
-export function mainAbilities(cls) {
-  const said = String(cls?.primaryAbility || '');
-  return { list: ABILITIES.filter((a) => said.includes(ABILITY_NAMES[a])), any: /\bor\b/i.test(said) };
-}
-
-/**
- * The six abilities in the order a class gets the most from them. The main one
- * comes first, then a second main one, then what keeps anybody standing.
- * Heavy armour takes nothing from Dexterity, so there it can wait.
- */
-export function scoreWeights(cls) {
-  const { list } = mainAbilities(cls);
-  const base = { str: 0.5, dex: /heavy/i.test(cls?.armorTraining || '') ? 1.6 : 2.6, con: 3, int: 0.6, wis: 1.4, cha: 0.7 };
-  const any = mainAbilities(cls).any;
-  return Object.fromEntries(ABILITIES.map((a) => [a, a === list[0] ? 6 : !any && list.includes(a) ? 3.4 : base[a]]));
-}
-
-export const scoreOrder = (cls) => {
-  const w = scoreWeights(cls);
-  return [...ABILITIES].sort((a, b) => w[b] - w[a]);
-};
-
-/** These six numbers, the highest where the class wants it most. */
-export function placeScores(values, cls) {
-  const high = [...values].sort((a, b) => b - a);
-  return Object.fromEntries(scoreOrder(cls).map((a, i) => [a, high[i]]));
-}
-
-/**
- * The best way to spend all 27 points for a class: every way is tried. The
- * main ability is 15, because a background adds 2 or 1 to it.
- */
-export function suggestPointBuy(cls) {
-  const w = scoreWeights(cls);
-  const order = scoreOrder(cls);
-  let best = null;
-  const worth = (s) => order.reduce((n, a) => n + w[a] * (abilityMod(s[a]) + s[a] / 100), 0);
-  const fill = (i, scores, left) => {
-    if (i === order.length) {
-      if (left === 0 && (!best || worth(scores) > worth(best) + 1e-9)) best = { ...scores };
-      return;
-    }
-    for (const [v, cost] of Object.entries(POINT_BUY_COST)) if (cost <= left) fill(i + 1, { ...scores, [order[i]]: Number(v) }, left - cost);
-  };
-  fill(1, { [order[0]]: 15 }, POINT_BUY_BUDGET - POINT_BUY_COST[15]);
-  return Object.fromEntries(ABILITIES.map((a) => [a, best[a]]));
-}
-
-/* ------------------------------------------------------------------ */
-/* more than one class                                                 */
-/* ------------------------------------------------------------------ */
-
-export const MULTICLASS_SCORE = 13;
-
-/** What these scores miss of what a class asks when there are two classes: "Wisdom 13, you have 12", or ''. */
-export function multiclassShort(cls, scores) {
-  const { list, any } = mainAbilities(cls);
-  const have = (a) => scores[a] ?? 10;
-  const short = list.filter((a) => have(a) < MULTICLASS_SCORE);
-  if (any) {
-    if (short.length < list.length) return '';
-    return `${list.map((a) => ABILITY_NAMES[a]).join(' or ')} ${MULTICLASS_SCORE}, you have ${Math.max(...list.map(have))}`;
-  }
-  return short.map((a) => `${ABILITY_NAMES[a]} ${MULTICLASS_SCORE}, you have ${have(a)}`).join(' and ');
-}
-
-/**
- * Every class a hero could add, open or closed. The rules ask for 13 in the
- * main ability of the new class (`why`) and of each class the hero has already
- * (`mine`, the same for all). `near`: one point more would do for the new one.
- */
-export function multiclassOptions(ch, scores, classes = []) {
-  const held = (ch.classes || []).map((e) => String(e.class).toLowerCase());
-  const mine = classes.filter((c) => held.includes(c.id)).map((c) => [c.name, multiclassShort(c, scores)])
-    .filter(([, s]) => s).map(([name, s]) => `${name} needs ${s}`).join('; ');
-  const more = Object.fromEntries(ABILITIES.map((a) => [a, scores[a] ?? 10]));
-  return classes.filter((c) => !held.includes(c.id)).map((c) => {
-    const short = multiclassShort(c, scores);
-    const near = Boolean(short) && mainAbilities(c).list.some((a) => !multiclassShort(c, { ...more, [a]: more[a] + 1 }));
-    return { id: c.id, name: c.name, ok: !short && !mine, why: short ? `needs ${short}` : '', mine, near };
-  });
-}
-
 /* ------------------------------------------------------------------ */
 /* the spellbook                                                       */
 /* ------------------------------------------------------------------ */
@@ -552,35 +564,28 @@ export function spellBudget(clsDef, classLevel = 1) {
   return { cantrips: num(ci), prepared: num(pi) };
 }
 
-/** The highest level of spell this one class can prepare, from its own slots. */
-export function topSpellLevel(entry) {
-  if (String(entry.class).toLowerCase() === 'warlock') {
-    // The slots stop at 5; Mystic Arcanum is a question of its own.
-    return PACT_SLOTS[Math.max(1, Math.min(20, Number(entry.level) || 1))]?.lvl || 0;
-  }
-  return spellSlotsFor([entry]).filter(Boolean).length;
-}
-
-/** The first spells a class's own words recommend: { cantrips: [names], prepared: [names] }, or null. */
-export function firstSpells(cls) {
-  const text = (cls?.features || []).find((f) => /^(spellcasting|pact magic)$/i.test(f.name))?.text || '';
-  const out = { cantrips: [], prepared: [] };
-  for (const [said] of text.matchAll(/[^.]*\brecommended\b/g)) {
-    for (const m of said.matchAll(/_([^_]+)_/g)) {
-      for (const name of m[1].split(',').map((x) => x.trim()).filter(Boolean)) {
-        const s = (cls.spellList || []).find((x) => x.name === name);
-        if (s) (s.level ? out.prepared : out.cantrips).push(name);
-      }
-    }
-  }
-  return out.cantrips.length || out.prepared.length ? out : null;
-}
-
 /**
  * Is this spell on one of these class lists? A custom spell read from a book
  * rarely says whose it is, and then it is anybody's: the DM put it here.
  */
 export const onLists = (s, lists) => (s.classes?.length ? s.classes.some((n) => lists.includes(n)) : Boolean(s.custom));
+
+/**
+ * The highest level at which this hero may prepare the spell: what the slots of
+ * a class that has it on its list reach, counted by that class's own levels.
+ */
+export function spellReach(ch, classesDef, spell, homebrew = []) {
+  return Math.max(0, ...(ch.classes || []).map((entry) => {
+    const def = classesDef.find((c) => c.id === String(entry.class).toLowerCase());
+    if (!spellBudget(def, entry.level)) return 0;
+    const lists = def.id === 'bard' && entry.level >= 10 ? [def.name, 'Cleric', 'Druid', 'Wizard'] : [def.name];
+    if (!(def.custom ? (def.spellList || []).some((s) => s.name === spell.name) : onLists(spell, lists))) return 0;
+    const { as } = castingOf(entry, classesDef, homebrew);
+    if (as === 'warlock') return PACT_SLOTS[Math.min(20, entry.level || 1)].lvl;
+    // One that pays with points of its own has no slots to count by.
+    return as ? spellSlotsFor([entry], classesDef).length : 9;
+  }));
+}
 
 /**
  * What is wrong with a character's chosen spells, if anything: picks a
@@ -593,12 +598,14 @@ export const onLists = (s, lists) => (s.classes?.length ? s.classes.some((n) => 
  * cantrips of a Pact of the Tome. The rules put those on top of the allowance,
  * so one that is also written in the book is not counted against it.
  *
- * `cantripLists` and `spellLists` are the classes to pick from.
+ * `cantripLists` and `spellLists` are the classes to pick from, and `ownList`
+ * the names on the list of a class of the table's own.
  */
 export function spellbookProblems(ch, classesDef = [], spells = [], granted = []) {
   const byId = new Map(spells.map((s) => [s.id, s]));
   const classNames = new Set();
   const secrets = new Set();
+  const own = new Set();
   let cantripBudget = 0;
   let preparedBudget = 0;
   let caster = false;
@@ -610,7 +617,9 @@ export function spellbookProblems(ch, classesDef = [], spells = [], granted = []
     caster = true;
     cantripBudget += b.cantrips;
     preparedBudget += b.prepared;
-    classNames.add(def.name);
+    // A class of the table's own picks from the list of the one it casts as, or from its own.
+    if (!def.custom) classNames.add(def.name);
+    else for (const s of def.spellList || []) own.add(s.name);
     // Magical Secrets: from level 10 a bard prepares from these lists too.
     // Prepared spells only. Their cantrips are still a bard's.
     if (def.id === 'bard' && entry.level >= 10) {
@@ -631,7 +640,7 @@ export function spellbookProblems(ch, classesDef = [], spells = [], granted = []
       const s = byId.get(id);
       if (!s) { unknownIds.push(id); continue; }
       if ((s.level === 0) !== wantCantrip) wrongLevel.push(id);
-      if (!onLists(s, [...(wantCantrip ? classNames : spellLists)])) wrongClass.push(id);
+      if (!own.has(s.name) && !onLists(s, [...(wantCantrip ? classNames : spellLists)])) wrongClass.push(id);
     }
   };
   checkList(known, true);
@@ -641,6 +650,7 @@ export function spellbookProblems(ch, classesDef = [], spells = [], granted = []
     caster,
     budget: caster ? { cantrips: cantripBudget, prepared: preparedBudget } : null,
     count: { cantrips: known.length, prepared: prepared.length },
+    ownList: [...own],
     cantripLists: [...classNames],
     spellLists: [...spellLists],
     overCantrips: caster && known.length > cantripBudget,

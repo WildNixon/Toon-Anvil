@@ -10,6 +10,7 @@ from unittest import mock
 
 import tests.test_words as words
 from tests._harness import ROOT, serve, table
+from tests.test_handouts import LATE
 from tests.test_private import Seated
 from tests.test_words import CAMPAIGN, Screens
 
@@ -223,10 +224,26 @@ class OnTheScreens(Screens):
     def pages(self):
         return [json.loads(p.read_text(encoding="utf-8")) for p in (self.sandbox.data / "pages").glob("*.json")]
 
+    def test_hidden_again_while_it_is_still_being_shown(self):
+        self.host()
+        self.keep("pages", {**PAGE, "shown": False})
+        phone, page = self.open("table", token=self.seat("Kim", "kim")), self.desk(token=self.dm)
+        phone.click("[data-door='notes']")
+        self.press(page, "Pages 1")
+        page.click(".book-row:has-text('The Weir')")
+        page.evaluate(LATE, [2400, "/api/"])
+        self.press(page, "Players can see this page")
+        self.shows(phone, "Notes from the DM", "main")
+        self.press(page, "Hidden from players")
+        self.until(phone, "() => !document.querySelector('.dm-notes')")
+        self.assertEqual(self.pages()[0]["shown"], False)
+        self.until(page, "() => document.querySelector('.book-shown [aria-pressed=true]').textContent === 'Hidden from players'")
+
     def test_the_dm_writes_one_and_a_player_reads_it(self):
         self.host()
         kim = self.seat("Kim", "kim")
         phone = self.open("table", token=kim)
+        phone.click("[data-door='notes']")
         self.assertNotIn("Notes from the DM", phone.inner_text("main"))
         page = self.desk(token=self.dm)
         self.press(page, "Pages 0")
@@ -274,12 +291,12 @@ class OnTheScreens(Screens):
     def test_a_hidden_page_saved_does_not_redraw_a_phone(self):
         self.host()
         phone = self.open("table", token=self.seat("Kim", "kim"))
-        phone.evaluate("() => { document.querySelector('.hero-grid').dataset.mine = '1'; }")
+        phone.evaluate("() => { document.querySelector('.p-heroes').dataset.mine = '1'; }")
         with phone.expect_response("**/api/pages") as asked:
             self.put("/api/pages/pg-h", {"kind": "lore", "name": "H", "shown": False, "parts": []}, token=self.dm)
         self.assertEqual(asked.value.json(), [])
         phone.wait_for_timeout(300)
-        self.assertEqual(phone.locator(".hero-grid[data-mine]").count(), 1)
+        self.assertEqual(phone.locator(".p-heroes[data-mine]").count(), 1)
 
     def test_two_screens_write_in_two_parts(self):
         self.keep("pages", {"id": "pg-1", "campaignId": "c", "kind": "lore", "name": "The Flood", "shown": False,
@@ -337,7 +354,7 @@ class OlderTab(Screens):
         new.goto(f"{self.base}/#table")
         self.shows(new, "Close the other Toon Anvil tab", "main")
         page.close()
-        self.shows(new, "Far Rider", "main")
+        self.shows(new, "Far Rider")
         got = new.evaluate("""async () => { const { db } = await import('/core/db.js');
           const { moveLore } = await import('/core/pages.js');
           await moveLore(await db.get('campaigns', 'old')); await moveLore(await db.get('campaigns', 'old'));

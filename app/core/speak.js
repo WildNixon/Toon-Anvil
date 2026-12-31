@@ -349,26 +349,34 @@ function ramp(to) {
   out.gain.setTargetAtTime(to, t, to > 0 ? 0.015 : 0.03);
 }
 
+/** Can a microphone be asked for at all? Not on a phone at the table: http://<lan-ip> is no secure context. */
+export const canListen = () => typeof navigator !== 'undefined' && typeof navigator.mediaDevices?.getUserMedia === 'function';
+
+/** Open the microphone: { stream }, or { mic, reason } in words. The voice changer asks this way, and so does a spoken note. */
+export async function openMic() {
+  try {
+    return { stream: await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: false },
+    }) };
+  } catch (err) {
+    const refused = err?.name === 'NotAllowedError';
+    return { mic: refused ? 'denied' : 'closed', reason: refused
+      ? 'The microphone was refused. Allow it in the address bar, then press again.'
+      : `The microphone could not be opened: ${err?.message || err}` };
+  }
+}
+
 async function start() {
-  const md = typeof navigator !== 'undefined' ? navigator.mediaDevices : null;
-  if (!md || typeof md.getUserMedia !== 'function') {
+  if (!canListen()) {
     live.mic = 'absent';
     return fail('No microphone on this device or address. The voice changer '
       + 'runs on the DM\'s own machine at 127.0.0.1.');
   }
   if (!live.stream) {
-    try {
-      live.stream = await md.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: false },
-      });
-      live.mic = 'open';
-    } catch (err) {
-      const refused = err?.name === 'NotAllowedError';
-      live.mic = refused ? 'denied' : 'closed';
-      return fail(refused
-        ? 'The microphone was refused. Allow it in the address bar, then press again.'
-        : `The microphone could not be opened: ${err?.message || err}`);
-    }
+    const got = await openMic();
+    live.mic = got.stream ? 'open' : got.mic;
+    if (!got.stream) return fail(got.reason);
+    live.stream = got.stream;
   }
   if (!audio.enabled()) {
     return fail('Sound is off on this device - tap the speaker in Ambience, then press again.');

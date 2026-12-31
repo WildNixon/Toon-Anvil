@@ -9,35 +9,40 @@
 
 import { namesFor, readRolls } from './tilts.js';
 import {
-  applyDamage, gainTemp, resolveAttack, fireTriggers, rollOnTable, spendResource, deathSave,
+  resolveAttack, fireTriggers, rollOnTable, spendResource, deathSave, keeps, upAgain,
 } from './engine.js';
-import { roll } from './dice.js';
-import { howLong, ownPool, take, usedOne } from './items.js';
 
 /**
- * Roll one attack with everything the sheet knows about it.
+ * What one attack roll is made of: [the attack, how it is rolled], as resolveAttack
+ * takes them. The roll below and the forecast (forecast.js) both start here, so what
+ * is promised before the dice fall and what the dice are asked is one thing.
  *
  * `extraDamage` is [{dice, type, source}]: dice that ride on a hit, and that a
  * critical hit doubles. `target` is {ac, name} when somebody knows it.
  *
- * Returns resolveAttack's answer and `told`, what homebrew set off.
+ * `crits` is what a critical hit does at this table (roll() in dice.js), and
+ * `flank` is what flanking gives this attack (flankGives() in fight.js).
  */
-export function rollAttack(atk, d, {
-  advantage = false, disadvantage = false, extraDamage = [], target = null, rng,
+export function attackTerms(atk, d, {
+  advantage = false, disadvantage = false, extraDamage = [], target = null, flank = null, crits, rng,
 } = {}) {
-  const res = resolveAttack(atk, {
-    attackerName: d.name, critRange: atk.critRange || d.critRange || 20,
-    advantage: advantage || Boolean(atk.advantage), disadvantage: disadvantage || Boolean(atk.disadvantage),
-    extraDamage, target, rng, dice: atk.dice || [],
-  });
-  const set = natTriggers(d, res.roll.nat, rng);
-  // "When you roll a 20 with it, the target must save": for this weapon only.
-  const saves = res.hit === false ? [] : (atk.hitSaves || []).filter((s) => !s.nat || res.roll.nat >= s.nat)
-    .map((s) => ({ text: `${s.from}: ${saveWords(s)}${s.text || ''}`, tone: 'info' }));
-  return { ...res, told: [...set.told, ...saves], events: [...res.events, ...set.events] };
+  return [flank?.plus ? { ...atk, attackBonus: atk.attackBonus + flank.plus } : atk, {
+    attackerName: d.name, critRange: d.critRange || 20,
+    advantage: advantage || Boolean(atk.advantage) || Boolean(flank?.advantage), disadvantage: disadvantage || Boolean(atk.disadvantage),
+    extraDamage, target, crits, rng, dice: atk.dice || [],
+  }];
 }
 
-const saveWords = (s) => (s.ability ? `${s.ability.toUpperCase()} save, DC ${s.saveDc ?? 'from the DM'}. ` : '');
+/**
+ * Roll one attack with everything the sheet knows about it: `how` is what
+ * attackTerms() takes. Returns resolveAttack's answer and `told`, what homebrew set off.
+ */
+export function rollAttack(atk, d, how = {}) {
+  const res = resolveAttack(...attackTerms(atk, d, how));
+  if (how.flank) res.events[0].payload.flank = how.flank.words;
+  const set = natTriggers(d, res.roll.nat, how.rng);
+  return { ...res, told: set.told, events: [...res.events, ...set.events] };
+}
 
 const weapon = (a) => a.kind === 'weapon';
 
@@ -69,15 +74,6 @@ const MARKS = {
  */
 export function extrasFor(d) {
   const out = (d.damageRiders || []).filter((r) => r.dice).map((r) => {
-    // An item's dice go by the item: a sword called Frenzy is no barbarian.
-    if (r.itemId !== undefined) {
-      const left = r.cost ? d.resources.find((p) => p.name === r.cost.resource)?.current ?? 0 : null;
-      const when = [r.when, r.oncePerTurn && 'once a turn', r.cost && `spends ${r.cost.amount} of the ${left} left`].filter(Boolean);
-      return { key: [r.source, r.itemId, r.dice, r.damageType, r.when].join('|'), name: r.source, dice: r.dice, type: r.damageType || null,
-        once: Boolean(r.oncePerTurn || r.cost), when: when.join(', ') || 'on every hit with it',
-        always: !when.length, ...(r.cost ? { cost: r.cost, off: left < r.cost.amount } : {}),
-        fits: (a) => (r.itemId ? a.itemId === r.itemId : r.attacks !== 'unarmed' || a.kind === 'unarmed') };
-    }
     const known = RIDERS[r.source];
     const name = known?.name || r.source || 'Extra damage';
     return { key: name, name, dice: r.dice, type: r.damageType || null, once: Boolean(r.oncePerTurn),
@@ -133,55 +129,19 @@ export function rollTable(table, rng) {
  * price cannot be paid. A price in something this hero has no pool of is not
  * charged: homebrew may name one the app never learned to count.
  */
-export function useAction(a, hero, d, rng) {
+export function useAction(a, hero, d) {
   let paid = { events: [] };
   if (a.cost?.resource && d.resources.some((r) => r.name === a.cost.resource)) {
     paid = spendResource(hero, d, a.cost.resource, a.cost.amount);
     if (paid.error) return { error: `Not enough ${a.cost.resource}` };
   }
-  // A jar with doses left in it stays, and so does one that fills itself again.
-  const jar = a.consumes && paid.resourceState && ownPool(hero.inventory, a.itemId, a.cost.resource);
-  const stays = jar && (paid.resourceState[a.cost.resource] > 0 || jar.recharge !== 'days');
-  const used = a.consumes || a.lays ? useThing(a, hero, stays) : { patch: {}, told: [] };
-  if (used.error) return used;
-  if (jar && !stays) paid.resourceState = Object.fromEntries(Object.entries(paid.resourceState).filter(([k]) => k !== a.cost.resource));
-  // "If you expend the last charge, roll a d20. On a 1" it is gone. Said, and
-  // left to the table: nobody's staff is thrown away by a button.
-  const last = a.lastCharge && paid.resourceState?.[a.cost?.resource] === 0 ? roll('1d20', { rng }).total : null;
-  // Drunk or used by whoever has it. For somebody else the DM gives the points by hand.
-  let hp = null;
-  const good = [];
-  const got = [];
-  if (a.heals) {
-    const { total } = roll(a.heals, { rng });
-    const res = applyDamage({ hp: d.hp, hpMax: d.hp.max, temp: d.hp.temp }, total, { name: d.name });
-    hp = { ...hero.hp, current: res.hp };
-    good.push(...res.events);
-    got.push({ text: `${a.heals}: ${total} hit points back`, tone: 'ok' });
-  }
-  if (a.temp) {
-    hp = gainTemp({ hp: hp || hero.hp }, a.temp).hp;
-    got.push({ text: `${a.temp} temporary hit points. They do not add to others: the higher counts`, tone: 'ok' });
-  }
   const save = a.save
     ? `: ${String(a.save.ability || 'a').toUpperCase()} save, DC ${a.saveDc ?? 'from the DM'}` : '';
   return {
-    patch: { ...(paid.resourceState ? { resourceState: paid.resourceState } : {}), ...used.patch, ...(hp ? { hp } : {}) },
-    events: [...paid.events, ...good, { type: 'homebrew_trigger', payload: { feature: a.name, result: 'used' } }],
-    told: [{ text: `${a.name} used${save}`, tone: 'info' }, ...got, ...used.told,
-      ...(last ? [{ text: `The last charge: a ${last} on the d20. ${last === 1 ? a.lastCharge : 'It holds'}`, tone: last === 1 ? 'bad' : 'ok' }] : [])],
+    patch: paid.resourceState ? { resourceState: paid.resourceState } : {},
+    events: [...paid.events, { type: 'homebrew_trigger', payload: { feature: a.name, result: 'used' } }],
+    told: [{ text: `${a.name} used${save}`, tone: 'info' }],
   };
-}
-
-/** Eat it, break it, put it on: one fewer in the pack, and what it does for a time. */
-function useThing(a, hero, stays = false) {
-  const pack = hero.inventory || [];
-  if (a.consumes && !pack.some((i) => i.id === a.itemId)) return { error: `No ${a.from || a.name} left` };
-  const patch = a.consumes && !stays ? { inventory: usedOne(pack, a.itemId) } : {};
-  if (!a.lays) return { patch, told: [] };
-  patch.taken = take(hero, a.from || a.name, a.lays);
-  const now = patch.taken.at(-1);
-  return { patch, told: [{ text: `${now.name} works for ${howLong(now.minutes)}`, tone: 'ok' }] };
 }
 
 /** Who says so: {up, down}, the names for the card. */
@@ -199,12 +159,13 @@ export function deathEdge(d) {
  * Roll a death save. Exhaustion counts against it like any d20 test, and what
  * is added to every save is added. `mode` is what somebody chose for this roll,
  * on top of the hero's own rules.
+ * `rule` is the rule of the table, settingsOf(rules, 'dying'), or nothing for the book.
  */
-export function rollDeathSave(d, rng, mode = {}) {
+export function rollDeathSave(d, rng, mode = {}, rule = undefined) {
   const edge = deathEdge(d);
-  return deathSave(rng, { mod: (d.d20Penalty || 0) + (d.saves?.con?.bonus || 0), twenty: edge.twenty, dice: d.deathDice || [],
+  return { ...(keeps(rule) ? { keep: rule.keep } : {}), ...deathSave(rng, { dc: rule?.dc ?? 10, mod: (d.d20Penalty || 0) + (d.saves?.con?.bonus || 0), twenty: edge.twenty, dice: d.deathDice || [],
     advantage: Boolean(mode.advantage) || edge.advantage,
-    disadvantage: Boolean(mode.disadvantage) || edge.disadvantage });
+    disadvantage: Boolean(mode.disadvantage) || edge.disadvantage }) };
 }
 
 /**
@@ -214,12 +175,13 @@ export function rollDeathSave(d, rng, mode = {}) {
  */
 export function takeDeathSave(hero, res) {
   if (Number(hero.hp?.current ?? 1) > 0) return { hero, counted: false };
+  const ds = hero.deathSaves || {};
+  const keep = res.keep ? { keep: res.keep } : {};
   if (res.outcome === 'revive') {
     return { counted: true, hero: { ...hero, hp: { ...hero.hp, current: 1 },
-      deathSaves: { successes: 0, failures: 0 } } };
+      deathSaves: upAgain({ failures: ds.failures, ...keep }) } };
   }
-  const ds = hero.deathSaves || {};
-  return { counted: true, hero: { ...hero, deathSaves: {
+  return { counted: true, hero: { ...hero, deathSaves: { ...keep,
     successes: Math.min(3, (ds.successes || 0) + res.successes),
     failures: Math.min(3, (ds.failures || 0) + res.failures) } } };
 }
@@ -254,6 +216,33 @@ export function castingFor(d, spell) {
     if (gift) return gift;
   }
   const mine = casters.filter((x) => x.name === from);
-  const listed = mine.length ? mine : casters.filter((x) => (spell.classes || []).includes(x.name));
+  const listed = mine.length ? mine : casters.filter((x) => (spell.classes || []).includes(x.name) || x.on?.includes(spell.name));
   return listed.sort((a, b) => b.saveDc - a.saveDc)[0] || d.spellcasting;
+}
+
+/* ------------------------------------------------------------------ */
+/* rests by the rules of the table                                     */
+/* ------------------------------------------------------------------ */
+
+/** How many short rests this hero took since the day turned or they last took a long one, out of a log in its order. */
+export function shortRestsToday(events, heroId, campaignId = null) {
+  let n = 0;
+  let before = 0;            // a midnight the DM took back: what was counted until then counts again
+  for (const e of events || []) {
+    const day = e.type === 'day_advanced' && (!campaignId || !e.campaignId || e.campaignId === campaignId);
+    if (day && e.payload?.back) [n, before] = [n + before, 0];
+    else if (day) [n, before] = [0, n];
+    else if (e.type === 'rest_long' && e.characterId === heroId) [n, before] = [0, 0];
+    else if (e.type === 'rest_short' && e.characterId === heroId) n += 1;
+  }
+  return n;
+}
+
+const LASTS = { slow: { short: 'a night', long: 'a week' }, quick: { short: '10 minutes', long: '1 hour' } };
+
+/** What a player is told before such a rest, where the table differs from the book: a list of sentences. */
+export function restWords(rest, kind) {
+  const lasts = LASTS[rest?.length]?.[kind];
+  return [...(lasts ? [`A ${kind} rest takes ${lasts} at this table.`] : []),
+    ...(kind === 'long' && rest?.safe ? ['A long rest needs a safe place here. Ask the DM if this is one.'] : [])];
 }

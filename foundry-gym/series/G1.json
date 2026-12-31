@@ -1,0 +1,19 @@
+{
+ "meta": {
+  "lane": "G1",
+  "grader": "g1-items-v3",
+  "prereg": "G1-v1-worn-items-do-what-they-say"
+ },
+ "points": [
+  {
+   "run_id": "20261225-031759-bb84",
+   "verdict": "PASS",
+   "n": 307,
+   "why": "all six requirements hold on every unit: 307 of 307 distinct units right, the null 73; each of the six break switches was seen to fail its requirement",
+   "headline": 100.0,
+   "commit": "ec13ba152e89425c4b96c960a34b1d7d07e1649b",
+   "run_dir": "out/gym/G1/20261225-031759-bb84",
+   "ts": 1798168685.0766008
+  }
+ ]
+}

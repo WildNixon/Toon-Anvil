@@ -38,6 +38,7 @@ inbox/*
 # clone has no "plays most like" at all.
 library/corpus/
 library/_manifest*.json
+library/_manifest.lock
 library/damaged/
 # The server's safety copy of the previous vectors artifact - measurement
 # data like _vectors.json, but a backup is not for the repo.
@@ -81,3 +82,11 @@ desktop.ini
 # What the overnight run, gone since 3.5.1, may have left on a machine.
 # night/bench.json holds join tokens and keys may lie beside it.
 night/
+# Shiro Foundry: the crew office, built pages, run folders and crew worktrees
+/out/foundry/
+/out/flow/
+/.claude/worktrees/
+/out/sweeps/
+/out/gym/
+# What tools/cue_trial.mjs writes: a trial of a model on your own computer
+/out/cue-trial/

@@ -67,11 +67,19 @@ function read(said) {
 }
 
 /**
+ * The rolls one rule speaks of. A rule that names a tool (`tool`, as Help with
+ * a tool has it) is for the check made with that tool and for nothing else:
+ * `check:tool:<slug>`. Its words are not read for that, so no sentence
+ * somebody typed begins to change rolls.
+ */
+export const keysOf = (r) => (r.tool ? [`check:tool:${r.tool}`] : readRolls(r.on));
+
+/**
  * Ask about one roll: `tiltsOf(advantages, disadvantages)("save", "save:dex")`
  * is {up, down}, the names of the rules that speak of any of these keys.
  */
 export function tiltsOf(good, bad) {
-  const sure = (list) => list.map((e) => ({ name: e.from || e.on, keys: e.when ? null : readRolls(e.on) })).filter((x) => x.keys);
+  const sure = (list) => list.map((e) => ({ name: e.from || e.on, keys: e.when ? null : keysOf(e) })).filter((x) => x.keys);
   const [up, down] = [sure(good), sure(bad)];
   const names = (list, keys) => [...new Set(list.filter((x) => x.keys.some((k) => keys.includes(k))).map((x) => x.name))];
   return (...keys) => ({ up: names(up, keys), down: names(down, keys) });
@@ -85,3 +93,6 @@ export function tiltWords({ up = [], down = [] } = {}) {
   return up.length && down.length
     ? [...up.map((n) => `${n} (advantage)`), ...down.map((n) => `${n} (disadvantage)`)] : [...up, ...down];
 }
+
+/** One thing that slows a hero, as derive has it in `slowed`: "Carrying by steps: speed -20 feet, and ...". */
+export const slowedSays = ({ why, n, harder }) => `${why}: speed ${-n} feet${harder ? ', and disadvantage on Strength, Dexterity and Constitution rolls' : ''}`;

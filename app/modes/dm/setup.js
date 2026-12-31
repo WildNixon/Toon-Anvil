@@ -15,10 +15,11 @@
 import { el, toast, getState, setState } from '../../core/store.js';
 import { db } from '../../core/db.js';
 import * as session from '../../core/session.js';
-import { activeCampaign } from '../../core/campaign.js';
+import { activeCampaign, changeCampaign } from '../../core/campaign.js';
 import { go, refreshChrome } from '../../app.js';
-import { closeForTonight, endedPanel } from '../lobby/close.js';
+import { askAndClose, endedPanel } from '../lobby/close.js';
 import { forgeParty, RECIPES } from '../../core/pregen.js';
+import { checkRow as item } from './screen-parts.js';
 
 let ctx = null;
 let hb = null;       // the homebrew workshop, which owns its own part of the screen
@@ -26,7 +27,7 @@ let hb = null;       // the homebrew workshop, which owns its own part of the sc
 export async function render(root, context) {
   ctx = context;
   root.innerHTML = '';
-  root.append(...[endedPanel(ctx.redraw), checklist()].filter(Boolean));
+  root.append(...[endedPanel(ctx.campaign, ctx.redraw), checklist()].filter(Boolean));
   const bench = el('div', {});
   root.append(workshopHead(), bench);
   hb ||= await import('../../homebrew/homebrew-ui.js');
@@ -34,16 +35,6 @@ export async function render(root, context) {
 }
 
 /* ------------------------------------------------------------------ */
-
-/** One thing to have ready: done or not, a line about it, what to press. */
-function item(done, name, says, ...controls) {
-  return el('li', { class: `check-row${done ? ' is-done' : ''}` },
-    el('span', { class: 'check-mark', 'aria-hidden': 'true' }, done ? '✓' : ''),
-    el('div', { class: 'check-words' },
-      el('strong', {}, name, el('span', { class: 'vh' }, done ? ' (done)' : ' (to do)')),
-      el('p', { class: 'muted fine' }, says)),
-    el('div', { class: 'btnrow' }, ...controls));
-}
 
 const openLobby = () => el('button', { class: 'act ghost small', onClick: () => go('lobby') }, 'Open the Lobby');
 
@@ -65,13 +56,25 @@ function checklist() {
   // either way.
   const world = el('div', { class: 'check-slot' });
   const paint = (c) => world.replaceChildren(item(Boolean(c), 'A campaign',
-    c === undefined ? 'Looking...' : c ? `${c.name}, day ${c.day}.` : 'The world the evening happens in. Start one on the Deck.',
-    el('button', { class: 'act ghost small', onClick: () => ctx.goToLens('deck') }, c ? 'Open the Deck' : 'Start one')));
+    c === undefined ? 'Looking...' : c ? `${c.name}, day ${c.day}.` : 'The world the evening happens in. Start one on Campaign.',
+    el('button', { class: 'act ghost small', onClick: () => ctx.goToLens('deck') }, c ? 'Open Campaign' : 'Start one')));
   paint(undefined);
-  activeCampaign().then((c) => { if (world.isConnected) paint(c || null); }, () => {});
+  activeCampaign().then((c) => { if (!world.isConnected) return; paint(c || null); paintLimits(c || null); }, () => {});
+
+  // In Build a player picks what the rules give and no more. A house rule is the DM's word.
+  const limits = el('div', { class: 'check-slot' });
+  const paintLimits = (c) => {
+    const off = Boolean(c?.looseBuild);
+    limits.replaceChildren(item(!off, off ? 'Building has no limits' : 'Building keeps to the rules', !c ? 'Picks lock when the rules\' number is reached. With a campaign you can lift that.'
+      : off ? 'Players may pick more skills, spells and scores than the rules give.' : 'When every pick is used, the rest is locked. Lift it for a house rule or a gift.',
+    !c ? null : el('button', { class: 'act ghost small', 'data-keep': 'loose-build', onClick: async () => {
+      try { paintLimits(await changeCampaign(c, (now) => { now.looseBuild = !off; })); } catch (err) { toast(err.message || String(err), 'bad'); }
+    } }, off ? 'Keep to the rules' : 'Lift the limits')));
+  };
+  paintLimits(null);
 
   const ready = (getState().characters || []).length;
-  list.append(world);
+  list.append(world, limits);
   if (!isOpen) {
     list.append(item(ready > 0, 'Heroes', ready ? `${ready} on the shelf.`
       : 'Once the table is open you can forge a ready party here, or let the players build.'),
@@ -90,14 +93,12 @@ function checklist() {
       + 'that scanned the code picks one and plays.', ...quickParty()),
     item(!forge, forge ? 'The forge is open' : 'The forge is closed', forge
       ? 'Players create and rebuild characters freely. Close it when the campaign starts: sheets seal, and levels come from you.'
-      : 'Sheets are sealed. Grant levels from the Stage, or open it again for a rebuild.', forgeButton(forge)),
+      : 'Sheets are sealed. Grant levels from Combat, or open it again for a rebuild.', forgeButton(forge)),
   );
   panel.append(el('div', { class: 'btnrow' }, el('button', {
     class: 'act ghost small',
     onClick: async () => {
-      if (!window.confirm('Close the table? Every player is disconnected '
-        + 'and every join token stops working.')) return;
-      if (await closeForTonight(await activeCampaign().catch(() => null), 'setup')) ctx.redraw();
+      if (await askAndClose(await activeCampaign().catch(() => null), 'setup')) ctx.redraw();
     },
   }, 'Close the table')));
   return panel;

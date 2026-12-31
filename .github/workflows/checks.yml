@@ -5,10 +5,12 @@
 # Linux takes the oldest Python the README allows, the other two a new one.
 #
 # The other two jobs are split on purpose. `fast` is the gate a pull request
-# waits on: the Python suite, the setup check, and the gym's logic tier, some
-# minutes. `full` adds the UI journeys, the mutation check, the offline reload
+# waits on: the Python suite, the setup check, and the gym's logic tier.
+# `full` adds the UI journeys, the mutation check, the offline reload
 # and the fuzz sweep, which together take a quarter of an hour, so it runs
 # alongside rather than in front.
+# `full` is one job on purpose too: the game night at its end is 1.5 minutes
+# of 12, and `fast` ends later (17, measured on 29 December 2026).
 name: checks
 
 on:
@@ -26,7 +28,8 @@ jobs:
           # Not -latest: from 26.04 on, GitHub has no 3.9 to give it.
           - { os: ubuntu-24.04, python: "3.9" }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    # Windows takes 15 minutes when GitHub is busy, and was once stopped in its last step.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -50,8 +53,13 @@ jobs:
           python tools/run_tests.py pdf_import
 
   fast:
+    # The Python suite in two halves on two computers: in one it takes longer than anybody should wait.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ["1/2", "2/2"]
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 40     # one half takes 17 on a quick computer of theirs, and over 25 on a slow one
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -61,7 +69,8 @@ jobs:
       - run: pip install -r requirements.txt playwright
       - run: playwright install --with-deps chromium
       - name: Python tests
-        run: python -m unittest discover -s tests -t . -v
+        # Two at a time: some tests measure how long a thing takes, and four browsers at once get in their way.
+        run: python tools/run_tests.py --jobs 2 --part ${{ matrix.part }}
       - name: Setup check
         run: python run.py --check
       - name: Gym, logic tier

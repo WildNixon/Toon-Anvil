@@ -6,16 +6,15 @@
  * export `title`.
  */
 
-import { initDb, db, changeRecord, compendia, compendium as book, openRealStore, again, dataFile, listTogether,
-  ownComputer } from './core/db.js';
+import { initDb, db, changeRecord, compendia, compendium as book, openRealStore, again, dataFile, keepDmsFiles, listTogether,
+  compendiumWithCustom, ownComputer } from './core/db.js';
 import { getState, setState, sources, subscribe, watch, esc, el, $, toast, onListenerTime,
-  cap, saveJson, captureFields, restoreFields, refocus, giveBack, sendTyped, drafts, FOCUS }
+  classNamed, listsHere, notHere, saveJson, captureFields, restoreFields, refocus, giveBack, sendTyped, drafts, FOCUS }
   from './core/store.js';
 import { setContext, subscribe as onEvent } from './core/events.js';
-import { activeCampaign } from './core/campaign.js';
-import { derive } from './core/derive.js';
+import { activeCampaign, heardCounts, heardOwnRules, pickActive, placeRules, readCampaigns, rulesMoved } from './core/campaign.js';
+import { derive, hpInLine } from './core/derive.js';
 import { settleDeathSaves } from './core/engine.js';
-import { settleCharges } from './core/items.js';
 import * as session from './core/session.js';
 import { BACKUP_KINDS, contentsOf, countOf, keepIn, sandboxFile } from './core/transfer.js';
 import * as live from './core/live.js';
@@ -24,7 +23,12 @@ import { CLASSES, classOf, crest, wearClass } from './ui/classes.js';
 import * as audio from './core/audio.js';
 import * as sfx from './core/sfx.js';
 import * as moments from './ui/moments.js';
+import * as deedsDesk from './ui/deeds-desk.js';
 import * as perf from './core/perf.js';
+import { deepIn, leadsTo, menuOf, partIn, placeOf, screenIn } from './core/places.js';
+import { icon } from './ui/icons.js';
+import { onTurned } from './ui/layers.js';
+import { watchPresses } from './ui/press.js';
 import { askForServer, askToCloseTab, offerAwayHeroes, serverAdvice, watchForServer } from './ui/noserver.js';
 
 /**
@@ -42,56 +46,77 @@ import { askForServer, askToCloseTab, offerAwayHeroes, serverAdvice, watchForSer
 // numeric tokens on screen) and nothing that needs updating when a feature
 // lands, or fourteen sentences become fourteen small lies.
 const MODES = [
-  { id: 'sheet',     label: 'Play',      shell: 'player', group: 'Your Hero', ribbon: true,
-    blurb: 'Your character in play: roll checks, cast spells, take damage, and rest.',
+  // First: an app that is opened at the table opens on what is going on.
+  { id: 'now',       label: 'Now',       shell: 'player',
+    blurb: 'What you can do this moment: your turn, a talk, or the place you are in.',
+    load: () => import('./modes/now/now.js') },
+  // In the menu only while the DM's fight is on, in the place of Now (core/places.js).
+  { id: 'fight',     label: 'Fight',     shell: 'player', tableOnly: true,
+    blurb: 'The encounter room: whose turn it is, how you are, and everything you can do.',
+    load: () => import('./modes/fight/fight.js') },
+  { id: 'sheet',     label: 'Hero',      shell: 'player',
+    blurb: 'Your character: every number to roll, every spell, and what your class can do.',
     load: () => import('./modes/sheet/sheet.js') },
-  { id: 'build',     label: 'Build',     shell: 'player', group: 'Your Hero', ribbon: true,
+  { id: 'build',     label: 'Build',     shell: 'player',
     blurb: 'Make and grow characters: abilities, class, species, background, and gear.',
     load: () => import('./modes/build/build.js') },
-  { id: 'combat',    label: 'Combat',    shell: 'player', group: 'Adventure', ribbon: true,
+  { id: 'combat',    label: 'Combat',    shell: 'player',
     // The solo tracker. At a table the DM's runner IS the fight; a second,
     // unsynced initiative list is clutter that disagrees with the real one.
     soloOnly: true,
     blurb: 'A solo fight tracker: line up combatants, roll initiative, and keep every hit point straight.',
     load: () => import('./modes/combat/combat.js') },
-  { id: 'rp',        label: 'Roleplay',  shell: 'player', group: 'Adventure', ribbon: true,
+  { id: 'rp',        label: 'Roleplay',  shell: 'player',
     blurb: 'Log the story as it happens: promises made, people met, and moments worth keeping.',
     load: () => import('./modes/rp/rp.js') },
-  { id: 'shop',      label: 'Market',    shell: 'player', group: 'Adventure', ribbon: true,
-    blurb: 'Generate shops, browse their stock, buy kit, and sell your loot.',
+  { id: 'pack',      label: 'Pack',      shell: 'player',
+    blurb: 'What you carry: use it, wear it, give it away, or put down something you found.',
+    load: () => import('./modes/pack/pack.js') },
+  { id: 'shop',      label: 'Market',    shell: 'player',
+    blurb: 'Browse the shops the DM has opened, buy kit, and sell your loot.',
     load: () => import('./modes/shop/shop.js') },
-  { id: 'chronicle', label: 'Chronicle', shell: 'player', group: 'Adventure', ribbon: true,
+  { id: 'chronicle', label: 'Chronicle', shell: 'player',
     blurb: 'The full record of your adventures: every roll, purchase, and story beat, kept by day.',
     load: () => import('./modes/chronicle/chronicle.js') },
-  { id: 'table',     label: 'Party',     shell: 'player', group: 'Adventure', tableOnly: true, ribbon: true,
+  { id: 'table',     label: 'Party',     shell: 'player', tableOnly: true,
     blurb: 'Everyone at the table: who is playing, how the party is doing, and the world you are in.',
     load: () => import('./modes/table/table.js') },
 
   // The DM shell: an entirely different app. Same solo as at a table.
-  { id: 'dm-stage',  label: 'Stage', shell: 'dm', group: 'The Session',
+  // First: the DM's app opens here. Its five parts are the five places of the rail.
+  { id: 'dm-screen', label: 'Screen', shell: 'dm',
+    blurb: 'The whole evening on one screen: the numbers, the fight, the scene, the talk, and the campaign.',
+    load: () => import('./modes/dm/screen-mode.js') },
+  // No button of its own: the fight is on the Screen's Combat, and the rest beside it.
+  // The address goes on working, for a link and for who has it bookmarked.
+  { id: 'dm-stage',  label: 'Stage', shell: 'dm',
     blurb: 'Run the session live: the fight, the party board, and the levers only you hold.',
     load: () => import('./modes/dm/stage-mode.js') },
-  { id: 'dm-deck',   label: 'Deck',  shell: 'dm', group: 'The Session',
+  // An address and no screen of its own any more: it leads to the world on Campaign (core/places.js).
+  // Asked for with that address, the rest comes with it. Else a browser finds one after the other, inside each other.
+  { id: 'dm-deck',   label: 'Deck',  shell: 'dm',
     blurb: 'The campaign dashboard: the calendar, the sky, regions, factions, clocks, and the map.',
-    // Asked for with the Deck. Else a browser finds them one after the other, inside each other.
     load: () => {
       for (const get of [() => import('./modes/dm/timeline.js'), () => import('./ui/timeline.js'), () => import('./core/quests.js'),
         () => import('./ui/find-data.js'), () => import('./core/calendar-text.js')]) get().catch(() => {});
       return import('./modes/dm/deck.js');
     } },
-  { id: 'dm-prep',   label: 'Prep',  shell: 'dm', group: 'The Session',
+  { id: 'dm-prep',   label: 'Prep',  shell: 'dm',
     blurb: 'Get ready for the next session: the prep sheet, the recap, and who is coming.',
     load: () => import('./modes/dm/prep.js') },
-  { id: 'dm-world',  label: 'World', shell: 'dm', group: 'The Campaign',
+  { id: 'dm-world',  label: 'World', shell: 'dm',
     blurb: 'Prep and reference: the bestiary, encounter building, treasure, and the rules.',
     load: () => import('./modes/dm/world-mode.js') },
-  { id: 'dm-book',   label: 'World book', shell: 'dm', group: 'The Campaign',
+  { id: 'dm-book',   label: 'World book', shell: 'dm',
     blurb: 'Everybody and everything you have written down: people, regions, factions, and pages.',
     load: () => import('./modes/dm/book.js') },
-  { id: 'dm-story',  label: 'Story', shell: 'dm', group: 'The Campaign',
+  { id: 'dm-story',  label: 'Story', shell: 'dm',
     blurb: 'How the campaign is going: pacing, spotlight, and what the record says between sessions.',
     load: () => import('./modes/dm/story-mode.js') },
-  { id: 'dm-setup',  label: 'Setup', shell: 'dm', group: 'The Campaign',
+  { id: 'dm-mechanics', label: 'Mechanics', shell: 'dm',
+    blurb: 'The rules this table plays by: read one, see what it would change, then change it.',
+    load: () => import('./modes/dm/mechanics.js') },
+  { id: 'dm-setup',  label: 'Setup', shell: 'dm',
     blurb: 'Get ready to play: forge a ready party, open the forge, and accept homebrew and books.',
     load: () => import('./modes/dm/setup-mode.js') },
 
@@ -99,7 +124,7 @@ const MODES = [
   // because hosting and joining are one room seen from two sides. Listed
   // LAST on purpose: the boot mode falls back to visibleModes()[0], and
   // putting the lobby earlier would quietly move the DM's home screen.
-  { id: 'lobby',     label: 'Lobby',     always: true,    group: 'The Table',
+  { id: 'lobby',     label: 'Lobby',     always: true,
     blurb: 'Where a session starts: set the campaign, host the table, and watch everyone arrive.',
     load: () => import('./modes/lobby/lobby.js') },
 
@@ -132,10 +157,11 @@ function visibleModes() {
  * that landed beside it. It changes the hero it is given. One that cannot be
  * done throws, and its message is what the player reads. "No slot left" is an
  * answer and not a fault, so the caller gets null and stops there.
+ * `how` is what saveCharacter takes besides, such as `sure`.
  */
-export async function saveWorked(work) {
+export async function saveWorked(work, how) {
   try {
-    return await saveCharacter((c) => { work(c, derive(c, sources())); return c; });
+    return await saveCharacter((c) => { work(c, derive(c, sources())); return c; }, how);
   } catch (err) {
     if (err.told) return null;
     throw err;
@@ -150,7 +176,28 @@ export function recompute() {
 // The DM's fight and a homebrew rule both change the hero in hand without
 // passing through saveCharacter.
 watch('character', () => { recompute(); });
-watch('homebrew', () => { recompute(); });
+watch('homebrew', () => { recompute(); nameSpells(); });
+
+/**
+ * A subclass may name a spell otherwise than it is called here, and the DM has
+ * said which one is meant (core/spellshelf.js). Everything goes by a spell's own
+ * name, so it is put into the homebrew this page holds. Nothing is saved.
+ */
+async function nameSpells() {
+  const { homebrew } = getState();
+  const gives = (parts) => [].concat(parts || []).some((f) => [].concat(f?.effects || []).some((e) => e?.type === 'always_prepared_spells' || gives(e?.options)));
+  if (!homebrew?.some((h) => gives(h.features) || gives(Object.values(h.options || {}).flat()))) return;
+  try {
+    const [names, { withNames }] = await Promise.all([db.list('custom-spells'), import('./core/spellshelf.js')]);
+    const spells = names.some((r) => r.sameAs) ? await compendiumWithCustom('spells') : [];
+    const said = withNames(getState().homebrew, names, spells);
+    if (said === getState().homebrew) return;
+    setState({ homebrew: said });
+    if (getState().ready && HERO_SCREENS.includes(getState().mode)) await renderMode();
+  } catch { /* read again with the next change of the homebrew or the spells */ }
+}
+watch('tableRules', () => { recompute(); });
+watch('ruleCounts', () => { recompute(); });
 // Picked up, levelled, or changed by the DM: the page follows the hero.
 for (const key of ['character', 'homebrew', 'ready']) watch(key, () => wearLook());
 
@@ -172,7 +219,7 @@ export async function adjustHp(delta, damageType, from = `${getState().character
     const out = strikeHero(c, sources(), delta, damageType);
     res = out.res;
     return out.hero;
-  }, { failed: () => {
+  }, { sure: ['hp'], failed: () => {
     giveBack(from, Math.abs(delta));
     if (damageType) giveBack(from.replace(/amount$/, 'kind').replace(/^ribbon:/, 'ribbon-kind:'), damageType);
   } });
@@ -183,6 +230,7 @@ export async function adjustHp(delta, damageType, from = `${getState().character
     toast(took.mitigation === 'immune' ? `Immune to ${damageType} - nothing lands`
       : `${damageType} resisted - ${took.amount} of ${took.raw} lands`, 'ok');
   }
+  if (res.killed) toast(res.killed, 'bad');
   if (res.concentrationDc) {
     toast(`Concentration save: DC ${res.concentrationDc}`, 'warn');
   }
@@ -199,23 +247,22 @@ let saves = 0;
  * hero as the save before it left them. Anything that adds to a list or a
  * number has to be a function: a plain object is what this screen saw.
  * `failed` runs when it was not saved, before the redraw: the moment to put
- * back what was typed (giveBack in store.js).
+ * back what was typed (giveBack in store.js). `sure`: see changeRecord.
  */
-export async function saveCharacter(patch, { failed = null } = {}) {
-  const { character } = getState();
+export async function saveCharacter(patch, { failed = null, sure = [] } = {}) {
+  const { character, mode } = getState();
   if (!character) return null;
   let next;
   try {
     saves += 1;
     next = await changeRecord('characters', character, (c) => {
-      const before = { inventory: structuredClone(c.inventory) };      // an edit may write into it
-      const edited = settleCharges(before, typeof patch === 'function' ? patch(c) : { ...c, ...patch });
+      const edited = typeof patch === 'function' ? patch(c) : { ...c, ...patch };
       // Reconcile on every save, not just on load. Levelling up in Build is an
       // edit, and without this the character keeps its old current HP against
       // its new maximum - a level 5 fighter reading 10 of 34 and looking
       // wounded when it has never been hit.
       return settleDeathSaves(reconcileHp(edited));
-    });
+    }, { sure });
   } catch (err) {
     // The server said no - the level gate, a frozen field, somebody else's
     // sheet. Its reason is written for a person; show it and keep the
@@ -239,6 +286,10 @@ export async function saveCharacter(patch, { failed = null } = {}) {
   const { characters = [] } = getState();
   setState({ characters: characters.some((c) => c.id === next.id)
     ? characters.map((c) => (c.id === next.id ? next : c)) : [...characters, next] });
+  // Who saved draws their own screen. One opened while this was on its way was
+  // drawn from the hero as they were, and hears no news of our own saves.
+  const now = getState().mode;
+  if (now !== mode && HERO_SCREENS.includes(now) && getState().character?.id === next.id) renderMode();
   return next;
 }
 
@@ -265,20 +316,10 @@ function reconcileHp(character, state = getState()) {
   if (!character?.classes?.length || !compendium?.classes) return character;
   // A damaged homebrew file may be what this hero's hit points rest on.
   if (homebrew?.some((h) => h._error)) return character;
-  const storedMax = Number(character.hp?.max || 0);
-  const d = derive(character, sources(state));
-  if (storedMax === d.hp.max) return character;
-
-  const wasFull = character.hp?.current === undefined
-    || Number(character.hp.current) >= storedMax;
-  return {
-    ...character,
-    hp: {
-      ...character.hp,
-      max: d.hp.max,
-      current: wasFull ? d.hp.max : Math.min(Number(character.hp.current), d.hp.max),
-    },
-  };
+  // So may a species or a feat that this screen does not have.
+  if (notHere(character, listsHere(state), homebrew).length) return character;
+  const hp = hpInLine(character, derive(character, sources(state)).hp);
+  return hp === character.hp ? character : { ...character, hp };
 }
 
 /**
@@ -323,7 +364,8 @@ export async function selectCharacter(id) {
     ...(character?.campaignId ? { campaignId: character.campaignId } : {}) });
   setState({ characterId: id, character });
   recompute();
-  localStorage.setItem('toonanvil.lastCharacter', id);
+  // Who was in hand in a sandbox is gone with it, and must not take the place of who was before.
+  if (!getState().ephemeral) localStorage.setItem('toonanvil.lastCharacter', id);
   await showWhoIsInHand();
   return character;
 }
@@ -371,9 +413,9 @@ let modeRoot = null;
 let glass = null;  // { mode, who, root } that somebody is looking at: not modeRoot while that one still reads
 let kept = null;   // { mode, fields } on their way from one repaint to the next
 
-// Words that wait for a button and not for the field to be left. Who may read
-// them goes with them.
-const FORMS = '.beat-form [data-keep], [data-keep="chronicle:journal"], [data-keep="chronicle:readers"], '
+// Words that wait for a button and not for the field to be left. The journal keeps
+// its own, by hero (modes/chronicle/phone.js).
+const FORMS = '.beat-form [data-keep], '
   + '[data-keep^="suggest:"], [data-keep^="fold:suggest:"], [data-keep^="prep:add:"], [data-keep^="next:"]';
 const waiting = new Map();   // mode -> the fields of a form it was left with
 
@@ -412,6 +454,7 @@ function paintNameplate(entry) {
   if (!head) return;
   const look = CLASSES[document.documentElement.dataset.class];
   head.hidden = false;
+  head.dataset.for = entry.id;
   head.innerHTML = `<div class="head"><h2>${esc(entry.label)}</h2>`
     + (look ? `<span class="voice">${esc(look.voice)}</span>` : '')
     + '<div class="bar"></div></div>'
@@ -429,6 +472,7 @@ export function wearLook() {
   const before = root.dataset.class;
   const { character, ready } = getState();
   root.dataset.seat = session.isDm() ? 'dm' : 'player';
+  keepDmsFiles(session.isDm() ? 'dm' : session.isOpen() ? 'player' : 'alone');
   // Until the heroes are read, the look from last time is the best guess.
   if (!ready && !session.isDm()) return;
   wearClass(!session.isDm() && theme.classColours() ? classOf(character) : null);
@@ -454,7 +498,7 @@ async function renderMode() {
   if (!entry) {
     entry = allowed[0] || MODES[0];
     setState({ mode: entry.id });
-    if (location.hash.replace('#', '') !== entry.id) location.hash = `#${entry.id}`;
+    if (screenIn(location.hash.slice(1)) !== entry.id) location.hash = `#${entry.id}`;
     // That drew it already. Going on would take the word that it is on the
     // screen off the one that is, and it would hear no news from then on.
     if (seq !== renderSeq) return newest;
@@ -587,17 +631,24 @@ async function renderMode() {
   renderNav();
 }
 
-export function go(mode) {
-  if (getState().mode === mode) return;
-  setState({ mode });
-  location.hash = `#${mode}`;
+/** `to` is a screen, a part of one, "dm-screen/talk", or something in a part: "dm-screen/campaign/world". */
+export function go(address) {
+  const to = leadsTo(address);
+  const [mode, part, deep] = [screenIn(to), partIn(to), deepIn(to)];
+  const { mode: at, part: seen, deep: deeper } = getState();
+  if (at === mode && (!part || (part === seen && (!deep || deep === deeper)))) return;
+  setState(at === mode ? { part, deep } : { mode, part, deep });
+  location.hash = `#${to}`;
 }
 
 /** The same for one thing on that screen, which may be the screen already open. */
-export function goTo(mode) {
-  if (getState().mode !== mode) { go(mode); return; }
+export function goTo(address) {
+  const to = leadsTo(address);
+  if (getState().mode !== screenIn(to)) { go(to); return; }
   paintedMode = null;      // arriving, so what is typed there is not put back
   renderMode();
+  // Afterwards: the drawing that stands is let go by then, and does not take what the new one is opened for.
+  if (partIn(to)) go(to);
 }
 
 /**
@@ -635,12 +686,6 @@ export async function refreshChrome() {
   if (!visibleModes().some((m) => m.id === getState().mode)) await renderMode();
 }
 
-// A cog, drawn inline so it inherits currentColor and ships no asset.
-const GEAR_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" '
-  + 'stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/>'
-  + '<path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1'
-  + 'M19.1 4.9L17 7M7 17l-2.1 2.1"/></svg>';
-
 /**
  * The seat plaque: which app this is, always on screen.
  *
@@ -669,60 +714,163 @@ function renderSeatPlaque() {
   wearLook();
 }
 
-function renderNav() {
-  renderSeatPlaque();
-  const nav = $('#modes');
-  const { mode } = getState();
-  nav.innerHTML = '';
-
-  const makeButton = (m) => {
-    const b = document.createElement('button');
-    if (m.gear) {
-      b.className = 'gearbtn';
-      // The word stays in textContent (visually hidden) so the button still
-      // answers to "Settings" - for screen readers and for the UI tests,
-      // which find buttons by their text.
-      b.innerHTML = `${GEAR_SVG}<span class="vh">Settings</span>`;
-      b.title = 'Settings';
-    } else {
-      b.textContent = m.label;
-    }
-    b.setAttribute('aria-current', String(m.id === mode));
-    b.addEventListener('click', () => go(m.id));
-    return b;
-  };
-
-  // Group labels are spans, never buttons - they must not be clickable and
-  // must never collide with a button-by-label lookup.
-  let currentGroup = null;
-  let groupBox = null;
-  for (const m of visibleModes()) {
-    if (m.gear) continue;
-    if (m.group !== currentGroup) {
-      currentGroup = m.group;
-      groupBox = document.createElement('div');
-      groupBox.className = 'navgroup';
-      const label = document.createElement('span');
-      label.className = 'navgroup-label';
-      label.textContent = m.group;
-      groupBox.append(label);
-      nav.append(groupBox);
-    }
-    groupBox.append(makeButton(m));
-  }
-  const gear = MODES.find((m) => m.gear);
-  if (gear) nav.append(makeButton(gear));
-
-  // On a phone the row scrolls, and it is rebuilt from its start: without
-  // this the screen you are on is off the edge from Combat onwards.
-  const here = nav.querySelector('[aria-current="true"]');
-  if (here && nav.scrollWidth > nav.clientWidth) {
-    const left = here.offsetLeft;
-    const right = left + here.offsetWidth;
-    if (right > nav.scrollLeft + nav.clientWidth) nav.scrollLeft = right - nav.clientWidth + 24;
-    else if (left < nav.scrollLeft) nav.scrollLeft = left - 24;
-  }
+/**
+ * Set up or Run, beside the title and nowhere else. It is about the DM's one
+ * screen, so a press from any other place opens that screen. It is this
+ * device's: two screens of one DM may differ.
+ */
+const RUN = 'toonanvil.dmrun';
+setState({ run: (() => { try { return (localStorage.getItem(RUN) ?? String(JSON.parse(localStorage.getItem('toonanvil.dmscreen'))?.run)) === 'true'; } catch { return false; } })() });
+/** Starting a session turns it to Run, and closing the table to Set up (modes/lobby). */
+export function runScreen(run) {
+  setState({ run });
+  try { localStorage.setItem(RUN, String(run)); } catch { /* it starts in Set up the next time */ }
 }
+function stand(run) {
+  runScreen(run);
+  if (getState().mode !== 'dm-screen') go('dm-screen');
+}
+function renderStanding() {
+  const host = $('#standing');
+  const { run } = getState();
+  host.hidden = !session.isDm();
+  document.documentElement.toggleAttribute('data-run', run && !host.hidden);
+  if (!host.firstChild) {
+    host.append(...[[false, 'Set up', 'scr:setup', 'Everything, with what is still open to fill'], [true, 'Run', 'scr:run', 'Only what you play with']]
+      .map(([on, words, keep, title]) => el('button', { type: 'button', title, 'data-keep': keep, onClick: () => stand(on) }, words)));
+  }
+  [...host.children].forEach((b, i) => b.setAttribute('aria-pressed', String(Boolean(i) === run)));
+  renderMeter();
+  deedsDesk.seatChanged();
+}
+watch('run', renderStanding);
+
+/**
+ * Where the campaign stands and the one thing to do next: a row under the bar on
+ * the DM's five places. Neither the row nor its file comes to a player's page.
+ */
+let lifeRow = null;
+function renderLife(shown) {
+  let host = $('#life');
+  if (host) host.hidden = !shown;
+  if (!shown) return;
+  if (!host) {
+    host = el('div', { id: 'life', class: 'life', role: 'region', 'aria-label': 'Where the campaign stands' });
+    $('.topbar').after(host);
+  }
+  lifeRow ||= again(() => import('./ui/life-row.js'));
+  lifeRow.then((m) => m.show(host), () => { lifeRow = null; });
+}
+
+/** What the helper cost this evening. Like the row, it is no part of a player's page. */
+let meter = null;
+function renderMeter() {
+  let host = $('#meter');
+  const shown = session.isDm();
+  if (host) host.hidden = !shown;
+  if (!shown) { host?.replaceChildren(); return; }
+  if (!host) {
+    host = el('div', { id: 'meter', class: 'meter' });
+    $('#standing').after(host);
+  }
+  meter ||= again(() => import('./ui/meter.js'));
+  meter.then((m) => m.show(host), () => { meter = null; });
+}
+
+let navShows = '';         // what the menu was last built for
+let workshopOpen = false;
+
+const labelOf = (id) => MODES.find((m) => m.id === id)?.label || id;
+
+/** A button of the menu. `data-mode` is where it goes, which the tests and the marks look for. */
+function navButton(address, label, { pic = null, cls = '' } = {}) {
+  const b = el('button', { type: 'button', class: cls || null, 'data-mode': address, onClick: () => { workshopOpen = false; go(address); renderNav(); } });
+  if (pic) b.append(icon(pic));
+  b.append(el('span', {}, label));
+  return b;
+}
+
+let awake = null;          // core/awake.js, once a DM has a table open here
+
+/**
+ * The menu: five places, always in sight. At the foot of a phone, in the bar
+ * at the top on a wide screen, and down the left side of the DM's desk, with
+ * the Workshop under them for what is done between sessions.
+ *
+ * It is built when the screens there are change, and only marked otherwise, so
+ * a finger or the keyboard stays on the button it is on.
+ */
+function renderNav() {
+  if (session.isDm() && session.isOpen()) awake ||= import('./core/awake.js').catch(() => null);
+  awake?.then((m) => m?.keepAwake());
+  renderSeatPlaque();
+  renderStanding();
+  const nav = $('#modes');
+  const dm = session.isDm();
+  const { mode, part, marks = {} } = getState();
+  const ids = visibleModes().map((m) => m.id).filter((id) => id !== 'fight' || getState().fight);
+  const { places, more } = menuOf(dm ? 'dm' : 'player', ids);
+  const shows = JSON.stringify([dm, places, more]);
+  if (shows !== navShows) {
+    navShows = shows;
+    nav.replaceChildren(...places.map((p) => {
+      const b = navButton(p.parts[0].address, p.label, { pic: p.pic || p.id, cls: 'place' });
+      b.dataset.place = p.id;
+      b.dataset.modes = p.parts.map((x) => x.address).join(' ');
+      return b;
+    }));
+    if (dm) {
+      nav.append(el('button', { type: 'button', class: 'place is-quiet', id: 'workshop', 'aria-controls': 'workshop-list',
+        title: 'What is done between sessions', onClick: () => { workshopOpen = !workshopOpen; renderNav(); } }, icon('workshop'), el('span', {}, 'Workshop')),
+      el('div', { id: 'workshop-list', class: 'workshop', role: 'group', 'aria-label': 'Between sessions' },
+        more.map((id) => {
+          const b = navButton(id, labelOf(id));
+          b.append(el('small', { 'aria-hidden': 'true', 'data-says': MODES.find((m) => m.id === id).blurb.split(':')[0] }));
+          return b;
+        })));
+    }
+    nav.append(navButton('settings', 'Settings', { pic: 'settings', cls: 'place is-quiet gearbtn' }));
+  }
+  const here = placeOf(places, mode, part);
+  renderLife(dm && Boolean(here));
+  for (const b of nav.querySelectorAll('[data-place]')) {
+    b.setAttribute('aria-current', String(b.dataset.place === here?.id));
+    const n = marks[b.dataset.place];
+    if (n) { b.dataset.mark = n.n || ''; b.setAttribute('aria-label', `${b.textContent}, ${n.words}`); } else { delete b.dataset.mark; b.removeAttribute('aria-label'); }
+  }
+  nav.querySelector('.gearbtn')?.setAttribute('aria-current', String(mode === 'settings'));
+  const list = $('#workshop-list');
+  if (list) {
+    list.hidden = !workshopOpen;
+    const shut = $('#workshop');
+    shut.setAttribute('aria-expanded', String(workshopOpen));
+    shut.setAttribute('aria-current', String(more.includes(mode)));
+    for (const b of list.children) b.setAttribute('aria-current', String(b.dataset.mode === mode));
+  }
+  // The parts of a place that has more than one.
+  const parts = $('#parts');
+  parts.hidden = !here || here.parts.length < 2;
+  parts.replaceChildren(...(parts.hidden ? [] : here.parts.map((x) => {
+    const b = navButton(x.address, x.label);
+    const on = screenIn(x.address) === mode;
+    b.setAttribute('aria-current', String(on));
+    return b;
+  })));
+}
+
+// The fold of the Workshop closes as a menu does.
+document.addEventListener('pointerdown', (e) => {
+  if (workshopOpen && !e.target.closest?.('#workshop, #workshop-list')) { workshopOpen = false; renderNav(); }
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || !workshopOpen) return;
+  workshopOpen = false;
+  renderNav();
+  $('#workshop')?.focus();
+});
+watch('part', () => renderNav());
+watch('marks', () => renderNav());
+watch('fight', () => renderNav());
 
 // The corner readout became the hero ribbon (ui/ribbon.js), mounted at boot.
 // This stays as the one call site the rest of the shell knows about.
@@ -733,7 +881,10 @@ function renderWho() { ribbonModule?.refresh(); }
 async function mountRibbon() {
   ribbonModule = await again(() => import('./ui/ribbon.js'));
   ribbonModule.mount($('#ribbon'), {
-    ribbonModes: MODES.filter((m) => m.ribbon).map((m) => m.id),
+    shown: () => !session.isDm(),
+    behind: () => menuOf('player', visibleModes().map((m) => m.id)).more.map((id) => ({ id, label: labelOf(id) })),
+    seat: () => (session.isOpen() || session.waiting() ? null : () => $('#seat')?.click()),
+    find: openFind,
     describeClasses,
     adjustHp,
     selectCharacter,
@@ -742,14 +893,14 @@ async function mountRibbon() {
     // A ribbon heal repaints only the modes that display vitals; anything
     // else keeps its half-typed state.
     rerenderVitals: () => {
-      if (['sheet', 'combat', 'table'].includes(getState().mode)) renderMode();
+      if (['now', 'fight', 'sheet', 'combat', 'table'].includes(getState().mode)) renderMode();
     },
     rerenderMode: () => renderMode(),
   });
 }
 
 function describeClasses(ch) {
-  const parts = (ch.classes || []).map((c) => `${cap(c.class)} ${c.level}`);
+  const parts = (ch.classes || []).map((c) => `${classNamed(c.class)} ${c.level}`);
   return parts.length ? parts.join(' / ') : 'Level 0';
 }
 
@@ -767,7 +918,7 @@ function ownHeroes(characters) {
     ? characters.filter((c) => session.mayEdit(c)) : [];
 }
 
-const HERO_SCREENS = ['sheet', 'build', 'combat', 'shop', 'table'];
+const HERO_SCREENS = ['now', 'fight', 'sheet', 'pack', 'build', 'combat', 'shop', 'table'];
 
 /** "No" and "that file is damaged" are answers: asking again changes nothing. */
 const isAnswer = (err) => Boolean(err?.refused || err?.damaged);
@@ -799,6 +950,26 @@ function askAgainFor(kind, read = () => db.list(kind)) {
   }, Math.min(500 * 2 ** owedTries, 5000));
 }
 
+/**
+ * The rules of the table, read again: true when they are others than the last
+ * time this was asked, whoever read them first. The table is asked after the
+ * campaign, for the stamp of just these rules.
+ */
+let rulesDrawn;
+let countsDrawn = null;
+async function readRules() {
+  try {
+    const c = await pickActive(await again(readCampaigns));
+    if (rulesMoved(c) || getState().tableRules !== rulesDrawn) await session.refresh();
+    await placeRules(c);
+  } catch (err) {
+    if (!isAnswer(err)) askAgainFor('campaigns');
+  }
+  const was = [rulesDrawn, countsDrawn];
+  ({ tableRules: rulesDrawn, ruleCounts: countsDrawn } = getState());
+  return was[0] !== rulesDrawn || was[1] !== countsDrawn;
+}
+
 /** The feed asks one question before it starts, and that can be lost too. */
 async function startListening() {
   await live.start();
@@ -807,7 +978,7 @@ async function startListening() {
     if (live.status().mode !== 'off') return;
     await live.start();
     if (live.status().mode === 'off') { setTimeout(check, 2000); return; }
-    ['characters', 'table', 'homebrew'].forEach(live.wake);
+    ['characters', 'table', 'homebrew', 'campaigns'].forEach(live.wake);
   };
   setTimeout(check, 2000);
 }
@@ -836,9 +1007,13 @@ async function watchTheTable() {
     // closes it or leaves it themselves has given the token up by now.
     if (session.token()) sayIfClosed();
     seat = seatNow();
+    sfx.packAgain();
     // A seat can see heroes that a stranger at the door could not.
     const heroes = await listTogether('characters').catch(() => null);
     if (heroes) setState({ characters: heroes });
+    const others = await readRules();     // a seat reads a campaign that a stranger may not
+    // Nobody else draws them: whoever asks next hears that nothing has changed.
+    if (others && HERO_SCREENS.includes(getState().mode)) await renderMode();
     renderNav();
     if (!getState().ephemeral) await mountGates();
   });
@@ -893,7 +1068,7 @@ async function watchTheTable() {
       // Build's locks read them, so the visible mode repaints. Rare events;
       // nothing worth protecting is typed on those screens.
       // Another hero in hand is every hero screen's business.
-      else if ((handed ? [...HERO_SCREENS, 'rp'] : ['sheet', 'build']).includes(getState().mode)) await renderMode();
+      else if ((handed ? [...HERO_SCREENS, 'rp'] : ['now', 'fight', 'sheet', 'pack', 'build']).includes(getState().mode)) await renderMode();
       // And it can be the table opening or closing around a browser that
       // never joined - the gate appears and disappears live.
       await mountGates();
@@ -913,7 +1088,9 @@ async function watchTheTable() {
       } while (before !== saves);
       if (fresh && getState().characterId === mine) {
         const was = getState().character;
-        setState({ character: fresh });
+        // In the list too, which was read before it: what counts a Help down looks there, and the two must agree.
+        setState({ character: fresh, characters: (getState().characters || []).map((c) => (c.id === fresh.id ? fresh : c)) });
+        import('./ui/cards-live.js').then((m) => m.heroMoved(was, fresh), () => {});
         if (JSON.stringify(was?.effects || []) !== JSON.stringify(fresh.effects || [])) {
           import('./ui/components/effects.js').then((m) => m.tellMoved([was, fresh]), () => {});
         }
@@ -925,6 +1102,17 @@ async function watchTheTable() {
     renderWho();
   });
 
+  // A spell the DM made or changed: whoever has it reads and casts the new one.
+  live.subscribe(['custom-spells'], async () => {
+    // A class may list one that the DM kept back until now: the server sends a player its name only with the spell.
+    if (db.mode === 'server' && !session.isDm()) {
+      const homebrew = await db.list('homebrew').catch(() => null);
+      if (homebrew) setState({ homebrew }); else askAgainFor('homebrew');
+    }
+    await nameSpells();
+    if (['now', 'fight', 'sheet', 'build'].includes(getState().mode)) await renderMode();
+  });
+
   // Homebrew the DM accepts changes heroes that are already open.
   live.subscribe(['homebrew'], async () => {
     const homebrew = await db.list('homebrew').catch(() => null);
@@ -933,6 +1121,43 @@ async function watchTheTable() {
     if (HERO_SCREENS.includes(getState().mode)) await renderMode();
     renderWho();
   });
+
+  // A rule of the table moves numbers on every sheet. Most of what changes in a
+  // campaign does not, and then nothing is drawn again.
+  // The stream never says that the DM's own record of the rules was saved: it cannot know who listens. So that
+  // record is read again with every campaign, and when the DM comes back to this window from another of theirs.
+  const rulesAgain = async () => {
+    await heardOwnRules();
+    await heardCounts();
+    const counts = getState().ruleCounts;
+    if (!await readRules()) return;
+    // A count of their own that the DM moved is told to whoever plays: what stands at a height may have to be played.
+    if (counts !== getState().ruleCounts && session.isOpen() && !session.isDm() && getState().characterId) {
+      const said = (await import('./ui/counts.js')).movedSays(getState().characterId, counts, getState().ruleCounts);
+      if (said) toast(said);
+    }
+    if (HERO_SCREENS.includes(getState().mode)) await renderMode();
+    renderWho();
+  };
+  // A count may fall at a rest or with a new day: the DM's screen lets it. It looks by itself whether there is one.
+  const falls = () => { if (session.isDm() && getState().tableRules?.list.some((r) => r.lowers?.length)) import('./core/falls.js').then((m) => m.letFall(), () => {}); };
+  live.subscribe(['events', 'campaigns'], falls);
+  onEvent((e) => { if (e?.type === 'rest_long' || e?.type === 'day_advanced') falls(); });
+  watch('tableRules', falls);
+  falls();
+  // A hidden hero who attacks or casts aloud is hidden no more: the DM's screen sees to it, and tells the DM.
+  let hides = null;
+  const hiding = () => {
+    if (!session.isDm() || !(hides || getState().characters?.some((c) => c.effects?.some?.((e) => e?.key === 'own:hidden' && !e.over)))) return;
+    hides ||= import('./modes/dm/hidden.js');
+    hides.then((m) => m.hearHiding(), () => { hides = null; });
+  };
+  live.subscribe(['events', 'characters'], hiding);
+  watch('characters', hiding);
+  hiding();
+  // A count that moved can also bring a height nobody had reached, and its words are in the campaign.
+  live.subscribe(['campaigns', 'rules-dm', 'rule-counts'], rulesAgain);
+  window.addEventListener('focus', () => { if (db.mode === 'server' && session.isDm()) rulesAgain(); });
 }
 
 /**
@@ -989,6 +1214,7 @@ async function mountGates() {
     gate.mount({
       prefillCode: deepLinkCode,
       onDone: async (picked) => {
+        const from = getState().mode;
         await session.refresh();
         await refreshChrome();
         if (picked === 'new') return newHero();
@@ -998,8 +1224,10 @@ async function mountGates() {
           // happened to be. This used to rely on the player shell's first
           // mode already being the sheet, so adding the lobby silently left
           // a player who had just picked a character sitting in the queue
-          // looking at it. You chose someone - here they are.
-          go('sheet');
+          // looking at it. You chose someone - here they are. The door is shut by
+          // now, though: who pressed a screen of their own meanwhile stays on it.
+          const at = getState().mode;
+          if (at === from || at === visibleModes()[0]?.id) go('now');
         }
         return renderMode();
       },
@@ -1046,11 +1274,12 @@ export function startSandbox() {
   location.href = url.toString();
 }
 
-function leaveSandbox(count) {
+function leaveSandbox(count, keep) {
   if (count > 0) {
     const ok = window.confirm(
-      `Leaving the sandbox discards ${count} unsaved item${count === 1 ? '' : 's'}.\n\n`
-      + 'Use "Keep what I made" first if you want to bring any of it with you.\n\n'
+      (sandboxKept ? 'What you made or changed here since you last saved is lost when you leave.\n\n'
+        : `Leaving the sandbox discards ${count} unsaved item${count === 1 ? '' : 's'}.\n\n`)
+      + `Use "${keep}" first if you want to bring any of it with you.\n\n`
       + 'Leave anyway?',
     );
     if (!ok) return;
@@ -1164,7 +1393,7 @@ function mountSandboxBar() {
   const leave = document.createElement('button');
   leave.textContent = 'Leave sandbox';
   leave.addEventListener('click',
-    () => leaveSandbox(Number(bar.dataset.count || 0)));
+    () => leaveSandbox(Number(bar.dataset.count || 0), keep.textContent));
 
   bar.append(keep, dl, leave);
   document.body.append(bar);
@@ -1190,6 +1419,7 @@ function mountSandboxBar() {
 
 watch('toast', (state) => {
   const node = $('#toast');
+  if (!node) return;                         // the gym's page has none
   if (!state.toast) { node.hidden = true; return; }
   node.hidden = false;
   node.className = state.toast.kind;
@@ -1198,6 +1428,10 @@ watch('toast', (state) => {
 
 // The ribbon watches the store itself; nothing else needs these hooks now.
 watch('mode', () => { newest = renderMode(); });
+// A phone and a wide screen have layouts of their own, and somebody may turn a tablet or drag a window.
+// Build and Combat are one screen for both, so there it is left as it stands, with what is typed.
+const TWO_LAYOUTS = ['now', 'fight', 'sheet', 'pack', 'shop', 'chronicle', 'rp', 'table'];
+onTurned(() => { if (!session.isDm() && TWO_LAYOUTS.includes(getState().mode)) renderMode(); });
 
 /* ------------------------------------------------------------------ */
 /* the level-up moment                                                 */
@@ -1208,6 +1442,7 @@ watch('mode', () => { newest = renderMode(); });
 // ui/moments.js. The level-up card used to be wired right here as a
 // one-off; now it is one row in a table the next ceremony can join.
 moments.install();
+deedsDesk.install();
 
 /* ------------------------------------------------------------------ */
 /* boot                                                                */
@@ -1218,7 +1453,7 @@ const started = () => window.__toonStarted?.();
 
 // The texts of the spells are a sixth of what a start downloads, and only these
 // screens show them. The others open without.
-for (const m of MODES.filter(({ id }) => ['sheet', 'build', 'dm-setup'].includes(id))) {
+for (const m of MODES.filter(({ id }) => ['now', 'fight', 'sheet', 'build', 'dm-setup'].includes(id))) {
   const { load } = m;
   m.load = () => Promise.all([load(), withSpells()]).then(([mod]) => mod);
 }
@@ -1237,6 +1472,16 @@ async function findSeat() {
     // eslint-disable-next-line no-await-in-loop
     await session.refresh();
   }
+}
+
+/** The rules of the table before the first sheet is drawn. Lost for good after a few tries, the page opens without them and asks again. */
+async function findRules(seat) {
+  try {
+    const list = await again(readCampaigns);
+    await seat;                // it brings the stamp of the rules
+    await placeRules(await activeCampaign(list));
+    ({ tableRules: rulesDrawn, ruleCounts: countsDrawn } = getState());
+  } catch (err) { if (!isAnswer(err)) askAgainFor('campaigns'); }
 }
 
 async function boot() {
@@ -1294,9 +1539,6 @@ async function boot() {
   setState({ dataSource: adapter.mode, ephemeral: prefer === 'memory' });
 
   if (prefer === 'memory') mountSandboxBar();
-  // So the first roll of the evening already knows which campaign it is in.
-  activeCampaign().catch(() => {});
-
   // Asked together, because every trip to the server is a wait on a phone. Only
   // the mark goes before the records: a change that lands after it is news.
   const marked = db.mode === 'server' ? again(live.mark).catch(() => {}) : Promise.resolve();
@@ -1306,9 +1548,11 @@ async function boot() {
     // which srd_convert.py owns and overwrites on every run.
     // Lost is not missing: without it Rage, Defense and the rest count nothing.
     dataFile('srd-effects.json'),
-    marked.then(() => Promise.all([
-      again(() => db.list('characters')), again(() => db.list('homebrew')), findSeat(),
-    ])),
+    marked.then(() => {
+      const seat = findSeat();
+      // The rules before the first sheet is worked out, and so that the first roll knows its campaign.
+      return Promise.all([again(() => db.list('characters')), again(() => db.list('homebrew')), seat, findRules(seat)]);
+    }),
   ]);
   compendium.srdEffects = srdEffects;
   setState({ compendium });
@@ -1327,21 +1571,22 @@ async function boot() {
 
   // Legacy hash: the DM screen used to be one mode with lens tabs.
   const rawHash = location.hash.replace('#', '');
-  const hash = rawHash === 'dm' ? 'dm-stage' : rawHash;
+  const hash = rawHash === 'dm' ? 'dm-screen' : leadsTo(rawHash);
   // A table that is open but not started means everyone is still gathering,
   // and the lobby is where gathering happens - so that is where a boot lands
   // rather than dropping someone onto a character sheet with no sense that
   // anyone else is there. An explicit hash still wins: somebody who
   // bookmarked their sheet gets their sheet.
   const gathering = session.waiting() || (session.isOpen() && !session.started());
-  const mode = visibleModes().some((m) => m.id === hash)
-    ? hash
+  const mode = visibleModes().some((m) => m.id === screenIn(hash))
+    ? screenIn(hash)
     : gathering ? 'lobby'
       : (visibleModes()[0]?.id || 'build');
   // On its way while the hero is read. renderMode asks again, and says so if it fails.
-  MODES.find((m) => m.id === mode)?.load().catch(() => {});
+  for (const id of new Set([mode, ...(hash === rawHash ? [] : [screenIn(rawHash)])])) MODES.find((m) => m.id === id)?.load().catch(() => {});
   if (first) await selectCharacter(first.id);
-  setState({ mode });
+  if (leadsTo(rawHash) !== rawHash && mode === screenIn(hash)) history.replaceState(history.state, '', `#${hash}`);
+  setState({ mode, part: mode === screenIn(hash) ? partIn(hash) : null, deep: mode === screenIn(hash) ? deepIn(hash) : null });
 
   // Watch BEFORE anything renders. The watcher baselines on the current
   // revision the moment it starts; putting it after the first paint left a
@@ -1368,6 +1613,8 @@ async function boot() {
   if (db.mode === 'server') {
     again(() => import('./modes/table/heard.js')).then((m) => m.listen()).catch(() => {});
     again(() => import('./ui/trade.js')).then((m) => m.listen()).catch(() => {});
+    again(() => import('./ui/quick.js')).then((m) => m.listen()).catch(() => {});
+    again(() => import('./ui/cards-live.js')).then((m) => m.listen()).catch(() => {});
   }
 
   // Overlays, in rank order. A table being open outranks the seat question:
@@ -1389,9 +1636,14 @@ async function boot() {
   );
 }
 
+watchPresses();
 window.addEventListener('hashchange', () => {
-  const hash = location.hash.replace('#', '');
-  if (visibleModes().some((m) => m.id === hash)) setState({ mode: hash });
+  const said = location.hash.replace('#', '');
+  const hash = leadsTo(said);
+  const mode = screenIn(hash);
+  if (!visibleModes().some((m) => m.id === mode)) return;
+  if (hash !== said) history.replaceState(history.state, '', `#${hash}`);
+  setState({ mode, ...(partIn(hash) || getState().mode !== mode ? { part: partIn(hash), deep: deepIn(hash) } : {}) });
 });
 
 // The page itself can go: a reload, a closed tab, a phone that puts the app
@@ -1432,7 +1684,8 @@ const typingIn = (n) => Boolean(n?.isContentEditable
 
 $('#find')?.addEventListener('click', openFind);
 window.addEventListener('keydown', (e) => {
-  if (e.isComposing || e.altKey || e.repeat) return;
+  // The DM's desk has "/" in its own list of keys (modes/dm/desk-keys.js), and has pressed it by now.
+  if (e.defaultPrevented || e.isComposing || e.altKey || e.repeat) return;
   const combo = (e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'k';
   if (!combo && (e.key !== '/' || e.ctrlKey || e.metaKey || typingIn(e.target))) return;
   e.preventDefault();
@@ -1471,7 +1724,9 @@ window.addEventListener('unhandledrejection', (e) => {
  * migrateHp already swallows the specific refusal that caused BOOT-1; this
  * is the general case, so the next write added to boot cannot resurrect it.
  */
-boot().catch(async (err) => {
+// Only on the app's own page. The gym's page (sim/gym.html) loads screens too, and
+// they name this file: the app that started in there took its storage in memory away.
+if ($('#view')) boot().catch(async (err) => {
   console.error('[toon-anvil] boot failed', err);
   started();
   if (err?.refused) {

@@ -22,7 +22,8 @@ import unittest
 from fnmatch import fnmatch
 from urllib.parse import urlsplit
 
-from tests._harness import ROOT, LiveServer, serve
+from tests.doors import hero_page
+from tests._harness import ROOT, LiveServer, serve, hp_box, hurt, play_as
 import gym
 
 try:
@@ -142,6 +143,16 @@ def close_browser():
         _pw.stop()
 
 
+def place(page, selector):
+    """Where it stands. A page that draws it anew just then has no box to give for a moment."""
+    end = time.monotonic() + 8
+    while not (box := page.locator(selector).bounding_box()):
+        if time.monotonic() > end:
+            raise AssertionError(f"{selector} has no place on the page")
+        page.wait_for_timeout(50)
+    return box
+
+
 def hero(hid, name, hp=30):
     return {"id": hid, "name": name, "ruleset": "2024", "species": "human",
             "classes": [{"class": "fighter", "subclass": None, "level": 3}],
@@ -167,15 +178,18 @@ class Browser(LiveServer):
             c.close()
         super().tearDown()
 
+    UNFOLDED = ("today", "regions", "clocks", "factions", "quests", "calendar", "maps", "charts", "house", "books", "campaigns", "places")
+
     def page(self, *, token=None, role="player", workers="block", last=None, used=False):
         """A device of its own. `workers` off, as on a plain LAN address."""
         ctx = _browser.new_context(viewport=PHONE, service_workers=workers,
                                    reduced_motion="reduce")
         self.contexts.append(ctx)
         keep = {"toonanvil.role": role, "toonanvil.token": token,
-                # Build whole on one page, as on a laptop. test_build.py goes through its steps.
-                "toonanvil.build.steps": "all",
-                "toonanvil.lastCharacter": last, "toonanvil.usedServer": self.base if used else None}
+                "toonanvil.lastCharacter": last, "toonanvil.usedServer": self.base if used else None,
+                # The world on Campaign with every part unfolded, as a DM may leave it. A
+                # class that is about what is folded says so (tests/test_campaign_heights.py).
+                "toonanvil.heights": json.dumps({"open": self.UNFOLDED}) if role == "dm" and self.UNFOLDED else None}
         ctx.add_init_script(
             "if (!localStorage.getItem('seeded') && location.protocol.startsWith('http')) {"
             f"const k = {json.dumps({a: b for a, b in keep.items() if b})};"
@@ -290,7 +304,7 @@ class Hosting(Browser):
         page.fill(".welcome input[aria-label='Your name']", "Kim")
         self.press(page, "Join", ".welcome")
         self.press(page, "Play as Kim Ironhand")
-        page.wait_for_selector("#hp-amount")
+        page.wait_for_selector("#rb-hp", state="attached")
         # Noted as it comes: with these quick pauses it is gone after a second,
         # and a busy machine looked too late.
         page.evaluate("""() => { new MutationObserver(() => {
@@ -349,7 +363,7 @@ class Waiting(Browser):
         page.route("**/api/table", lambda r: r.fulfill(json={"waiting": True}))
         page.goto(self.base)
         self.shows(page, "Waiting for your DM.")
-        self.assertEqual(page.locator("#modes button:text-is('Stage')").count(), 0)
+        self.assertEqual(page.locator("#modes button:has-text('Workshop')").count(), 0)
 
 
 class ServerAway(Browser):
@@ -456,7 +470,7 @@ class LostReads(Browser):
 
         def finish(case, page):
             _, hid, pattern, times = case
-            page.wait_for_selector("#hp-amount")
+            page.wait_for_selector("#rb-hp", state="attached")
             self.until(page, "async () => (await import('/core/live.js')).status().mode === 'stream'")
             self.heard_all(page)
             lost = self.drop(page, pattern, times=times, method="GET")
@@ -466,13 +480,21 @@ class LostReads(Browser):
             self.until(page, "async (id) => (await import('/core/store.js')).getState()"
                              ".characters.find((c) => c.id === id).hp.current === 9", hid)
             self.assertEqual(len(lost), times)
-            page.wait_for_function("() => /\\b9\\b/.test(document.querySelector('.hero')?.innerText)")
+            page.wait_for_function("() => /\\b9\\b/.test(document.querySelector('.rb-num')?.innerText)")
         self.side_by_side(cases, start, finish)
 
 
     def test_a_hit_that_lands_while_the_page_opens_is_shown(self):
+        self.lands_while_it_opens()
+
+    def test_it_is_shown_also_when_the_count_was_lost(self):
+        # The page notes how far the news is before it reads. That can be lost, and noted late it is too far on.
+        self.lands_while_it_opens(lost=4)
+
+    def lands_while_it_opens(self, lost=0):
         self.host()
         page = self.page(token=self.seat("Kim", "kim"))
+        gone = self.drop(page, r"/api/changes\?since=0$", times=lost)
 
         # The heroes have been read; the feed has not started.
         hits = []
@@ -488,12 +510,13 @@ class LostReads(Browser):
         page.goto(f"{self.base}/#sheet")
         self.until(page, "async () => (await import('/core/store.js'))"
                          ".getState().character?.hp.current === 7", timeout=6)
+        self.assertEqual(len(gone), lost)
 
     def test_a_damaged_hero_is_not_asked_for_without_end(self):
         self.host()
         page = self.page(token=self.seat("Kim", "kim"))
         page.goto(f"{self.base}/#sheet")
-        page.wait_for_selector("#hp-amount")
+        page.wait_for_selector("#rb-hp", state="attached")
         self.until(page, "async () => (await import('/core/live.js')).status().mode === 'stream'")
         (self.sandbox.data / "characters" / "kim.json").write_bytes(bytes(50))
         asked = []
@@ -508,7 +531,7 @@ class OldPhone(Browser):
         page = self.page()
         page.add_init_script("delete AbortSignal.timeout; delete AbortSignal.any;")
         page.goto(f"{self.base}/#sheet")
-        page.wait_for_selector("#hp-amount")
+        page.wait_for_selector("#rb-hp", state="attached")
         self.assertEqual(page.evaluate(self.mode), "server")
 
 
@@ -526,7 +549,7 @@ class LostFiles(Browser):
 
         def finish(_path, started):
             page, lost = started
-            page.wait_for_selector("#hp-amount")
+            page.wait_for_selector("#rb-hp", state="attached")
             self.assertTrue(lost, "nothing was lost, so nothing was tested")
             self.assertEqual(page.locator(".welcome").count(), 0)
             self.assertTrue(page.evaluate("() => getComputedStyle(document.documentElement)"
@@ -549,7 +572,7 @@ class LostFiles(Browser):
                 # The page was loading itself again at that very moment.
                 if not any(w in str(exc) for w in ("ERR_ABORTED", "Not attached to an active page")):
                     raise
-            page.wait_for_selector("#hp-amount")
+            page.wait_for_selector("#rb-hp", state="attached")
         self.side_by_side(("/core/dice.js", "/data/compendium/spells.json", "/data/feat-effects.json"),
                           start, finish)
 
@@ -566,11 +589,11 @@ class LostFiles(Browser):
         page = self.page(last="kim")
         page.route(re.compile("/data/feat-effects.json"), lambda r: r.abort())
         page.goto(f"{self.base}/#sheet", wait_until="commit")
-        page.wait_for_selector("#hp-amount, main button:text-is('Try again')")
+        page.wait_for_selector(".hero-vitals, main button:text-is('Try again')")
         self.assertEqual(saved(), {"max": 40, "current": 29, "temp": 0})
         page.unroute(re.compile("/data/feat-effects.json"))
         page.reload()
-        page.wait_for_selector("#hp-amount")
+        page.wait_for_selector("#rb-hp", state="attached")
         self.assertEqual(saved(), {"max": 40, "current": 29, "temp": 0})
 
     def test_hit_points_outlive_a_damaged_homebrew_file(self):
@@ -581,7 +604,7 @@ class LostFiles(Browser):
         self.sandbox.write_record("homebrew", "hb", {"id": "hb"}).write_text("{half", encoding="utf-8")
         page = self.page(last="kim")
         page.goto(f"{self.base}/#sheet")
-        page.wait_for_selector("#hp-amount")
+        page.wait_for_selector("#rb-hp", state="attached")
         self.assertEqual(saved()["max"], 43)
 
 
@@ -594,15 +617,18 @@ class OpenForHours(Browser):
     def sheet(self):
         page = self.page(token=self.seat("Kim", "kim"))
         page.goto(f"{self.base}/#sheet")
-        page.wait_for_selector("#hp-amount")
+        page.wait_for_selector("#rb-hp", state="attached")
         self.until(page, "async () => (await import('/core/live.js')).status().mode === 'stream'")
         self.heard_all(page)
         return page
 
     def test_somebody_elses_hit_leaves_my_sheet_alone(self):
         page = self.sheet()
-        page.evaluate("() => { document.querySelector('.hero').mine = true; "
-                      "document.querySelector('.cockpit-rail').firstChild.old = true; }")
+        # A finger is on a door the whole time: what is pressed is still there when it is lifted.
+        door = page.locator("[data-door='checks']").bounding_box()
+        page.evaluate("() => { document.querySelector('[data-door=checks]').mine = true; }")
+        page.mouse.move(door["x"] + 20, door["y"] + 20)
+        page.mouse.down()
         asked = []
         page.on("request", lambda r: asked.append(r.url) if "/api/" in r.url
                 and "/stream" not in r.url and "/health" not in r.url else None)
@@ -611,25 +637,32 @@ class OpenForHours(Browser):
             self.until(page, "async (n) => (await import('/core/store.js')).getState()"
                              ".characters.find((c) => c.id === 'ada').hp.current === n", hp)
         self.heard_all(page)
-        self.assertTrue(page.evaluate("() => document.querySelector('.hero').mine === true"),
-                        "the whole sheet was drawn again")
-        self.assertFalse(page.evaluate("() => !!document.querySelector('.cockpit-rail').firstChild.old"),
-                         "the side panels were not")
+        same = page.evaluate("() => document.querySelector('[data-door=checks]').mine === true")
         self.assertLessEqual(len(asked), 20, asked[:12])
+        page.mouse.up()
+        page.wait_for_timeout(300)
+        self.assertEqual((same, page.locator(".is-hero-checks").count()), (True, 1),
+                         "the whole sheet was drawn again, and the press was lost with it")
+        # Now shows the others, and there Ada's number has moved along.
+        page.click("#modes [data-place='now']")
+        self.shows(page, "11", ".scene-party")
         # And mine still arrives, in the number on the screen.
         self.hit("kim", 13)
-        page.wait_for_function("() => /\\b13\\b/.test(document.querySelector('.hero')?.innerText)")
+        page.wait_for_function("() => /\\b13\\b/.test(document.querySelector('.rb-num')?.innerText)")
 
     def test_the_sheet_stays_up_while_it_is_drawn_again(self):
         # Somebody else sitting down draws every sheet again, because a table
         # decides what may be edited. On a busy machine that read takes a while,
         # and the sheet stood empty for as long as it took.
         page = self.sheet()
+        page.click("[data-keep='hero:who']")
+        page.click("summary:has-text('Pronouns')")
         held = []
         page.route("**/api/encounters/current", lambda r: held.append(r))
         page.evaluate("""() => { window.gone = 0; const v = document.querySelector('#view');
-          new MutationObserver(() => { if (!v.querySelector('#hp-amount')) window.gone += 1; })
-            .observe(v, { childList: true, subtree: true }); v.querySelector('#hp-amount').was = true; }""")
+          new MutationObserver(() => { if (!v.querySelector('.hero-vitals') || !document.querySelector('.hero-max input')) window.gone += 1; })
+            .observe(document.body, { childList: true, subtree: true });
+          document.querySelector('.hero-max input').was = true; v.querySelector('.hero-vitals').was = true; }""")
         self.seat("Ren")
         for _ in range(100):
             if held:
@@ -638,15 +671,81 @@ class OpenForHours(Browser):
         self.assertTrue(held, "the sheet was never drawn again, so this proved nothing")
         page.wait_for_timeout(300)
         # What is typed while the old one still stands goes over to the new one.
-        page.fill("#hp-amount", "7", timeout=2000)
+        page.fill(".hero-max input", "7", timeout=2000)
         page.unroute("**/api/encounters/current")
         for r in held:
             r.fallback()
-        page.wait_for_function("() => { const n = document.querySelector('#hp-amount'); return n && !n.was; }")
+        page.wait_for_function("() => { const n = document.querySelector('.hero-max input'); return n && !n.was && !document.querySelector('.hero-vitals').was; }")
         page.wait_for_timeout(100)
-        self.assertEqual(page.evaluate("""() => { const n = document.querySelector('#hp-amount');
+        self.assertEqual(page.evaluate("""() => { const n = document.querySelector('.hero-max input');
           return [window.gone, n.value, document.activeElement === n, document.querySelector('#view').children.length]; }"""),
           [0, "7", True, 1])
+
+    def test_a_mark_shows_while_the_fight_beside_it_is_still_read(self):
+        # The phone marks one thing and the DM another. The hero with both was
+        # in hand, and the sheet waited for the side panels before it said so.
+        page = self.sheet()
+        hero_page(page, "defences")
+        marked = "() => [...document.querySelectorAll('main button.chip.bad')].map((b) => b.textContent).sort().join()"
+        held = []
+        page.route("**/api/encounters/current", lambda r: held.append(r))
+        page.evaluate("() => [...document.querySelectorAll('main button.chip')]"
+                      ".find((b) => b.textContent === 'Stunned').click()")
+        self.until(page, f"() => ({marked})() === 'Stunned'")
+        rec = self.get("/api/characters/kim", token=self.dm).body
+        rec["conditions"].append("Frightened")
+        self.assertEqual(self.put("/api/characters/kim?changed=conditions", rec, token=self.dm).status, 200)
+        self.until(page, "async () => (await import('/core/store.js')).getState().character.conditions.length === 2")
+        for _ in range(100):
+            if held:
+                break
+            page.wait_for_timeout(50)
+        self.assertTrue(held, "the fight was not read, so this proved nothing")
+        page.wait_for_timeout(1000)
+        shown = page.evaluate(marked)
+        page.unroute("**/api/encounters/current")
+        for r in held:
+            r.fallback()
+        self.until(page, f"() => ({marked})() === 'Frightened,Stunned'")     # it did heal
+        self.assertEqual(shown, "Frightened,Stunned", "on the screen while the fight was still being read")
+
+    def test_a_refusal_that_comes_late_does_not_bring_the_old_hero_back(self):
+        # Both mark Stunned and the DM is first, so the phone's save is refused
+        # with the hero as they then were. The DM marks Frightened before that
+        # answer arrives, and the phone has read it.
+        page = self.sheet()
+        hero_page(page, "defences")
+
+        def dm_marks(*what):
+            rec = {**self.get("/api/characters/kim", token=self.dm).body, "conditions": list(what)}
+            self.assertEqual(self.put("/api/characters/kim?changed=conditions", rec, token=self.dm).status, 200)
+        refused = []
+
+        def late(route):
+            if route.request.method != "PUT" or refused:
+                route.fallback()
+                return
+            dm_marks("Stunned")
+            answer = route.fetch()
+            refused.append(answer.status)
+            dm_marks("Stunned", "Frightened")
+            self.until(page, "async () => (await import('/core/store.js')).getState().character.conditions?.length === 2")
+            page.wait_for_timeout(300)
+            route.fulfill(response=answer)
+        page.route("**/api/characters/kim?*", late)
+        page.evaluate("() => { [...document.querySelectorAll('main button.chip')]"
+                      ".find((b) => b.textContent === 'Stunned').click(); }")
+        for _ in range(200):
+            if refused:
+                break
+            page.wait_for_timeout(50)
+        self.assertEqual(refused, [409])
+        self.heard_all(page)
+        page.wait_for_timeout(5000)                     # twenty seconds, by the page's clock
+        self.assertEqual(page.evaluate("async () => (await import('/core/store.js')).getState().character.conditions"),
+                         ["Stunned", "Frightened"])
+        self.assertEqual(page.evaluate("() => [...document.querySelectorAll('main button.chip.bad')].map((b) => b.textContent).sort()"),
+                         ["Frightened", "Stunned"])
 
     def test_another_heros_sheet_is_not_left_to_be_pressed(self):
         # A press goes to the hero in hand. Ada took the damage typed for Kim.
@@ -655,30 +754,40 @@ class OpenForHours(Browser):
         self.assertEqual(self.post("/api/table/claim", {"characterId": "ada"}, token=token).status, 200)
         page = self.page(token=token, last="kim")
         page.goto(f"{self.base}/#sheet")
-        page.wait_for_selector("#hp-amount")
+        page.wait_for_selector("#rb-hp", state="attached")
         self.heard_all(page)
-        for mode, thing in (("sheet", "#hp-amount"), ("shop", "[aria-label='How much coin']")):
+        for mode, thing, field in (("sheet", "[data-keep='hero:who']", ".hero-max input"), ("shop", "main .p-purse", "[aria-label='How much coin']")):
             with self.subTest(mode=mode):
                 page.evaluate("(m) => { location.hash = m; }", mode)
-                page.wait_for_selector(thing)
-                page.fill(thing, "7")
+                page.click(thing)
+                page.wait_for_selector(field, state="attached")
+                page.eval_on_selector(field, "(n) => { n.value = '7'; }")
+                page.click(".sheet-x")
                 held = []
                 page.route("**/api/**", lambda r: held.append(r) if r.request.method == "GET" and "/characters/" not in r.request.url else r.fallback())
                 first = page.evaluate("() => document.querySelector(\"[aria-label='Active character']\").value")
                 other = "ada" if first == "kim" else "kim"
-                page.select_option("[aria-label='Active character']", other)
+                play_as(page, other)
                 for _ in range(60):
                     if held:
                         break
                     page.wait_for_timeout(50)
                 self.assertTrue(held, "nothing was read, so this proved nothing")
-                left = page.locator(thing).count()
+                # A read of something else may be held first, and until the hero's own record came the last one is in hand still.
+                self.until(page, "async (id) => (await import('/core/store.js')).getState().characterId === id", arg=other)
+                for _ in range(20):
+                    left = page.locator(thing).count()
+                    if not left:
+                        break
+                    page.wait_for_timeout(50)
                 page.unroute("**/api/**")
                 for r in held:
                     r.fallback()
                 self.assertEqual(left, 0, "the last hero's screen is still there")
-                page.wait_for_selector(thing)
-                self.assertNotEqual(page.input_value(thing), "7", "typed for the other one")
+                page.click(thing)
+                page.wait_for_selector(field, state="attached")
+                self.assertNotEqual(page.input_value(field), "7", "typed for the other one")
+                page.click(".sheet-x")
 
     def test_find_opens_the_other_hero_over_the_one_on_play(self):
         self.sandbox.write_record("characters", "ada", hero("ada", "Ada Vance"))
@@ -686,15 +795,15 @@ class OpenForHours(Browser):
         self.assertEqual(self.post("/api/table/claim", {"characterId": "ada"}, token=token).status, 200)
         page = self.page(token=token, last="kim")
         page.goto(f"{self.base}/#sheet")
-        page.wait_for_selector("#hp-amount")
+        page.wait_for_selector("#rb-hp", state="attached")
         self.heard_all(page)
-        page.evaluate("() => { document.querySelector('#hp-amount').kims = true; }")
+        page.evaluate("() => { document.querySelector('.hero-vitals').kims = true; }")
         page.keyboard.press("Control+k")
         page.fill(".find input", "ada vance")
         page.click(".find-row:has-text('Ada Vance')")
-        page.click("button:text-is('Open on Play')")
+        page.click("button:text-is('Open this hero')")
         self.until(page, "() => document.querySelector(\"[aria-label='Active character']\")?.value === 'ada'")
-        self.until(page, "() => { const n = document.querySelector('#hp-amount'); return n && !n.kims; }", timeout=6)
+        self.until(page, "() => { const n = document.querySelector('.hero-vitals'); return n && !n.kims; }", timeout=6)
 
     def test_a_hero_that_comes_late_is_the_one_on_the_screen(self):
         # Tapped in Build, still being read, and Play opened meanwhile.
@@ -709,16 +818,16 @@ class OpenForHours(Browser):
         page.route("**/api/characters/ada", lambda r: held.append(r) if r.request.method == "GET" else r.fallback())
         page.click(".roster-card:has-text('Ada Vance')")
         page.evaluate("() => { location.hash = 'sheet'; }")
-        page.wait_for_selector("#hp-amount")
+        page.wait_for_selector("#rb-hp", state="attached")
         self.assertTrue(held)
-        page.evaluate("() => { document.querySelector('#hp-amount').kims = true; }")
+        page.wait_for_selector(".hero-vitals")
+        page.evaluate("() => { document.querySelector('.hero-vitals').kims = true; }")
         page.unroute("**/api/characters/ada")
         for r in held:
             r.fallback()
         self.until(page, "() => document.querySelector(\"[aria-label='Active character']\")?.value === 'ada'")
-        self.until(page, "() => { const n = document.querySelector('#hp-amount'); return n && !n.kims; }", timeout=6)
-        page.fill("#hp-amount", "3")
-        page.click("button:text-is('Damage')")
+        self.until(page, "() => { const n = document.querySelector('.hero-vitals'); return n && !n.kims; }", timeout=6)
+        hurt(page, 3)
         full = hero("ada", "Ada")["hp"]["current"]
         for _ in range(60):
             if self.get("/api/characters/ada", token=self.dm).body["hp"]["current"] < full:
@@ -761,7 +870,7 @@ class OpenForHours(Browser):
         page.wait_for_selector(".roster-card:has-text('Ada Vance')")
         self.heard_all(page)
         in_hand = lambda who: self.until(page, "(w) => document.querySelector(\"[aria-label='Active character']\")?.value === w", who)  # noqa: E731
-        coin = "[aria-label='How much coin']"
+        coin, purse = "[aria-label='How much coin']", "main .p-purse"
         held = []
 
         def hold(what):
@@ -786,17 +895,20 @@ class OpenForHours(Browser):
         let_go("**/api/characters/ada")
         in_hand("ada")
         let_go("**/modes/shop/shop.js")
-        page.wait_for_selector(coin)                        # Ada's Market
+        page.click(purse)                                   # Ada's Market
+        page.wait_for_selector(coin)
+        page.click(".sheet-x")
         hold("**/api/shops*")
-        page.select_option("[aria-label='Active character']", "kim")
+        play_as(page, "kim")
         in_hand("kim")
         for _ in range(60):
             if held:
                 break
             page.wait_for_timeout(50)
         self.assertTrue(held, "the Market was never drawn again, so this proved nothing")
-        self.assertEqual(page.locator(coin).count(), 0, "Ada's Market is still there to press")
+        self.assertEqual(page.locator(f"{coin}, {purse}").count(), 0, "Ada's Market is still there to press")
         let_go("**/api/shops*")
+        page.click(purse)
         page.wait_for_selector(coin)
 
     def test_memory_stays_level(self):
@@ -831,7 +943,7 @@ class OneHeroTwoPlayers(Browser):
         self.shows(page, "Quick Quinn has just taken Kim Ironhand. Pick another.", ".welcome")
         self.assertEqual(page.locator("button:text-is('Play as Kim Ironhand')").count(), 0)
         self.press(page, "Play as Ada")
-        page.wait_for_selector("#hp-amount")
+        page.wait_for_selector("#rb-hp", state="attached")
         self.shows(page, "Ada", "#who")
 
     def test_a_new_hero_is_made_with_one_press(self):
@@ -855,7 +967,7 @@ class OneHeroTwoPlayers(Browser):
 
 STATIC = re.compile(r"""^\s*(?:import|export)\b[^'"();]*?\bfrom\s+['"]([^'"]+)['"]|^import\s+['"]([^'"]+)['"]""", re.M)
 STARTS = ("app.js", "ui/ribbon.js", "ui/joingate.js", "ui/welcome.js")
-FIRST = {"player": "modes/sheet/sheet.js", "dm": "modes/dm/stage-mode.js"}
+FIRST = {"player": "modes/now/now.js", "dm": "modes/dm/screen-mode.js"}
 
 
 def imported(seat):
@@ -884,8 +996,6 @@ def read_at_boot(seat):
         more.add("data/dm-tables.json")
     else:
         names.append("spells")
-    if "magic-items" in names:
-        more.add("data/item-effects.json")          # their rules, read along with them
     return {f"data/compendium/{n}.json" for n in names} | more
 
 

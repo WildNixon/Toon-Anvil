@@ -140,6 +140,20 @@ class SideBySide(unittest.TestCase):
     def test_one_that_never_ends_is_red(self):
         self.assertEqual(self.run_one("import time; time.sleep(60)", timeout=1)[0], "it never ended")
 
+    def test_the_parts_together_are_every_file_once(self):
+        files = run_tests.test_files()
+        for n in (1, 2, 3):
+            parts = [run_tests.part_of(files, f"{k}/{n}") for k in range(1, n + 1)]
+            self.assertEqual(sorted(p for part in parts for p in part), sorted(files))
+        for bad in ("0/2", "3/2", "2", "a/b", "-1/2"):
+            with self.subTest(part=bad), self.assertRaises(ValueError):
+                run_tests.part_of(files, bad)
+
+    def test_ci_runs_every_part(self):
+        said = (ROOT / ".github/workflows/checks.yml").read_text(encoding="utf-8")
+        self.assertIn('part: ["1/2", "2/2"]', said)
+        self.assertIn("run_tests.py --jobs 2 --part ${{ matrix.part }}", said)
+
     def test_no_file_is_left_out(self):
         have = {p for p in (ROOT / "tests").rglob("*.py") if p.name.startswith("test")}   # folders too: worldengine/
         self.assertGreater(len(have), 30)

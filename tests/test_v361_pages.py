@@ -6,6 +6,7 @@ import json
 import unittest
 from pathlib import Path
 
+from tests.doors import hero_page
 from tests.test_link import hero
 from tests.test_words import Screens, setUpModule, tearDownModule  # noqa: F401
 
@@ -100,6 +101,26 @@ class EveryKind(Door):
         self.assertEqual(self.disk("custom-monsters", "ink-blob")["hp"], 22)
         self.to_the_sheet("Oath of Ink", "paladin", 7, "Signed Name", "1d6 psychic damage", "Blot")
 
+    def test_a_sheet_opened_before_the_save_is_back_gets_it_too(self):
+        page = self.bench()
+        self.drop(page, "tools.json")
+        self.review(page)
+        self.saved(page, "Oath of Ink")
+        self.keep("characters", {**hero("lee", "Lee"), "classes": [{"class": "paladin", "subclass": None, "level": 7}]})
+        page = self.page(role="player", last="lee")
+        page.goto(f"{self.base}/#build")
+        name, held = "Oath of Ink (homebrew)", []
+        page.wait_for_selector(f"main option:text-is('{name}')", state="attached")
+        page.route("**/api/characters/lee*", lambda r: held.append((r, r.fetch())) if r.request.method == "PUT" else r.fallback())
+        page.locator("select", has=page.locator(f"option:text-is('{name}')")).select_option(label=name)
+        self.came(lambda: page.wait_for_timeout(50) or len(held), 1)
+        page.goto(f"{self.base}/#sheet")
+        hero_page(page, "features")
+        page.wait_for_selector("main h3:text-is('Features')")
+        self.assertNotIn("Signed Name", page.inner_text("main"))
+        held[0][0].fulfill(response=held[0][1])
+        self.shows(page, "Signed Name", "main")
+
     def test_pasted_text(self):
         page = self.bench()
         self.press(page, "Paste text")
@@ -155,6 +176,7 @@ class EveryKind(Door):
         self.drop(page, ("b.pdf", b"%PDF-1.4"))
         self.shows(page, "These are pictures of pages", ".hb-report")
         page.locator(".hb-report", has_text="b.pdf").get_by_text("Write it by hand").click()
+        self.press(page, "A subclass")
         self.assertTrue(page.locator(".hb-name").evaluate("(n) => n === document.activeElement"))
 
 
@@ -162,13 +184,15 @@ class Correcting(Door):
     def test_by_hand_from_nothing(self):
         page = self.bench()
         self.press(page, "Start from nothing")
+        self.press(page, "A subclass")
         self.press(page, "Save to library")
         self.told(page, "Give the subclass a name first.")
         page.fill(".hb-name", "Order of the Bent Spoon")
         self.press(page, "Save to library")
         self.told(page, "Choose the class of Order of the Bent Spoon first.")
-        # In one step: the box is drawn anew a moment after the press, and the old one has no focus.
-        self.assertTrue(page.evaluate("() => document.activeElement.matches('.hb-class')"))
+        # The new name draws the form once more a moment later. The cursor goes along,
+        # and a field held from before that is no longer the one on the screen.
+        self.until(page, "() => document.activeElement.matches('.hb-class')")
         page.select_option(".hb-class", "cleric")
         page.get_by_label("Name of the feature").fill("Stir")
         page.get_by_label("Level", exact=True).select_option("1")
@@ -184,8 +208,8 @@ class Correcting(Door):
         self.assertEqual([(f["id"], f["level"]) for f in rec["features"]], [("stir", 1), ("bend", 2)])
         self.assertNotIn('"_', json.dumps(rec))
         sheet = self.to_the_sheet("Order of the Bent Spoon", "cleric", 3, "Stir", "You bend 3 spoons.")
-        sheet.get_by_text("Overview", exact=True).first.click()
-        self.assertIn("14", sheet.locator("main .is-ac").first.inner_text())
+        hero_page(sheet, "defences")
+        self.shows(sheet, "Armor Class 14", "main")
 
     def test_everything_can_be_put_right(self):
         page = self.bench()
@@ -329,8 +353,8 @@ class Answers(Door):
         self.drop(page, "gmbinder.html", "links.html", "species.html", ("notes.docx", b"PK\x03\x04"), "several.html", "monster.md", "empty.md")
         page.wait_for_function("() => document.querySelectorAll('.hb-review').length === 4")
         said = " ".join(page.locator(".hb-door").inner_text().split())
-        for words in ("notes.docx cannot be read here", "Web Page, Filtered", "list of names or links", "It is empty.", "Puddlefolk is a species. Build cannot use a species of your own yet",
-                      "College of Echoes: bard, 4 features", "Ditch Warden Conclave: ranger, 2 features", "Lamp Heron: challenge 1"):
+        for words in ("notes.docx cannot be read here", "Web Page, Filtered", "list of names or links", "It is empty.", "Puddlefolk is a species. Look it over before it is saved.",
+                      "College of Echoes: Bard, 4 features", "Ditch Warden Conclave: Ranger, 2 features", "Lamp Heron: challenge 1"):
             self.assertIn(words, said)
         # The sentence stays, and says what to do next.
         page.locator(".hb-report", has_text="links.html").get_by_text("Paste the text").click()

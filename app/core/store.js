@@ -10,6 +10,26 @@
 const listeners = new Set();
 const keyListeners = new Map();
 
+/**
+ * The fight of a table without a server, kept on this device: a phone drops a
+ * tab it does not show, and the fight went with it. Not for ever, because last
+ * week's is nobody's any more.
+ */
+const FIGHT_KEPT = 'toonanvil.encounter';
+const FIGHT_KEEPS_MS = 24 * 3600 * 1000;
+function keptFight() {
+  try {
+    const { at, fight } = JSON.parse(localStorage.getItem(FIGHT_KEPT) || '{}');
+    return Date.now() - at < FIGHT_KEEPS_MS && Array.isArray(fight?.combatants) ? fight : null;
+  } catch { return null; }
+}
+function keepFight(fight) {
+  try {
+    if (fight) localStorage.setItem(FIGHT_KEPT, JSON.stringify({ at: Date.now(), fight }));
+    else localStorage.removeItem(FIGHT_KEPT);
+  } catch { /* no room, or no storage: this page remembers it */ }
+}
+
 let state = {
   ready: false,
   mode: 'build',
@@ -20,20 +40,133 @@ let state = {
   characters: [],
   homebrew: [],
   compendium: {},
-  encounter: null,
+  encounter: keptFight(),
+  // The rules of the table (core/tablerules.js). undefined: not read yet. null: none.
+  tableRules: undefined,
+  // Where the counts of those rules stand (core/trackers.js), the DM's secret ones with them. null: nothing is counted.
+  ruleCounts: null,
   toast: null,
 };
 
 export function getState() { return state; }
 
-/** What derive() needs, out of the state: the rules, and the homebrew beside them. */
-export function sources({ compendium: c, homebrew } = getState()) {
-  return {
-    classes: c.classes || [], species: c.species || [],
-    backgrounds: c.backgrounds || [], feats: c.feats || [],
-    srdEffects: c.srdEffects || {}, equipment: c.equipment,
-    homebrew: homebrew || [],
+/**
+ * The kinds of homebrew that are not a subclass. A record says so in `kind`;
+ * one with no kind, or one nobody knows, may be a subclass of an older version.
+ */
+export const NEW_KINDS = ['species', 'background', 'feat', 'class'];
+const LIST_OF = { species: 'species', background: 'backgrounds', feat: 'feats', class: 'classes' };
+
+/**
+ * The table's own of one kind, in the shape of the bundled ones. Left out: a
+ * damaged file, and one with the id of a bundled one or of a bundled subclass,
+ * for then an id would mean two things.
+ */
+export function ownOf(homebrew, kind, compendium = getState().compendium) {
+  const taken = new Set([...(compendium?.[LIST_OF[kind]] || []),
+    ...(compendium?.classes || []).flatMap((c) => c.subclasses || [])].map((x) => x.id));
+  return (homebrew || []).filter((h) => h?.kind === kind && !h._error && h.id && h.name && !taken.has(h.id))
+    .map((h) => (kind === 'class' ? soundClass(h) : h));
+}
+
+/** The steps of a table by level that is whole: [[1, 2], [5, 3]]. */
+const stepsOf = (x) => (Array.isArray(x) ? x.filter((r) => Array.isArray(r) && Number.isFinite(r[0]) && r[1] !== undefined) : []);
+const things = (x) => (Array.isArray(x) ? x.filter((o) => o && typeof o === 'object') : []);
+/** A number of a rule: 2, "cha", or whole steps by level. Anything else is as if it was not said. */
+const isAmount = (v) => (Array.isArray(v) ? v.length > 0 && stepsOf(v).length === v.length : ['number', 'string'].includes(typeof v));
+const AMOUNTS = ['value', 'max', 'most'];
+function soundEffect(e) {
+  const out = { ...e };
+  if (e.count) out.count = stepsOf(e.count);
+  for (const k of AMOUNTS) if (k in out && !isAmount(out[k])) delete out[k];
+  if ('byLevel' in out) {
+    out.byLevel = Object.fromEntries(Object.entries(out.byLevel && typeof out.byLevel === 'object' && !Array.isArray(out.byLevel) ? out.byLevel : {})
+      .filter(([, names]) => Array.isArray(names)).map(([k, names]) => [k, names.filter((n) => typeof n === 'string')]));
+  }
+  if (out.gives && typeof out.gives === 'object' && 'amount' in out.gives && !isAmount(out.gives.amount)) out.gives = { ...out.gives, amount: 0 };
+  return out;
+}
+const soundEffects = (list) => things(list).filter((e) => e.type !== 'choice' || (e.key && (!('count' in e) || stepsOf(e.count).length)))
+  .map(soundEffect);
+const words = (x) => (typeof x === 'string' ? x : '');
+const sound = new WeakMap();
+
+/** A class of the table's own with every list there, whatever its file left out or broke. */
+function soundClass(h) {
+  if (!sound.has(h)) {
+    const casting = h.casting && typeof h.casting === 'object' ? h.casting : {};
+    sound.set(h, { ...h, custom: true, hitDie: [6, 8, 10, 12].includes(h.hitDie) ? h.hitDie : 8,
+      savingThrows: Array.isArray(h.savingThrows) ? h.savingThrows : [], skillChoices: String(h.skillChoices || ''),
+      progression: Array.isArray(h.progression) ? h.progression.filter(Array.isArray) : [], subclasses: [],
+      columns: things(h.columns).filter((c) => c.key).map((c) => ({ ...c, steps: stepsOf(c.steps) })),
+      casting: { ...casting, points: casting.points?.pool
+        ? { ...casting.points, ...('most' in casting.points && !isAmount(casting.points.most) ? { most: undefined } : {}) } : null },
+      spellList: things(h.spellList).filter((s) => s.name),
+      options: Object.fromEntries(Object.entries(h.options || {}).map(([k, v]) => [k, things(v).filter((o) => o.name)
+        .map((o) => ({ ...o, text: words(o.text), ...('prerequisite' in o ? { prerequisite: words(o.prerequisite) } : {}), effects: soundEffects(o.effects) }))])),
+      features: things(h.features).filter((f) => f.name)
+        .map((f) => ({ ...f, text: words(f.text), level: Number(f.level) || 1, effects: soundEffects(f.effects) })) });
+  }
+  return sound.get(h);
+}
+
+/** What derive() needs, out of the state: the rules, the homebrew beside them, and the rules of the table. */
+export function sources({ compendium: c, homebrew, tableRules, ruleCounts } = getState()) {
+  const and = (list, kind) => {
+    const own = ownOf(homebrew, kind, c);
+    return own.length ? [...(list || []), ...own] : list || [];
   };
+  return {
+    classes: and(c.classes, 'class'), species: and(c.species, 'species'),
+    backgrounds: and(c.backgrounds, 'background'), feats: and(c.feats, 'feat'),
+    srdEffects: c.srdEffects || {}, equipment: c.equipment,
+    homebrew: homebrew || [], tableRules, ruleCounts,
+  };
+}
+
+/** The lists a screen picks from: the bundled ones, and the table's own after them. */
+export function listsHere(state = getState()) {
+  const { species, backgrounds, feats, classes } = sources(state);
+  return { species, backgrounds, feats, classes };
+}
+
+/** What a class is called, by its id: "Tinker". */
+export const classNamed = (id) => (state.compendium ? listsHere().classes : []).find((c) => c.id === String(id || '').toLowerCase())?.name || cap(String(id || ''));
+
+// Where a hero's feats are named: a slot, or a fighting style. Two styles are
+// the class's own and no feat.
+const FEAT_SLOT = /^feat:(?:background|species|[^:]+:\d+)$|^fighting-style-\w+$/;
+const NO_FEAT = new Set(['blessed-warrior', 'druidic-warrior']);
+
+/**
+ * What this hero has that is in no list here, as [{ what, id }]: removed by the
+ * DM, or this screen has the hero and not the table's rules.
+ */
+export function notHere(hero, lists, homebrew) {
+  const has = (list, id) => (list || []).some((x) => x.id === id);
+  const out = [];
+  const ask = (what, id, there) => {
+    if (typeof id === 'string' && id && !there && !out.some((x) => x.what === what && x.id === id)) out.push({ what, id });
+  };
+  ask('species', hero?.species, has(lists.species, hero?.species));
+  ask('background', hero?.background, has(lists.backgrounds, hero?.background));
+  for (const e of hero?.classes || []) {
+    const cls = (lists.classes || []).find((c) => c.id === String(e.class).toLowerCase());
+    ask('class', e.class, cls);
+    ask('subclass', e.subclass, has(cls?.subclasses, e.subclass)
+      || (homebrew || []).some((h) => h.id === e.subclass && !h._error && !NEW_KINDS.includes(h.kind)));
+  }
+  const slots = Object.entries(hero?.choices || {}).filter(([k, v]) => FEAT_SLOT.test(k) && !NO_FEAT.has(v)).map(([, v]) => v);
+  for (const id of [...(Array.isArray(hero?.feats) ? hero.feats : []), ...slots]) ask('feat', id, has(lists.feats, id));
+  return out;
+}
+
+/** The same in words, or null when all of it is here. */
+export function notHereLine(gone) {
+  if (!gone.length) return null;
+  const [one] = gone;
+  const said = gone.length > 1 ? `${inWords(gone.map((x) => `${x.what} (${x.id})`))} are` : `${one.what}, ${one.id}, is`;
+  return `This hero's ${said} not among the rules here. Choose another, or open this hero where the table is.`;
 }
 
 /** Shallow-merge a patch and notify. Never mutate `state` directly. */
@@ -45,6 +178,7 @@ export function setState(patch) {
 
   const changed = Object.keys(next).filter((k) => prev[k] !== state[k]);
   if (!changed.length) return state;
+  if (changed.includes('encounter')) keepFight(state.encounter);
 
   for (const key of changed) {
     const subs = keyListeners.get(key);
@@ -114,7 +248,6 @@ export function md(text) {
       .replace(/\*\*_(.+?)\._\*\*/g, '<strong class="term">$1.</strong>')
       .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
       .replace(/_(.+?)_/g, '<em>$1</em>')
-      .replace(/(^|[^\w*])\*(?=\S)([^*\n]*[^*\s])\*(?![\w*])/g, '$1<em>$2</em>')
       .replace(/\n/g, '<br>')}</p>`)
     .join('')
     .replace(/\u0002(\d+)\u0003/g, (all, n) => links[n] ?? all);
@@ -221,6 +354,7 @@ export const saveJson = (name, data) => saveFile(name, new Blob([JSON.stringify(
 export function captureFields(root) {
   const out = new Map();
   if (!root) return out;
+  [root, ...root.querySelectorAll('[data-scroll]')].forEach(lookAt);
   const active = root.ownerDocument.activeElement;
   for (const node of root.querySelectorAll('[data-keep]')) {
     const key = node.dataset.keep;
@@ -431,6 +565,58 @@ export function keeping(root, paint) {
   const out = paint();
   restoreFields(root, kept);
   return out;
+}
+
+/**
+ * How far a box was scrolled inside, by its name: a redraw builds it anew.
+ *
+ * The browser tells of a scroll with its next frame, and a redraw may come
+ * before that. So the box on the screen is asked itself, right before it goes
+ * (captureFields). One that is gone says 0 and is not listened to, nor is one
+ * that waits to be put where the last one was.
+ */
+const places = new Map();        // name -> { top, due } of the newest box of that name
+const placeOf = new WeakMap();   // box -> the same
+const isNewest = (box) => places.get(box.dataset.scroll) === placeOf.get(box);
+const isUp = (box) => box.isConnected && box.clientHeight > 0;
+function lookAt(box) {
+  const place = placeOf.get(box);
+  if (place && !place.due && isNewest(box) && isUp(box)) place.top = box.scrollTop;
+}
+/** Put it back. True when that is done, or no longer this box's to do. */
+function putBack(box) {
+  const place = placeOf.get(box);
+  if (!place.due || !isNewest(box)) return true;
+  if (!isUp(box)) return false;
+  box.scrollTop = place.top;
+  place.due = false;
+  return true;
+}
+/** It is off the page for a moment, which takes it back to its top: where it was, once it stands there again. */
+export function staysInPlace(box) {
+  lookAt(box);
+  const place = placeOf.get(box);
+  if (!place) return;
+  place.due = place.top > 0;
+  queueMicrotask(() => {
+    if (putBack(box) || typeof ResizeObserver === 'undefined') return;
+    const eyes = new ResizeObserver(() => { if (putBack(box)) eyes.disconnect(); });
+    eyes.observe(box);
+  });
+}
+/** A box that is scrolled inside, and stays where it was over a redraw. `name` says what is in it. */
+export function keepsPlace(name, box) {
+  const place = { top: places.get(name)?.top || 0, due: false };
+  places.set(name, place);
+  placeOf.set(box, place);
+  box.dataset.scroll = name;
+  box.addEventListener('scroll', () => lookAt(box), { passive: true });
+  staysInPlace(box);
+  return box;
+}
+/** The next one of this name, or of what stands in it (`name:...`), begins at its top. */
+export function fromItsTop(name) {
+  for (const key of [...places.keys()]) if (key === name || key.startsWith(`${name}:`)) places.delete(key);
 }
 
 /** A panel that can paint itself again, wherever it hangs: repaint() finds it by `mark`. */

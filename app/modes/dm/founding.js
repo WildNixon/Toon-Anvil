@@ -20,6 +20,9 @@
 import { el, toast } from '../../core/store.js';
 import { saveCampaign, setActive, newCampaign } from '../../core/campaign.js';
 import { log } from '../../core/events.js';
+import { CATEGORIES } from '../../core/shelf.js';
+import { bookChosen } from '../../core/books-read.js';
+import { keepVoice } from './voice.js';
 
 /** 'Plane-Shift_Kaladesh.pdf' -> 'Plane Shift Kaladesh'. */
 export function cleanTitle(name) {
@@ -35,6 +38,13 @@ export function deckBooks(shelfListing) {
   return ['settings', 'adventures'].flatMap((c) => cats[c] || []);
 }
 
+/** The reader found an adventure in it, wherever it was filed, or somebody filed it under Adventures. */
+export const holdsAdventure = (b) => Boolean(b.adventure) || b.category === 'adventures';
+export const onShelf = (listing) => CATEGORIES.flatMap((c) => (listing?.categories?.[c] || []).map((b) => ({ category: c, ...b })));
+/** The books a campaign can begin from. A setting stays one, also with an adventure in it. */
+export const booksToBegin = (listing) => [...deckBooks(listing), ...onShelf(listing).filter((b) => b.adventure && !['settings', 'adventures'].includes(b.category))
+  .map((b) => ({ ...b, category: 'adventures' }))];
+
 /**
  * Create the record, make it active, log it, say so. Returns the campaign.
  *
@@ -49,10 +59,13 @@ export async function foundCampaign({ name = '', book = null, existingCount = 0 
   if (book) {
     c.sourceSlug = book.slug;
     c.sourceName = book.name;
+    bookChosen(book.slug);
   }
   c.active = existingCount === 0;
   await saveCampaign(c);
   await setActive(c.id);
+  // How the book is written, while it is on the shelf: it may leave. A big one takes a while, and nobody waits for it.
+  if (book) keepVoice(c);
   await log('campaign_founded',
     book ? { name: c.name, source: book.name } : { name: c.name },
     { campaignId: c.id });
@@ -91,19 +104,24 @@ export function campaignStartBlock({
     'aria-label': 'Campaign name', 'data-keep': 'campaign-name', style: 'max-width:240px',
   });
 
+  let busy = false;    // a double click begins one campaign, not two
   const found = async (book) => {
-    const c = await foundCampaign({
-      name: name.value.trim(), book, existingCount: all.length,
-    });
-    name.value = '';   // used, and only now that it was
-    await onFound?.(c, { book });
+    if (busy) return;
+    busy = true;
+    try {
+      const c = await foundCampaign({
+        name: name.value.trim(), book, existingCount: all.length,
+      });
+      name.value = '';   // used, and only now that it was
+      await onFound?.(c, { book });
+    } finally { busy = false; }
   };
 
   if (hero) {
     box.append(el('span', { class: 'eyebrow' }, 'From a book on your shelf'));
     if (shelfPending) {
       onNeedShelf?.();
-      box.append(el('p', { class: 'muted', style: 'font-size:12px;margin:4px 0 8px' },
+      box.append(el('p', { class: 'muted fine', style: 'margin:4px 0 8px' },
         'Looking at the shelf...'));
     } else if (!books.length) {
       box.append(el('p', { class: 'muted', style: 'font-size:13px;margin:4px 0 8px' },
@@ -119,7 +137,7 @@ export function campaignStartBlock({
         });
         row.append(el('strong', { style: 'flex:1;min-width:170px' },
           cleanTitle(b.name)));
-        row.append(el('span', { class: 'mono muted', style: 'font-size:11px' },
+        row.append(el('span', { class: 'muted fine' },
           `${b.pages || '?'} pages · ${Object.values(b.written || {})
             .reduce((n, x) => n + x, 0)} sections`));
         if (onAdventure && b.category === 'adventures') {

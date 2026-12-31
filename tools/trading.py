@@ -9,10 +9,12 @@ it did, and it stays when it is over. No page writes one.
     rev             moves with every change of what is in it. A yes names the
                     one it was said to, so nobody agrees to what they did not see
     sides           two of {hero, name, items, coins, yes, worth}. `hero` is an id,
-                    or CHEST, or DM for loot. items: {id, name, qty, print, worth}
+                    or CHEST, or DM for loot. items: {id, name, qty, print, worth},
+                    and of a worn one its marks, so that both read which it is
     gone            why it could not be done, until it is changed
-    moved           [[{id, was, name, qty}], ...] what went from each side, for
-                    taking it back
+    moved           [[{id, was, name, qty, veil?}], ...] what went from each side,
+                    for taking it back. `veil` is true when nobody had said what
+                    it is: it may have its own name by then
     endedBy         who turned it down or called it off: "The DM", or "Kim (Bob)",
                     a player and their hero
     log             [{at, day, who, seat, hero, what, said, note}]. `who` is what the
@@ -79,6 +81,11 @@ def count(item) -> int:
     return max(1, int(held(item.get("qty"))))
 
 
+def veiled(item) -> bool:
+    """Has nobody said what it is yet? isVeiled() in app/core/veil.js."""
+    return isinstance(item.get("veil"), str) and bool(item["veil"])
+
+
 def worth(item) -> int:
     """One of it, in copper."""
     return round(held(item.get("valueGp")) * 100 or held(item.get("costCp")))
@@ -103,8 +110,8 @@ def things(bag) -> list:
 
 
 def look(item) -> str:
-    """What makes it that thing. How many, and whether it is worn, do not."""
-    rest = {k: v for k, v in item.items() if k not in ("qty", "equipped", "attuned")}
+    """What makes it that thing. How many, whether it is worn, and what its holder wrote on it, do not."""
+    rest = {k: v for k, v in item.items() if k not in ("qty", "equipped", "attuned", "note")}
     return hashlib.sha256(json.dumps(rest, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:16]
 
 
@@ -133,6 +140,17 @@ def get_coins(purse, coins) -> dict:
     return {**(purse or {}), **{c: held_plain(held((purse or {}).get(c)) + n) for c, n in coins.items() if n}}
 
 
+def worn(item) -> dict:
+    """What says how worn a thing is, for whoever is offered it, or {}. The
+    screen has the words, by the rule of the table. Nobody has said what a
+    veiled thing is, and heights of a thing that grows are not told here."""
+    marks = item.get("marks")
+    n = marks.get("wear") if isinstance(marks, dict) else None
+    if veiled(item) or not whole(n) or n < 1:
+        return {}
+    return {"marks": {"wear": n}, **{k: item[k] for k in ("kind", "base") if isinstance(item.get(k), str)}}
+
+
 def offer(ask, bag, name: str) -> dict:
     """What somebody asks to move out of this bag, checked and written down."""
     ask = ask if ask is not None else {}
@@ -154,6 +172,7 @@ def offer(ask, bag, name: str) -> dict:
             raise Refused(f"{name} has only {count(there)} of {there.get('name') or 'that'}.")
         items.append({"id": tid, "name": str(there.get("name") or "Something")[:200], "qty": n,
                       "print": look(there), "worth": worth(there) * n,
+                      **({"veiled": True} if veiled(there) else {}), **worn(there),
                       **({"attunement": True} if there.get("attunement") else {}),
                       **({"worn": True} if there.get("equipped") or there.get("attuned") else {})})
     coins = {}
@@ -208,52 +227,9 @@ def put(bag, arrived, coins, mark: str) -> tuple:
         if thing.pop("_split", False) or any(isinstance(x, dict) and x.get("id") == was for x in now):
             thing["id"] = f"it-{mark}-{i}"
         now.append(thing)
-        moved.append({"id": thing["id"], "was": was, "name": str(thing.get("name") or "Something")[:200], "qty": thing["qty"]})
+        moved.append({"id": thing["id"], "was": was, "name": str(thing.get("name") or "Something")[:200], "qty": thing["qty"],
+                      **({"veil": True} if veiled(thing) else {})})
     return {**bag, "inventory": now, **({"currency": get_coins(bag.get("currency"), coins)} if coins else {})}, moved
-
-
-def _pools(bag) -> list:
-    """(thing's id, {pool: the name its charges are kept under}), as withRules() in app/core/items.js names them."""
-    seen, out = {}, []
-    for at, thing in enumerate(bag.get("inventory") or []):
-        rules = thing.get("effects") if isinstance(thing, dict) else None
-        name = thing.get("name") if isinstance(thing, dict) else None
-        if not isinstance(name, str) or not name.strip() or not isinstance(rules, list) or not any(isinstance(e, dict) for e in rules):
-            continue
-        seen[name] = seen.get(name, 0) + 1
-        called = f"{name} ({seen[name]})" if seen[name] > 1 else name
-        out.append((thing.get("id") or f"at-{at}", {e["name"]: f"{called}: {e['name']}" for e in rules
-                    if isinstance(e, dict) and e.get("type") == "resource" and isinstance(e.get("name"), str)}))
-    return out
-
-
-def settle_charges(before, after):
-    """Charges are kept by name. When the first of two wands goes, the other must
-    not take over its count. settleCharges() in app/core/items.js does the same."""
-    if not isinstance(after, dict) or not isinstance(before, dict) or not isinstance(after.get("resourceState"), dict):
-        return after
-    was, now = _pools(before), _pools(after)
-    if was == now:
-        return after
-    state = dict(after["resourceState"])
-    left = {tid: {pool: state.pop(key) for pool, key in pools.items() if key in state} for tid, pools in was}
-    for tid, pools in now:
-        for pool, key in pools.items():
-            if pool in left.get(tid, {}):
-                state[key] = left[tid][pool]
-    return {**after, "resourceState": state}
-
-
-def charges_along(giver, left, to, pairs):
-    """What changes hands takes what is left in it along: chargesAlong() in
-    app/core/items.js. One off a stack is a full one."""
-    if not isinstance(giver, dict) or not isinstance(giver.get("resourceState"), dict) or not isinstance(to, dict):
-        return to
-    was, now, had = dict(_pools(giver)), dict(_pools(to)), giver["resourceState"]
-    stays = {i.get("id") for i in (left or {}).get("inventory") or [] if isinstance(i, dict)}
-    state = {now[b][pool]: had[key] for a, b in pairs if a not in stays and a in was and b in now
-             for pool, key in was[a].items() if pool in now[b] and key in had}
-    return {**to, "resourceState": {**(to.get("resourceState") or {}), **state}} if state else to
 
 
 def swap(sides, bags, mark: str) -> tuple:
@@ -267,17 +243,13 @@ def swap(sides, bags, mark: str) -> tuple:
     if lost:
         raise Gone(lost)
     (a, from_a), (b, from_b) = out
-    left_a, left_b = a, b
     b, moved_a = put(b, from_a, sides[0]["coins"], f"{mark}-a")
     a, moved_b = put(a, from_b, sides[1]["coins"], f"{mark}-b")
-    a = charges_along(bags[1], left_b, settle_charges(bags[0], a), [(m["was"], m["id"]) for m in moved_b])
-    b = charges_along(bags[0], left_a, settle_charges(bags[1], b), [(m["was"], m["id"]) for m in moved_a])
     return [a, b], [moved_a, moved_b]
 
 
 def give_back(sides, moved, bags) -> tuple:
     """What is still there of it goes home: ([bag, bag], what went, what is missing)."""
-    was, pairs = bags, [[], []]
     bags, went, missing = list(bags), [[], []], []
     for i in (0, 1):
         home, away = i, 1 - i
@@ -287,7 +259,7 @@ def give_back(sides, moved, bags) -> tuple:
         inv = list(bags[away].get("inventory") or [])
         for ref in moved[i]:
             at = next((k for k, x in enumerate(inv) if isinstance(x, dict) and x.get("id") == ref["id"]
-                       and str(x.get("name") or "Something")[:200] == ref["name"]), None)
+                       and (ref.get("veil") or str(x.get("name") or "Something")[:200] == ref["name"])), None)
             n = min(ref["qty"], count(inv[at])) if at is not None else 0
             if n < ref["qty"]:
                 missing.append(f"{ref['qty'] - n} x {ref['name']}" if ref["qty"] > 1 else ref["name"])
@@ -303,10 +275,7 @@ def give_back(sides, moved, bags) -> tuple:
                 thing["attuned"] = False
             went[i].append({"name": ref["name"], "qty": n})
             if bags[home] is not None:
-                before = len(bags[home].get("inventory") or [])
                 bags[home] = _home(bags[home], thing, ref["id"])
-                if len(bags[home]["inventory"]) > before:
-                    pairs[home].append((ref["id"], thing["id"]))
         purse, coins = bags[away].get("currency"), sides[i]["coins"]
         if coins:
             left = pay(purse, coins)
@@ -320,7 +289,7 @@ def give_back(sides, moved, bags) -> tuple:
             if bags[home] is not None:
                 bags[home] = {**bags[home], "currency": get_coins(bags[home].get("currency"), coins)}
         bags[away] = {**bags[away], "inventory": inv, **({"currency": purse} if sides[i]["coins"] else {})}
-    return [charges_along(was[1 - i], bags[1 - i], settle_charges(was[i], bags[i]), pairs[i]) for i in (0, 1)], went, missing
+    return bags, went, missing
 
 
 def _home(bag, thing, other: str) -> dict:
@@ -659,13 +628,14 @@ class Desk:
 # into a trade or a thing later on.
 TRADE_FIELDS = ("id", "kind", "state", "rev", "by", "campaignId", "startedAt", "ended", "endedBy", "note", "gone", "updatedAt")
 SIDE_FIELDS = ("hero", "name", "coins", "yes")
-OFFERED_FIELDS = ("id", "name", "qty", "attunement", "worn")
+OFFERED_FIELDS = ("id", "name", "qty", "attunement", "worn", "veiled", "marks", "kind", "base")
 CHEST_FIELDS = ("id", "campaignId", "currency", "updatedAt")
 # As carry() in stock.js, loot.js and the sheet write a thing. Taken out of the
 # chest it is whole again, for that is read from the disk.
 THING_FIELDS = ("id", "name", "customName", "kind", "category", "qty", "weight", "damage", "properties", "mastery", "ac",
                 "armorClass", "base", "bonus", "rarity", "magical", "attunement", "attunementNote", "equipped", "attuned",
-                "charges", "valueGp", "costCp", "notes", "text", "homebrew", "effects", "itemKind", "magic", "from", "inBook")
+                "charges", "valueGp", "costCp", "notes", "text", "homebrew", "veil", "strength", "stealth", "made",
+                "marks")
 
 
 def _only(record, fields) -> dict:

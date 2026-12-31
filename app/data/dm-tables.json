@@ -5,8 +5,8 @@
   "PROVENANCE MATTERS HERE. Two different things live in this file:",
   "",
   "  srd     Derived from the System Reference Document 5.2.1 (CC-BY-4.0).",
-  "          Nothing in this file is, today: it has no treasure table.",
-  "  authored  Written for this tool. Coins, gems, names, traits, rumours, terrain",
+  "          Treasure values and rarity-by-tier follow the SRD's own bands.",
+  "  authored  Written for this tool. Names, traits, rumours, terrain",
   "          weightings. These are my judgement, not anybody's official",
   "          content, and the app labels them so.",
   "",
@@ -15,17 +15,17 @@
   "file rather than code precisely so a DM who disagrees can edit it."
  ],
  "treasure": {
-  "_source": "authored",
-  "_note": "Coin ranges per CR band, as a single hoard, written for this tool: the 2024 rules that are free to use have no such table. Individual-creature loot is roughly a twentieth of this.",
+  "_source": "srd",
+  "_note": "Coin ranges per CR band, as a single hoard. Individual-creature loot is roughly a twentieth of this.",
   "bands": [
    {
     "id": "0-4",
     "minCr": 0,
     "maxCr": 4,
     "coins": {
-     "cp": "3d4*100",
-     "sp": "5d8*50",
-     "gp": "3d8*6"
+     "cp": "6d6*100",
+     "sp": "3d6*100",
+     "gp": "2d6*10"
     },
     "magicItems": {
      "count": "1d6-4",
@@ -40,10 +40,10 @@
     "minCr": 5,
     "maxCr": 10,
     "coins": {
-     "cp": "4d4*100",
-     "sp": "4d10*250",
-     "gp": "8d8*60",
-     "pp": "5d8*5"
+     "cp": "2d6*100",
+     "sp": "2d6*1000",
+     "gp": "6d6*100",
+     "pp": "3d6*10"
     },
     "magicItems": {
      "count": "1d4-1",
@@ -58,8 +58,8 @@
     "minCr": 11,
     "maxCr": 16,
     "coins": {
-     "gp": "6d10*450",
-     "pp": "4d12*65"
+     "gp": "4d6*1000",
+     "pp": "5d6*100"
     },
     "magicItems": {
      "count": "1d4",
@@ -74,8 +74,8 @@
     "minCr": 17,
     "maxCr": 99,
     "coins": {
-     "gp": "10d10*750",
-     "pp": "6d10*850"
+     "gp": "12d6*1000",
+     "pp": "8d6*1000"
     },
     "magicItems": {
      "count": "1d4+1",
@@ -133,18 +133,18 @@
    ]
   },
   "gems": {
-   "_source": "authored",
+   "_source": "srd",
    "entries": [
     {
-     "name": "coral",
+     "name": "azurite",
      "gp": 10
     },
     {
-     "name": "jet",
+     "name": "hematite",
      "gp": 10
     },
     {
-     "name": "quartz",
+     "name": "malachite",
      "gp": 10
     },
     {
@@ -156,11 +156,11 @@
      "gp": 50
     },
     {
-     "name": "citrine",
+     "name": "carnelian",
      "gp": 50
     },
     {
-     "name": "amethyst",
+     "name": "jasper",
      "gp": 50
     },
     {
@@ -207,8 +207,7 @@
      "name": "ruby",
      "gp": 5000
     }
-   ],
-   "_note": "Stones and what they are worth, chosen for this tool."
+   ]
   }
  },
  "npc": {
@@ -368,6 +367,70 @@
    "somebody has been paying good coin for very old bones",
    "the priest has stopped taking confession",
    "three children swear the statue moved, and they were not together"
+  ]
+ },
+ "sign": {
+  "_source": "authored",
+  "first": [
+   "The Patient",
+   "The Second",
+   "The Honest",
+   "The Left",
+   "The Borrowed",
+   "The Upright",
+   "The Quick",
+   "The Mended",
+   "The Odd",
+   "The Long"
+  ],
+  "second": [
+   "Needle",
+   "Kettle",
+   "Boot",
+   "Ladder",
+   "Candle",
+   "Hinge",
+   "Barrel",
+   "Spoon",
+   "Thimble",
+   "Bellows"
+  ],
+  "detail": [
+   "painted over an older name that still shows",
+   "hung a hand too low, so that everybody ducks",
+   "carved by somebody who had never seen one",
+   "with a real one nailed on beside it",
+   "freshly gilded, on a shop that has not been swept",
+   "missing its last letter",
+   "turned to face the wall whenever it rains",
+   "with a smaller sign below it: ask next door"
+  ]
+ },
+ "cry": {
+  "_source": "authored",
+  "war": [
+   "Hold the line, and make them walk over us!",
+   "No more doors! This ends here!",
+   "For the ones they left in the ditch!",
+   "Now, all of you, while they look at me!",
+   "Not one step more!",
+   "Count us again when it is over!"
+  ],
+  "taunt": [
+   "Is that your sword arm, or are you waving goodbye?",
+   "I have been hit harder by the weather.",
+   "Send the other one. I like the other one.",
+   "You came all this way for that?",
+   "Slower, please. My grandmother wants to watch.",
+   "Tell me your name, so that I can forget it properly."
+  ],
+  "last": [
+   "Tell them I stood...",
+   "The door... they do not know about the door...",
+   "It was never about the gold.",
+   "You should have asked me who paid.",
+   "Cold. Nobody said it would be cold.",
+   "Not you. It was supposed to be anybody but you."
   ]
  },
  "trap": {

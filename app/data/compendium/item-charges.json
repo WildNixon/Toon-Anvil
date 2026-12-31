@@ -1,0 +1,385 @@
+{
+ "_about": "Made by tools/item_charges.py from the text of magic-items.json: do not edit by hand. charges: how many a thing holds (max), what comes back (regain: dice, a number, or all), when (dawn or dusk: once each time the campaign's day turns), the most one use may spend (most, null for 1), and the book's words for spending the last one (last, where it has any). consumables: what is used up by one use, with the dice it heals (heal) or null, and the book's words for what it does to who drinks it (harm, where it harms).",
+ "charges": {
+  "cloak-of-invisibility": {
+   "max": 3,
+   "regain": "1d3",
+   "when": "dawn",
+   "most": null
+  },
+  "cube-of-force": {
+   "max": 10,
+   "regain": "1d6",
+   "when": "dawn",
+   "most": 5
+  },
+  "cubic-gate": {
+   "max": 3,
+   "regain": "1d3",
+   "when": "dawn",
+   "most": null
+  },
+  "dragon-orb": {
+   "max": 7,
+   "regain": "1d4+3",
+   "when": "dawn",
+   "most": 4
+  },
+  "eyes-of-charming": {
+   "max": 3,
+   "regain": "all",
+   "when": "dawn",
+   "most": 3
+  },
+  "gem-of-seeing": {
+   "max": 3,
+   "regain": "1d3",
+   "when": "dawn",
+   "most": null
+  },
+  "hammer-of-thunderbolts": {
+   "max": 5,
+   "regain": "1d4+1",
+   "when": "dawn",
+   "most": null
+  },
+  "helm-of-teleportation": {
+   "max": 3,
+   "regain": "1d3",
+   "when": "dawn",
+   "most": null
+  },
+  "mace-of-terror": {
+   "max": 3,
+   "regain": "1d3",
+   "when": "dawn",
+   "most": null
+  },
+  "medallion-of-thoughts": {
+   "max": 5,
+   "regain": "1d4",
+   "when": "dawn",
+   "most": null
+  },
+  "pipes-of-haunting": {
+   "max": 3,
+   "regain": "1d3",
+   "when": "dawn",
+   "most": null
+  },
+  "pipes-of-the-sewers": {
+   "max": 3,
+   "regain": "1d3",
+   "when": "dawn",
+   "most": 3
+  },
+  "ring-of-animal-influence": {
+   "max": 3,
+   "regain": "1d3",
+   "when": "dawn",
+   "most": null
+  },
+  "ring-of-elemental-command": {
+   "max": 5,
+   "regain": "1d4+1",
+   "when": "dawn",
+   "most": 5
+  },
+  "ring-of-evasion": {
+   "max": 3,
+   "regain": "1d3",
+   "when": "dawn",
+   "most": null
+  },
+  "ring-of-shooting-stars": {
+   "max": 6,
+   "regain": "1d6",
+   "when": "dawn",
+   "most": 3
+  },
+  "ring-of-the-ram": {
+   "max": 3,
+   "regain": "1d3",
+   "when": "dawn",
+   "most": 3
+  },
+  "robe-of-scintillating-colors": {
+   "max": 3,
+   "regain": "1d3",
+   "when": "dawn",
+   "most": null
+  },
+  "robe-of-stars": {
+   "max": 6,
+   "regain": "1d6",
+   "when": "dusk",
+   "most": null
+  },
+  "rod-of-resurrection": {
+   "max": 5,
+   "regain": "1",
+   "when": "dawn",
+   "most": 5,
+   "last": "If you expend the last charge, roll 1d20. On a 1, the rod disappears in a harmless burst of radiance."
+  },
+  "staff-of-charming": {
+   "max": 10,
+   "regain": "1d8+2",
+   "when": "dawn",
+   "most": null,
+   "last": "If you expend the last charge, roll 1d20. On a 1, the staff crumbles to dust and is destroyed."
+  },
+  "staff-of-fire": {
+   "max": 10,
+   "regain": "1d6+4",
+   "when": "dawn",
+   "most": 4,
+   "last": "If you expend the last charge, roll 1d20. On a 1, the staff crumbles into cinders and is destroyed."
+  },
+  "staff-of-frost": {
+   "max": 10,
+   "regain": "1d6+4",
+   "when": "dawn",
+   "most": 5,
+   "last": "If you expend the last charge, roll 1d20. On a 1, the staff turns to water and is destroyed."
+  },
+  "staff-of-healing": {
+   "max": 10,
+   "regain": "1d6+4",
+   "when": "dawn",
+   "most": 5,
+   "last": "If you expend the last charge, roll 1d20. On a 1, the staff vanishes in a flash of light, lost forever."
+  },
+  "staff-of-power": {
+   "max": 20,
+   "regain": "2d8+4",
+   "when": "dawn",
+   "most": 6,
+   "last": "If you expend the last charge, roll 1d20. On a 1, the staff retains its +2 bonus to attack rolls and damage rolls but loses all other properties. On a 20, the staff regains 1d8 + 2 charges."
+  },
+  "staff-of-striking": {
+   "max": 10,
+   "regain": "1d6+4",
+   "when": "dawn",
+   "most": 3,
+   "last": "If you expend the last charge, roll 1d20. On a 1, the staff becomes a nonmagical Quarterstaff."
+  },
+  "staff-of-swarming-insects": {
+   "max": 10,
+   "regain": "1d6+4",
+   "when": "dawn",
+   "most": 5,
+   "last": "If you expend the last charge, roll 1d20. On a 1, a swarm of insects consumes and destroys the staff, then disperses."
+  },
+  "staff-of-the-magi": {
+   "max": 50,
+   "regain": "4d6+2",
+   "when": "dawn",
+   "most": 7,
+   "last": "If you expend the last charge, roll 1d20. On a 20, the staff regains 1d12 + 1 charges."
+  },
+  "staff-of-the-woodlands": {
+   "max": 6,
+   "regain": "1d6",
+   "when": "dawn",
+   "most": 6,
+   "last": "If you expend the last charge, roll 1d20. On a 1, the staff loses its properties and becomes a nonmagical Quarterstaff."
+  },
+  "staff-of-withering": {
+   "max": 3,
+   "regain": "1d3",
+   "when": "dawn",
+   "most": null
+  },
+  "trident-of-fish-command": {
+   "max": 3,
+   "regain": "1d3",
+   "when": "dawn",
+   "most": null
+  },
+  "wand-of-binding": {
+   "max": 7,
+   "regain": "1d6+1",
+   "when": "dawn",
+   "most": 5,
+   "last": "If you expend the wand's last charge, roll 1d20. On a 1, the wand crumbles into ashes and is destroyed."
+  },
+  "wand-of-enemy-detection": {
+   "max": 7,
+   "regain": "1d6+1",
+   "when": "dawn",
+   "most": null,
+   "last": "If you expend the wand's last charge, roll 1d20. On a 1, the wand crumbles into ashes and is destroyed."
+  },
+  "wand-of-fear": {
+   "max": 7,
+   "regain": "1d6+1",
+   "when": "dawn",
+   "most": 3,
+   "last": "If you expend the wand's last charge, roll 1d20. On a 1, the wand crumbles into ashes and is destroyed."
+  },
+  "wand-of-fireballs": {
+   "max": 7,
+   "regain": "1d6+1",
+   "when": "dawn",
+   "most": 3,
+   "last": "If you expend the wand's last charge, roll 1d20. On a 1, the wand crumbles into ashes and is destroyed."
+  },
+  "wand-of-lightning-bolts": {
+   "max": 7,
+   "regain": "1d6+1",
+   "when": "dawn",
+   "most": 3,
+   "last": "If you expend the wand's last charge, roll 1d20. On a 1, the wand crumbles into ashes and is destroyed."
+  },
+  "wand-of-magic-detection": {
+   "max": 3,
+   "regain": "1d3",
+   "when": "dawn",
+   "most": null
+  },
+  "wand-of-magic-missiles": {
+   "max": 7,
+   "regain": "1d6+1",
+   "when": "dawn",
+   "most": 3,
+   "last": "If you expend the wand's last charge, roll 1d20. On a 1, the wand crumbles into ashes and is destroyed."
+  },
+  "wand-of-paralysis": {
+   "max": 7,
+   "regain": "1d6+1",
+   "when": "dawn",
+   "most": null,
+   "last": "If you expend the wand's last charge, roll 1d20. On a 1, the wand crumbles into ashes and is destroyed."
+  },
+  "wand-of-polymorph": {
+   "max": 7,
+   "regain": "1d6+1",
+   "when": "dawn",
+   "most": null,
+   "last": "If you expend the wand's last charge, roll 1d20. On a 1, the wand crumbles into ashes and is destroyed."
+  },
+  "wand-of-secrets": {
+   "max": 3,
+   "regain": "1d3",
+   "when": "dawn",
+   "most": null
+  },
+  "wand-of-web": {
+   "max": 7,
+   "regain": "1d6+1",
+   "when": "dawn",
+   "most": null,
+   "last": "If you expend the wand's last charge, roll 1d20. On a 1, the wand crumbles into ashes and is destroyed."
+  },
+  "wand-of-wonder": {
+   "max": 7,
+   "regain": "1d6+1",
+   "when": "dawn",
+   "most": null,
+   "last": "If you expend the wand's last charge, roll 1d20. On a 1, the wand crumbles into dust and is destroyed."
+  },
+  "winged-boots": {
+   "max": 4,
+   "regain": "1d4",
+   "when": "dawn",
+   "most": null
+  }
+ },
+ "consumables": {
+  "elixir-of-health": {
+   "heal": null
+  },
+  "oil-of-etherealness": {
+   "heal": null
+  },
+  "oil-of-sharpness": {
+   "heal": null
+  },
+  "oil-of-slipperiness": {
+   "heal": null
+  },
+  "philter-of-love": {
+   "heal": null
+  },
+  "potion-of-animal-friendship": {
+   "heal": null
+  },
+  "potion-of-clairvoyance": {
+   "heal": null
+  },
+  "potion-of-climbing": {
+   "heal": null
+  },
+  "potion-of-diminution": {
+   "heal": null
+  },
+  "potion-of-flying": {
+   "heal": null
+  },
+  "potion-of-gaseous-form": {
+   "heal": null
+  },
+  "potion-of-giant-strength-hill": {
+   "heal": null
+  },
+  "potion-of-giant-strength-frost-or-stone": {
+   "heal": null
+  },
+  "potion-of-giant-strength-fire": {
+   "heal": null
+  },
+  "potion-of-giant-strength-cloud": {
+   "heal": null
+  },
+  "potion-of-giant-strength-storm": {
+   "heal": null
+  },
+  "potion-of-growth": {
+   "heal": null
+  },
+  "potion-of-healing": {
+   "heal": "2d4+2"
+  },
+  "potion-of-healing-greater": {
+   "heal": "4d4+4"
+  },
+  "potion-of-healing-superior": {
+   "heal": "8d4+8"
+  },
+  "potion-of-healing-supreme": {
+   "heal": "10d4+20"
+  },
+  "potion-of-heroism": {
+   "heal": null
+  },
+  "potion-of-invisibility": {
+   "heal": null
+  },
+  "potion-of-invulnerability": {
+   "heal": null
+  },
+  "potion-of-longevity": {
+   "heal": null
+  },
+  "potion-of-mind-reading": {
+   "heal": null
+  },
+  "potion-of-poison": {
+   "heal": null,
+   "harm": "you take 4d6 Poison damage and must succeed on a DC 13 Constitution saving throw or have the Poisoned condition for 1 hour."
+  },
+  "potion-of-resistance": {
+   "heal": null
+  },
+  "potion-of-speed": {
+   "heal": null
+  },
+  "potion-of-vitality": {
+   "heal": null
+  },
+  "potion-of-water-breathing": {
+   "heal": null
+  }
+ }
+}

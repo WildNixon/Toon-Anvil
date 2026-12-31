@@ -1,0 +1,19 @@
+/* House rules at this table (modes/sheet/houserules.js), fetched the first time it is opened. */
+
+.action-sheet:has(.house) { width: min(620px, 100vw); max-height: 88vh; }
+.action-sheet:has(.house) h3:focus { outline: none; }
+.house { font-family: var(--ui); overflow-wrap: anywhere; }
+.house-sum { font-size: 17px; margin: 0 0 10px; }
+.house-family { border-top: 1px solid var(--etch); }
+.house-family > summary { display: flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; list-style: none; }
+.house-family > summary::-webkit-details-marker { display: none; }
+.house-family > summary::before { content: '\25B8'; color: var(--muted); }
+.house-family[open] > summary::before { content: '\25BE'; }
+.house-name { flex: 1; font-size: 16px; font-weight: 700; }
+.house-count { font-size: 15px; color: var(--muted); }
+.house-rule { margin: 0; padding: 0 0 12px 20px; font-size: 16px; line-height: 1.45; }
+.house-rule strong, .house-rule span { display: block; }
+.house h4 { margin: 14px 0 4px; }
+.house-lately { margin: 0; padding: 0; list-style: none; font-size: 15px; line-height: 1.45; }
+.house-lately li { padding: 4px 0; }
+.house-rule .house-count-line { color: var(--muted); font-size: 15px; }

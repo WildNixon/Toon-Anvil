@@ -13,9 +13,9 @@
 
 import { authHeaders, CLIENT_ID, db, notSaved, serverBase } from './db.js';
 import { describe } from './events.js';
-import { chargesAlong, settleCharges } from './items.js';
 import { COIN_CP } from './rules2024.js';
 import { inWords } from './store.js';
+import { isVeiled } from './veil.js';
 
 // Sides that are no hero. No record can have such an id; tools/trading.py says the same.
 export const CHEST = ':chest';
@@ -33,12 +33,22 @@ export const copperOf = (coins) => Math.round(COINS.reduce((n, c) => n + num(coi
 const thingsOf = (bag) => (Array.isArray(bag?.inventory) ? bag.inventory : []);
 const chestName = 'Party chest';
 
-/** What is on one side, in words: ["2 x Rope", "5 GP"]. */
-export function sideWords({ items = [], coins = {} }) {
-  const cash = COINS.filter((c) => coins[c]).map((c) => `${coins[c]} ${c.toUpperCase()}`).join(', ');
-  return [...items.map((i) => (i.qty > 1 ? `${i.qty} x ${i.name}` : i.name)), ...(cash ? [cash] : [])];
+/** What says how worn a thing is, for whoever is offered it, or {}. As worn() in tools/trading.py has it. */
+export function wornIn(item) {
+  const n = item.marks?.wear;
+  if (isVeiled(item) || !Number.isInteger(n) || n < 1) return {};
+  return { marks: { wear: n }, ...Object.fromEntries(['kind', 'base'].filter((k) => typeof item[k] === 'string').map((k) => [k, item[k]])) };
 }
-export const sideSays = (side) => inWords(sideWords(side)) || 'nothing';
+
+function wordsOf({ items = [], coins = {} }, more) {
+  const cash = COINS.filter((c) => coins[c]).map((c) => `${coins[c]} ${c.toUpperCase()}`).join(', ');
+  const said = (i) => { const also = more(i); return also ? ` (${also})` : ''; };
+  return [...items.map((i) => (i.qty > 1 ? `${i.qty} x ${i.name}` : i.name) + said(i)), ...(cash ? [cash] : [])];
+}
+/** What is on one side, in words: ["2 x Rope", "5 GP"]. */
+export const sideWords = (side) => wordsOf(side, () => '');
+/** The same as one text. `more` says what else is to be read of a thing, or ''. */
+export const sideSays = (side, more = () => '') => inWords(wordsOf(side, more)) || 'nothing';
 
 const change = (cp) => {
   const out = { pp: 0, gp: 0, ep: 0, sp: 0, cp: 0 };
@@ -133,18 +143,19 @@ export function swapHere(sides, bags, mark) {
       const was = thing.id;
       if (split || inv.some((x) => x?.id === was)) thing.id = `it-${mark}-${name}-${i}`;
       inv.push(thing);
-      return { id: thing.id, was, name: String(thing.name || 'Something').slice(0, 200), qty: thing.qty };
+      return { id: thing.id, was, name: String(thing.name || 'Something').slice(0, 200), qty: thing.qty,
+        ...(isVeiled(thing) ? { veil: true } : {}) };
     });
     return [{ ...bag, inventory: inv, ...(copperOf(coins) ? { currency: receive(bag.currency, coins) } : {}) }, moved];
   };
   const [b, toB] = put(out[1].bag, out[0].went, sides[0].coins, 'a');
   const [a, toA] = put(out[0].bag, out[1].went, sides[1].coins, 'b');
-  const along = (i, to, moved) => chargesAlong(bags[i], out[i].bag, settleCharges(bags[1 - i], to), moved.map((m) => [m.was, m.id]));
-  return [[along(1, a, toA), along(0, b, toB)], [toB, toA]];
+  return [[a, b], [toB, toA]];
 }
 
-const sameThing = (a, b) => {
-  const bare = ({ qty, equipped, attuned, ...rest }) => JSON.stringify(Object.keys(rest).sort().map((k) => [k, rest[k]]));
+/** As look() in tools/trading.py has it. */
+export const sameThing = (a, b) => {
+  const bare = ({ qty, equipped, attuned, note, ...rest }) => JSON.stringify(Object.keys(rest).sort().map((k) => [k, rest[k]]));
   return bare(a) === bare(b);
 };
 
@@ -153,14 +164,15 @@ export function backHere(sides, moved, was) {
   const bags = [...was];
   const went = [[], []];
   const missing = [];
-  const pairs = [[], []];
   [0, 1].forEach((home) => {
     const away = 1 - home;
     const { coins, name } = { coins: sides[home].coins, name: sides[away].name };
     if (!bags[away]) { missing.push(...sideWords(sides[home]).map((w) => `${w} (${name} is gone)`)); return; }
     const inv = [...thingsOf(bags[away])];
     for (const ref of moved[home]) {
-      const at = inv.findIndex((x) => x?.id === ref.id && String(x.name || 'Something').slice(0, 200) === ref.name);
+      const at = inv.findIndex((x) => x?.id === ref.id
+        // Told what it is since, it goes by its own name now.
+        && (ref.veil || String(x.name || 'Something').slice(0, 200) === ref.name));
       const n = at < 0 ? 0 : Math.min(ref.qty, countOf(inv[at]));
       if (n < ref.qty) missing.push(ref.qty > 1 ? `${ref.qty - n} x ${ref.name}` : ref.name);
       if (!n) continue;
@@ -171,10 +183,7 @@ export function backHere(sides, moved, was) {
       const mine = [...thingsOf(bags[home])];
       const twin = mine.findIndex((x) => x?.id === thing.id);
       if (twin >= 0 && sameThing(mine[twin], thing)) mine[twin] = { ...mine[twin], qty: countOf(mine[twin]) + n };
-      else {
-        mine.push(twin >= 0 ? { ...thing, id: ref.id } : thing);
-        pairs[home].push([ref.id, mine.at(-1).id]);
-      }
+      else mine.push(twin >= 0 ? { ...thing, id: ref.id } : thing);
       bags[home] = { ...bags[home], inventory: mine };
     }
     const some = copperOf(coins) > 0;
@@ -190,7 +199,7 @@ export function backHere(sides, moved, was) {
     }
     bags[away] = { ...bags[away], inventory: inv, ...(some ? { currency: purse } : {}) };
   });
-  return [bags.map((b, i) => (b ? chargesAlong(was[1 - i], bags[1 - i], settleCharges(was[i], b), pairs[i]) : b)), went, missing];
+  return [bags, went, missing];
 }
 
 let turn = Promise.resolve();
@@ -216,7 +225,7 @@ async function hereNow(what, body) {
     const items = (part?.items || []).map(({ id: tid, qty }) => {
       const there = thingsOf(bag).find((x) => x?.id === tid);
       if (!there || !Number.isInteger(qty) || qty < 1 || qty > countOf(there)) throw new Error(`${name} does not have that many any more.`);
-      return { id: tid, name: String(there.name || 'Something').slice(0, 200), qty, worth: worthOf(there) * qty };
+      return { id: tid, name: String(there.name || 'Something').slice(0, 200), qty, worth: worthOf(there) * qty, ...(isVeiled(there) ? { veiled: true } : {}), ...wornIn(there) };
     });
     const coins = Object.fromEntries(Object.entries(part?.coins || {}).filter(([, n]) => n));
     if (Object.entries(coins).some(([c, n]) => !COINS.includes(c) || !Number.isInteger(n) || n < 0)) throw new Error('Coins are whole numbers, and none of them below nothing.');

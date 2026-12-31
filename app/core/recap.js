@@ -59,9 +59,10 @@ const keyOf = (ev) => `${ev.characterId}\n${ev.id}\n${ev.ts}`;
 
 /**
  * The words of the draft. `party` is one night as every player may read it,
- * `before` all they may read up to then, and `names` hero -> name.
+ * `before` all they may read up to then, and `names` hero -> name. `most` is how
+ * many things it tells: a recap is read aloud, so it is short.
  */
-export function draftOf({ party, before = party, names = new Map() }) {
+export function draftOf({ party, before = party, names = new Map(), most = MOST }) {
   const said = new Set();
   const told = [];
   for (const ev of party) {
@@ -77,7 +78,7 @@ export function draftOf({ party, before = party, names = new Map() }) {
     ? `There were ${ends.length} fights${lost ? `, and ${lost === ends.length ? 'all' : lost} ${lost === 1 ? 'was' : 'were'} lost` : ''}.` : '',
   foes ? `${foes === 1 ? 'One foe was' : `${foes} foes were`} beaten.` : ''].filter(Boolean).join(' ');
   const open = openThreads(before).filter((t) => t.kind === 'promise' || t.kind === 'quest').slice(-5).map((t) => dot(short(t.summary)));
-  return [told.slice(0, MOST).join(' ') + (told.length > MOST ? ` And ${told.length - MOST} more things.` : ''),
+  return [told.slice(0, most).join(' ') + (told.length > most ? ` And ${told.length - most} more things.` : ''),
     fights, open.length ? `**Still open.** ${open.join(' ')}` : ''].filter((s) => s.trim()).join('\n\n');
 }
 
@@ -85,14 +86,14 @@ export function draftOf({ party, before = party, names = new Map() }) {
 export const nightsFor = (log, campaign) => nightsOf(forCampaign(log, campaign.id).events)
   .map((night) => ({ ...night, sessionId: night.events.find((e) => e.sessionId)?.sessionId || null }));
 
-/** The draft of one of those nights, or null where no server says what players read. */
-export async function draftNight(night, campaign, names) {
+/** The draft of one of those nights, or null where no server says what players read. `log` is what db.partyLog() gave, for whoever wants many. */
+export async function draftNight(night, campaign, names, most = MOST, log = null) {
   if (!db.partyLog) return null;
-  const all = (await db.partyLog(campaign.id)).map(plain);
+  const all = (log || await db.partyLog(campaign.id)).map(plain);
   const mine = new Set(night.events.map(keyOf));
   const party = all.filter((e) => mine.has(keyOf(e)));
   const last = party.at(-1)?.ts || '';
-  return { party, text: draftOf({ party, before: all.filter((e) => String(e.ts) <= last), names }) };
+  return { party, text: draftOf({ party, before: all.filter((e) => String(e.ts) <= last), names, most }) };
 }
 
 /** The page of a night is made once, on whichever screen. Hidden until the DM shows it. */
@@ -103,6 +104,14 @@ export async function keepRecap(campaign, night, { name, text }) {
     night: night.n, ...(night.sessionId ? { sessionId: night.sessionId } : {}) });
   return record;
 }
+
+/** So long a recap can be smoothed in one go, in UTF-8: what the server lets a model write back. */
+export const LONGEST = 18000;
+const lettersOf = (text) => new TextEncoder().encode(text).length;
+/** What a model is asked, to smooth a recap. The words are the DM's, so the DM reads them before they go to a service. */
+export const smoothAsk = (text) => ({ maxTokens: Math.max(500, Math.ceil(lettersOf(text) / 3)), temperature: 0.5, prompt: text,
+  system: 'You rewrite the notes of a tabletop game master as a short "last time" that is read aloud. '
+    + 'Keep every name and every fact as it stands. Add nothing that is not there. No headings.' });
 
 /**
  * Show it or take it back. `during` is the session that is being played: shown

@@ -14,13 +14,15 @@
  * transcript and handing them a list of hooks.
  */
 
-import { getState, el, keeping, md, toast } from '../../core/store.js';
+import { namesOf } from '../../core/words.js';
+import { classNamed, getState, el, keeping, md, toast } from '../../core/store.js';
 import { quote, saveRecord } from '../../core/export.js';
 import {
-  openThreads, summarise, bySession, wholeLog, EVENT_TYPES, CATEGORIES, log,
+  openThreads, summarise, bySession, wholeLog, isAside, EVENT_TYPES, CATEGORIES, log,
 } from '../../core/events.js';
 import { fromCopper } from '../../core/rules2024.js';
-import { earnedDeeds, dateInWords, countInWords } from '../../core/deeds.js';
+import { deedArt, deedBadge, scene } from '../../ui/art.js';
+import { awardedDeeds, dateInWords, countInWords } from '../../core/deeds.js';
 import { activeCampaign } from '../../core/campaign.js';
 import { inRange, nightsOf } from '../../core/chartdata.js';
 import { classOf, crest, heroTag } from '../../ui/classes.js';
@@ -28,15 +30,19 @@ import { chartHeroes, chartWall } from '../table/board.js';
 import { notSaved } from '../../core/db.js';
 import * as session from '../../core/session.js';
 import { shownQuests } from '../../core/quests.js';
-import { mark } from './marks.js';
+import { mark, THREAD_MARK } from './marks.js';
 import * as live from '../../core/live.js';
 import { handoutsOf, readNotes, shownRecaps } from '../table/notes.js';
 import { hasPicture, lookAt, partsOf } from '../../core/pages.js';
 import { suggestForm, suggestedList } from '../../ui/suggest.js';
-import { hasChoice, readersField, readersPick, SHARED_BEFORE } from './readers.js';
+import { hasChoice, ownHero, readersField, readersPick, SHARED_BEFORE } from './readers.js';
 import {
-  storyOf, rangesOf, firstRange, titleOf, numbersOf, bestBlow, chartsOf,
+  storyOf, rangesOf, firstRange, titleOf, numbersOf, bestBlow, chartsOf, isHeard,
 } from './recap.js';
+import { isPhone } from '../../ui/layers.js';
+import { pageOf } from '../../ui/frame.js';
+import { journalDraft, storyPhone } from './phone.js';
+import { keptOf, keptPage, readKept } from './kept.js';
 
 export const title = 'Chronicle';
 
@@ -45,7 +51,6 @@ let unsubscribe = null;
 let events = [];
 // Session starts the whole seat can see - the DM marks them, so they do not
 // carry this character's id and the scoped query above would miss them.
-let sessions = [];
 let whole = [];
 let campaign = null;
 let quests = [];         // the DM's, as this seat may read them
@@ -56,6 +61,8 @@ let who = null;
 let when = null;
 let lastHero = null;
 let again = 0;
+let soon = 0;
+let stale = false;       // something happened that the lines above do not hold yet
 const PAGE = 80;
 let page = PAGE;
 
@@ -63,6 +70,7 @@ const EVERYONE = '*';
 
 export async function render(root) {
   container = root;
+  const feed = live.fromHere();
   const { characterId } = getState();
   // Another hero in hand is another story.
   if (lastHero !== characterId) { who = null; when = null; lastHero = characterId; }
@@ -70,27 +78,64 @@ export async function render(root) {
   await reload();
   // What the DM shows, closes or takes back, and what became of a suggestion.
   // Dice and blows wait: the story stands still while somebody reads it.
+  // On a phone the first page is the newest four things, and those do not wait.
   if (unsubscribe) unsubscribe();
-  const stop = live.subscribe(['pages'], async () => {
+  const stop = feed.subscribe(['pages', 'events', 'campaigns'], async (news) => {
     const left = () => root !== container || root.dataset.rendered !== 'chronicle';
     if (left()) { stop(); return; }
+    // A gap does not say what was missed, so the lines are read again too.
+    if (news.gap || news.changes.some((c) => c.kind === 'events')) { stale = true; catchUp(500); }
+    // The DM gave them something to keep, or took it back.
+    if ((news.gap || news.changes.some((c) => c.kind === 'campaigns')) && await readKept() && !left()) draw();
+    if (!news.gap && !news.changes.some((c) => c.kind === 'pages')) return;
     if (!await readNotes() || left()) return;
     draw();
-    // The line that says so is written a moment after the page, and nothing
-    // announces it, because that would tell the others.
-    clearTimeout(again);
-    again = setTimeout(() => { if (!left() && unsubscribe === stop) reload().catch(() => {}); }, 1500);
+    readLine(() => left() || unsubscribe !== stop);
   });
   unsubscribe = stop;
 }
 
+/** Read what came, for the first page of a phone. Behind a door it waits: paint() asks again on the way back. */
+function catchUp(wait) {
+  const root = container;
+  const now = () => stale && isPhone() && !pageOf('chronicle') && root === container && root.dataset.rendered === 'chronicle';
+  if (!now()) return;
+  clearTimeout(soon);
+  soon = setTimeout(() => { if (now()) reload().catch(() => {}); }, wait);
+}
+
+// The line that says so is written a moment after the page, and nothing
+// announces it, because that would tell the others. On slow wifi the moment is
+// long, so it is looked for again, and the story moves only when one has come.
+// Every look is taken: the first line to come may be that of the page before.
+const LINE_AFTER = [1500, 3000, 6000, 12000];
+const told = (log) => log.filter((e) => e.type === 'note_shown').map((e) => `${e.id}|${e.ts}`);
+
+function readLine(left, n = 0) {
+  clearTimeout(again);
+  const mine = setTimeout(async () => {
+    if (left()) return;
+    const had = new Set(told(whole));
+    const came = (log) => told(log).some((line) => !had.has(line));
+    try {
+      const own = session.isDm() ? null : getState().characterId;
+      if (!n || came(await wholeLog({ own }))) await reload();
+    } catch { /* the next look may be answered */ }
+    if (again === mine && !left() && n + 1 < LINE_AFTER.length) readLine(left, n + 1);
+  }, LINE_AFTER[n]);
+  again = mine;
+}
+
 async function reload() {
   const { characterId } = getState();
-  [whole, campaign] = await Promise.all([
-    wholeLog({ own: session.isDm() ? null : characterId }), activeCampaign().catch(() => null), readNotes({ first: true })]);
+  stale = false;                 // from here on: what comes while this reads is news again
+  try {
+    [whole, campaign] = await Promise.all([
+      wholeLog({ own: session.isDm() ? null : characterId }), activeCampaign().catch(() => null), readNotes({ first: true }), readKept()]);
+  } catch (err) { stale = true; throw err; }
+  whole = whole.filter((e) => !isAside(e));
   quests = await shownQuests(campaign).catch(() => quests);
   events = characterId ? whole.filter((e) => e.characterId === characterId) : whole;
-  sessions = whole.filter((e) => e.type === 'session_start');
   draw();
 }
 
@@ -104,20 +149,52 @@ async function record(type, payload, said, used = () => {}, opts = {}) {
 
 function draw() { if (container) keeping(container, paint); }
 
-function paint() {
-  const { characterId } = getState();
-  const hero = who === EVERYONE ? null : who || characterId;
+/** What the filters ask for: whose story, and which nights of it. */
+function viewNow() {
+  const hero = who === EVERYONE ? null : who || getState().characterId;
   const story = storyOf(whole, { hero, campaign });
   const ranges = rangesOf(story);
   const range = ranges.includes(when) ? when : firstRange(story);
-  const part = inRange(story, range, Date.now());
-  const view = { hero, story, ranges, range, part };
+  return { hero, story, ranges, range, part: inRange(story, range, Date.now()) };
+}
 
+function paint() {
+  if (isPhone()) { container.replaceChildren(storyPhone(phoneParts())); catchUp(0); return; }
+  const view = viewNow();
   container.innerHTML = '';
-  container.append(recapPanel(view));
+  container.append(...[keptPage(whole)].filter(Boolean), recapPanel(view));
   container.append(el('div', { class: 'chron-cols' },
     el('div', { class: 'chron-side' }, journalPanel(), lastTimePanel(), handoutsPanel(), threadsPanel(), deedsPanel()),
     timelinePanel(view)));
+}
+
+/** For phone.js, which lays the same story out for a phone: what there is, and what a press does. */
+function phoneParts() {
+  const { characterId } = getState();
+  const own = storyOf(whole, { hero: characterId, campaign });
+  const range = firstRange(own);
+  const hero = who === EVERYONE ? null : who || characterId;
+  const story = hero === characterId ? own : storyOf(whole, { hero, campaign });
+  const tonight = inRange(own, 'tonight', Date.now());
+  return {
+    events, campaign, redraw: draw, record, exportAs, say, isNotable, handfuls, clock,
+    threads: () => openThreads(whole.filter((e) => (e.type === 'rumour_heard' ? isHeard(e, campaign) : !characterId || e.characterId === characterId)), quests).reverse(),
+    // The hub is the hero in hand, whoever the filters of a page are on.
+    newest: { hero: characterId, story: own, range, part: inRange(own, range, Date.now()) },
+    numbers: () => {
+      const heroes = chartHeroes(getState().characters || [], own, characterId ? [characterId] : []);
+      const { built, held } = chartsOf(tonight, { heroes, hero: characterId, campaign });
+      return numbersOf(built, characterId ? tonight.filter((e) => e.characterId === characterId) : tonight, held);
+    },
+    whole: () => linesOf({ hero, story, part: story }),
+    earlier: () => { page += PAGE * 2; draw(); },
+    filter, filterBy: (what) => { Object.assign(filter, what); page = PAGE; draw(); },
+    who: { on: hero || EVERYONE, everyone: EVERYONE, heroes: chartHeroes(getState().characters || [], story, hero ? [hero] : []),
+      pick: (id) => { who = id === characterId ? null : id; page = PAGE; draw(); } },
+    deedsPanel, lastTimePanel, handoutsPanel, kept: keptOf(), keptPage: () => keptPage(whole),
+    recapPanel: () => { const view = viewNow(); return { tonight: view.range === 'tonight' && view.hero === characterId, panel: (drawn) => recapPanel(view, drawn) }; },
+    again: () => reload().catch(() => draw()),
+  };
 }
 
 /* ------------------------------------------------------------------ */
@@ -127,7 +204,8 @@ function paint() {
 const NAMES = { tonight: 'Tonight', last: 'Last night', last3: 'Last three', all: 'All of it' };
 const dayOf = (ts) => new Date(ts).toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' });
 
-function recapPanel({ hero, story, ranges, range, part }) {
+/** `drawn` are the charts that stand beside it already, and are not drawn twice. */
+function recapPanel({ hero, story, ranges, range, part }, drawn = []) {
   const { characters, characterId } = getState();
   const heroes = chartHeroes(characters || [], story, hero ? [hero] : []);
   const names = new Map((characters || []).map((c) => [c.id, c.name]));
@@ -146,7 +224,7 @@ function recapPanel({ hero, story, ranges, range, part }) {
   panel.append(el('h3', { class: 'recap-title' }, head));
   const dated = part.filter((e) => e.ts);
   const under = one
-    ? [night && `Night ${night.n}`, dated[0] && dayOf(dated[0].ts), campaign?.name]
+    ? [night && `${isPhone() ? 'Session' : 'Night'} ${night.n}`, dated[0] && dayOf(dated[0].ts), campaign?.name]
     : [nights.length && `${nights.length} ${nights.length === 1 ? 'night' : 'nights'} at the table`, campaign?.name];
   if (under.some(Boolean)) panel.append(el('p', { class: 'recap-under' }, under.filter(Boolean).join(' · ')));
 
@@ -186,14 +264,16 @@ function recapPanel({ hero, story, ranges, range, part }) {
   if (blow) panel.append(el('p', { class: 'recap-blow' }, blow));
 
   const waiting = wait ? el('p', { class: 'recap-quiet' }, wait) : null;
+  const left = full.filter((id) => !drawn.includes(id));
+  if (drawn.length && !left.length) return panel;
   if (!full.length) {
     panel.append(waiting || el('p', { class: 'recap-quiet' }, one && hero && !mine.length
       ? `${names.get(hero) || 'This hero'} sat this one out.`
       : 'No dice, no blows and no coin here yet. Play, and the charts draw themselves.'));
     return panel;
   }
-  panel.append(chartWall(full.map((id) => [`chronicle:${id}`, built[id]])));
-  if (waiting) panel.append(waiting);
+  panel.append(chartWall(left.map((id) => [`chronicle:${id}`, built[id]])));
+  if (waiting && !drawn.length) panel.append(waiting);
   return panel;
 }
 
@@ -205,31 +285,29 @@ function recapPanel({ hero, story, ranges, range, part }) {
  * purpose - the phone gym counts the digits on a screen).
  */
 function deedsPanel() {
-  const earned = earnedDeeds(events, { sessions });
+  const earned = awardedDeeds(events, getState().characterId);
   const panel = el('div', { class: 'panel rivets' });
   panel.append(el('span', { class: 'lvl' }, 'Deeds'));
   panel.append(el('h3', {}, earned.length
-    ? `${countInWords(earned.length)} earned`
-    : 'none earned yet'));
+    ? isPhone() ? `${earned.length} earned` : `${countInWords(earned.length)} earned`
+    : isPhone() ? 'None earned yet' : 'none earned yet'));
 
   if (!earned.length) {
     panel.append(el('p', { class: 'muted' },
-      'Deeds come from what actually happened: a first kill, a natural '
-      + 'twenty, a promise kept, a long rest taken. Play, and they arrive.'));
+      'Deeds come from what actually happened: a first foe down, a natural '
+      + 'twenty, a promise kept, a long rest taken. Play, and your DM sends them.'));
   } else {
-    panel.append(el('ul', { class: 'deeds' }, earned.map((d) => el('li', {},
-      el('strong', {}, d.title), ' ',
+    panel.append(el('ul', { class: 'deeds' }, earned.map((d) => el('li', { class: `is-${d.tier}` }, deedArt(d.id),
+      el('strong', {}, d.title, ' ', deedBadge(d.tier)), ' ',
       el('span', {}, d.line), ' ',
       el('small', {}, `earned ${dateInWords(d.earnedAt)}`)))));
   }
   panel.append(el('p', { class: 'welcome-fine' },
-    'At a table, First blood is yours when the DM credits your hero with the last blow.'));
+    'What you do while your DM runs the game can earn a deed. Your DM gives the word. A foe is yours when the DM credits your hero with the last blow.'));
   return panel;
 }
 
 /* ------------------------------------------------------------------ */
-
-const THREAD_MARK = { promise: 'promise_made', secret: 'secret_learned', quest: 'quest_step', npc: 'npc_met' };
 
 function threadsPanel() {
   const threads = openThreads(events, quests);
@@ -267,12 +345,16 @@ function threadsPanel() {
 function journalPanel() {
   const panel = el('div', { class: 'panel rivets' });
   panel.append(el('span', { class: 'lvl' }, 'Journal'));
+  const hero = getState().characterId;
+  const begun = journalDraft.of(hero);
   const input = el('textarea', {
+    onInput: (e) => journalDraft.keep(hero, { text: e.target.value }),
     placeholder: 'What will you want to remember?', 'aria-label': 'Journal entry',
-    'data-keep': 'chronicle:journal',
-  });
+    'data-keep': `chronicle:journal:${hero}`,        // the next hero in hand has words of their own
+  }, begun.text);
   panel.append(input);
-  const readers = readersField({ keep: 'chronicle:readers' });
+  const readers = readersField({ keep: `chronicle:readers:${hero}`, value: begun.for });
+  readers.select.addEventListener('change', () => journalDraft.keep(hero, { for: readers.select.value }));
   panel.append(el('label', { class: 'journal-readers' }, el('span', { class: 'eyebrow' }, 'Who can read it?'),
     readers.select, readers.note));
   panel.append(el('div', { class: 'btnrow' },
@@ -282,11 +364,12 @@ function journalPanel() {
         const text = input.value.trim();
         if (!text) return toast('Write something first', 'bad');
         return record('journal', { text }, 'Added to the chronicle', () => {
+          journalDraft.drop(hero);
           // The one on the screen now: a redraw may have replaced this one.
-          const field = container.querySelector('[data-keep="chronicle:journal"]');
+          const field = container.querySelector(`[data-keep="chronicle:journal:${hero}"]`);
           if (field) field.value = '';
           // A new line starts with you and the DM again, whatever this one was.
-          const choice = container.querySelector('[data-keep="chronicle:readers"]');
+          const choice = container.querySelector(`[data-keep="chronicle:readers:${hero}"]`);
           if (choice) choice.value = 'dm';
         }, { for: readers.select.value });
       },
@@ -330,9 +413,14 @@ function handoutsPanel() {
 /* ------------------------------------------------------------------ */
 
 const clock = (ts) => (ts ? new Date(ts).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '');
+/** Who wrote it, and to whom. */
+function wordLine(ev) {
+  const { from, to } = namesOf(ev, getState().characters || []);
+  return ev.payload?.closed ? `${from} wrote to ${to}. It is for them alone` : `${from} to ${to}: ${ev.payload?.text || ''}`;
+}
 /** A roll's own summary only says that dice were rolled. */
 const say = (ev) => (ev.type === 'roll' && ev.payload?.total !== undefined
-  ? `${ev.payload.label || 'Rolled'}: ${ev.payload.total}` : ev.summary || EVENT_TYPES[ev.type]?.label || ev.type);
+  ? `${ev.payload.label || 'Rolled'}: ${ev.payload.total}` : ev.type === 'word' ? wordLine(ev) : ev.summary || EVENT_TYPES[ev.type]?.label || ev.type);
 const LOUD = new Set(['level_up', 'encounter_start', 'encounter_end']);
 const isNotable = (ev) => Boolean(EVENT_TYPES[ev.type]?.notable);
 
@@ -345,6 +433,27 @@ function handfuls(list) {
     else out.push(ev.type === 'roll' ? { rolls: [ev] } : { ev });
   }
   return out.flatMap((x) => (x.rolls && x.rolls.length < 3 ? x.rolls.map((ev) => ({ ev })) : [x]));
+}
+
+/** The lines the filters leave, newest first, in groups of one night or one day. */
+function linesOf({ hero, story, part }) {
+  // A hero's own page also says when the days turned and the nights began.
+  let shown = hero ? part.filter((e) => e.characterId === hero
+    || (!e.characterId && (e.cat === 'session' || (e.cat === 'world' && isNotable(e))))) : part;
+  if (filter.cat) shown = shown.filter((e) => e.cat === filter.cat);
+  if (filter.notableOnly) shown = shown.filter(isNotable);
+  const total = shown.length;
+  shown = shown.slice(-page).reverse();
+  const nightOf = new Map(nightsOf(story).flatMap((n) => n.events.map((e) => [e, n.n])));
+  const groups = [];
+  for (const ev of shown) {
+    const n = nightOf.get(ev);
+    const day = ev.ts ? dayOf(ev.ts) : '';
+    const key = n ? `n${n}` : day;
+    if (groups.at(-1)?.key !== key) groups.push({ key, n, day, list: [] });
+    groups.at(-1).list.push(ev);
+  }
+  return { shown, total, groups };
 }
 
 function timelinePanel({ hero, story, part }) {
@@ -363,30 +472,15 @@ function timelinePanel({ hero, story, part }) {
   }
   panel.append(filters);
 
-  // A hero's own page also says when the days turned and the nights began.
-  let shown = hero ? part.filter((e) => e.characterId === hero
-    || (!e.characterId && (e.cat === 'session' || (e.cat === 'world' && isNotable(e))))) : part;
-  if (filter.cat) shown = shown.filter((e) => e.cat === filter.cat);
-  if (filter.notableOnly) shown = shown.filter(isNotable);
   const mineToChange = ownHero();
-  const total = shown.length;
-  shown = shown.slice(-page).reverse();
+  const { shown, total, groups } = linesOf({ hero, story, part });
 
   if (!shown.length) {
-    panel.append(el('p', { class: 'muted' }, 'Nothing logged yet.'));
+    panel.append(el('div', { class: 'art-none' }, scene('empty', 'no-record'), el('p', { class: 'muted' }, 'Nothing logged yet.')));
     return panel;
   }
 
-  const nightOf = new Map(nightsOf(story).flatMap((n) => n.events.map((e) => [e, n.n])));
   const people = new Map((getState().characters || []).map((c) => [c.id, c]));
-  const groups = [];
-  for (const ev of shown) {
-    const n = nightOf.get(ev);
-    const day = ev.ts ? dayOf(ev.ts) : '';
-    const key = n ? `n${n}` : day;
-    if (groups.at(-1)?.key !== key) groups.push({ key, n, day, list: [] });
-    groups.at(-1).list.push(ev);
-  }
   // Said once, for the hero whose lines these are.
   if (mineToChange && shown.some((e) => hasChoice(e) && !e.for && e.characterId === mineToChange)) {
     panel.append(el('p', { class: 'muted shared-before' }, SHARED_BEFORE));
@@ -410,13 +504,6 @@ function whose(ev, hero, people) {
   if (!c) return null;
   const said = c.name && ev.type !== 'roll' && String(ev.summary || '').startsWith(c.name);
   return el('span', { class: 'time-who' }, said ? crest(classOf(c), { size: 16 }) : heroTag(c, { size: 16 }));
-}
-
-/** The hero in hand, when this person decides who reads that hero's lines. */
-function ownHero() {
-  const { characterId } = getState();
-  if (!session.isOpen()) return characterId;
-  return (session.me()?.characterIds || []).includes(characterId) ? characterId : null;
 }
 
 function eventRow(ev, hero, people) {
@@ -447,7 +534,9 @@ function rollsRow(rolls, hero, people) {
 /* ------------------------------------------------------------------ */
 
 /** What goes to the DM: not the lines only their writer may read. */
-const forTheDm = () => events.filter((e) => e.for !== 'me');
+// A word between two players is not the DM's to read, in a file either.
+const between = (e) => e.type === 'word' && Boolean(e.characterId) && e.payload?.to !== 'dm';
+const forTheDm = () => events.filter((e) => e.for !== 'me' && !between(e));
 
 function buildMarkdown() {
   const { character, derived } = getState();
@@ -460,7 +549,7 @@ function buildMarkdown() {
   lines.push(`# ${character?.name || 'Character'} - chronicle for the DM`);
   lines.push('');
   if (derived) {
-    lines.push(`**${(derived.classes || []).map((c) => `${c.class} ${c.level}`).join(' / ')}**`
+    lines.push(`**${(derived.classes || []).map((c) => `${classNamed(c.class)} ${c.level}`).join(' / ')}**`
       + ` · AC ${derived.ac} · HP ${derived.hp.current}/${derived.hp.max}`);
     lines.push('');
   }
@@ -544,7 +633,7 @@ function exportAs(format) {
   const { character } = getState();
   const given = forTheDm();
   const kept = events.length - given.length;
-  if (kept) toast(`${kept === 1 ? '1 line only you can read is' : `${kept} lines only you can read are`} not in it.`, 'info');
+  if (kept) toast(`${kept === 1 ? '1 line the DM may not read is' : `${kept} lines the DM may not read are`} not in it.`, 'info');
   saveRecord(format, {
     title: character?.name || 'Chronicle',
     name: `${character?.name || 'character'}-chronicle`,

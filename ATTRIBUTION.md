@@ -1,17 +1,17 @@
 # Attribution & licensing
 
-**[LICENSE](LICENSE) (MIT) covers the Toon Anvil SOURCE CODE only.** The game
+**[LICENSE](LICENSE) (Apache 2.0) covers the Toon Anvil SOURCE CODE only.** The game
 content and typefaces bundled with it are separately licensed, and this file is
 the authoritative statement of what is covered by what:
 
 | What | Where | Licence |
 |---|---|---|
-| Source code | everything except the rows below | MIT |
+| Source code | everything except the rows below | Apache-2.0 |
 | Rules content | `app/data/compendium/` | CC-BY-4.0 (SRD 5.2.1) |
-| Rules of the official magic items | `app/data/item-effects.json` | CC-BY-4.0: our reading of the SRD 5.2.1 texts |
 | Typefaces | `app/data/fonts/` | SIL Open Font License 1.1 |
 | QR encoder | `app/ui/vendor/qrcodegen.js` | MIT (Project Nayuki) |
 | Sound effects | `app/assets/sfx/` | CC0-1.0 (Kenney.nl) - see "Sound effects" |
+| Pictures and icons | `app/assets/art/`, `app/assets/logo/`, `app/icons/`, `docs/icon-mark.png` | not Apache-2.0 - see "Pixel art" |
 | Comparison index | `library/_vectors.json` | measurements only — see below |
 
 Homebrew you create or import remains yours. Toon Anvil stores it locally and
@@ -30,7 +30,8 @@ Toon Anvil bundles rules content from the **System Reference Document 5.2.1**.
 > International License, available at
 > <https://creativecommons.org/licenses/by/4.0/legalcode>.
 
-This notice is required by CC-BY-4.0 and is also shown in-app under **Credits**.
+This notice is required by CC-BY-4.0. It ships with the app in this file, and stands
+in the app at the end of Settings, under Credits.
 
 The markdown corpus was retrieved from
 <https://github.com/downfallx/dnd-5e-srd-markdown> (a verbatim CC-BY
@@ -82,7 +83,7 @@ flagged with `"abilitiesPatched": true` in `monsters.json` and listed in
 ## The comparison index (`library/_vectors.json`)
 
 "Plays most like" positions your subclass against 94 measured open-licensed
-subclasses. The file that ships with this repo holds, for each one: its name,
+subclasses, out of 107 read. The file that ships with this repo holds, for each one: its name,
 its class, the document it came from, and four numbers this tool measured by
 simulating it. **It contains no rules text, no descriptions and no mechanics** —
 it is an index of measurements, not a copy of the works measured.
@@ -116,7 +117,7 @@ rather than loaded from a CDN so the app works fully offline.
 | Alegreya | Juan Pablo del Peral / Huerta Tipográfica | reading text for players |
 | Alegreya Sans | Juan Pablo del Peral / Huerta Tipográfica | labels, controls and tables; everything on the DM's desk |
 | IBM Plex Mono | IBM | join codes and addresses |
-| Cinzel | Natanael Gama | the wordmark, the house style, cleric, fighter, paladin |
+| Cinzel | Natanael Gama | the house style, cleric, fighter, paladin |
 | Almendra | Ana Sanfelippo | bard, ranger |
 | Grenze Gotisch | Renata Polastri / Omnibus-Type | warlock |
 | IM Fell English SC | Igino Marini | wizard |
@@ -128,7 +129,7 @@ rather than loaded from a CDN so the app works fully offline.
 ## Crests, patterns and frames
 
 The twelve class crests, the page patterns and the panel frames are original
-drawings made for Toon Anvil and are covered by its MIT licence. They do not
+drawings made for Toon Anvil and are covered by its Apache 2.0 licence. They do not
 copy or derive from Wizards of the Coast's class symbols, logos or artwork.
 
 ## Vendored code
@@ -178,3 +179,18 @@ and the gym refuses a sting whose file is not in it. 17 files,
 | `clock-strike.mp3` | impact-sounds / `impactBell_heavy_002.ogg` | 0.70s | 6,103 B |
 | `spell-cast.mp3` | interface-sounds / `glass_004.ogg` | 0.69s | 6,103 B |
 | `rest-long.mp3` | rpg-audio / `doorClose_1.ogg` | 0.67s | 5,894 B |
+
+## The logo (`app/assets/logo`, `app/icons`)
+
+Drawn for this project as plain shapes, letters included. No font and no
+outside picture is in it.
+
+## Pixel art (`app/assets/art`)
+
+Made for this project with [Retro Diffusion](https://retrodiffusion.ai/) by its
+owner, then cut and cleaned. Under the
+[terms of 22 December 2026](https://retrodiffusion.ai/terms), read on 27 December
+2026, whoever makes a picture owns it, and no credit is asked. The terms do not
+allow these pictures to be used to train an AI model, and that goes for a copy
+of this repository too. `docs/art-sources.json` keeps the style, the seed and
+the words of each.

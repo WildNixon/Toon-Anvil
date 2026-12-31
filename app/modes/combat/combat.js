@@ -28,6 +28,7 @@ import { saveCharacter, saveWorked } from '../../app.js';
 import { actionSheet, sheetPrompt } from '../../ui/kit.js';
 import { cardModel, pushRollCard } from '../../ui/components/rollcard.js';
 import { damageKind } from '../../ui/ribbon.js';
+import { byFace, settingsOf } from '../../core/tablerules.js';
 import { byHand, rowNote, saveAfterAll } from './focus.js';
 import { armed, takeRollMode, rollModeBar } from '../sheet/rollmode.js';
 import { addedDice, deathAfterAll, extrasBar, offerDice, stand, swing } from '../sheet/extras.js';
@@ -111,15 +112,18 @@ function now(c) {
 /**
  * Change a hero's record from their row. `edit` gets the hero as they are when
  * the save's turn comes. False when it was refused, and the reason is on
- * screen by then.
+ * screen by then. This page may be behind: another window hit them, and a heal
+ * changes nothing on a hero who still stands here at full. So it always asks.
  */
+const SURE = { sure: ['hp', 'conditions', 'deathSaves'] };
+
 async function changeHero(c, edit) {
   const { character } = getState();
   if (character?.id === c.characterId) {
-    return saveCharacter(edit).then(Boolean, (err) => { if (err.told) return false; throw err; });
+    return saveCharacter(edit, SURE).then(Boolean, (err) => { if (err.told) return false; throw err; });
   }
   try {
-    const next = await changeRecord('characters', heroOf(c), edit);
+    const next = await changeRecord('characters', heroOf(c), edit, SURE);
     setState({ characters: (getState().characters || []).map((x) => (x.id === next.id ? next : x)) });
     return true;
   } catch (err) {
@@ -156,7 +160,7 @@ function heldNote(c) {
     if (yours && out?.rolled && out.counted) takeRollMode();
     if (out?.rolled && out.kept === false) {
       const label = `${c.name}: save to keep ${out.spell}`;
-      offerFor(c, cardModel({ label, roll: out.rolled, extra: `DC ${out.dc}` }),
+      offerFor(c, cardModel({ label, roll: out.rolled, extra: `DC ${out.dc}`, kind: 'save', byFace: byFace(getState().tableRules, 'save') }),
         { kind: 'save', label, total: out.rolled.total, settle: saveAfterAll(out, (work) => changeHeld(c, work)) });
     }
     draw();
@@ -244,7 +248,7 @@ async function startEncounter() {
   draw();
   for (const [c, r] of rolled) {
     const label = `${c.name}: initiative`;
-    offerFor(c, cardModel({ label, roll: r }), { kind: 'initiative', label, total: r.total, settle: (total) => moveUp(c.id, total) });
+    offerFor(c, cardModel({ label, roll: r, kind: 'initiative' }), { kind: 'initiative', label, total: r.total, settle: (total) => moveUp(c.id, total) });
   }
 }
 
@@ -283,8 +287,13 @@ async function nextTurn() {
       .filter((c) => c.rounds === null || c.rounds > 0);
     const over = had.map((c) => c.name).filter((n) => !active.conditions.some((c) => c.name === n));
     if (over.length && heroOf(active)) {
+      // The turn has passed already: what is done while the sheet is being saved stays done.
+      setState({ encounter: e });
+      draw();
       await changeHero(active, (hero) => ({ ...hero,
         conditions: (hero.conditions || []).filter((n) => !over.includes(n)) }));
+      draw();
+      return;
     }
   }
   setState({ encounter: e });
@@ -428,7 +437,8 @@ function sayMitigated(c, res, damageType) {
 }
 
 function sayHurt(c, res) {
-  if (res.downed) toast(`${c.name} is down`, c.side === 'pc' ? 'bad' : 'ok');
+  if (res.killed) toast(res.killed, 'bad');
+  else if (res.downed) toast(`${c.name} is down`, c.side === 'pc' ? 'bad' : 'ok');
   else if (res.failedSave) toast(`${c.name} was hit while down: one failed death save`, 'bad');
   else if (res.concentrationDc) {
     toast(`${c.name} must make a DC ${res.concentrationDc} Constitution save `
@@ -521,8 +531,9 @@ async function editCombatant(index) {
   } else if (choice.startsWith('death')) {
     const mode = { [choice.split(':')[1]]: true };
     const own = seen.hero ? null : laidOn(0, laidHere(c), 'save', 'death');
-    const res = seen.hero ? acts.rollDeathSave(seen.derived, undefined, mode)
-      : deathSave(undefined, { ...own, advantage: own.advantage || mode.advantage, disadvantage: own.disadvantage || mode.disadvantage });
+    const rule = settingsOf(getState().tableRules, 'dying');
+    const res = seen.hero ? acts.rollDeathSave(seen.derived, undefined, mode, rule)
+      : deathSave(undefined, { ...own, dc: rule?.dc ?? 10, advantage: own.advantage || mode.advantage, disadvantage: own.disadvantage || mode.disadvantage });
     if (seen.hero) {
       let counted = false;
       const saved = await changeHero(c, (hero) => {
@@ -540,7 +551,7 @@ async function editCombatant(index) {
     toast(`${seen.name} death save: ${res.roll.total} - ${res.outcome}`,
       res.successes || res.outcome === 'revive' ? 'ok' : 'bad');
     const label = `${seen.name}: death save`;
-    offerFor(seen, cardModel({ label, roll: res.roll }), { kind: 'save', label, total: res.roll.total,
+    offerFor(seen, cardModel({ label, roll: res.roll, kind: 'death' }), { kind: 'save', label, total: res.roll.total,
       settle: deathAfterAll(res, (edit) => changeHero(c, edit), { characterId: c.characterId }) });
   } else if (choice === 'remove') {
     e.combatants.splice(index, 1);
@@ -709,7 +720,7 @@ async function rollAttack(a, d) {
   const res = await swing(a, d);
   if (!res) return;
   toast(`${a.name}: ${fmt(res.roll)} to hit · ${res.total} damage`
-    + `${res.crit ? ' (CRIT)' : ''}${tiltWords(a.tilt).map((x) => ` · ${x}`).join('')}`, res.crit ? 'ok' : 'info');
+    + `${res.crit ? ' (CRIT)' : ''}${res.flank ? ` · Flanking: ${res.flank.words}` : ''}${tiltWords(a.tilt).map((x) => ` · ${x}`).join('')}`, res.crit ? 'ok' : 'info');
   if (d.offers.length) {
     const label = `${a.name} to hit`;
     offerDice(pushRollCard(cardModel({ label, roll: res.roll, extra: `${res.total} damage` })), { kind: 'attack', label, total: res.roll.total }, draw);

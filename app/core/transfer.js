@@ -10,12 +10,18 @@
 
 import { KINDS, readable } from './db.js';
 import { ABILITIES } from './rules2024.js';
-import { isObject } from './store.js';
+import { inWords, isObject } from './store.js';
 
 export const BACKUP_FORMAT = 'toon-anvil-backup';
 // An older app must refuse a file it would leave something out of, and only that one. 3.0.1 reads
 // up to 1, and pages and prep sheets make it 2. 3.6.1 reads up to 2, and what newer() finds makes it 3.
-export const BACKUP_VERSION = 3;
+// 3.10 reads up to 3 and passes over a kind it does not know, so it would lose what veiled things
+// are: anything in the drawer makes it 4. 3.11 reads up to 4 and would leave a talk out, and hand
+// its lines to every phone: either makes it 5. 3.12 reads up to 5 and has no rules of a table: it would
+// leave the DM's own out, and hand a phone all that a campaign says of them and every line: that makes it 6.
+// Those before 3.18 read up to 6, and would hand a phone what secret() finds: that makes it 7. Whatever
+// else redact_campaign or redact_encounter (tools/table.py) learns to take out has to go in there too.
+export const BACKUP_VERSION = 7;
 const SANDBOX = 'toon-anvil-sandbox';
 
 /** Seats belong to a table, not to the work: tokens and joins stay behind. */
@@ -29,6 +35,10 @@ const NOUNS = {
   'custom-monsters': ['custom monster', 'custom monsters'],
   'custom-items': ['custom item', 'custom items'],
   'custom-spells': ['custom spell', 'custom spells'],
+  drawer: ['thing in the drawer', 'things in the drawer'],
+  scenes: ['talk', 'talks'],
+  'rules-dm': ['set of rules only you see', 'sets of rules only you see'],
+  'rule-counts': ['list of counts for the rules', 'lists of counts for the rules'],
   trades: ['trade', 'trades'], chests: ['party chest', 'party chests'],
   events: ['Story entry', 'Story entries'],
 };
@@ -107,14 +117,14 @@ export function heroProblems(data, classIds = null) {
     }
   }
   if (data.name != null && typeof data.name !== 'string') out.push('Its name is damaged.');
-  for (const k of ['skills', 'expertise', 'feats', 'conditions', 'inventory', 'customFeatures']) {
+  for (const k of ['skills', 'expertise', 'feats', 'conditions', 'inventory', 'customFeatures', 'hasMaterials']) {
     if (data[k] != null && !Array.isArray(data[k])) out.push(`Its ${k} list is damaged.`);
   }
   if (Array.isArray(data.inventory) && !data.inventory.every(isObject)) {
     out.push('Its inventory has a damaged item.');
   }
   for (const k of ['hp', 'currency', 'spells', 'slotState', 'resourceState', 'toggles',
-    'deathSaves', 'abilityBonuses', 'choices']) {
+    'deathSaves', 'abilityBonuses', 'choices', 'madeSlots', 'slotTurn']) {
     if (data[k] != null && !isObject(data[k])) out.push(`Its ${k} is damaged.`);
   }
   for (const k of ['hp', 'currency']) {
@@ -124,6 +134,55 @@ export function heroProblems(data, classIds = null) {
   if (isObject(data.spells) && ['prepared', 'known'].some((k) => data.spells[k] != null
     && !Array.isArray(data.spells[k]))) out.push('Its spell list is damaged.');
   return [...new Set(out)];
+}
+
+/**
+ * A hero out of a backup with the numbers put right that no hero can have:
+ * { hero, said }, where `said` names each. What is broken otherwise stays, for heroProblems() to say.
+ */
+export function mendNumbers(data) {
+  const said = [];
+  if (!isObject(data)) return { hero: data, said };
+  const hero = structuredClone(data);
+  const fit = (v, low, high, none) => (v == null || v === '' || typeof v === 'object' || !Number.isFinite(Number(v)) ? none
+    : Math.max(low, Math.min(high, Math.trunc(Number(v)))));
+  const put = (at, key, now, what) => {
+    said.push(`${what} was ${JSON.stringify(at[key]) ?? 'missing'} and comes back as ${now}.`);
+    at[key] = now;
+  };
+  if (Array.isArray(hero.classes) && hero.classes.length <= 20 && hero.classes.every(isObject)) {
+    let left = 20;
+    hero.classes.forEach((c, i) => {
+      const most = left - (hero.classes.length - 1 - i);      // each class after this one keeps a level
+      const now = fit(c.level, 1, most, 1);
+      if (Number(c.level) !== now) put(c, 'level', now, `The ${c.class} level`);
+      left -= now;
+    });
+  }
+  if (isObject(hero.abilities)) {
+    for (const ab of ABILITIES) {
+      const v = hero.abilities[ab];
+      if (!Number.isFinite(v) || v < 1 || v > 30) put(hero.abilities, ab, fit(v, 1, 30, 10), ab.toUpperCase());
+    }
+  }
+  for (const k of ['hp', 'currency']) {
+    for (const [key, v] of Object.entries(isObject(hero[k]) ? hero[k] : {})) {
+      if (v != null && typeof v !== 'boolean' && !Number.isFinite(v)) put(hero[k], key, fit(v, -1e9, 1e9, 0), k === 'hp' ? `Hit points (${key})` : key);
+    }
+  }
+  return { hero, said };
+}
+
+/** What a restore will have to say about these heroes, in sentences. */
+export const oddHeroes = (heroes) => (heroes || []).map(readHero).filter((x) => x.word).map((x) => x.word);
+
+/** One hero of a backup: { hero, word }. `hero` is null when it cannot come back, and `word` says what is wrong. */
+function readHero(row) {
+  const { hero, said } = mendNumbers(row);
+  const name = typeof row.name === 'string' && row.name ? row.name : row.id;
+  const wrong = heroProblems(hero);
+  if (wrong.length) return { hero: null, word: `${name} is damaged and is left out. ${wrong.join(' ')} The rest of the file is good.` };
+  return { hero, word: said.length ? `${name} has numbers no hero can have. ${said.join(' ')}` : '' };
 }
 
 /** A checked hero, with whatever an older file left out filled in. */
@@ -138,7 +197,11 @@ export function tidyHero(data) {
 
 /**
  * Read a file's text. { heroes, records, events } or { error }.
- * `records` is null for a file that holds a single hero.
+ * `records` is null for a file that holds a single hero. A backup says in
+ * `warnings` which hero has a class that is neither in it nor in `classIds`:
+ * the sheet of such a hero says so and counts nothing on it. It says too which
+ * hero came with impossible numbers, put right here, and which one is left out
+ * because it cannot be read. One hero never keeps the rest of the file shut.
  */
 export function readFile(text, classIds = null) {
   let data;
@@ -147,6 +210,9 @@ export function readFile(text, classIds = null) {
       return { error: 'That is an Aurora hero, and Toon Anvil cannot read those yet.' };
     }
     return { error: 'That file is damaged, or it is not a Toon Anvil file.' };
+  }
+  if (data?.format === 'toon-anvil-campaign') {
+    return { error: 'That is a file of one campaign. Open it on the DM\'s screen: press the name of the campaign at the top, then "Open a campaign file".' };
   }
   const backup = data?.format === BACKUP_FORMAT;
   if (!backup && data?.kind !== SANDBOX) {
@@ -173,17 +239,31 @@ export function readFile(text, classIds = null) {
     }
     if (rows.length) records[kind] = rows;
   }
-  for (const h of records.characters || []) {
-    const wrong = heroProblems(h, classIds);
-    if (wrong.length) {
-      return { error: `${h.name || h.id} is damaged. ${wrong.join(' ')} Nothing was changed.` };
+  const known = classIds && new Set([...classIds, ...(records.homebrew || []).filter((r) => r.kind === 'class').map((r) => r.id)]);
+  const warnings = [];
+  const heroes = [];
+  const lost = [];
+  for (const row of records.characters || []) {
+    const { hero: h, word } = readHero(row);
+    if (word) warnings.push(word);
+    if (!h) { lost.push(`${row.name || row.id} is damaged. ${heroProblems(mendNumbers(row).hero).join(' ')}`); continue; }
+    heroes.push(h);
+    const odd = known ? [...new Set(h.classes.map((c) => c.class.toLowerCase()))].filter((id) => !known.has(id)) : [];
+    if (odd.length) {
+      warnings.push(`${h.name || h.id} has ${odd.length > 1 ? 'classes that are' : 'a class that is'} not in this file and not here: ${inWords(odd)}. `
+        + `The hero comes back, and ${odd.length > 1 ? 'those classes count once they are' : 'that class counts once it is'} added.`);
     }
   }
+  if (heroes.length) records.characters = heroes; else delete records.characters;
   const events = data.events || [];
   if (!Array.isArray(events) || !events.every((e) => isObject(e) && typeof e.type === 'string')) {
     return { error: 'Its Story is damaged. Nothing was changed.' };
   }
-  return { heroes: records.characters || [], records, events, exportedAt: data.exportedAt };
+  // Left out one by one until nothing remains: then there is nothing to bring back.
+  if (lost.length && !events.length && !Object.values(records).some((rows) => rows.length)) {
+    return { error: `${lost.join(' ')} Nothing was changed.` };
+  }
+  return { heroes, records, events, exportedAt: data.exportedAt, ...(warnings.length ? { warnings } : {}) };
 }
 
 /* ------------------------------------------------------------------ */
@@ -221,17 +301,32 @@ const whole = (db, kind) => (db.listWhole ? db.listWhole(kind) : db.list(kind));
 
 const some = (x) => Boolean(x && typeof x === 'object' && Object.values(x).some((v) => (Array.isArray(v) ? v.length : v)));
 
-/** What 3.6.1 has no place for: trades, chests, effects, and what only the DM may look up. */
-const newer = (records) => Boolean(records.trades?.length || records.chests?.length)
+/** What 3.6.1 has no place for, or would hand to a phone: the drawer, trades, chests, effects, what only
+ * the DM may look up, and what a person feels. */
+const newer = (records) => Boolean(records.drawer?.length || records.trades?.length || records.chests?.length)
   || ['characters', 'encounters'].some((kind) => records[kind]?.some((r) => some(r.effects)))
+  || Boolean(records.npcs?.some((r) => isObject(r.social)))
   || Object.values(records).some((rows) => rows.some((r) => r.dmOnly));
 
-/** The oldest number that is true of these records. */
-const versionFor = (records) => (newer(records) ? 3 : records.pages?.length || records.preps?.length ? 2 : 1);
+const OF_A_TALK = ['social_move', 'social_turn', 'social_end'];
+
+const OF_A_RULE = ['rule_changed', 'rule_step', 'rule_roll'];
+const hasRules = (records, events) => Boolean(records['rules-dm']?.length || records['rule-counts']?.length)
+  || Boolean(records.campaigns?.some((r) => some(r.tableRules?.set) || some(r.tableRules?.own))) || events.some((e) => OF_A_RULE.includes(e.type));
+
+/** What only the DM may read, in a field that no app before 3.18 takes out for a player: passages of the book, how a
+ * campaign ended, what was filed or came off a map maker's file, whose a region is, and of a fight the odds and the DM's notes. */
+const secret = (records) => Boolean(records.campaigns?.some((c) => ['voice', 'life', 'filed', 'fromWorlds', 'timeBack'].some((k) => some(c[k]))
+    || (Array.isArray(c.regions) && c.regions.some((r) => r?.heldBy)))
+  || records.encounters?.some((f) => Object.keys(f.near || {}).length || Object.keys(f.odds?.rows || {}).length || (Array.isArray(f.combatants) && f.combatants.some((c) => c?.dmNote))));
+
+/** The oldest number that is true of these records and lines. */
+const versionFor = (records, events) => (secret(records) ? 7 : hasRules(records, events) ? 6 : records.scenes?.length || events.some((e) => OF_A_TALK.includes(e.type)) ? 5
+  : records.drawer?.length ? 4 : newer(records) ? 3 : records.pages?.length || records.preps?.length ? 2 : 1);
 
 /** A sandbox as a file. It has no number, so one with something newer in it goes out as a backup, which has. */
-export const sandboxFile = ({ records, events }) => (newer(records)
-  ? { format: BACKUP_FORMAT, version: versionFor(records), exportedAt: new Date().toISOString(), records, events }
+export const sandboxFile = ({ records, events }) => (versionFor(records, events) > 2
+  ? { format: BACKUP_FORMAT, version: versionFor(records, events), exportedAt: new Date().toISOString(), records, events }
   : { kind: SANDBOX, exported: new Date().toISOString(), ...records, events });
 
 /** All of it, as one object. Throws rather than leave something out unsaid. */
@@ -248,7 +343,7 @@ export async function makeBackup(db, version = '') {
   // restoring a copy without them would lose a player's words.
   const events = (await db.queryEvents({ limit: 0, own: '*' })).map(({ seq, ...e }) => e);
   return {
-    format: BACKUP_FORMAT, version: versionFor(records), app: version,
+    format: BACKUP_FORMAT, version: versionFor(records, events), app: version,
     exportedAt: new Date().toISOString(), records, events,
   };
 }
@@ -293,7 +388,9 @@ export async function restore(db, plan, { replace = false } = {}) {
 /* ------------------------------------------------------------------ */
 
 const LINK_KINDS = { people: 'npcs', heroes: 'characters', pages: 'pages', maps: 'maps' };
-const PLAIN = ['name', 'summary', 'text', 'title', 'kind', 'type', 'cat'];   // never an id, even where they spell one
+/** Found by their campaign's id, so they go where it goes and stand beside no other. They have no name. */
+const WITH_CAMPAIGN = ['chests', 'rules-dm', 'rule-counts'];
+const PLAIN = ['name', 'summary', 'text', 'title', 'kind', 'type', 'cat', 'after', 'say', 'claim'];   // never an id, even where they spell one
 const INSIDE = /\]\((people|heroes|pages|maps)\/([^()[\] \n]+)\)/g;
 
 /**
@@ -301,7 +398,7 @@ const INSIDE = /\]\((people|heroes|pages|maps)\/([^()[\] \n]+)\)/g;
  * it went. `ids` is old id -> new, `links` 'kind/old id' -> new. An id stands
  * alone, behind a prefix ("npc:npc-vex", also as a key) or in a link in a text.
  */
-function repoint(value, { ids, links }) {
+export function repoint(value, { ids, links }) {
   const swap = (s) => {
     const [, before, id] = /^([a-z]+[:/])?([^:/\s]+)$/.exec(s) || [];
     return ids.has(id) ? (before || '') + ids.get(id) : s;
@@ -390,7 +487,8 @@ function intoChest(there, now, before, named) {
  * Write a sandbox's work beside what `real` holds, and change nothing there: a
  * record whose id is taken by another goes in under a new one, and what points
  * at it goes along. One that is there already is left, line and record alike.
- * A party chest is the one thing that is put together: see intoChest().
+ * A party chest is the one thing that is put together: see intoChest(). The
+ * rules of a table are not: beside others, their campaign goes in as a copy.
  *
  * `landed` remembers what this sandbox saved before ('kind/id' -> { id, saved }),
  * so that saving again brings that up to date, unless somebody has changed it
@@ -405,14 +503,20 @@ export async function keepIn(real, { records, events }, landed = new Map()) {
 
   const moves = () => {
     // Not a chest: its id is its campaign's or 'party', and both words mean something else everywhere else.
-    const moved = all.filter(({ kind, key, row }) => kind !== 'chests' && at.get(key) !== row.id);
+    const moved = all.filter(({ kind, key, row }) => !WITH_CAMPAIGN.includes(kind) && at.get(key) !== row.id);
     return { ids: new Map(moved.map(({ key, row }) => [row.id, at.get(key)])),
       links: new Map(moved.map(({ key }) => [key, at.get(key)])) };
   };
   const final = ({ kind, row, key }, to) => {
     const id = at.get(key);
     const out = { ...repoint(row, to), id };
-    if (id !== row.id && kind !== 'chests') out.name = `${row.name || 'Untitled'} (copy)`;
+    // What lies in the drawer has no name of its own: the thing in it has.
+    // A talk has a title.
+    if (id !== row.id && kind === 'scenes') out.title = `${row.title || 'A talk'} (copy)`;
+    else if (id !== row.id && !WITH_CAMPAIGN.includes(kind) && kind !== 'drawer') out.name = `${row.name || 'Untitled'} (copy)`;
+    // Nobody asked for one that was on in the sandbox to be on the phones here.
+    const there = have[kind].get(id);
+    if (kind === 'scenes' && out.state === 'live' && !(there && same(there, out))) out.state = 'ready';
     // One campaign is being played at a time, and it is the one already there.
     if (kind === 'campaigns' && out.active && [...have[kind].values()].some((c) => c.active && c.id !== id)) out.active = false;
     return out;
@@ -424,13 +528,16 @@ export async function keepIn(real, { records, events }, landed = new Map()) {
   // A record that moves changes what points at it, which may then have to move too.
   for (let again = true; again;) {
     again = false;
-    // A party chest is found by its campaign's id, so it goes where that goes, and nowhere else.
-    for (const { kind, row, key } of all) if (kind === 'chests') at.set(key, at.get(`campaigns/${row.id}`) || at.get(key));
+    for (const { kind, row, key } of all) if (WITH_CAMPAIGN.includes(kind)) at.set(key, at.get(`campaigns/${row.id}`) || at.get(key));
     const to = moves();
     for (const one of all) {
       if (one.kind === 'chests' || mayWrite(one) || same(have[one.kind].get(at.get(one.key)), final(one, to))) continue;
-      at.set(one.key, `${one.row.id}-copy-${Math.random().toString(36).slice(2, 7)}`);
+      // Other rules are there already. Neither table plays by the other's, so the campaign moves and takes these along.
+      const key = WITH_CAMPAIGN.includes(one.kind) ? `campaigns/${one.row.id}` : one.key;
+      if (!at.has(key)) continue;
+      at.set(key, `${one.row.id}-copy-${Math.random().toString(36).slice(2, 7)}`);
       again = true;
+      if (key !== one.key) break;
     }
   }
 
@@ -478,12 +585,12 @@ export async function keepIn(real, { records, events }, landed = new Map()) {
       if (await keepChest(one.key, record, there)) done.records += 1;
       continue;
     }
-    if (there && same(there, record)) continue;
+    if (there && (same(there, record) || (WITH_CAMPAIGN.includes(one.kind) && !mayWrite(one)))) continue;
     // eslint-disable-next-line no-await-in-loop
     const saved = (await real.put(one.kind, record)) || record;
     landed.set(one.key, { id: record.id, saved: structuredClone(saved) });
     done.records += 1;
-    if (!there && record.id !== one.row.id) done.copies += 1;
+    if (!there && record.id !== one.row.id && !WITH_CAMPAIGN.includes(one.kind)) done.copies += 1;
   }
   if (events.length) {
     // By id and moment, not whole: a line that is there may name the hero by its first id.

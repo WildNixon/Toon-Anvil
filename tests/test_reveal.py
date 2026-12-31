@@ -209,6 +209,14 @@ class SeeItAs(Table):
             self.fill("trades", {"id": tid, "state": "open", "sides": [{"hero": h, "name": h, "items": [], "coins": {}} for h in (a, b)],
                                  "log": [{"what": SECRET}]})
         self.fill("chests", {"id": "camp-x", "inventory": [], "currency": {"gp": 3}})
+        self.fill("drawer", {"id": "mk-1", "campaignId": "camp-x", "state": "veiled", "to": "ann", "shopId": None, "veil": SECRET, "day": 1,
+                             "thing": {"name": SECRET, "kind": "magic", "text": SECRET}, "cover": {"name": SECRET, "text": SECRET}})
+        self.fill("scenes", {"id": "scn-1", "campaignId": "camp-x", "title": "At the mill", "state": "live", "cast": ["n1", "n2"], "speaker": "n1", "interest": 3,
+                             "objections": [{"id": "o1", "text": SECRET, "tags": [], "shown": False}], "people": {"n1": {"name": SECRET, "reply": SECRET}},
+                             "tokens": [{"id": "t1", "heroId": h, "kind": "prep", "text": f"{h.upper()}ONLY"} for h in ("ann", "bo")]},
+                  {"id": "scn-2", "campaignId": "camp-x", "title": SECRET, "state": "ready", "cast": ["n1"]})
+        self.fill("rules-dm", {"id": "camp-x", "hidden": {"set": {}, "own": [{"id": "own-aaaa", "name": SECRET}]}, "counts": {"own-aaaa": {"table": 2}}})
+        self.fill("rule-counts", {"id": "camp-x", "counts": {"own-aaaa": {"table": 2}}})
         for kind in ("shops", "homebrew", "custom-monsters", "custom-items", "custom-spells", "profiles"):
             self.fill(kind, {"id": f"{kind}-1", "name": f"A {kind}"})
         self.ids["characters"] = ["ann", "bo", "cy"]
@@ -423,7 +431,7 @@ class OnTheScreens(Screens):
         self.shot(desk, "book-choose")
         t = time.monotonic()
         self.press(desk, "Reveal to Ann Ashdown")
-        self.told(ann, "The DM has something for you. It is on Party, in Notes from the DM.")
+        self.shows(ann, "It is on Party, in Notes from the DM.", ".card-up")
         self.assertLess(time.monotonic() - t, 2.0, "within two seconds, on another screen than Party")
         if os.environ.get("REVEAL_SHOTS"):
             ann.screenshot(path=os.environ["REVEAL_SHOTS"] + "/phone-notice-390-light.png")
@@ -435,6 +443,8 @@ class OnTheScreens(Screens):
                          ["Only Ann Ashdown can see this"] * 3, "no field she reads is called the DM's alone")
         self.came(lambda: [e["for"] for e in self.story("note_shown")], [["ann"]])
         ann.evaluate("() => { location.hash = 'table'; }")
+        self.shows(ann, "1 new", "[data-door='notes']")
+        ann.click("[data-door='notes']")
         self.shows(ann, "New", ".dm-notes")
         ann.click(".dm-notes summary")
         self.shows(ann, SECRET, ".dm-notes")
@@ -444,6 +454,8 @@ class OnTheScreens(Screens):
         self.shows(ann, "From the DM: The Bell", "main")
         kim.wait_for_timeout(1500)
         self.assertEqual(kim.evaluate("() => window.said"), [])
+        self.assertNotIn("new", kim.inner_text("[data-door='notes']"))
+        kim.click("[data-door='notes']")
         self.assertNotIn("Notes from the DM", kim.inner_text("main"))
         for r in heard:
             for word in ("pg-x", "Bell", "note_shown", "hollow"):
@@ -453,6 +465,7 @@ class OnTheScreens(Screens):
     def test_undo_and_hide_again(self):
         self.bell(parts=[part("pt-a", SECRET, tonight=True)])
         ann, desk = self.open("table", token=self.ann), self.desk()
+        ann.click("[data-door='notes']")
         desk.click("[aria-label='Reveal text']")
         self.press(desk, "Reveal to everybody")
         self.shows(ann, "Notes from the DM", "main")
@@ -492,6 +505,16 @@ class OnTheScreens(Screens):
         self.assertEqual(self.now()["shown"], False)
         self.assertEqual(desk.get_by_label("Text", exact=True).input_value(), "New words")
 
+    def test_one_secret_told_quickly_to_one_hero_and_then_another(self):
+        self.bell(parts=[part("pt-a", SECRET, tonight=True)])
+        desk = self.open("dm-stage", role="dm", token=self.dm)
+        desk.locator("[data-ready] button", has_text="Reveal").first.click()
+        desk.evaluate("""() => { for (const who of ['Kim Ironhand', 'Ann Ashdown'])
+            document.querySelector(`[data-ready] [aria-label="Only to ${who}"]`).click(); }""")
+        self.came(lambda: self.now()["parts"][0]["who"], ["kim", "ann"])
+        self.came(lambda: [e["for"] for e in self.story("note_shown")], [["kim"], ["ann"]])
+        self.assertEqual(desk.crashed, [])
+
     def test_two_secrets_revealed_quickly_are_both_told(self):
         self.bell(parts=[part("pt-a", SECRET, tonight=True), part("pt-b", "The rope is cut", tonight=True)])
         desk = self.open("dm-stage", role="dm", token=self.dm)
@@ -501,8 +524,7 @@ class OnTheScreens(Screens):
         desk.route("**/api/pages/**", lambda route: (desk.wait_for_timeout(400), route.continue_()))
         self.assertEqual(desk.evaluate("""() => { const all = [...document.querySelectorAll('[data-ready] button')]
             .filter((b) => b.textContent === 'To everybody'); all.forEach((b) => b.click()); return all.length; }"""), 2)
-        desk.wait_for_timeout(1500)
-        self.assertEqual([p["who"] for p in self.now()["parts"]], ["party", "party"])
+        self.came(lambda: [p["who"] for p in self.now()["parts"]], ["party", "party"])
         desk.unroute_all(behavior="wait")
         self.assertEqual(desk.crashed, [])
 
@@ -555,6 +577,7 @@ class OnTheScreens(Screens):
         seen.get_by_text(SECRET).first.wait_for()
         self.assertNotIn("ONLYTHEDM", seen.locator("body").inner_text())
         self.shot(desk, "look-as")
+        seen.locator("#who").click()
         seen.locator("button:text-is('Try a sandbox')").click()
         seen.get_by_text("You are only looking.").first.wait_for()
         frame = [f for f in desk.frames if f != desk.main_frame][0]
@@ -584,7 +607,7 @@ class OnTheScreens(Screens):
         self.press(desk, "Back to the desk")
         self.assertEqual(desk.locator(".look-as").count(), 0)
         self.assertEqual(desk.evaluate("() => JSON.stringify(Object.entries(localStorage).sort())"), kept, "the desk is as it was")
-        self.assertEqual(desk.evaluate("() => [location.hash, document.querySelector('#app').inert]"), ["#dm-deck", False])
+        self.assertEqual(desk.evaluate("() => [location.hash, document.querySelector('#app').inert]"), ["#dm-screen/campaign/world", False])
         self.assertEqual(desk.crashed, [])
 
 

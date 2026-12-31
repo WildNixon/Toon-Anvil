@@ -6,12 +6,11 @@
  * text and numbers, and a rule only when validateEffect() has nothing against it.
  */
 
-import { rulesOn } from '../core/items.js';
-import { plainBonus, splitCurse, plusUnder } from './parse-content.js';
 import { slug } from '../core/rules2024.js';
+import { NEW_KINDS } from '../core/store.js';
 import { validateEffect } from './effects.js';
 import { fromMarkdown, plain, tidy } from './blocks.js';
-import { CLASS_NAMES, feature, findEdition, firstLevel, idFor, understand } from './reader.js';
+import { CLASS_NAMES, feature, findEdition, firstLevel, idFor, ownClasses, understand } from './reader.js';
 import { levelSaid } from './levels.js';
 
 const str = (v) => (typeof v === 'string' || typeof v === 'number' ? tidy(String(v)) : '');
@@ -19,7 +18,8 @@ const list = (v) => (Array.isArray(v) ? v : []);
 const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
 const num = (v) => (v !== null && v !== '' && Number.isFinite(Number(v)) ? Number(v) : null);
 const level = (v) => { const n = Math.round(num(v) ?? num(/\d+/.exec(str(v))?.[0]) ?? 0); return n >= 1 && n <= 20 ? n : null; };
-const classOf = (v) => CLASS_NAMES.find((c) => new RegExp(`\\b${c}`, 'i').test(str(v) || str(obj(v).name))) || null;
+/** One of the twelve, or one of the table's own by its id or its name. */
+const classOf = (v) => ownClasses().find((c) => [c.id, c.name].includes(str(v) || str(obj(v).name)))?.id || CLASS_NAMES.find((c) => new RegExp(`\\b${c}`, 'i').test(str(v) || str(obj(v).name))) || null;
 const upper = (s) => s.replace(/\b\w/g, (c) => c.toUpperCase());
 
 /* ------------------------------------------------------------------ */
@@ -31,9 +31,20 @@ function rollTable(t) {
   return entries.length && entries.every((e) => e.text) ? { name: str(t.name) || 'Table', die: `d${entries.length}`, entries } : null;
 }
 
+/** How a subclass of a class of the table's own casts, when it says so itself. */
+function castingFrom(said, columns) {
+  const { ability, points } = obj(said);
+  const pool = str(obj(points).pool);
+  const cost = Object.entries(obj(obj(points).cost)).map(([l, n]) => [l, num(n)]).filter(([l, n]) => /^[1-9]$/.test(l) && n >= 0);
+  if (!columns || (!ABILITIES.includes(ability) && !pool)) return {};
+  return { casting: { ability: ABILITIES.includes(ability) ? ability : null,
+    points: pool ? { pool, cost: cost.length ? Object.fromEntries(cost) : 'level', most: columns.some((c) => c.key === points.most) ? points.most : null } : null } };
+}
+
 function plainBrew(data, meta) {
   const name = str(data.name || data.title);
   const cls = classOf(data.class || data.className || data.parentClass || data.classes?.[0]);
+  const { columns } = ownClasses().find((c) => c.id === cls) || {};
   const told = `${JSON.stringify(data.ruleset || data.edition || data.system || '')}`;
   const all = list(data.features).map((f) => `${str(f?.name)}: ${str(f?.text)}`).join('\n');
   const ruleset = /2014|2024/.exec(told)?.[0] || findEdition(`${told}\n${all}`);
@@ -44,7 +55,7 @@ function plainBrew(data, meta) {
     if (!title && !text) return [];
     const at = level(f.level ?? f.lvl) || levelSaid(text);
     const out = feature(title, text, at || firstLevel(cls, ruleset), !at);
-    const effects = list(f.effects).filter((e) => e && typeof e === 'object' && e.type !== 'narrative_only' && !validateEffect(e).length);
+    const effects = list(f.effects).filter((e) => e && typeof e === 'object' && e.type !== 'narrative_only' && !validateEffect(e, columns).length);
     return [{ ...out, id: slug(f.id || title), ...(effects.length ? { effects: structuredClone(effects) } : {}),
       ...(f.mappingStatus === 'hand' ? { mappingStatus: 'hand' } : {}) }];
   });
@@ -54,6 +65,7 @@ function plainBrew(data, meta) {
     name: name || 'Untitled homebrew',
     kind: 'subclass',
     class: cls,
+    ...castingFrom(data.casting, columns),
     ruleset,
     accent: /^#[0-9a-f]{3,8}$/i.test(data.accent) ? data.accent : null,
     flavor: { eyebrow: str(data.flavor?.eyebrow), subtitle: str(data.flavor?.subtitle), quote: str(data.flavor?.quote),
@@ -77,7 +89,7 @@ function plainBrew(data, meta) {
 /* ------------------------------------------------------------------ */
 
 /** "{@damage 2d6}" -> "2d6", "{@spell fireball|PHB}" -> "fireball". */
-const untag = (s) => {
+export const untag = (s) => {
   let t = String(s);
   for (let i = 0; i < 4 && /\{@/.test(t); i += 1) {
     t = t.replace(/\{@(\w+) ?([^{}]*)\}/g, (_, tag, arg) => {
@@ -91,7 +103,7 @@ const untag = (s) => {
 };
 
 /** One of their entries as a text. */
-function entry(e) {
+export function entry(e) {
   if (typeof e === 'string' || typeof e === 'number') return tidy(untag(e));
   const x = obj(e);
   const inner = () => [...list(x.entries), ...(x.entry ? [x.entry] : [])].map(entry).filter(Boolean).join('\n\n');
@@ -102,7 +114,7 @@ function entry(e) {
   if (/^ref|^image|^gallery/.test(x.type || '')) return '';
   return [x.name ? `**${tidy(untag(x.name)).replace(/[.:]$/, '')}.**` : '', inner()].filter(Boolean).join(' ');
 }
-const entries = (v) => list(v).map(entry).filter(Boolean).join('\n\n');
+export const entries = (v) => list(v).map(entry).filter(Boolean).join('\n\n');
 
 function toolsSubclass(sub, data, meta) {
   const mine = (f) => str(f.subclassShortName || f.subclassName).toLowerCase() === str(sub.shortName || sub.name).toLowerCase()
@@ -182,10 +194,10 @@ function toolsMonster(m) {
 const RARE = { none: null, unknown: null, 'unknown (magic)': null };
 function toolsItem(i) {
   const r = str(i.rarity);
-  return plussed({ id: idFor(i.name), name: str(i.name), kind: i.wondrous ? 'Wondrous Item' : str(i.type).split('|')[0] === 'P' ? 'Potion' : i.weapon ? 'Weapon' : i.armor ? 'Armor' : i.staff ? 'Staff'
+  return { id: idFor(i.name), name: str(i.name), kind: i.wondrous ? 'Wondrous Item' : str(i.type).split('|')[0] === 'P' ? 'Potion' : i.weapon ? 'Weapon' : i.armor ? 'Armor' : i.staff ? 'Staff'
     : { RG: 'Ring', RD: 'Rod', WD: 'Wand', SC: 'Scroll', M: 'Weapon', R: 'Weapon', LA: 'Armor', MA: 'Armor', HA: 'Armor', S: 'Armor' }[str(i.type).split('|')[0]] || 'Wondrous Item',
   rarity: r in RARE ? RARE[r] : upper(r) || null, attunement: Boolean(i.reqAttune), attunementNote: typeof i.reqAttune === 'string' && i.reqAttune !== 'optional' ? tidy(untag(i.reqAttune)).replace(/^by /, '') : null,
-  text: entries(i.entries), source: str(i.source) || null, custom: true });
+  text: entries(i.entries), source: str(i.source) || null, custom: true };
 }
 
 /* ------------------------------------------------------------------ */
@@ -207,24 +219,7 @@ const open5eSpell = (s) => ({ id: idFor(s.slug || s.name), name: str(s.name), le
   components: typeof s.components === 'string' ? s.components : [s.verbal && 'V', s.somatic && 'S', s.material && 'M'].filter(Boolean).join(', ') || null, material: str(s.material_specified || (typeof s.material === 'string' ? s.material : '')) || null,
   duration: str(s.duration) || null, concentration: s.concentration === true || /^yes/i.test(s.concentration), ritual: s.ritual === true || /^yes/i.test(s.ritual), text: str(s.desc), higherLevel: str(s.higher_level) || null, source: str(s.document__title) || null, custom: true });
 
-/** A curse is the DM's to tell. A plus in the words is the weapon's own, unless it only counts sometimes. */
-const plussed = (r) => {
-  const { text, curse } = splitCurse(r.text);
-  const bonus = plainBonus(r.kind, text) || (/^weapon\b/i.test(r.kind || '') && plusUnder(text) ? 0 : null);
-  return { ...r, text, ...(curse ? { curse } : {}), ...(bonus === null ? {} : { bonus }) };
-};
-
-/** An item somebody kept from this app: its rules and its curse come along, to be looked over. */
-const ownItem = (i, read = open5eItem(i)) => ({ ...read, attunement: i.attunement === true, attunementNote: str(i.attunementNote) || null, source: str(i.source) || null,
-  ...(str(i.kind) ? { kind: str(i.kind) } : {}), ...(Number.isFinite(i.bonus) ? { bonus: i.bonus } : {}),
-  ...(str(i.curse) ? { curse: [str(i.curse), read.curse].filter(Boolean).join('\n') } : {}), effects: rulesOn(i) });
-
-/** The file for one item, which ownItem() reads back. Without `curse` nothing in it says that there is one. */
-export const itemFile = (r, { curse = true } = {}) => ({ name: r.name, kind: r.kind, rarity: r.rarity, attunement: Boolean(r.attunement), attunementNote: r.attunementNote || null,
-  ...(Number.isFinite(r.bonus) ? { bonus: r.bonus } : {}), text: curse ? r.text : splitCurse(r.text).text, ...(curse && r.curse ? { curse: r.curse } : {}), source: r.source || null,
-  effects: (r.effects || []).filter((e) => curse || !e.curse) });
-
-const open5eItem = (i) => plussed({ id: idFor(i.slug || i.name), name: str(i.name), kind: upper(str(i.type || i.kind || obj(i.category).name)) || 'Wondrous Item', rarity: upper(str(obj(i.rarity).name || i.rarity)) || null,
+const open5eItem = (i) => ({ id: idFor(i.slug || i.name), name: str(i.name), kind: upper(str(i.type || obj(i.category).name)) || 'Wondrous Item', rarity: upper(str(obj(i.rarity).name || i.rarity)) || null,
   attunement: i.requires_attunement === true || /requires/i.test(i.requires_attunement), attunementNote: null, text: str(i.desc || i.text), source: str(i.document__title) || null, custom: true });
 
 /* ------------------------------------------------------------------ */
@@ -237,11 +232,13 @@ const NEEDS = { monster: ['ac', 'hp', 'speed', 'cr'], spell: ['school', 'casting
 
 function one(data, meta) {
   const d = obj(data);
+  // A species, a background or a feat that this app exported.
+  if (NEW_KINDS.includes(d.kind) && str(d.name)) return [{ kind: d.kind, name: str(d.name), _json: d, _meta: meta }];
   if (list(d.features).length) return [{ kind: 'subclass', brew: plainBrew(d, meta) }];
   if (d.challenge_rating !== undefined || (d.armor_class !== undefined && d.hit_points !== undefined)) return [content('monster', open5eMonster(d), NEEDS.monster)];
   if (d.casting_time !== undefined) return [content('spell', open5eSpell(d), NEEDS.spell)];
   if (d.castingTime !== undefined && d.name) return [content('spell', { ...open5eSpell({ ...d, casting_time: d.castingTime, desc: d.text }) }, NEEDS.spell)];
-  if (d.rarity !== undefined && d.name) return [content('magic-item', (Array.isArray(d.effects) ? ownItem : open5eItem)(d), NEEDS['magic-item'])];
+  if (d.rarity !== undefined && d.name) return [content('magic-item', open5eItem(d), NEEDS['magic-item'])];
   if (d.ac !== undefined && d.hp !== undefined && d.abilities) {
     return [content('monster', { ...toolsMonster({ ...d, ac: [d.ac], hp: { average: d.hp, formula: d.hitDice }, speed: {}, type: str(d.type), size: '' }), size: str(d.size) || null, speed: str(d.speed) || null,
       abilities: scores((k) => obj(d.abilities)[k]?.score, (k) => obj(d.abilities)[k]?.save), cr: num(d.cr), crText: str(d.crText ?? d.cr) || null, skills: str(d.skills) || null, senses: str(d.senses) || null, languages: str(d.languages) || null,
@@ -278,7 +275,7 @@ export function fromJson(text, meta = {}) {
   const lists = { subclass: (x) => ({ kind: 'subclass', brew: toolsSubclass(x, d, meta) }), monster: (x) => content('monster', toolsMonster(x), NEEDS.monster),
     spell: (x) => content('spell', toolsSpell(x), NEEDS.spell), item: (x) => content('magic-item', toolsItem(x), NEEDS['magic-item']) };
   for (const [key, make] of Object.entries(lists)) if (Array.isArray(d[key])) results.push(...d[key].filter((x) => x?.name).map(make));
-  for (const [key, kind] of Object.entries(DEAD)) if (Array.isArray(d[key])) results.push(...d[key].filter((x) => x?.name).map((x) => ({ kind, name: str(x.name) })));
+  for (const [key, kind] of Object.entries(DEAD)) if (Array.isArray(d[key])) results.push(...d[key].filter((x) => x?.name).map((x) => ({ kind, name: str(x.name), _json: x, _meta: meta, ...(kind === 'class' ? { _features: list(d.classFeature) } : {}) })));
   if (!results.length) {
     const many = Array.isArray(data) ? data : list(d.results).length ? d.results : list(d.homebrew).length ? d.homebrew : list(d.subclasses).length ? d.subclasses : [data];
     for (const x of many.slice(0, 500)) results.push(...one(x, meta));

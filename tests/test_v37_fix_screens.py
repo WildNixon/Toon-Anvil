@@ -10,6 +10,8 @@ import unittest
 import tests.test_v37_effects as effects
 import tests.test_v37_trade_screens as trades
 import tests.test_words as words
+from tests import _phone_pack as pack
+from tests.doors import hero_page, hub, you
 from tests.test_link import hero
 from tests.test_v37_effects import FALLS, PANEL
 from tests.test_words import CAMPAIGN, Screens
@@ -43,20 +45,21 @@ class Table(effects.Effects):
         # The only one there is ticked already.
         for n in names:
             page.locator(f".action-sheet .give-one:has-text('{n}') input").check()
-        page.click(".action-sheet button:text-is('Give it')")
-
-    def level(self, page, n):
-        page.click(f".action-sheet button:has-text('Level {n}')")
+        page.locator(".action-sheet button:text-is('Give it')").last.click()       # the sheet on top
 
     def spent(self, hid="ann"):
         return {k: v for k, v in (self.disk("characters", hid).get("slotState") or {}).items() if v}
 
-    def overview(self, page):
-        page.click("main .tabs button:text-is('Overview')")
-
 
 class SoloFight(Table):
-    """No table open: the fight is in Combat, and a spell is cast on Play."""
+    """No table open: the fight is in Combat, and a spell is cast on the Hero, side by side on a wide screen."""
+
+    def cast(self, page, spell="Bless"):
+        hero_page(page, "spells")
+        page.locator("main .spell-row, main li, main .panel div", has_text=spell).locator("button:text-is('Cast')").last.click()
+
+    def level(self, page, n):
+        page.click(f".action-sheet button:has-text('Level {n}')")
 
     def fight(self, **ann):
         self.keep("characters", {**self.disk("characters", "ann"), "id": "kim", "name": "Kim", **ann})
@@ -89,6 +92,7 @@ class SoloFight(Table):
             page.wait_for_timeout(700)
             self.cast(page, "Bane")
             self.level(page, 1)
+            self.anyway(page)
             page.wait_for_selector(".give-who")
             page.wait_for_timeout(500)
             self.assertEqual((self.has("kim"), self.has("ann")), (["Bless"], ["Bless"]))
@@ -202,8 +206,8 @@ class Giving(Table):
         self.table()
         self.give("ann", concentration="Aid of old", concentrationId="old")
         ann = self.phone("ann", self.ann)
-        self.cast(ann)
-        self.level(ann, 3)
+        self.cast(ann, level=3)
+        self.anyway(ann)
         self.shows(ann, "Up to 5", ".give-who")
         ann.keyboard.press("Escape")
         ann.wait_for_timeout(400)
@@ -211,13 +215,16 @@ class Giving(Table):
         self.assertEqual((self.spent(), now["concentration"], now["concentrationId"]), ({}, "Aid of old", "old"))
         self.assertEqual(self.story("spell_cast"), [])
         # For somebody the app does not know: cast, paid for, and nobody asked again.
-        self.cast(ann)
-        self.level(ann, 3)
+        self.cast(ann, level=3)
+        self.anyway(ann)
         ann.click(".action-sheet button:text-is('Cast it for nobody here')")
         self.came(self.spent, {"3": 1})
         self.overview(ann)
         self.shows(ann, "Nobody has your Bless yet.", PANEL)
-        self.press(ann, "Give it", PANEL)
+        ann.click("#modes [data-place='now']")
+        you(ann)
+        self.shows(ann, "Nobody has your Bless yet.", ".action-sheet .effects")
+        self.press(ann, "Give it", ".action-sheet .effects")
         self.shows(ann, "Up to 5", ".give-who")
         self.pick(ann, "Bob")
         self.came(lambda: [e["level"] for e in self.disk("characters", "bob").get("effects") or []], [3])
@@ -226,8 +233,8 @@ class Giving(Table):
         self.table()
         self.give("ann", concentration="Bless", concentrationId="old")
         ann = self.phone("ann", self.ann)
-        self.cast(ann, "Bane")
-        self.level(ann, 2)
+        self.cast(ann, "Bane", level=2)
+        self.anyway(ann)
         ann.wait_for_selector(".give-who")
         self.assertEqual(self.spent(), {"2": 1}, "it is rolled for, so it is paid for")
         ann.keyboard.press("Escape")
@@ -238,8 +245,7 @@ class Giving(Table):
     def test_a_page_that_went_away_leaves_it_to_be_given(self):                        # joins-3
         self.table()
         ann = self.phone("ann", self.ann)
-        self.cast(ann, "Bane")
-        self.level(ann, 2)
+        self.cast(ann, "Bane", level=2)
         ann.wait_for_selector(".give-who")
         ann.reload()
         self.shows(ann, "Bane is paid for, and nobody has it yet.", PANEL)
@@ -255,8 +261,7 @@ class Giving(Table):
         self.request("POST", "/api/table/giving", {"on": False}, token=self.dm)
         ann = self.phone("ann", self.ann)
         ann.route("**/api/give", lambda r: r.fulfill(status=403, content_type="application/json", body='{"error": "The DM has giving switched off."}'))
-        self.cast(ann, "Aid")
-        self.level(ann, 2)
+        self.cast(ann, "Aid", level=2)
         self.pick(ann, "Bob")
         self.told(ann, "The DM has giving switched off. What Aid cost is back.")
         self.came(self.spent, {})
@@ -270,8 +275,7 @@ class Giving(Table):
             route.fetch()
             route.abort()
         ann.route("**/api/give", swallow)
-        self.cast(ann, "Aid")
-        self.level(ann, 2)
+        self.cast(ann, "Aid", level=2)
         self.pick(ann, "Bob")
         self.shows(ann, "Sent again, it still counts only once", ".action-sheet")
         ann.click(".action-sheet button:text-is('Cancel')")
@@ -283,7 +287,7 @@ class Giving(Table):
         self.keep("characters", {**kin, "abilities": {**kin["abilities"], "cha": 14}, "classes": [{"class": "bard", "level": 5}]})
         self.table()
         ann = self.phone("ann", self.ann)
-        ann.click("main .tabs button:text-is('Features')")
+        hero_page(ann, "features")
         its = ann.locator("details.feature", has_text="Bardic Inspiration").first
         its.locator("summary").click()
         go = its.locator("button:text-is('Give Bardic Inspiration')")
@@ -299,7 +303,8 @@ class Giving(Table):
                 ann.wait_for_timeout(300)
         self.until(ann, "() => [...document.querySelectorAll('.give-at')].some((b) => b.disabled)")
         self.shows(ann, "No Bardic Inspiration left", "details.feature[open]")
-        self.assertEqual(len(self.story("effect_given")), 2)
+        # The hero is written first and the Story's line after, so it may be on its way.
+        self.came(lambda: len(self.story("effect_given")), 2)
 
     def test_with_no_foe_it_says_when(self):                                           # joins-12
         self.host()
@@ -307,6 +312,7 @@ class Giving(Table):
         self.seat("Bob", "bob")
         self.give("ann", concentration="Bane", concentrationId="mine")
         ann = self.phone("ann", token)
+        self.overview(ann)
         self.shows(ann, "Nobody has your Bane yet. Bane can be given in a fight.", PANEL)
         self.assertEqual(ann.locator(f"{PANEL} button:text-is('Give it')").count(), 0)
 
@@ -323,6 +329,7 @@ class Giving(Table):
     def test_the_dms_own_bad_effect_looks_bad(self):                                   # joins-13
         self.table()
         dm, bob = self.desk(), self.phone("bob", self.bob)
+        self.overview(bob)
         dm.click("button[data-keep='fight:give']")
         dm.fill(".give-form label:has-text('Name') input", "Venom of the well")
         dm.get_by_role("combobox", name="Condition", exact=True).select_option("Poisoned")
@@ -376,7 +383,7 @@ class Rolls(Table):
         self.give("bob", DIE)
         bob = self.phone("bob", self.bob)
         self.falls(bob, 0.5)
-        bob.click("main .is-init")
+        bob.click("[data-keep='hero:Initiative']")
         bob.click("#rollcards .rc-offers button")
         self.shows(bob, "Initiative, with Bardic Inspiration", "#rollcards")
         self.came(lambda: len(self.story("initiative")), 2)
@@ -388,18 +395,24 @@ class Rolls(Table):
                  "time": {"rounds": 10}, "rules": [{"type": "roll_die", "dice": "1d4", "on": "Persuasion checks"}]}
         self.keep("characters", {**self.disk("characters", "kim"), "campaignId": "c", "conditions": ["Poisoned"], "effects": [guide, DIE]})
         page = self.open("shop")
-        page.click("main .shop-sign button")
+        pack.shop(page)
+        pack.haggle(page)
         self.shows(page, "+1d4, with disadvantage", ".haggle")
         self.falls(page, 0.3)
-        self.press(page, "Haggle")
+        page.click(".haggle button[data-way='persuasion']")
         self.until(page, "() => window.said.some((s) => s.includes('+2 Guidance: Persuasion'))")
         self.assertEqual(page.locator("#rollcards .rc-faces .face").count(), 2)
+        pack.haggle(page)
         self.shows(page, "bristled", ".haggle")
+        pack.shut(page)
         self.falls(page, 0.95)
         page.click("#rollcards button:has-text('Add 1d8')")
+        pack.haggle(page)
         self.shows(page, "softened", ".haggle")
         self.shows(page, "% off for you", ".haggle")
-        self.assertEqual([e["payload"]["success"] for e in self.story("haggle")], [False, True])
+        self.assertEqual([(e["payload"]["success"], e["payload"].get("again")) for e in self.story("haggle")], [(False, None), (True, True)])
+        self.shows(page, "2 tries left today", ".haggle")                              # one try, told twice
+        self.assertTrue(page.locator(".haggle button[data-way='persuasion']").is_enabled(), "and it was not lost")
 
     def test_the_dms_foe_saves_with_what_lies_on_it(self):                             # joins-11
         self.table()
@@ -418,10 +431,15 @@ class Conditions(Table):
         self.table()
         self.give("bob", VENOM, hp={"current": 10, "max": 28, "temp": 0})
         bob = self.phone("bob", self.bob)
+        self.overview(bob)
         self.shows(bob, "Poisoned, from Venom", FOLD)
-        bob.click("main button:text-is('Long rest')")
+        hub(bob)
+        bob.click("[data-door='rest']")
+        bob.click(".action-sheet button:text-is('Long rest')")
         self.came(lambda: self.disk("characters", "bob")["hp"]["current"], 28)
-        self.assertEqual(bob.locator(".action-sheet").count(), 0, "there is nothing of his own to ask about")
+        self.assertEqual(bob.locator(".action-sheet").count(), 1, "there is nothing of his own to ask about")
+        bob.click(".action-sheet button:text-is('Back')")
+        self.overview(bob)
         self.assertEqual(self.has("bob"), ["Venom"])
         bob.click(f"{FOLD} summary")
         bob.click(f"{FOLD} button:has-text('Poisoned')")
@@ -451,6 +469,7 @@ class Phones(trades.Trading):
 
     def test_with_the_keyboard_alone(self):                                            # joins-9
         ann, bob = self.phone("ann"), self.phone("bob")
+        pack.trades(ann)
         ann.focus(".trades button:text-is('Trade or give')")
         ann.keyboard.press("Enter")
         ann.wait_for_selector(".trade-form")
@@ -483,6 +502,7 @@ class Phones(trades.Trading):
 
     def test_escape_shuts_a_sheet_that_lost_the_focus(self):                           # joins-9
         ann = self.phone("ann")
+        pack.trades(ann)
         self.press(ann, "Trade or give")
         ann.evaluate("() => document.activeElement.blur()")
         ann.keyboard.press("Escape")
@@ -491,12 +511,11 @@ class Phones(trades.Trading):
     def test_a_changed_trade_waits_for_another_look(self):                             # joins-10
         bob, dm = self.phone("bob"), self.desk()
         tid = self.ask(self.seats["ann"], "offer", **{"from": "ann", "to": "bob", "give": {"coins": {"gp": 1}}}).body["id"]
-        # The warning is for one who saw the offer as it was, so let the desk see it.
-        self.shows(dm, "Ann Vell gives: 1 GP", ".dm-trades")
         self.press(bob, "Look")
         yes = bob.locator(".trade-one button:text-is('Yes, trade')")
         yes.wait_for()
         self.assertTrue(yes.is_enabled())
+        self.shows(dm, "Ann Vell gives: 1 GP", ".dm-trades")
         self.ask(self.seats["ann"], "change", trade=tid, rev=1, sides={"ann": {"items": [], "coins": {"cp": 1}}})
         self.shows(bob, "This trade was changed a moment ago. Look at both sides again.", ".trade-one")
         self.assertTrue(yes.is_disabled())
@@ -523,6 +542,8 @@ class Phones(trades.Trading):
             if page.locator(".trade-word").count():
                 self.press(page, "Later")
             mine = where == ".trades"
+            if mine:
+                pack.trades(page)
             self.press(page, "Change my side" if mine else "Change it", where)
             page.wait_for_selector(".trade-thing")
             go = page.locator(".action-sheet button:text-is('Change it')")
@@ -540,8 +561,8 @@ class Phones(trades.Trading):
         self.keep("characters", {**self.disk("characters", "bob"), "effects": [DIE]})
         bob = self.phone("bob")
         bob.set_viewport_size({"width": 320, "height": 700})
-        bob.get_by_role("tab", name="Overview").click()
-        bob.click("main .is-init")
+        bob.click("#modes [data-place='hero']")
+        bob.click("[data-keep='hero:Initiative']")
         bob.wait_for_selector("#rollcards button")
         self.ask(self.seats["ann"], "offer", **{"from": "ann", "to": "bob", "give": {"coins": {"gp": 1}}})
         bob.wait_for_selector(".trade-word")
@@ -549,7 +570,9 @@ class Phones(trades.Trading):
         self.assertTrue(bob.evaluate("""() => { const b = document.querySelector('#rollcards button'); const r = b.getBoundingClientRect();
           return b.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); }"""))
         self.press(bob, "Later")
-        self.until(bob, "() => getComputedStyle(document.querySelector('#rollcards')).bottom === '72px'")
+        # Put off is not gone: a small number stays, and the rolls stand above it too.
+        self.shows(bob, "1 waiting", ".card-up")
+        self.assertLessEqual(bob.evaluate("() => document.querySelector('#rollcards').getBoundingClientRect().bottom - document.querySelector('.card-up').getBoundingClientRect().top"), 0)
 
 
 class Desk(Screens):
@@ -583,7 +606,8 @@ class OwnDevice(Screens):
         page.evaluate("""async (rows) => { const { db } = await import('/core/db.js'); for (const [k, r] of rows) await db.put(k, r); }""",
                       [["campaigns", CAMPAIGN], ["characters", trades.ANN], ["characters", trades.BOB], ["trades", t]])
         page.reload()
-        page.get_by_role("tab", name="Inventory").click()
+        page.click("#modes [data-place='pack']")
+        pack.trades(page)
         page.wait_for_selector(".trades .trade-card")
         self.assertEqual(page.locator(".trade-card button").all_inner_texts(), ["Call it off"])
         page.click(".trade-card button")

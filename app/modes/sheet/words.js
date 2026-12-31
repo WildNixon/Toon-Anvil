@@ -7,6 +7,7 @@
  */
 
 import { cap, el, getState, repaint, selfPainting } from '../../core/store.js';
+import { isPhone } from '../../ui/layers.js';
 
 const MARK = 'data-weapon-words';
 /** The one word that is open. Kept here, so a redraw finds it open still. */
@@ -38,8 +39,8 @@ export function weaponWords(item, equipment = getState().compendium?.equipment) 
 function howToPractise(choices) {
   const picks = choices.filter((c) => /^weapon-mastery/.test(c.group || ''));
   if (!picks.length) return 'Weapon mastery comes with some classes, and yours is not one of them.';
-  return picks.some((c) => !c.value) ? 'You can still choose a weapon for it, under "Still to choose".'
-    : 'After a long rest you can practise another weapon, on the Features tab.';
+  return picks.some((c) => !c.value) ? `You can still choose a weapon for it, under "${isPhone() ? 'To choose' : 'Still to choose'}".`
+    : `After a long rest you can practise another weapon, ${isPhone() ? 'behind Features on Hero' : 'on the Features tab'}.`;
 }
 
 /**

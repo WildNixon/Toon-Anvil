@@ -126,6 +126,8 @@ class Book(Screens):
         self.read(page, "Salt March")
         self.assertEqual(page.get_by_label("Note", exact=True).input_value(), "The bell is under the mud")
         self.assertEqual(self.camp()["regions"][0]["note"], "REGIONNOTE")
+        # Leaving it tried once more, and that has failed too.
+        self.shows(page, "Not saved yet.", ".book-pane")
         self.mend(page)
         page.click("button:text-is('Save again'):visible")
         self.came(lambda: self.camp()["regions"][0]["note"], "The bell is under the mud")
@@ -244,9 +246,15 @@ class Book(Screens):
     def test_a_standing_is_in_the_story_too(self):
         page = self.desk()
         self.read(page, "The Veil")
+        self.shows(page, "Friendly (+2)", ".book-pane .book-step")
         self.write(page, "Standing, from -10 to 10", "-4")
+        self.shows(page, "Unfriendly (-4)", ".book-pane .book-step")
+        self.shows(page, "Unfriendly (-4)", ".book-row[aria-current]")
         self.came(lambda: [e["payload"]["value"] for e in self.story("faction_standing")], [-4])
         self.assertEqual(self.camp()["factions"][0]["standing"], -4)
+        # A person has words of their own for it, on their own screen.
+        self.read(page, "Baron Vex")
+        self.assertEqual(page.locator(".book-pane .book-step").count(), 0)
 
     # ---- the ways in ----
 
@@ -296,7 +304,7 @@ class Book(Screens):
         self.post("/api/events", [{"id": "e1", "type": "faction_standing", "cat": "world", "campaignId": "c", "v": 2,
                                    "ts": "2026-12-24T10:00:00Z", "payload": {"factionId": "f1", "value": 1}}])
         page = self.desk("dm-story")
-        self.shows(page, "The Veil: standing 1", ".feed-row")
+        self.shows(page, "The Veil: Neutral (+1)", ".feed-row")
         self.press(page, "The Veil", ".feed-row")
         self.until(page, "() => document.querySelector('.book-pane h3')?.textContent === 'The Veil'")
 

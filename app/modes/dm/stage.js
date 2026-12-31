@@ -14,6 +14,7 @@
  */
 
 import { deckDay, dueStrip, somethingDue } from './days.js';
+import * as sfx from '../../core/sfx.js';
 import { getState, el, toast, keeping } from '../../core/store.js';
 import { db } from '../../core/db.js';
 import { go } from '../../app.js';
@@ -26,22 +27,26 @@ import { openBoard } from './board.js';
 import { draw as drawChart } from '../../ui/charts/index.js';
 import {
   runnerPanel, followHeroes, onFightMoved, publish, state as fight, addMonsters, setTokenPosition, standsOn,
-  sendTrouble, onSendTrouble,
+  sendTrouble, onSendTrouble, ritualsHeard, ritualSeen, lain, hearCasts, hearSeenTo,
 } from './runner.js';
+import * as desk from './fightdesk.js';
 import { mapView } from '../../ui/map.js';
 import { sheetPrompt } from '../../ui/kit.js';
 import { partyPanel } from './party.js';
+import { hiddenPanel } from './hidden.js';
 import { diceRail } from '../../ui/components/dicerail.js';
 import { doneStrip } from '../../ui/components/liveside.js';
-import { BEDS, playBed, stopBed, nowPlaying, bedForSky } from '../../core/providers.js';
+import { bedsHere, playBed, stopBed, nowPlaying, bedForSky } from '../../core/providers.js';
 import { heroTag } from '../../ui/classes.js';
 import { soundButton } from '../../ui/soundtoggle.js';
 import { soundboard } from './soundboard.js';
 import { readyList } from './reveal.js';
 import { lookButton } from './look.js';
 import * as speak from '../../core/speak.js';
-import { hasQuests, stageQuests } from './quests.js';
+import { openQuests, stageQuests } from './quests.js';
 import { hasPrep, stagePrep } from './tonight.js';
+import { socialPanel } from './social.js';
+import * as live from '../../core/live.js';
 
 let box = null;
 let ctx = null;
@@ -50,16 +55,19 @@ let npcs = [];
 let onCampaign = null;
 let onSaved = null;
 let lateQuests = false;
+let onDrawn = null;         // whoever stands round the Stage and goes by the fight
 let leversOpen = false;   // forge, grants and seats, on this screen
 
 export function render(root, context, activeCamp = null, extra = {}) {
   box = root;
+  elsewhere = null;
   ctx = context;
   campaign = activeCamp;
   npcs = extra.npcs || [];
   onCampaign = extra.onCampaign || null;
   onSaved = extra.onSaved || null;
   lateQuests = extra.lateQuests || false;
+  onDrawn = extra.onDrawn || null;
   draw();
 }
 
@@ -74,8 +82,8 @@ export function arrived() {
   const rail = box.querySelector('.cockpit-rail');
   // One that was drawn since is there already.
   if (hasPrep(campaign) && !rail?.querySelector('[data-prep]')) rail?.append(fold('Prep sheet', stagePrep(campaign, deploy), false));
-  if (hasQuests(campaign) && !rail?.querySelector('[data-quests]')) rail?.append(fold('Quests', stageQuests(campaign)));
-  if (somethingDue(campaign) && !box.querySelector('.due-strip')) toast('A day you planned for has come. The Deck says what it brings.');
+  if (openQuests(campaign) && !rail?.querySelector('[data-quests]')) rail?.append(fold('Quests', stageQuests(campaign)));
+  if (somethingDue(campaign) && !box.querySelector('.due-strip')) toast('A day you planned for has come. Campaign says what it brings.');
 }
 
 /**
@@ -94,10 +102,26 @@ function fold(title, panel, open = true) {
 }
 
 /**
+ * On the DM's other screens a cast is still heard: a fight takes those of the
+ * last minutes with it. One ear, whichever of the Stage and the Screen was first.
+ */
+let ears = null;
+let earsAt = null;      // where it was drawn last: each visit has another place, and the first one says nothing of the last
+export function hearElsewhere(container) {
+  earsAt = container;
+  ears ||= live.subscribe(['events', 'encounters'], (news) => {
+    if (['dm-stage', 'dm-screen'].includes(earsAt.dataset.rendered)) return;
+    const about = (kind) => news.gap || news.changes.some((c) => c.kind === kind);
+    if (about('events')) hearCasts();
+    if (about('encounters')) hearSeenTo();
+  });
+}
+
+/**
  * Said for as long as it is true, not once in a toast: the DM looks up from
  * the dice eventually, and the screen has to still be saying it.
  */
-function sendNotice() {
+export function sendNotice() {
   const host = el('div', { 'data-send': '', role: 'alert' });
   paintSendNotice(host);
   return host;
@@ -112,23 +136,33 @@ function paintSendNotice(host) {
 }
 
 onSendTrouble(() => {
-  const host = box?.querySelector('[data-send]');
-  if (host) paintSendNotice(host);
+  document.querySelectorAll('[data-send]').forEach(paintSendNotice);
 });
 
 // Another window's fight took the place of this one's: show it.
 onFightMoved(() => { if (box?.isConnected) draw(); });
 
-function draw() { keeping(box, paint); }
+// The DM's one screen has the Stage's tools at its side, and draws itself.
+let elsewhere = null;
+function draw() { if (elsewhere) elsewhere(); else if (box) keeping(box, paint); }
+
+/** The table's levers, prepared fights, the beds and the voices, for the side of the DM's one screen. */
+export function deskTools({ ctx: context, campaign: camp, npcs: people, redraw, onCampaign: change }) {
+  [box, ctx, campaign, npcs, onCampaign, elsewhere] = [null, context, camp, people, change, redraw];
+  const table = tableStrip();
+  // What is about the players stands with the players.
+  table.querySelector('.table-levers')?.append(el('div', { class: 'btnrow' }, ...[lookButton(), chartsButton()].filter(Boolean)));
+  return { table, ambience: ambiencePanel(), voice: voicePanel(), prepared: camp ? () => preparedPanel() : null };
+}
 
 function paint() {
   box.innerHTML = '';
   // First, so what is published below carries the heroes as they are now.
-  followHeroes(getState().characters || [], ctx.sources());
+  followHeroes(getState().characters || [], ctx.sources(), ctx.monsters);
 
   box.append(sendNotice());
   if (campaign && onSaved) box.append(dueStrip(() => ({ campaign, keep: onSaved })));
-  box.append(el('div', { class: 'stage-bar' }, tableStrip(), prepButton(), lookButton(), chartsButton()));
+  box.append(el('div', { class: 'stage-bar' }, tableStrip(), prepButton(), lookButton(), rulesButton(), chartsButton()));
 
   // Every mutation in the runner ends in a redraw, so publishing here covers
   // all of them without each button having to remember. publish() skips a
@@ -145,10 +179,13 @@ function paint() {
   const main = el('div', { class: 'cockpit-main' });
   const rail = el('div', { class: 'cockpit-rail' });
 
-  main.append(runnerPanel({
+  main.append(...ritualNotes(draw), runnerPanel({
     characters: getState().characters || [],
-    sources: ctx.sources(), monsters: ctx.monsters, redraw: draw,
+    sources: ctx.sources(), monsters: ctx.monsters, redraw: draw, desk,
   }));
+
+  // A talk, below the fight: its fields may not come before the damage field.
+  main.append(socialPanel({ campaign }));
 
   // Between fights the middle of the desk is for the next one.
   const quiet = !fight.combatants.length;
@@ -158,8 +195,12 @@ function paint() {
   if (campaign?.mapId && fight.combatants.length) {
     rail.append(fold('Board', boardPanel()));
   }
+  // Who hides, and what each foe makes of it: over the party, fight or none.
+  const hidden = hiddenPanel(getState().characters || [], { foes: fight.combatants, statOf: (c) => (c.kind === 'pc' ? null : desk.statOf(c, ctx.monsters)),
+    laid: lain, redraw: draw });
+  if (hidden) rail.append(hidden);
   rail.append(fold('The party',
-    partyPanel(getState().characters || [], ctx.sources())));
+    partyPanel(getState().characters || [], ctx.sources(), { packs: true })));
   // The players' rolls, as they land - the DM sees the nat 20 without
   // anyone shouting the number across the couch. Only at a table: solo,
   // there is nobody else rolling.
@@ -174,7 +215,7 @@ function paint() {
   }
   if (campaign && !quiet) rail.append(fold('Prepared', preparedPanel()));
   const prep = campaign && hasPrep(campaign) ? fold('Prep sheet', stagePrep(campaign, deploy), false) : null;
-  const quests = campaign && hasQuests(campaign) ? fold('Quests', stageQuests(campaign)) : null;
+  const quests = campaign && openQuests(campaign) ? fold('Quests', stageQuests(campaign)) : null;
   if (!lateQuests) rail.append(...[prep, quests].filter(Boolean));
   rail.append(fold('Ambience', ambiencePanel()));
   rail.append(fold('Voice', voicePanel(), false));
@@ -182,9 +223,25 @@ function paint() {
 
   cockpit.append(main, rail);
   box.append(cockpit);
+  onDrawn?.();
 }
 
-/** Between fights: the clocks as they stand. They are moved on the Deck. */
+/**
+ * A Ritual takes ten minutes that the players may not have, fight or no fight,
+ * so it is said until it is pressed away. No clock moves by it: what the time
+ * costs is the DM's to say.
+ */
+export function ritualNotes(redraw) {
+  return ritualsHeard().map(({ id, characterId, spell, minutes }) => {
+    const who = (getState().characters || []).find((x) => x.id === characterId)?.name || 'A player';
+    return el('div', { class: 'strip ritual-note', role: 'status' },
+      el('span', { class: 'grow' }, `${who} casts ${spell} as a Ritual. ${minutes} minutes pass.`),
+      el('button', { class: 'act ghost small', type: 'button', 'aria-label': `Put away the note about ${spell}`,
+        onClick: () => { ritualSeen(id); redraw(); } }, 'Put it away'));
+  });
+}
+
+/** Between fights: the clocks as they stand. They are moved on Campaign. */
 function pressingPanel() {
   const clocks = drawChart(buildMetric('clocks', [], { campaign, seat: 'dm' }), { id: 'stage-clocks' });
   return el('div', { class: 'panel rivets' }, el('span', { class: 'lvl' }, deckDay(campaign, campaign.day)), clocks);
@@ -201,8 +258,7 @@ function preparedPanel() {
   const panel = el('div', { class: 'panel rivets' });
   panel.append(el('span', { class: 'lvl' }, 'Prepared'));
   const templates = campaign.encounterTemplates || [];
-  const monsterName = (id) => (ctx.monsters || [])
-    .find((x) => x.id === id)?.name || id;
+  const monsterName = (id) => desk.monsterOf(id, ctx.monsters)?.name || id;
 
   if (!templates.length) {
     panel.append(el('p', { class: 'muted fine' },
@@ -266,7 +322,7 @@ function preparedPanel() {
 function deploy(t) {
   let landed = 0;
   for (const m of t.monsters || []) {
-    const mon = (ctx.monsters || []).find((x) => x.id === m.monsterId);
+    const mon = desk.monsterOf(m.monsterId, ctx.monsters);
     if (mon) { addMonsters(mon, m.count); landed += m.count; }
   }
   toast(landed
@@ -302,15 +358,15 @@ const saveTemplates = (make) => onCampaign((c) => {
  * Deliberately no grid, no fog, no measurement - tokens on a picture is
  * the couch sweet spot; a VTT is out of scope.
  */
-function boardPanel() {
+export function boardPanel(camp = campaign) {
   const panel = el('div', { class: 'panel rivets' });
   panel.append(el('span', { class: 'lvl' }, 'Board'));
   const host = el('div', {});
   panel.append(host);
-  db.get('maps', campaign.mapId).then((rec) => {
+  db.get('maps', camp.mapId).then((rec) => {
     if (!rec) {
       host.append(el('p', { class: 'muted fine' },
-        'The campaign has no map on the Deck yet.'));
+        'The campaign has no map yet. Campaign has a place for one, under Maps.'));
       return;
     }
     const tokens = fight.combatants.map((c, i) => ({
@@ -323,8 +379,8 @@ function boardPanel() {
     }));
     mapView(host, {
       record: rec,
-      viewKey: `stage:${campaign.mapId}`,
-      campaign,
+      viewKey: `stage:${camp.mapId}`,
+      campaign: camp,
       editable: false,
       tokens,
       tokensEditable: true,
@@ -339,7 +395,7 @@ function boardPanel() {
   });
   panel.append(el('p', { class: 'muted fine' },
     'Drag the circles. Fighters not on this map yet wait in the row at the '
-    + 'bottom. Players see the ones you have placed.'));
+    + 'bottom. Players see the ones you have placed, and the foes among them only once you roll initiative.'));
   return panel;
 }
 
@@ -354,6 +410,8 @@ function ambiencePanel() {
   const row = el('div', { class: 'btnrow' });
   // The DM's speaker first: effects for this machine, beds after it.
   row.append(soundButton());
+  const before = Object.keys(bedsHere()).length;
+  sfx.pack().then(() => { if (panel.isConnected && Object.keys(bedsHere()).length !== before) draw(); });
   const current = nowPlaying();
   const play = (id) => {
     const failed = ({ ok, reason }) => { if (!ok) { toast(reason, 'bad'); draw(); } };
@@ -361,7 +419,7 @@ function ambiencePanel() {
     if (said.ready) said.ready.then(failed); else failed(said);
     draw();
   };
-  for (const [id, bed] of Object.entries(BEDS)) {
+  for (const [id, bed] of Object.entries(bedsHere())) {
     row.append(el('button', {
       class: `act small${current === id ? '' : ' ghost'}`,
       'aria-pressed': String(current === id),
@@ -386,12 +444,12 @@ function ambiencePanel() {
       panel.append(el('div', { class: 'btnrow' },
         el('button', {
           class: 'act small ghost',
-          title: sky?.summary || 'The bed that fits today in the Deck',
+          title: sky?.summary || 'The bed that fits today in the campaign',
           onClick: () => play(fit),
-        }, `${BEDS[fit].label} for today's sky`)));
+        }, `${bedsHere()[fit].label} for today's sky`)));
     }
   }
-  panel.append(soundboard(() => { if (box?.isConnected) keeping(box, draw); }));
+  panel.append(soundboard(() => { if (elsewhere) elsewhere(); else if (box?.isConnected) keeping(box, draw); }));
   panel.append(el('p', { class: 'muted fine' },
     'Plays on this machine\'s speakers only.'));
   return panel;
@@ -588,6 +646,10 @@ const totalLevel = (ch) => Math.max(1, (ch?.classes || [])
  * The players' charts are set out on the Deck. From here it is one press, and
  * how many they can see is said without it.
  */
+function rulesButton() {
+  return el('button', { class: 'act ghost small stage-charts stage-rules', type: 'button', onClick: () => go('dm-mechanics') }, 'Mechanics');
+}
+
 function chartsButton() {
   if (!campaign) return null;
   const n = boardOf(campaign, { seat: 'player' }).length;
@@ -622,10 +684,10 @@ function tableStrip() {
     const strip = el('div', { class: 'strip' });
     if (!campaign) {
       strip.append(el('span', { class: 'grow' },
-        'No campaign on the Deck yet. Start one from a book on your shelf.'));
+        'No campaign yet. Start one from a book on your shelf.'));
       strip.append(el('button', {
         class: 'act small', onClick: () => ctx.goToLens('deck'),
-      }, 'Go to the Deck'));
+      }, 'Go to Campaign'));
       return strip;
     }
     strip.append(el('span', { class: 'grow' },
@@ -695,6 +757,16 @@ function tableStrip() {
       if (!out.ok) toast(out.error || 'That did not change. Try again.', 'bad');
       ctx.redraw();
     } }, giving ? 'Turn it off' : 'Turn it on')));
+
+  const words = session.wordsOpen();
+  panel.append(el('div', { class: 'desk-row' },
+    el('span', { class: 'chip' }, words ? 'Words between players: on' : 'Words between players: off'),
+    el('span', { class: 'muted fine grow' }, words ? 'They can write to each other. You see that they did, and to whom, and not what. The text stands in the log file on this computer, and stays there.' : 'They can still write to you, and you to them.'),
+    el('button', { class: 'act ghost small', 'data-keep': 'table:words', 'aria-label': words ? 'Turn off words between players' : 'Turn on words between players', onClick: async () => {
+      const out = await session.setWords(!words);
+      if (!out.ok) toast(out.error || 'That did not change. Try again.', 'bad');
+      ctx.redraw();
+    } }, words ? 'Turn it off' : 'Turn it on')));
 
   // One row per profile ------------------------------------------------
   for (const prof of status.profiles || []) {

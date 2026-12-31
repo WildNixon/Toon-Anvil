@@ -39,11 +39,13 @@ import sys
 import threading
 import time
 import unicodedata
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import pdf_guard  # noqa: E402
+import pdf_same  # noqa: E402
 from split_pdf import KIND_WORDS, VERSION, portable, slug_for  # noqa: E402
 from table import Damaged, read_record, set_aside, write_whole  # noqa: E402
 
@@ -55,15 +57,47 @@ MANIFEST = LIBRARY / "_manifest.json"
 
 CATEGORIES = ("settings", "adventures", "options", "bestiaries", "unsorted")
 
-# EVERY manifest writer takes this lock - shelve_file, seed_existing, and
-# serve.py's autosplit_inbox import it too. Two locks over one file is the
-# same as no lock. Held only around the read-modify-write, never across a
-# split (a big book takes minutes).
-MANIFEST_LOCK = threading.Lock()
-
 
 def default_paths() -> dict:
     return {"shelf": SHELF, "extracted": EXTRACTED, "manifest": MANIFEST}
+
+
+_manifest_lock = threading.Lock()
+
+
+@contextmanager
+def manifest_lock(paths: dict | None = None):
+    """EVERY writer of the manifest holds this, serve.py too, and so does every
+    move onto the shelf, whose free name must still be free. Held only around
+    the read-modify-write, never across a split (a big book takes minutes).
+
+    The file beside the manifest keeps out a second server on another port. A
+    disk that knows no such locks gives the lock inside this process alone."""
+    p = (paths or default_paths())["manifest"]
+    with _manifest_lock:
+        fh = None
+        try:
+            p.parent.mkdir(parents=True, exist_ok=True)
+            fh = p.with_suffix(".lock").open("ab")
+            if sys.platform == "win32":
+                import msvcrt                                  # noqa: PLC0415
+                fh.seek(0)
+                msvcrt.locking(fh.fileno(), msvcrt.LK_LOCK, 1)
+            else:
+                import fcntl                                   # noqa: PLC0415
+                fcntl.flock(fh, fcntl.LOCK_EX)
+        except OSError as exc:
+            sys.stderr.write(f"  {p.name} is not locked for other servers: {exc}\n")
+        try:
+            yield
+        finally:
+            if fh:
+                if sys.platform == "win32":                    # closing it gives it up there too, but not at once
+                    try:
+                        msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
+                    except OSError:
+                        pass                                   # it was never had
+                fh.close()                                     # and with it the lock
 
 
 # --------------------------------------------------------------------------
@@ -102,13 +136,31 @@ def read_manifest(paths: dict | None = None) -> dict:
         try:
             man = read_record(path)
             if isinstance(man.get("processed", {}), dict):
-                return man
+                return _at_home(man, p.parent)
         except FileNotFoundError:
             if path == p:
                 break                    # no list yet, or somebody removed it
         except (Damaged, OSError):
             pass
     return {"processed": {}}
+
+
+def _at_home(man: dict, library: Path) -> dict:
+    """The list with every book in this library. People move the folder of the
+    app, and the installer brings the books of an older copy along: the list
+    then names the place where they lay, maybe on another computer. Followed,
+    it had this copy read and file books in the older one."""
+    for entry in man.get("processed", {}).values():
+        for key in ("shelfPath", "outputDir", "sameAs") if isinstance(entry, dict) else ():
+            said = entry.get(key)
+            if not isinstance(said, str) or not said or Path(said).is_relative_to(library):
+                continue
+            parts = re.split(r"[\\/]+", said)                 # also of the other kind of computer
+            if key != "shelfPath" and parts[-2:-1] == [EXTRACTED.name]:
+                entry[key] = str(library.joinpath(*parts[-2:]))
+            elif key == "shelfPath" and parts[-3:-2] == [SHELF.name] and parts[-2] in CATEGORIES:
+                entry[key] = str(library.joinpath(*parts[-3:]))
+    return man
 
 
 def _previous(p: Path) -> Path:
@@ -252,20 +304,24 @@ def sniff_pdf(path: Path, first: int = 6,
     from extras import READ_PDF, require
     require(READ_PDF, "Reading PDFs")
     from pypdf import PdfReader   # local: the detector itself needs no PDF lib
-    reader = PdfReader(str(path))
-    total = len(reader.pages)
-    idx = sorted({*range(min(first, total)),
-                  *(min(total - 1, int(total * m)) for m in marks)})
-    pages = []
-    for i in idx:
-        tick(i)
-        try:
-            text = reader.pages[i].extract_text() or ""
-        except MemoryError:
-            raise
-        except Exception:                                  # noqa: BLE001
-            text = ""
-        pages.append((i + 1, text))
+    # Given a path, pypdf takes the whole file into memory. A book can have a
+    # gigabyte, so it gets the open file.
+    with Path(path).open("rb") as fh:
+        reader = PdfReader(fh)
+        total = len(reader.pages)
+        tick(f"pages {total}")
+        idx = sorted({*range(min(first, total)),
+                      *(min(total - 1, int(total * m)) for m in marks)})
+        pages = []
+        for i in idx:
+            tick(i)
+            try:
+                text = reader.pages[i].extract_text() or ""
+            except MemoryError:
+                raise
+            except Exception:                              # noqa: BLE001
+                text = ""
+            pages.append((i + 1, text))
     return pages
 
 
@@ -306,6 +362,8 @@ def why_unread(exc: Exception) -> tuple[str, str]:
     if isinstance(exc, pdf_guard.Stopped):
         return "You stopped the reading of this PDF. Drop it again to read it.", "stopped"
     name = f"{kind_of(exc)} {exc!r}"
+    if "[Errno 28]" in name:               # no room, on every system
+        return "The disk was full while this PDF was read. Make room, and drop it again.", "full"
     if "Password" in name:
         return ("This PDF is locked with a password. Open it in your PDF reader, print it to a new PDF, "
                 "and drop that one."), "locked"
@@ -322,23 +380,26 @@ def found_in(entry: dict) -> dict:
     folder = Path(entry["outputDir"]) if entry.get("outputDir") else None
     report = report_of(folder) if folder else {}
     if not report:
-        return {"document": folder.name if folder else None, "subclasses": [], "kinds": [], "adventure": None, "scanned": 0, "ocr": False,
+        return {"document": folder.name if folder else None, "subclasses": [], "kinds": [], "adventure": None, "places": None, "scanned": 0, "ocr": False,
                 "say": entry.get("say") or "This PDF could not be read.", "why": entry.get("why") or "broken"}
     url = f"/library/extracted/{folder.name}"
     return {
         "document": folder.name,
         "subclasses": [{**s, "url": f"{url}/subclasses.json", "index": i} for i, s in enumerate(report.get("subclasses", []))],
         "kinds": [{"kind": k, "count": n, "url": f"{url}/{k}.json"} for k, n in report.get("written", {}).items() if k in KIND_WORDS],
-        "adventure": {**report["adventure"], "url": f"{url}/sections.json"} if report.get("adventure") else None,
+        # What the book mostly is, or the chapters of places in a book that is something else.
+        **{k: {**report[k], "url": f"{url}/sections.json"} if report.get(k) else None for k in ("adventure", "places")},
         "scanned": report.get("scanned", 0), "ocr": bool(report.get("ocr")),
         "say": report.get("say") or "", "why": report.get("why"),
         "written": report.get("written", {}), "pages": report.get("pages"),
+        "sameAs": report.get("sameAs"),
     }
 
 
 def is_stale(entry: dict) -> bool:
-    """Read by an older splitter, not at all, or gone since."""
-    return report_of(entry.get("outputDir")).get("splitter", 0) < VERSION
+    """Read by an older splitter, not to its end, or gone since."""
+    first = entry.get("sameAs")                            # the same book, which is gone now: then this one counts
+    return entry.get("why") == "unfinished" or report_of(entry.get("outputDir")).get("splitter", 0) < VERSION or bool(first and not report_of(first))
 
 
 # One book is read once at a time, however many screens ask for it.
@@ -367,33 +428,55 @@ def _source_of(entry: dict, digest: str, inbox: Path | None) -> Path | None:
         return None
 
 
-def refresh(digest: str, paths: dict | None = None, inbox: Path | None = None, asked: bool = False) -> dict | None:
+GONE = "The PDF of this book is no longer here, so it was not read again. What it gave before stays. Drop the PDF again to have it read anew."
+
+
+def is_gone(entry: dict, digest: str, inbox: Path | None = None) -> bool:
+    """Is there only what it gave, and its PDF neither on the shelf nor in the inbox? One that gave nothing keeps the reason it has."""
+    return bool(report_of(entry.get("outputDir"))) and _source_of(entry, digest, inbox) is None
+
+
+def refresh(digest: str, paths: dict | None = None, inbox: Path | None = None, asked: bool = False, told: str | None = None) -> dict | None:
     """Read a known book again if an older splitter read it. Its entry, new or not.
     A book whose PDF is gone keeps what it had. `asked`: by a person, so one
-    that was refused is tried again."""
+    that was refused is tried again. `told`: what a person knows better, "fifth"
+    (it is fifth edition) or "apart" (it is not the book it looks like). It is
+    kept with the book, for every later reading."""
     paths = paths or default_paths()
     with one_at_a_time(digest):
-        with MANIFEST_LOCK:
+        with manifest_lock(paths):
             entry = read_manifest(paths).get("processed", {}).get(digest)
-        if not entry or not is_stale(entry) or (refused(entry) and not asked):
+        if entry and told in TOLD:
+            entry = {**entry, "told": sorted({*entry.get("told", []), told})}
+        elif not entry or not is_stale(entry) or (refused(entry) and not asked):
             return entry
         from extras import READ_PDF, missing               # noqa: PLC0415
         source = _source_of(entry, digest, inbox)
         if not source or missing(READ_PDF):
             return entry
         new = read_book(source, digest, entry, paths)
-        with MANIFEST_LOCK:
+        with manifest_lock(paths):
             man = read_manifest(paths)
             now = man.setdefault("processed", {}).get(digest)
-            if now is None:
-                return new                                 # removed while it was read
-            for key in ("outputDir", "written", "pages", "error", "say", "why", "tried"):
+            if now is None:                                # removed while it was read
+                _forget(new, source, man, paths)
+                return None
+            for key in ("outputDir", "written", "pages", "error", "say", "why", "tried", "told", "sameAs"):
                 if key in new:
                     now[key] = new[key]
                 else:
                     now.pop(key, None)
             write_manifest(man, paths)
             return now
+
+
+def _forget(entry: dict, source: Path, man: dict, paths: dict) -> None:
+    """What a removed book gave goes too. If its PDF is there, nobody removed
+    it: the list was lost, and then nothing is deleted."""
+    folder = Path(entry["outputDir"]).resolve() if entry.get("outputDir") else None
+    used = {Path(e["outputDir"]).resolve() for e in man["processed"].values() if e.get("outputDir")}
+    if folder and not source.exists() and folder not in used and paths["extracted"].resolve() in folder.parents:
+        shutil.rmtree(folder, ignore_errors=True)
 
 
 def refresh_folder(name: str, paths: dict | None = None, inbox: Path | None = None) -> None:
@@ -411,6 +494,8 @@ def refresh_small(paths: dict | None = None, inbox: Path | None = None, pages: i
         if time.monotonic() - start > seconds:
             return
         failed = e.get("error")                            # a newer splitter may manage it
+        if any(r["hash"] == digest for r in pdf_guard.reading()):
+            continue                                       # somebody's upload, and it is under way
         small = e.get("outputDir") and (e.get("pages") or report_of(e["outputDir"]).get("pages") or 0) <= pages
         if (failed or small) and is_stale(e) and not refused(e):
             refresh(digest, paths, inbox)
@@ -430,21 +515,57 @@ def _folder_for(name: str, digest: str, entry: dict, paths: dict) -> Path:
     return folder
 
 
-def split(pdf: Path, folder: Path, digest: str) -> dict:
+# What a person may say of a book that its pages do not show.
+TOLD = ("fifth", "apart")
+
+
+def split(pdf: Path, folder: Path, digest: str, fifth: bool = False) -> dict:
     """split_pdf.split, in a process of its own that is stopped at a limit."""
     try:
-        return pdf_guard.run("book", {"path": str(pdf), "folder": str(folder), "digest": digest}, digest, pdf.name)
+        return pdf_guard.run("book", {"path": str(pdf), "folder": str(folder), "digest": digest, "fifth": fifth}, digest, pdf.name)
     except Exception:
         for left in folder.glob(".new-*"):                 # it was ended while it wrote
             shutil.rmtree(left, ignore_errors=True)
         raise
 
 
+def twin_of(report: dict, digest: str, paths: dict) -> dict | None:
+    """The entry of the same book, here already under another name."""
+    mark = report.get("mark")
+    if not mark:
+        return None
+    for other, e in read_manifest(paths).get("processed", {}).items():
+        if other != digest and e.get("outputDir") and not e.get("sameAs") and pdf_same.same_book(mark, report_of(e["outputDir"]).get("mark")):
+            return e
+    return None
+
+
+def _file_as_twin(report: dict, twin: dict) -> dict:
+    """Of a book that is here twice only the report is kept, and it says which book it is. The PDF stays."""
+    folder, first = Path(report["outputDir"]), Path(twin["outputDir"]).name
+    name = twin.get("file") or first
+    for f in folder.glob("*.json"):
+        f.unlink()
+    small = {k: report[k] for k in ("file", "splitter", "hash", "pages", "scanned", "ocr", "outputDir", "mark") if k in report}
+    small.update(written={}, subclasses=[], sameAs={"document": first, "file": name}, why="twin",
+                 say=f'This is the same book as "{name}", which is here already. What is in it was not filed a second time.')
+    (folder / "_report.json").write_text(json.dumps(small, ensure_ascii=False, indent=1), encoding="utf-8")
+    return small
+
+
 def read_book(pdf: Path, digest: str, entry: dict, paths: dict) -> dict:
     """The entry with what a reading of the PDF gave, or with why it failed."""
-    new = {k: v for k, v in entry.items() if k not in ("error", "say", "why", "tried")}
+    new = {k: v for k, v in entry.items() if k not in ("error", "say", "why", "tried", "sameAs")}
+    told = entry.get("told", [])
+    before = report_of(entry.get("outputDir"))
     try:
-        report = split(pdf, _folder_for(pdf.name, digest, entry, paths), digest)
+        folder = _folder_for(pdf.name, digest, entry, paths)
+        report = split(pdf, folder, digest, fifth=True) if "fifth" in told else split(pdf, folder, digest)
+        # A book that gave something before keeps it: somebody may use it.
+        twin = None if "apart" in told or before and not before.get("sameAs") else twin_of(report, digest, paths)
+        if twin:
+            report = _file_as_twin(report, twin)
+            new["sameAs"] = twin["outputDir"]
         new.update(outputDir=report["outputDir"], written=report["written"], pages=report["pages"])
     except ImportError:
         raise                              # no PDF packages: not this file's fault
@@ -458,9 +579,12 @@ def failed_entry(entry: dict, exc: Exception) -> dict:
     return {**entry, "tried": VERSION, "error": f"{kind_of(exc)}: {exc}".rstrip(": "), "say": say, "why": why}
 
 
+UNFINISHED = "This book is not read to its end. If nothing reads it now, open the library in the workshop, and it is read again."
+
+
 def shelve_file(src: Path, category: str | None = None, *,
                 origin: str, name: str | None = None,
-                paths: dict | None = None) -> dict:
+                paths: dict | None = None, digest: str | None = None) -> dict:
     """File one PDF onto the shelf. Idempotent by content hash, two notches:
 
     - hash known AND its shelf copy exists  -> no-op, alreadyKnown
@@ -474,13 +598,13 @@ def shelve_file(src: Path, category: str | None = None, *,
     src = Path(src)
     if category is not None and category not in CATEGORIES:
         raise ValueError(f"unknown category '{category}'")
-    digest = file_hash(src)
+    digest = digest or file_hash(src)
     with one_at_a_time(digest):
         return _shelve(src, digest, category, origin, name, paths or default_paths())
 
 
 def _shelve(src: Path, digest: str, category: str | None, origin: str, name: str | None, paths: dict) -> dict:
-    with MANIFEST_LOCK:
+    with manifest_lock(paths):
         entry = read_manifest(paths).get("processed", {}).get(digest)
 
     shelf_path = Path(entry["shelfPath"]) if entry and entry.get("shelfPath") else None
@@ -517,29 +641,45 @@ def _shelve(src: Path, digest: str, category: str | None, origin: str, name: str
     dest_dir = paths["shelf"] / category
     dest_dir.mkdir(parents=True, exist_ok=True)
     dest = dest_dir / true_name
-    if src.resolve() != dest.resolve():
-        dest = _unique_dest(dest)
-        shutil.move(str(src), str(dest))
+    moved = src.resolve() != dest.resolve()
+    if moved:
+        with manifest_lock(paths):
+            dest = _unique_dest(dest)
+            shutil.move(str(src), str(dest))
+
+    def write_down(what: dict) -> None:
+        # Re-read under the lock: another thread may have shelved a DIFFERENT
+        # book while our split ran, and a stale write would erase its entry.
+        nonlocal moved
+        try:
+            with manifest_lock(paths):
+                man = read_manifest(paths)
+                man.setdefault("processed", {})[digest] = what
+                write_manifest(man, paths)
+        except Exception:
+            if moved:                      # on the shelf and on no list, no screen would show it
+                try:
+                    shutil.move(str(dest), str(src))
+                except OSError as exc:
+                    sys.stderr.write(f"  {dest} is on no list, and could not be moved back: {exc}\n")
+            raise
+        moved = False
 
     # Extract it - unless a previous run already did.
     new_entry = dict(entry or {})
+    filed = {"file": dest.name, "hash": digest, "category": category, "confidence": confidence, "evidence": evidence,
+             "shelfPath": str(dest), "at": now_iso(), "origin": new_entry.get("origin", origin)}
+    if not halted and is_stale(new_entry):
+        # Written down before the reading, which takes minutes: if the app is
+        # closed meanwhile, the book is known, and is read at the next visit.
+        write_down({**new_entry, **filed, "error": UNFINISHED, "why": "unfinished", "say": UNFINISHED})
     if halted:
         new_entry = failed_entry(new_entry, halted)
     elif is_stale(new_entry):
         new_entry = read_book(dest, digest, new_entry, paths)
 
-    new_entry.update({
-        "file": dest.name, "hash": digest, "category": category,
-        "confidence": confidence, "evidence": evidence,
-        "shelfPath": str(dest), "at": now_iso(),
-        "origin": new_entry.get("origin", origin),
-    })
-    # Re-read under the lock: another thread may have shelved a DIFFERENT
-    # book while our split ran, and a stale write would erase its entry.
-    with MANIFEST_LOCK:
-        man = read_manifest(paths)
-        man.setdefault("processed", {})[digest] = new_entry
-        write_manifest(man, paths)
+    new_entry.update(filed)
+    write_down(new_entry)
     return {**new_entry, "alreadyKnown": False}
 
 
@@ -549,7 +689,7 @@ def seed_existing(files, paths: dict | None = None) -> list[dict]:
     the six pre-shelf extractions were made via explicit CLI paths and the
     manifest never learned their hashes."""
     paths = paths or default_paths()
-    with MANIFEST_LOCK:
+    with manifest_lock(paths):
         return _seed_locked(files, paths)
 
 
@@ -607,8 +747,8 @@ def sections_for(slug: str, include_all: bool = False,
     if not doc_dir.is_dir():
         return []
     rows = []
-    # A book read as an adventure has its parts in order, and no loose blocks.
-    if (doc_dir / "sections.json").exists():
+    # A book read as an adventure has its parts in order, and no loose blocks. In any other the chapters of places stand among the rest.
+    if (doc_dir / "sections.json").exists() and not report_of(doc_dir).get("places"):
         try:
             return [{**s, "body": s["text"], "kind": "section"}
                     for s in json.loads((doc_dir / "sections.json").read_text(encoding="utf-8")) if s.get("text")]
@@ -637,7 +777,7 @@ def sections_for(slug: str, include_all: bool = False,
                 if block.get("title") and block.get("text"):
                     rows.append({"title": block["title"], "body": block["text"],
                                  "page": int(block.get("page") or 0),
-                                 "kind": kind})
+                                 "kind": "section" if kind == "sections" else kind})
     rows.sort(key=lambda r: r["page"])
     return rows
 

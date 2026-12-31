@@ -8,6 +8,7 @@ from pathlib import Path
 
 import tests.test_words as words
 from tests._harness import ROOT
+from tests.doors import cast, hero_page, spell_card
 from tests.test_link import hero
 from tests.test_words import Screens
 
@@ -40,12 +41,12 @@ class OwnSpells(Caster):
         self.shows(page, "Prepared 2 of")
         self.assertEqual(page.locator("text=off-list").count(), 0)
         page.evaluate("() => { location.hash = 'sheet'; }")
-        page.wait_for_selector("#hp-amount")
-        page.click("button:text-is('Spells')")
-        row = page.locator(".spell", has_text="Zap Bolt")
-        row.locator("summary").click()
-        self.shows(page, "A bolt that zaps.")
-        row.locator("button:text-is('Cast')").click()
+        page.wait_for_selector(".hero-vitals")
+        hero_page(page, "spells")
+        spell_card(page, "Zap Bolt")
+        page.click(".action-sheet summary:text-is('The whole text')")
+        self.shows(page, "A bolt that zaps.", ".action-sheet")
+        page.click(".action-sheet .f-main")
         self.until(page, "() => window.said.some((t) => t.includes('Zap Bolt cast at level 1'))")
         kim = self.disk("characters", "kim")
         self.assertEqual((kim["slotState"]["1"], kim["concentration"]), (1, "Zap Bolt"))
@@ -55,11 +56,11 @@ class OwnSpells(Caster):
     def test_cantrips_too_and_one_that_was_removed_is_named(self):
         self.wizard(["fire-bolt", "zap-cantrip"], ["magic-missile", "gone-spell"])
         page = self.open("sheet")
-        page.click("button:text-is('Spells')")
+        hero_page(page, "spells")
         for name in ("Zap Cantrip", "Fire Bolt", "Magic Missile"):
-            self.assertEqual(page.locator(".spell summary", has_text=name).count(), 1, name)
+            self.assertEqual(page.locator("main .spell strong", has_text=name).count(), 1, name)
         self.shows(page, "Chosen, but not found here: gone-spell.")
-        page.locator(".spell", has_text="Zap Cantrip").locator("button:text-is('Cast')").click()
+        cast(page, "Zap Cantrip")
         self.until(page, "() => window.said.some((t) => t.includes('Zap Cantrip cast'))")
         self.assertEqual(page.crashed, [])
 
@@ -75,13 +76,13 @@ class OwnSpells(Caster):
             return route.continue_()
         page.route("**/api/custom-spells*", drop)
         go = lambda where, wait: (page.evaluate("(h) => { location.hash = h; }", where), page.wait_for_selector(wait))  # noqa: E731
-        go("sheet", "#hp-amount")
-        page.click("button:text-is('Spells')")
+        go("sheet", ".hero-vitals")
+        hero_page(page, "spells")
         page.wait_for_selector(".spell:has-text('Zap Bolt')")
         lose[0] = 99                                        # and here it stays lost
         go("build", "main [data-rendered='build'] button:visible")
-        go("sheet", "button:text-is('Spells')")
-        page.click("button:text-is('Spells')")
+        go("sheet", ".hero-vitals")
+        hero_page(page, "spells")
         self.shows(page, "could not be read just now", "main")
         self.assertNotIn("Take it out in Build", page.inner_text("main"))
         lose[0] = 0
@@ -115,7 +116,15 @@ class OwnLists(Caster):
             asked[:] = page.evaluate("() => window.asked")
             return asked[-1]
         self.assertIn("Kim Ironhand (hero)", remove("3 custom spells", "Zap Bolt", False))
+        self.assertNotIn("they can read it there", asked[-1])
         self.assertTrue(self.disk("custom-spells", "zap-bolt"))
+        # One that is kept from the players is a secret only as long as it is here.
+        self.keep("custom-spells", {**self.disk("custom-spells", "zap-bolt"), "dmOnly": True})
+        self.shows(page, "3 custom spells")
+        page.reload()
+        page.evaluate("() => { window.asked = []; window.confirm = (t) => { window.asked.push(t); return window.yes; }; }")
+        asked.clear()
+        self.assertIn("they can read it there", remove("3 custom spells", "Zap Bolt", False))
         remove("3 custom spells", "Zap Bolt", True)
         self.shows(page, "2 custom spells")
         self.assertNotIn("Still in use", remove("2 custom spells", "Zap Cantrip", True))
@@ -278,7 +287,7 @@ class Measure(Screens):
         head = "export function runCampaign(cfg) {"
         self.assertIn(head, source)
         page.route("**/sim/campaign.js", lambda r: r.fulfill(content_type="text/javascript", body=source.replace(
-            head, head + " (globalThis.ran ||= []).push(JSON.stringify([cfg.subclassId, cfg.seed, cfg.ablate || null]));")))
+            head, head + " (globalThis.ran ||= []).push(JSON.stringify([cfg.campaign?.id || 1, cfg.subclassId, cfg.seed, cfg.ablate || null, (cfg.sources?.homebrew || []).filter((b) => b.id === cfg.subclassId)]));")))
         page.goto(f"{self.base}/#dm-setup")
         page.wait_for_selector("main button:visible")
         out = page.evaluate("async (raw) => {" + self.BREW + """
@@ -286,13 +295,14 @@ class Measure(Screens):
           const a = await analyse(brew, { seeds });
           const ran = [...globalThis.ran];
           // The long way: everything measured anew, as it was done before.
-          const { runCampaign } = await import('/sim/campaign.js'); const { buildGuide } = await import('/sim/playguide.js');
+          const { playFitted } = await import('/sim/fitted.js'); const { buildGuide } = await import('/sim/playguide.js');
           const { tune } = await import('/sim/tune.js'); const { loadVectors } = await import('/sim/vectors.js');
           const { compendia, dataFile } = await import('/core/db.js'); const { getState } = await import('/core/store.js');
           const c = await compendia('monsters', 'spells'); const { mechanics } = await dataFile('spell-mechanics.json');
           const sources = { ...getState().compendium, homebrew: [a.brew] };
-          const base = { sources, ...c, mechanics };
-          const run = (seed, ablate) => runCampaign({ classId: a.brew.class, subclassId: a.brew.id, seed, maxLevel: 20, ...base,
+          const campaign = await dataFile('test-campaign.json');
+          const base = { sources, ...c, mechanics, campaign };
+          const run = (seed, ablate) => playFitted({ classId: a.brew.class, subclassId: a.brew.id, seed, maxLevel: 20, ...base,
             ...(ablate ? { ablate } : {}) }).metrics.dpr;
           const effects = a.ablations.map((x) => { const on = { brewId: a.brew.id, featureId: x.featureId, effectType: x.effectType };
             return (run(0) - run(0, on) + run(1) - run(1, on)) / 2; });
@@ -300,13 +310,16 @@ class Measure(Screens):
           delete guide.generated; delete a.guide.generated;
           const sibling = a.analysis.sibling.metrics;
           const small = { brew: a.brew, ...base, seeds: 2, maxRounds: 1 };
-          const mine = Object.fromEntries(['stDpr', 'dpr', 'wipeRate', 'cpa', 'downRate'].map((k) => [k, a.guide.metrics[k]]));
+          const mine = Object.fromEntries(['stDpr', 'dpr', 'fallRate', 'wipeRate', 'cpa', 'downRate', 'hits', 'hurt', 'helps'].map((k) => [k, a.guide.metrics[k]]));
           const same = Object.fromEntries(Object.keys(mine).map((k) => [k, sibling[k]]));
           return { ran, effects: [a.ablations.map((x) => x.dDpr), effects], guide: [JSON.stringify(a.guide), JSON.stringify(guide)],
             tuned: [JSON.stringify(await tune({ ...small, measured: { mine, sibling: same } })), JSON.stringify(await tune(small))] }; }""", self.RAW)
         self.assertGreater(len(out["effects"][0]), 2)
         self.assertEqual(len(out["ran"]), len(set(out["ran"])), "a campaign ran twice")
-        for what in ("effects", "guide", "tuned"):
+        self.assertEqual({json.loads(x)[0] for x in out["ran"]}, {"written-1"}, "the bench measures in the standard campaign, and the guide is of it too")
+        # The same sum taken in another order: its last digits are not the answer.
+        self.assertEqual(*[[round(x, 9) for x in side] for side in out["effects"]], "effects")
+        for what in ("guide", "tuned"):
             self.assertEqual(*out[what], what)
 
     def test_it_measures_with_no_network(self):
@@ -357,5 +370,33 @@ class Setup(Screens):
 
     def test_settings_names_every_dm_screen(self):
         page = self.open("settings", role="dm")
-        names = page.evaluate("async () => (await import('/app.js')).MODES.filter((m) => m.shell === 'dm').map((m) => m.label).join(', ')")
-        self.shows(page, names, "main")
+        names = page.evaluate("async () => (await import('/app.js')).MODES.filter((m) => m.shell === 'dm').map((m) => m.label)")
+        page.click("#moved > summary")
+        said = page.inner_text("#moved")
+        self.assertEqual([n for n in names if n not in said], ["Screen"], "the one they stand on now")
+
+    def test_a_fold_stays_open_when_an_answer_comes_late(self):
+        """The page draws itself again when the sums arrive, and shut what was just opened."""
+        page = self.open("settings", role="dm")
+        for fold in ("Where did the old screens go?", "What is deliberately not offered"):
+            page.evaluate("""async (fold) => {
+              const { render } = await import('/modes/settings/settings.js');
+              const root = document.querySelector('main');
+              const real = window.fetch;
+              let go;
+              const held = new Promise((done) => { go = done; });
+              window.fetch = async (url, ...rest) => {
+                if (String(url).includes('/api/spend')) { window.asked = true; await held; }
+                return real(url, ...rest);
+              };
+              window.asked = false;
+              window.letGo = async () => { go(); await window.drawn; window.fetch = real; };
+              window.find = () => [...document.querySelectorAll('details')].find((d) => d.querySelector('summary').textContent === fold);
+              window.drawn = render(root);
+            }""", fold)
+            self.until(page, "() => window.asked && Boolean(window.find())")
+            page.evaluate("() => { window.was = window.find(); window.was.open = true; }")
+            page.evaluate("() => window.letGo()")
+            with self.subTest(fold):
+                self.assertFalse(page.evaluate("() => window.was.isConnected"), "it was not drawn again")
+                self.assertTrue(page.evaluate("() => window.find().open"))

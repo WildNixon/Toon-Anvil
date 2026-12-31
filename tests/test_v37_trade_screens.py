@@ -10,6 +10,7 @@ from pathlib import Path
 
 import serve
 import trading
+from tests import _phone_pack as pack
 from tests.test_link import hero
 from tests.test_words import CAMPAIGN, Screens, setUpModule, tearDownModule   # noqa: F401  # they open and shut the browser
 
@@ -19,6 +20,7 @@ ANN = {**hero("ann", "Ann Vell"), "campaignId": "c", "currency": {"gp": 12, "sp"
     {"id": "anvil", "name": "Travelling anvil", "kind": "gear", "qty": 1, "costCp": 900, "weight": "150 lb."}]}
 BOB = {**hero("bob", "Bob Tarn"), "campaignId": "c", "currency": {"gp": 5}, "inventory": [
     {"id": "lamp", "name": "Hooded <b>lamp</b>", "kind": "gear", "qty": 1, "costCp": 50, "weight": "2 lb."}]}
+CHEST = ":chest"
 WIDE = {"width": 1300, "height": 900}
 
 
@@ -52,8 +54,8 @@ class Trading(Screens):
         page.goto(f"{self.base}/#{mode}")
         page.wait_for_selector(f"main [data-rendered='{mode}'] button:visible")
         if mode == "sheet":
-            page.get_by_role("tab", name="Inventory").click()
-            page.wait_for_selector(".trades button")
+            page.click("#modes [data-place='pack']")
+            page.wait_for_selector(".p-thing, .p-none")
         return page
 
     def tearDown(self):
@@ -83,10 +85,11 @@ class Trading(Screens):
 class AtTheTable(Trading):
     def test_a_trade_with_the_dms_yes(self):
         ann, bob, dm = self.phone("ann"), self.phone("bob", "rp"), self.desk("dm-stage")
+        pack.trades(ann)
         self.press(ann, "Trade or give")
         ann.select_option(".trade-whos select", "bob")
         ann.wait_for_selector(".trade-cols section:nth-of-type(2)")
-        self.shows(ann, "Worn and attuned. It arrives neither worn nor attuned.", ".trade-cols")
+        self.shows(ann, "In use and attuned. It arrives neither in use nor attuned.", ".trade-cols")
         ann.click(".trade-thing label:has-text('Moonblade')")
         ann.click(".trade-thing label:has-text('Arrow')")
         ann.fill("[aria-label='How many Arrow']", "5")
@@ -120,9 +123,72 @@ class AtTheTable(Trading):
         self.shows(dm, "(worth ", ".trade-one")
         self.picture(dm, "4-dm")
         self.press(dm, "Approve")
-        self.until(ann, "() => [...document.querySelectorAll('.item-name')].some((n) => n.innerText.includes('Hooded'))")
+        pack.back(ann)
+        self.until(ann, "() => [...document.querySelectorAll('.p-thing')].some((n) => n.innerText.includes('Hooded'))")
         self.assertEqual(self.bag("ann"), ({"Arrow": 15, "Travelling anvil": 1, "Hooded <b>lamp</b>": 1}, 1540))
         self.assertEqual(self.bag("bob"), ({"Moonblade": 1, "Arrow": 5}, 200))
+
+    def test_a_thing_nobody_has_named_yet(self):
+        """On every screen it passes: its holder's sheet, the trade as it is made and as it is asked, and the DM's desk."""
+        look = {"id": "look", "name": "A grey ring", "kind": "gear", "qty": 1, "equipped": False, "costCp": 0, "text": "Cold to the touch.", "veil": "u-0123456789abcdef"}
+        self.keep("characters", {**ANN, "inventory": [*ANN["inventory"], look]})
+        ann, bob = self.phone("ann"), self.phone("bob", "rp")
+        said = "Nobody has said what this is"
+        for wide in (360, 390):
+            ann.set_viewport_size({"width": wide, "height": 800})
+            pack.shut(ann)
+            self.assertEqual(ann.locator(".p-thing").filter(has_text=said).count(), 1, "under that one thing and no other")
+            self.assertIn("A grey ring", ann.locator(".p-thing").filter(has_text=said).inner_text())
+            row = pack.thing(ann, "A grey ring")
+            row.locator("summary").first.evaluate("(n) => { n.parentElement.open = true; }")
+            self.assertIn(said, row.inner_text())
+            self.assertEqual(row.locator("button:has-text('Attun')").count(), 0, "nothing on it says that there is more to know")
+            self.fits(ann)
+            self.picture(ann, "v1-sheet")
+        pack.trades(ann)
+        self.press(ann, "Trade or give")
+        ann.select_option(".trade-whos select", "bob")
+        ann.wait_for_selector(".trade-cols section:nth-of-type(2)")
+        self.assertEqual(ann.locator(".trade-thing:has-text('A grey ring')").filter(has_text=said).count(), 1)
+        self.assertEqual(ann.locator(".trade-thing").filter(has_text=said).count(), 1, "and on no other")
+        ann.click(".trade-thing label:has-text('A grey ring')")
+        for wide in (360, 390):
+            ann.set_viewport_size({"width": wide, "height": 800})
+            self.fits(ann)
+            self.picture(ann, "v2-offer")
+        ann.click("button:text-is('Offer this gift')")
+        self.shows(bob, "Ann Vell offers you a trade.", ".trade-word")
+        self.press(bob, "Look")
+        self.shows(bob, "You get: A grey ring", ".trade-one")
+        self.shows(bob, said, ".trade-one")
+        for wide in (360, 390):
+            bob.set_viewport_size({"width": wide, "height": 800})
+            self.fits(bob)
+            self.picture(bob, "v3-asked")
+        self.press(bob, "Yes, trade")
+        dm = self.desk("dm-stage")
+        self.shows(dm, "want to trade", ".trade-word")
+        self.press(dm, "Look")
+        self.shows(dm, said, ".trade-one")
+        self.press(dm, "Approve")
+        pack.back(ann)
+        ann.wait_for_selector(".p-thing")
+        self.until(ann, "() => ![...document.querySelectorAll('.p-thing')].some((n) => n.innerText.includes('grey ring'))")
+        self.assertEqual([i.get("veil") for i in self.disk("characters", "bob")["inventory"]], [None, look["veil"]])
+        bob = self.phone("bob")
+        self.shows(bob, said, "main")
+        # The DM sees at a glance which of the things in the packs waits for their word.
+        dm.reload()
+        dm.click("summary:text-is('What they carry')")
+        self.shows(dm, "A grey ring veiled", ".party-packs")
+        self.assertEqual(dm.locator(".party-pack li").filter(has_text="veiled").count(), 1)
+        for wide in (360, 390):
+            dm.set_viewport_size({"width": wide, "height": 800})
+            dm.locator(".party-pack li").filter(has_text="veiled").scroll_into_view_if_needed()
+            self.fits(dm)
+            self.picture(dm, "v4-packs")
+        for page in (ann, bob, dm):
+            self.assertNotIn("u-0123", page.inner_text("body"))
 
     def test_the_dm_refuses_with_words_and_changes_one(self):
         ann, dm = self.phone("ann"), self.desk()
@@ -131,6 +197,8 @@ class AtTheTable(Trading):
         self.shows(ann, "Bob Tarn offers you a trade.", ".trade-word")
         self.press(ann, "Later")
         self.assertEqual(ann.locator(".trade-word").count(), 0)
+        self.shows(ann, "Bob Tarn", ".f-say")
+        pack.trades(ann)
         self.shows(ann, "Bob Tarn would be encumbered.", ".trades .trade-card")
         self.press(ann, "Yes, trade", ".trades")
         self.shows(dm, "want to trade", ".trade-word")
@@ -160,6 +228,7 @@ class AtTheTable(Trading):
         # It was offered while her phone was in her pocket.
         self.shows(ann, "Bob Tarn offers you a trade.", ".trade-word")
         self.press(ann, "Later")
+        pack.trades(ann)
         self.press(ann, "Change my side")
         ann.wait_for_selector(".trade-thing")
         self.assertEqual(ann.locator("[aria-label='GP from Bob Tarn']").count(), 0, "his side is his")
@@ -174,6 +243,9 @@ class AtTheTable(Trading):
         ann.click(".action-sheet button:text-is('Change it')")
         self.shows(ann, "Waiting for Bob Tarn.", ".trades")
         bob = self.phone("bob")
+        if bob.locator(".trade-word").count():
+            self.press(bob, "Later")
+        pack.trades(bob)
         self.press(bob, "Yes, trade", ".trades")
         self.shows(dm, "Bob Tarn and Ann Vell have traded.", ".trade-word")
         self.assertEqual(self.bag("bob"), ({"Hooded <b>lamp</b>": 1, "Arrow": 7}, 400))
@@ -187,6 +259,7 @@ class AtTheTable(Trading):
 
     def test_the_setting_the_chest_and_the_dms_own_hand(self):
         ann, dm = self.phone("ann"), self.desk()
+        pack.trades(ann)
         self.press(ann, "Party chest")
         self.shows(ann, "No things here.", ".trade-cols section:nth-of-type(2)")
         ann.click(".trade-thing label:has-text('Travelling anvil')")
@@ -209,8 +282,44 @@ class AtTheTable(Trading):
         dm.select_option("[aria-label='Whose trades']", "ann")
         self.assertEqual(dm.locator(".trade-log > ul > li").count(), 1)
 
+    def test_the_chest_has_a_limit_when_the_table_says_so(self):
+        # Ann has Strength 16 and carries 154 of 240 pounds, Bob 2 of 240. The chest holds 300.
+        self.keep("chests", {"id": "c", "campaignId": "c", "inventory": [{"id": "st", "name": "Statue", "qty": 2, "weight": "150 lb."}], "currency": {}})
+        big = {"id": "b", "name": "Bronze door", "kind": "gear", "qty": 1, "weight": "80 lb."}
+        self.keep("characters", {**BOB, "inventory": [*BOB["inventory"], big]})
+        bob, dm = self.phone("bob"), self.desk()
+        pack.trades(bob)
+        self.press(bob, "Party chest")
+        bob.wait_for_selector(".trade-thing")
+        self.assertNotIn("Holds", bob.inner_text(".trade-cols"))
+        bob.click(".action-sheet button:text-is('Close')")
+        camp = self.disk("campaigns", "c")
+        out = self.request("PUT", "/api/campaigns/c", {**camp, "tableRules": {"v": 1, "seen": 3, "set": {"chest-limit": {"on": True}}, "own": []}}, token=self.dm)
+        self.assertEqual(out.status, 200)
+        self.until(bob, "async () => (await import('/core/store.js')).sources().tableRules?.get('chest-limit')?.state.on")
+        pack.trades(bob)
+        self.press(bob, "Party chest")
+        self.shows(bob, "Holds 300 of 244 lb. That is what all heroes together can still carry.", ".trade-cols")
+        bob.click(".trade-thing label:has-text('Bronze door')")
+        self.shows(bob, "The party chest would hold 380 lb, and all heroes together can still carry 324 lb. The DM can still put it in.", ".trade-sum")
+        self.assertTrue(bob.is_disabled("button:text-is('Ask the DM')"))
+        self.fits(bob)
+        bob.click(".trade-thing label:has-text('Bronze door')")
+        bob.click(".trade-cols section:nth-of-type(2) .trade-thing label:has-text('Statue')")
+        self.until(bob, "() => ![...document.querySelectorAll('.action-sheet button')].find((b) => b.innerText === 'Ask the DM').disabled")
+        self.assertNotIn("would hold", bob.inner_text(".trade-sum"))
+        self.press(dm, "Move things")
+        dm.select_option(".trade-whos select[aria-label='From']", "bob")
+        dm.select_option(".trade-whos select[aria-label='To']", CHEST)
+        dm.click(".trade-thing label:has-text('Bronze door')")
+        self.shows(dm, "The party chest would hold 380 lb, and all heroes together can still carry 324 lb.", ".trade-sum")
+        self.assertNotIn("The DM can", dm.inner_text(".trade-sum"))
+        self.press(dm, "Do it")
+        self.shows(dm, "Bronze door", ".dm-trades")
+
     def test_with_the_keyboard(self):
         ann = self.phone("ann")
+        pack.trades(ann)
         ann.focus(".trades button:text-is('Party chest')")
         ann.keyboard.press("Enter")
         ann.wait_for_selector(".trade-thing")
@@ -221,6 +330,39 @@ class AtTheTable(Trading):
         self.assertEqual(ann.locator(".action-sheet").count(), 0)
         self.assertEqual(ann.evaluate("() => document.activeElement.innerText"), "Party chest")
 
+
+    def test_a_worn_thing_in_the_chest_says_so(self):
+        worn = {"id": "ax", "name": "Notched axe", "kind": "weapon", "qty": 1, "weight": "4 lb.", "marks": {"wear": 2}}
+        self.keep("chests", {"id": "c", "campaignId": "c", "inventory": [worn], "currency": {}})
+        self.request("PUT", "/api/campaigns/c", {**self.disk("campaigns", "c"), "tableRules": {"v": 1, "seen": 4, "set": {"wear": {"on": True}}, "own": []}}, token=self.dm)
+        bob = self.phone("bob")
+        self.until(bob, "async () => (await import('/core/store.js')).sources().tableRules?.get('wear')?.state.on")
+        pack.trades(bob)
+        self.press(bob, "Party chest")
+        self.shows(bob, "2 of 3 marks, \u22122 to attack rolls.", ".trade-thing .item-worn")
+        self.fits(bob)
+
+    def test_who_is_offered_a_worn_thing_reads_that_it_is(self):
+        axe = {"id": "ax", "name": "Notched axe", "kind": "weapon", "qty": 1, "weight": "4 lb.", "marks": {"wear": 2}, "equipped": True}
+        self.keep("characters", {**ANN, "inventory": [*ANN["inventory"], axe, {**axe, "id": "ay", "marks": {}, "equipped": False}]})
+        self.request("PUT", "/api/campaigns/c", {**self.disk("campaigns", "c"), "tableRules": {"v": 1, "seen": 4, "set": {"wear": {"on": True}}, "own": []}}, token=self.dm)
+        ann, bob, dm = self.phone("ann"), self.phone("bob", "rp"), self.desk("dm-stage")
+        pack.trades(ann)
+        self.press(ann, "Trade or give")
+        ann.select_option(".trade-whos select", "bob")
+        ann.wait_for_selector(".trade-cols section:nth-of-type(2)")
+        self.shows(ann, "In use. It arrives neither in use nor attuned.", ".trade-cols")
+        ann.click(".trade-thing:has(.item-worn) label")
+        says = "Notched axe (2 of 3 marks, \u22122 to attack rolls)"
+        self.shows(ann, f"Ann Vell gives: {says}", ".trade-sum")
+        self.press(ann, "Offer this gift")
+        self.shows(ann, says, ".trades")
+        self.press(bob, "Look")
+        self.shows(bob, f"You get: {says}", ".trade-one")
+        self.fits(bob)
+        self.press(bob, "Yes, trade")
+        self.press(dm, "Look")
+        self.shows(dm, f"Ann Vell gives: {says}", ".trade-one")
 
     def test_loot_into_the_chest_and_the_players_story(self):
         dm = self.desk("dm-world")
@@ -273,6 +415,24 @@ class Alone(Screens):
           await t.restore(db, await t.planRestore(db, { events: [], records: { encounters: [fight] } })); }""", fight)
         self.assertEqual(self.disk("encounters", "current")["effects"], lain)
 
+    def test_the_first_things_in_a_chest_on_this_device(self):
+        page = self.page(role="player", last="ann")
+        page.add_init_script("localStorage.setItem('toonanvil.dataSource', 'local')")
+        page.goto(f"{self.base}/#sheet")
+        page.wait_for_selector("main button:visible")
+        got = page.evaluate("""async ([c, ann]) => { const { db } = await import('/core/db.js'); const { trade, CHEST } = await import('/core/trade.js');
+          const { clashFor } = await import('/core/transfer.js');
+          await db.put('campaigns', c); await db.put('characters', ann);
+          const none = [await db.get('chests', 'nobody') === undefined, await clashFor(db, { id: 'nobody' })];
+          const said = [];
+          for (const [what, body] of [['offer', { from: 'ann', to: CHEST, give: { items: [{ id: ann.inventory[0].id, qty: 1 }], coins: {} }, want: {} }],
+            ['loot', { items: [{ name: 'Garnet', qty: 1 }], coins: { gp: 2 }, campaign: c.id }]]) {
+            said.push(await trade(what, body).then((t) => t.state, (err) => err.message));
+          }
+          const [chest] = await db.list('chests');
+          return [db.mode, none, said, chest?.inventory.map((i) => i.name), chest?.currency.gp]; }""", [CAMPAIGN, ANN])
+        self.assertEqual(got, ["local", [True, None], ["done", "done"], [ANN["inventory"][0]["name"], "Garnet"], 2])
+
     def test_two_heroes_of_one_person(self):
         """On the server's computer with no table, and in the browser's own storage."""
         for local in (False, True):
@@ -288,13 +448,15 @@ class Alone(Screens):
                     page.evaluate("""async (rows) => { const { db } = await import('/core/db.js');
                       for (const [k, r] of rows) await db.put(k, r); }""", [["campaigns", CAMPAIGN], ["characters", ANN], ["characters", BOB]])
                     page.reload()
-                page.get_by_role("tab", name="Inventory").click()
-                page.wait_for_selector(".trades button:text-is('Trade or give')")
+                page.click("#modes [data-place='pack']")
+                pack.trades(page)
                 self.press(page, "Trade or give")
                 page.select_option(".trade-whos select", "bob")
                 page.click(".trade-thing label:has-text('Moonblade')")
                 self.press(page, "Do it")
-                self.until(page, "() => ![...document.querySelectorAll('.item-name')].some((n) => n.innerText.includes('Moonblade'))")
+                pack.back(page)
+                page.wait_for_selector(".p-thing")
+                self.until(page, "() => ![...document.querySelectorAll('.p-thing')].some((n) => n.innerText.includes('Moonblade'))")
                 got = page.evaluate("""async () => { const { db } = await import('/core/db.js');
                   const line = (await db.queryEvents({ type: 'traded' }))[0];
                   return [(await db.get('characters', 'bob')).inventory.map((i) => [i.name, Boolean(i.equipped), Boolean(i.attuned)]), line.summary]; }""")

@@ -37,6 +37,8 @@
 import { LINK } from './store.js';
 import { castOf, changeCampaign } from './campaign.js';
 import { changeRecord } from './db.js';
+import { standingWords } from './regard.js';
+import { clampRepute } from '../modes/shop/pricing.js';
 
 export const WORDS_LONG = 60;
 /** What is offered, each with the feeling it usually comes with. */
@@ -89,10 +91,13 @@ const isSeen = { people: (p) => p.shown === undefined || p.shown === true, facti
  * both keys ("people/npc-vex"), says where it is `from`: 'tie', 'text',
  * 'standing' or 'play', and has `own` and `holder` when it can be changed.
  *
+ * `places` are pages that name somebody, [{ id, name, people, rec }]. Whether
+ * they are there is not known, and not said. The DM's picture in a talk has them, and the web of the whole campaign does not.
+ *
  * With `players`, only what players may see. For them the server has decided
  * that already; this is for a device that has none.
  */
-export function readWorld({ campaign, people = [], heroes = [], events = [], players = false }) {
+export function readWorld({ campaign, people = [], heroes = [], events = [], places = [], players = false }) {
   const nodes = new Map();
   const add = (kind, rec, seen) => {
     if (!rec?.id || rec._error || (players && !seen)) return;
@@ -101,6 +106,7 @@ export function readWorld({ campaign, people = [], heroes = [], events = [], pla
   for (const p of castOf(people, campaign)) add('people', p, isSeen.people(p));
   for (const f of campaign?.factions || []) add('factions', f, isSeen.factions(f));
   for (const h of heroes) add('heroes', h, true);
+  if (!players) for (const p of places) add('places', p, p.rec?.shown === true);
   nodes.set(PARTY, { key: PARTY, kind: 'party', id: 'party', name: 'The party', seen: true });
 
   const ties = [];
@@ -116,9 +122,11 @@ export function readWorld({ campaign, people = [], heroes = [], events = [], pla
       put({ key: `${n.key}:${t.id}`, a, b, both: t.way === 'both', words: say(t.words).trim() || 'knows', feeling: clamp(t.feeling),
         shown: t.shown === true, from: 'tie', own: t, holder: n.key });
     }
-    const standing = Number(n.kind === 'people' ? n.rec.disposition : n.rec.standing) || 0;
+    const person = n.kind === 'people';
+    const standing = person ? Number(n.rec.disposition) || 0 : clampRepute(n.rec.standing);
     if (standing) {
-      put({ key: `${n.key}:standing`, a: n.key, b: PARTY, words: `stands at ${standing > 0 ? '+' : ''}${standing} with`,
+      put({ key: `${n.key}:standing`, a: n.key, b: PARTY, 
+        words: `stands at ${person ? `${standing > 0 ? '+' : ''}${standing}` : standingWords(standing)} with`,
         feeling: Math.sign(standing) * (Math.abs(standing) > 4 ? 2 : 1), shown: true, from: 'standing' });
     }
     if (players) continue;
@@ -128,6 +136,7 @@ export function readWorld({ campaign, people = [], heroes = [], events = [], pla
     }
     for (const b of named) put({ key: `${n.key}:text:${b}`, a: n.key, b, words: 'is written of with', feeling: 0, shown: false, from: 'text' });
   }
+  if (!players) for (const p of places) for (const id of p.people) put({ key: `places/${p.id}:text:${id}`, a: `people/${id}`, b: `places/${p.id}`, words: 'is named on the page', feeling: 0, shown: false, from: 'text' });
   const played = new Map();
   for (const ev of players ? [] : events) {
     const b = byName.get(say(ev.payload?.name).toLowerCase());

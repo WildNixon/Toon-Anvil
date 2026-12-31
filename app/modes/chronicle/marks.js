@@ -4,6 +4,8 @@
  * mark is decoration: the words next to it always say the same.
  */
 
+import { el } from '../../core/store.js';
+
 const M = {
   sword: '<path d="M16.500 3.500 8 12M5 11l4 4M7 13l-3.500 3.500M16.500 3.500l-.5 3.500M16.500 3.500 13 4"/>',
   burst: '<path d="m10 2 1.900 4.900L17 5l-1.900 4.900L20 12l-4.900 1.200L16 18l-4.500-2.600L8 19l-.6-5L2 13.500l4-3.300L3.500 5.500l5 1.300z" transform="scale(.92) translate(-.4 0)"/>',
@@ -35,15 +37,16 @@ const M = {
 };
 
 const OF = {
-  session_start: 'bell', session_end: 'bell', level_up: 'up', feature_gained: 'up',
+  session_start: 'bell', session_end: 'bell', level_up: 'up', deed_awarded: 'crown', feature_gained: 'up',
   rest_short: 'moon', rest_long: 'moon', inspiration_gained: 'spark', inspiration_spent: 'spark',
   encounter_start: 'sword', encounter_end: 'sword', initiative: 'die', roll: 'die', attack: 'sword',
   crit: 'burst', fumble: 'torn', damage_dealt: 'sword', damage_taken: 'drop', healed: 'heart',
   kill: 'crown', downed: 'fallen', death_save: 'glass', spell_cast: 'spark', resource_spent: 'gem',
   condition_gained: 'haze', condition_cleared: 'haze', concentration_broken: 'haze', concentration_back: 'haze',
+  magic_converted: 'gem',
   effect_given: 'spark', effect_gained: 'spark', effect_ended: 'haze', effect_back: 'spark',
-  homebrew_trigger: 'spark', turn_done: 'glass',
-  purchase: 'coin', sale: 'coin', haggle: 'speech', gold_change: 'coin', item_gained: 'bag', item_lost: 'bag',
+  homebrew_trigger: 'spark', turn_done: 'glass', save_rolled: 'die', reaction_called: 'burst',
+  purchase: 'coin', sale: 'coin', haggle: 'speech', gold_change: 'coin', item_gained: 'bag', item_known: 'bag', item_lost: 'bag',
   attuned: 'gem',
   npc_met: 'person', npc_relationship: 'person', dialogue_beat: 'speech', choice_made: 'fork',
   promise_made: 'ribbon', promise_kept: 'ribbon', promise_broken: 'torn', secret_learned: 'eye',
@@ -59,4 +62,32 @@ export function mark(type, { size = 18 } = {}) {
     + 'fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" '
     + `class="mark" aria-hidden="true">${M[OF[type]] || M.quill}</svg>`;
   return box.content.firstChild;
+}
+
+/* ---------- on a phone (chronicle/phone.js, rp/phone.js) ---------- */
+
+/** What an open thread is opened by, so that it wears the same mark. */
+export const THREAD_MARK = { promise: 'promise_made', secret: 'secret_learned', quest: 'quest_step', rumour: 'dialogue_beat', npc: 'npc_met' };
+const LIKE = { rumour_heard: 'dialogue_beat', social_end: 'dialogue_beat', word: 'dialogue_beat', quest_state: 'quest_step', traded: 'gold_change',
+  item_used: 'item_gained', making_begun: 'item_gained', making_done: 'item_gained', session_answer: 'session_start' };
+/** The mark in its plate. The plate has a shape for each kind of thing, so the colour is never all there is. */
+export const plate = (type, cat = 'rp') => el('span', { class: 'mark-disc s-plate', 'data-cat': cat, 'aria-hidden': 'true' }, mark(LIKE[type] || type, { size: 18 }));
+
+const onDay = (ts) => (ts ? new Date(ts).toLocaleDateString([], { day: 'numeric', month: 'short' }) : '');
+/** What a loose end says: what it is about, and under it which kind it is and since when. */
+export function endWords({ kind, key, payload: p = {}, summary, since }) {
+  const [what, more] = {
+    promise: [p.what || summary, p.to ? `A promise to ${p.to}` : 'A promise'],
+    secret: [p.what || summary, p.from ? `A secret, from ${p.from}` : 'A secret'],
+    quest: [p.quest || summary, p.step ? `A quest: ${p.step}` : 'A quest'],
+    rumour: [p.what || summary, 'A rumour'],
+    npc: [key, 'Met once, and not since'],
+  }[kind] || [summary, kind];
+  return [what, [more, onDay(since)].filter(Boolean).join(', ')];
+}
+/** One of them in a list. With `onClick` it is a button. */
+export function endRow(t, onClick = null) {
+  const [what, more] = endWords(t);
+  return el('li', {}, el(onClick ? 'button' : 'div', { class: 'f-row', 'data-end': t.kind, ...(onClick ? { type: 'button', 'aria-haspopup': 'dialog', 'data-keep': `end:${t.kind}:${t.key}`, onClick } : {}) },
+    plate(THREAD_MARK[t.kind], t.kind), el('span', { class: 'f-row-words' }, el('strong', {}, what), el('small', {}, more))));
 }

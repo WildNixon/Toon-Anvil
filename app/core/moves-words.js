@@ -136,16 +136,34 @@ export const DEED_RUMOUR = {
 export const DEED_HOOK = { up: 'Somebody comes to say thank you, and has a question.', down: 'Somebody comes to ask politely what it would cost to put it right.' };
 
 /** What a region does by itself. `folk` are who could be fought. `price` moves the region's. */
+/** Said after a line, when a region changes hands. */
+export const HOLDS = '{f} holds {r} now.';
+
+// Effects that a line can lay on the heroes, as the DM's own ones are. Nothing is laid by a turn: the DM presses.
+const NIGHT = { rest: 'long' };
+const lean = (mode, on) => [{ type: 'advantage_rule', mode, on }];
+/** What it does to heroes when a faction that hates or likes them had its way. */
+export const PARTY_LAY = {
+  foe: { name: 'Watched', says: 'Somebody follows and passes word on. Harder to go unseen.', rules: lean('disadvantage', 'Stealth checks'), harm: true, time: NIGHT },
+  friend: { name: 'A name that opens doors', says: 'A friend has spoken for them.', rules: lean('advantage', 'Persuasion checks'), time: NIGHT },
+};
+
 export const LAND = [
-  { line: 'Travellers go missing on the road{in}.', rumour: ['It is wolves.', false], hook: 'The last wagon stands empty, and the horses were cut loose with a knife.', folk: 'humanoid', price: 0.05 },
+  { line: 'Travellers go missing on the road{in}.', rumour: ['It is wolves.', false], hook: 'The last wagon stands empty, and the horses were cut loose with a knife.', folk: 'humanoid', price: 0.05,
+    lay: { name: 'Forewarned', says: 'They know the road is not safe.', rules: lean('advantage', 'initiative'), time: NIGHT } },
   { line: 'Something new hunts{in}.', rumour: ['It only takes those who are alone.', true], hook: 'It has a lair less than a day away. It did not come here by choice.', folk: 'monstrosity' },
-  { line: 'A sickness goes from house to house{in}.', rumour: ['Do not drink from the old well.', true], hook: 'A healer asks for a plant that grows where people do not go.', price: 0.1 },
-  { line: 'The dead do not lie still{in}.', rumour: ['Somebody took a ring out of a grave.', true], hook: 'The grave is known. So is the thief, and they are frightened.', folk: 'undead' },
-  { line: 'The stores are short{in}.', rumour: ['The miller has a second cellar.', false], hook: 'A town will pay well for wagons that arrive.', price: 0.15 },
+  { line: 'A sickness goes from house to house{in}.', rumour: ['Do not drink from the old well.', true], hook: 'A healer asks for a plant that grows where people do not go.', price: 0.1,
+    lay: { name: 'The well sickness', says: 'Fever and weak knees. Checks are 1 lower.', rules: [{ type: 'check_bonus', value: -1 }, ...lean('disadvantage', 'Constitution saves')], harm: true, time: NIGHT } },
+  { line: 'The dead do not lie still{in}.', rumour: ['Somebody took a ring out of a grave.', true], hook: 'The grave is known. So is the thief, and they are frightened.', folk: 'undead',
+    lay: { name: 'Grave chill', says: 'Cold that a fire does not help.', rules: lean('disadvantage', 'Wisdom saves'), harm: true, time: NIGHT } },
+  { line: 'The stores are short{in}.', rumour: ['The miller has a second cellar.', false], hook: 'A town will pay well for wagons that arrive.', price: 0.15,
+    lay: { name: 'Short rations', says: 'Speed is 5 feet lower.', rules: [{ type: 'speed_bonus', value: -5 }], harm: true, time: NIGHT } },
   { line: 'It is a fat week for the markets{in}.', rumour: ['A trader sells real magic, cheap.', false], hook: 'Among the new goods is something that was stolen from a friend.', price: -0.1 },
-  { line: 'There is a feast{in} that nobody planned.', rumour: ['The guest of honour is not who they say.', true], hook: 'Everybody who matters is in one hall for one night.', price: -0.05 },
+  { line: 'There is a feast{in} that nobody planned.', rumour: ['The guest of honour is not who they say.', true], hook: 'Everybody who matters is in one hall for one night.', price: -0.05,
+    lay: { name: 'Well fed', says: 'Saves are 1 higher.', rules: [{ type: 'save_bonus', value: 1 }], time: NIGHT } },
   { line: 'A ruin comes to light{in}, after rain or digging.', rumour: ['It was empty when they opened it.', false], hook: 'The first to go in came out, and will not speak.', folk: 'construct' },
-  { line: 'Lights are seen at night{in}, where nobody lives.', rumour: ['Follow them and you come home old.', false], hook: 'They dance over the same stone each night. Something is under it.', folk: 'fey' },
+  { line: 'Lights are seen at night{in}, where nobody lives.', rumour: ['Follow them and you come home old.', false], hook: 'They dance over the same stone each night. Something is under it.', folk: 'fey',
+    lay: { name: 'Lights behind the eyes', says: 'They see the lights with their eyes shut.', rules: lean('disadvantage', 'Perception checks'), harm: true, time: { minutes: 60 } } },
   { line: 'A great beast is seen{in}, and the herds are moved.', rumour: ['It is wounded.', true], hook: 'Two hunters want it: one dead, one alive.', folk: 'dragon', price: 0.05 },
   { line: 'Two villages quarrel over water{in}.', rumour: ['Somebody dammed the stream on purpose.', true], hook: 'Both ask for a judge who is not from here.' },
   { line: 'A stranger with a great name arrives{in}, without guards.', rumour: ['They have three days to live.', false], hook: 'They ask for the heroes, and for nobody else.' },

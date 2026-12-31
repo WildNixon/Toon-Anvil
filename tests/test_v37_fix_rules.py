@@ -231,6 +231,18 @@ class NoStrongerThanTheSheet(Rules):
         self.be("ann", classes=[{"class": "paladin", "level": 5}])
         self.give("ann", "aura-of-protection", "bob", want=400)
 
+    def test_the_aura_counts_what_the_paladin_wears(self):
+        self.be("ann", classes=[{"class": "paladin", "level": 6}], abilities={**hero("a", "A")["abilities"], "cha": 16})
+        stone = {"id": "s", "name": "Ioun Stone (leadership)", "qty": 1}
+        for it, most in ((stone, 3), ({**stone, "equipped": True}, 3), ({**stone, "equipped": True, "attuned": True}, 4),
+                         ({"id": "m", "name": "My mask", "equipped": True, "effects": [{"type": "ability_set", "ability": "cha", "value": 22}]}, 6)):
+            with self.subTest(it=it):
+                self.change("bob", effects=[])
+                self.be("ann", inventory=[it])
+                self.give("ann", "aura-of-protection", "bob", amount=most + 1, want=400)
+                self.give("ann", "aura-of-protection", "bob", amount=most)
+                self.assertEqual(self.only("bob", "Aura of Protection")["amount"], most)
+
     def test_what_they_really_have(self):
         for classes, more, key, level in (
                 ([{"class": "bard", "level": 1}, {"class": "fighter", "level": 9}], {}, "bardic-inspiration", None),

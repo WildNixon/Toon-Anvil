@@ -1,0 +1,24 @@
+{
+  "about": "The words of a social scene that a player's screen shows. All of it is this project's own. The DM's half is social-dm.json, and the two are read together by talkWords() in core/scenes.js.",
+  "v": 1,
+  "approaches": {
+    "appeal": {"name": "Appeal", "does": "Speak to what they feel", "skills": ["persuasion", "performance", "animal handling"]},
+    "bargain": {"name": "Bargain", "does": "Offer something for something", "skills": ["persuasion"]},
+    "threaten": {"name": "Threaten", "does": "Say what happens if they refuse", "skills": ["intimidation"]},
+    "deceive": {"name": "Deceive", "does": "Tell them something that is not so", "skills": ["deception"]},
+    "evidence": {"name": "Present evidence", "does": "Show them how things are", "skills": ["persuasion", "investigation"]},
+    "probe": {"name": "Probe", "does": "Find out what moves them", "skills": ["insight"]}
+  },
+  "stances": {
+    "guarded": {"name": "Guarded", "does": "Give little away. Best for a Probe, and for a lie. Never a great success."},
+    "sincere": {"name": "Sincere", "does": "Mean it. If they warm to you, they warm twice as much."},
+    "pressing": {"name": "Pressing", "does": "Push. It pays where you know what moves them. Failing costs twice the patience."}
+  },
+  "tokens": {
+    "evidence": {"name": "Evidence", "tags": ["truth"], "feel": {"respect": 1}},
+    "favour": {"name": "Favour", "tags": ["honour"], "feel": {"respect": 1}},
+    "secret": {"name": "Secret", "tags": ["secrecy"], "feel": {"fear": 1}},
+    "force": {"name": "Show of force", "tags": ["safety"], "feel": {"fear": 1}},
+    "prep": {"name": "Something prepared", "tags": [], "feel": {}}
+  }
+}

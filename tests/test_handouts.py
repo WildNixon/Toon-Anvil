@@ -229,6 +229,12 @@ PASTE = """async ([sel, b64, type]) => { const d = new DataTransfer();
   document.querySelector(sel).dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true })); }"""
 
 
+# Slow wifi: what this screen saves is on its way for a while. `[ms, path]`, in the page's quick time.
+LATE = """([ms, path]) => { const own = window.fetch; window.fetch = async (u, o) => {
+  if ((o?.method || 'GET') !== 'GET' && String(u).includes(path)) await new Promise((ok) => setTimeout(ok, ms));
+  return own(u, o); }; }"""
+
+
 class AtTheTable(Screens):
     def setUp(self):
         super().setUp()
@@ -284,6 +290,7 @@ class AtTheTable(Screens):
         phones[0].keyboard.press("Escape")
         self.up(phones[0], False)
         phones[0].goto(f"{self.base}/#chronicle")
+        phones[0].click("[data-door='dm']")
         self.shows(phones[0], "The letter", ".chron-handouts")
         self.press(phones[0], "The letter", ".chron-handouts")
         self.up(phones[0])
@@ -314,6 +321,35 @@ class AtTheTable(Screens):
         self.up(bo)
         self.came(lambda: self.disk("pages", "pg-h")["pictureWho"], ["kim", "bo"])
 
+    def test_taken_back_while_it_is_still_being_shown(self):
+        self.write()
+        kim, bo = self.open("table", token=self.kim), self.open("table", token=self.bo)
+        desk = self.desk()
+        self.entry(desk)
+        desk.evaluate(LATE, [2400, "/api/"])
+        # Two heroes, one straight after the other: both get it.
+        self.give(desk, "Kim Ironhand")
+        self.up(kim)
+        self.give(desk, "Bo Reed")
+        self.up(bo)
+        self.press(desk, "Take it back")
+        self.up(kim, False)
+        self.up(bo, False)
+        self.assertEqual(self.disk("pages", "pg-h")["shown"], False)
+        self.until(desk, "() => !document.querySelector('.handout-now').innerText.includes('Take it back')")
+        self.assertEqual(desk.locator(".reveal-done").count(), 0, "nothing says that it is shown")
+        self.assertEqual([p.crashed for p in (kim, bo, desk)], [[], [], []])
+
+    def test_a_line_that_is_long_on_its_way_reaches_the_open_chronicle(self):
+        self.write()
+        bo, desk = self.open("chronicle", token=self.bo), self.desk()
+        self.entry(desk)
+        desk.evaluate(LATE, [4000, "/api/events"])
+        self.give(desk)
+        self.up(bo)
+        bo.keyboard.press("Escape")
+        self.shows(bo, "From the DM: The letter", "main")
+
     def test_one_line_one_notice_and_one_undo(self):
         self.write(shown=False, pictureWho="party", tonight=True)
         kim, bo = self.open("table", token=self.kim), self.open("chronicle", token=self.bo)
@@ -337,6 +373,30 @@ class AtTheTable(Screens):
         self.shows(bo, "From the DM: The letter", "main")
         self.assertFalse(self.disk("pages", "pg-h")["tonight"])
 
+    def test_two_shown_running_both_reach_the_open_chronicle(self):
+        """The line of the first is not the one of the second."""
+        for i, name in enumerate(("Alpha note", "Beta note")):
+            self.keep("pages", {**HANDOUT, "id": f"pg-{i}", "name": name, "tonight": True, "shown": False, "pictureWho": "party", "parts": []})
+        bo, desk = self.open("chronicle", token=self.bo), self.desk("dm-stage")
+        desk.evaluate(LATE, [2400, "/api/events"])
+        for name in ("Alpha note", "Beta note"):
+            desk.click(f"[aria-label='Show it now: {name}']")
+        desk.evaluate("() => [...document.querySelectorAll('[data-ready] button')].filter((b) => b.textContent === 'To everybody').forEach((b) => b.click())")
+        for name in ("Alpha note", "Beta note"):
+            self.until(bo, f"() => document.querySelector('main').textContent.includes('From the DM: {name}')")
+
+    def test_shown_taken_back_and_shown_again_is_shown(self):
+        self.write()
+        kim, desk = self.open("table", token=self.kim), self.desk()
+        self.entry(desk)
+        desk.evaluate(LATE, [8000, "/api/events"])
+        self.give(desk, "Kim Ironhand")
+        self.up(kim)
+        self.press(desk, "Take it back")
+        self.give(desk, "Kim Ironhand")
+        self.came(lambda: len(self.story("note_shown")), 2)
+        self.assertTrue(self.disk("pages", "pg-h")["shown"])
+
     def test_the_line_in_the_story_fails_and_the_way_back_is_there(self):
         self.write(shown=False)
         desk = self.desk()
@@ -359,6 +419,9 @@ class AtTheTable(Screens):
         desk.get_by_label("Kim Ironhand", exact=True).check()
         self.press(desk, "Show to Kim Ironhand")
         self.told(kim, "The DM has something for you")
+        self.shows(kim, "1 new", "[data-door='notes']")
+        kim.click("[data-door='notes']")
+        bo.click("[data-door='notes']")
         self.shows(kim, "Lost keeper", ".party-quests")
         self.shows(desk, "Kim Ironhand can see this now.", ".book-pane")
         self.heard_all(bo)
@@ -387,7 +450,8 @@ class AtTheTable(Screens):
     def test_somebody_typing_or_rolling_gets_a_quiet_line(self):
         self.write()
         kim = self.open("chronicle", token=self.kim)
-        kim.fill("main textarea", "We lost the")
+        kim.click(".s-write")                                    # the journal is a sheet on a phone
+        kim.fill(".action-sheet textarea", "We lost the")
         bo = self.open("table", token=self.bo)
         bo.evaluate("() => { const d = document.createElement('div'); d.className = 'rollcard'; document.body.append(d); }")
         desk = self.desk()
@@ -397,17 +461,22 @@ class AtTheTable(Screens):
             self.shows(phone, "The DM is showing you: The letter", ".handout-notice")
             self.assertEqual(phone.locator(".handout").count(), 0)
         kim.keyboard.type(" mule")
-        self.assertEqual(kim.input_value("main textarea"), "We lost the mule")
+        self.assertEqual(kim.input_value(".action-sheet textarea"), "We lost the mule")
+        self.press(kim, "Back", ".action-sheet")                 # the line waits under the sheet, as every card does
         self.press(kim, "Look")
         self.up(kim)
         self.press(kim, "Close", ".handout")
         self.assertEqual(kim.locator(".handout, .handout-notice").count(), 0)
+        self.shows(kim, "We lost the mule", ".s-write")
+        kim.click(".s-write")
+        self.assertEqual(kim.input_value(".action-sheet textarea"), "We lost the mule")
         self.press(desk, "Take it back")
         self.until(bo, "() => !document.querySelector('.handout-notice')")
 
     def test_a_phone_that_comes_late_finds_it_in_the_notes(self):
         self.write(pictureWho="party", given={"id": "gv-1", "at": "2026-12-24T20:00:00.000Z", "who": "party"})
         phone = self.open("table", token=self.kim)
+        phone.click("[data-door='notes']")
         self.shows(phone, "The letter", ".dm-notes")
         self.assertEqual(phone.locator(".handout").count(), 0)
         asked = []
@@ -423,6 +492,7 @@ class AtTheTable(Screens):
     def test_two_fingers_make_it_bigger(self):
         self.write(picture=data_url(png(600, 600)), pictureWho="party")
         phone = self.open("table", token=self.kim)
+        phone.click("[data-door='notes']")
         phone.click(".dm-notes summary")
         phone.click(".dm-notes .handout-thumb")
         self.up(phone)
@@ -456,6 +526,10 @@ class AtTheTable(Screens):
         desk, deck = self.desk("dm-story"), self.desk("dm-deck")
         bo = self.open("table", token=self.bo)
         kim = self.open("table", token=self.kim)
+        kim.click("[data-door='notes']")
+        bo.click("[data-door='notes']")
+        bo.wait_for_selector(".dm-notes")
+        self.shows(bo, "No words for you yet.", "main")        # the page is whole
         before = bo.inner_text("main")
         kim.click(".dm-notes summary")
 
@@ -496,11 +570,13 @@ class AtTheTable(Screens):
 
     def test_a_journal_line_can_be_suggested(self):
         page = self.open("chronicle", token=self.kim)
-        page.fill("[data-keep='chronicle:journal']", "The mill is empty at night")
-        self.press(page, "Add entry")
-        page.click(".timeline .suggest summary")
-        self.assertEqual(page.input_value(".timeline .suggest textarea"), "The mill is empty at night")
-        self.press(page, "Send to the DM", ".timeline")
+        page.click(".s-write")
+        page.fill("[data-keep^='chronicle:journal']", "The mill is empty at night")
+        self.press(page, "Add to tonight")
+        page.click(".s-thing:has-text('The mill is empty')")      # the line opens in a sheet
+        page.click(".action-sheet .suggest summary")
+        self.assertEqual(page.input_value(".action-sheet .suggest textarea"), "The mill is empty at night")
+        self.press(page, "Send to the DM", ".action-sheet")
         self.shows(page, "Sent", ".suggested")
         self.assertEqual(len(self.story("suggestion")), 1)
 

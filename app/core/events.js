@@ -14,8 +14,13 @@
  * Events are immutable. Corrections are new events, never edits.
  */
 
-import { db, HAS_READERS, READERS_CHANGED } from './db.js';
-import { inWords, toast } from './store.js';
+import { aThing } from './crafting.js';
+import { givenWords } from './given.js';
+import { db, HAS_READERS, READERS_CHANGED, SUGGESTED } from './db.js';
+import { standingWords } from './regard.js';
+import { fromCopper } from './rules2024.js';
+import { classNamed, getState, inWords, toast } from './store.js';
+import { ruleLine } from './tablerules.js';
 
 /* ------------------------------------------------------------------ */
 /* taxonomy                                                            */
@@ -27,6 +32,8 @@ export const EVENT_TYPES = {
   session_end:        { cat: 'session',     label: 'Session ended' },
   session_answer:     { cat: 'session',     label: 'Said whether they come' },
   level_up:           { cat: 'progression', label: 'Levelled up' },
+  // The DM's word that a hero has a deed (ui/deeds-desk.js).
+  deed_awarded:       { cat: 'progression', label: 'Earned a deed', notable: true },
   feature_gained:     { cat: 'progression', label: 'Gained a feature' },
   rest_short:         { cat: 'progression', label: 'Short rest' },
   rest_long:          { cat: 'progression', label: 'Long rest' },
@@ -51,6 +58,8 @@ export const EVENT_TYPES = {
   downed:             { cat: 'combat', label: 'Dropped to 0 HP', notable: true },
   death_save:         { cat: 'combat', label: 'Death saving throw', notable: true },
   spell_cast:         { cat: 'combat', label: 'Cast a spell' },
+  // A slot into Sorcery Points or points into a slot: core/sorcery.js.
+  magic_converted:    { cat: 'combat', label: 'Turned magic about' },
   resource_spent:     { cat: 'combat', label: 'Spent a resource' },
   condition_gained:   { cat: 'combat', label: 'Gained a condition' },
   condition_cleared:  { cat: 'combat', label: 'Lost a condition' },
@@ -65,6 +74,11 @@ export const EVENT_TYPES = {
   // The server refuses player writes to the shared encounter and that is
   // deliberate, so this does NOT advance the turn - it tells the table.
   turn_done:          { cat: 'combat', label: 'Ended their turn' },
+  // What a player says into the DM's fight, which a phone may not write: the
+  // total of a save that was asked for, and "I react". The DM's screen takes
+  // both in (takeWords in modes/dm/runner.js). Like turn_done they are not notable.
+  save_rolled:        { cat: 'combat', label: 'Answered a save' },
+  reaction_called:    { cat: 'combat', label: 'Called a reaction' },
 
   // --- shop / wealth
   purchase:           { cat: 'shop', label: 'Bought something' },
@@ -74,8 +88,14 @@ export const EVENT_TYPES = {
   // Both heroes get one, from whoever did the trade: tools/trading.py.
   traded:             { cat: 'shop', label: 'Traded' },
   item_gained:        { cat: 'shop', label: 'Gained an item' },
+  item_known:         { cat: 'shop', label: 'Learned what a thing is' },
   item_lost:          { cat: 'shop', label: 'Lost an item' },
   attuned:            { cat: 'shop', label: 'Attuned to an item' },
+  item_used:          { cat: 'shop', label: 'Used an item' },
+  // Making a thing with a tool (core/crafting.js): paid for at the start, and
+  // in the pack when its days are done.
+  making_begun:       { cat: 'shop', label: 'Began making something' },
+  making_done:        { cat: 'shop', label: 'Finished making something', notable: true },
 
   // --- roleplay  (the thread-bearing types)
   npc_met:            { cat: 'rp', label: 'Met someone', thread: 'npc', notable: true },
@@ -95,6 +115,8 @@ export const EVENT_TYPES = {
   journal:            { cat: 'journal', label: 'Journal entry' },
   // What a player suggests to the DM (core/suggestions.js), in no feed.
   suggestion:         { cat: 'journal', label: 'Suggested something to the DM' },
+  // From one to one, or from the DM: core/words.js. The server gives it to nobody else.
+  word:               { cat: 'journal', label: 'A word to somebody' },
   suggestion_answered: { cat: 'journal', label: 'The DM read a suggestion' },
   // Never handed to a screen: the store reads it and answers with the line.
   readers_changed:    { cat: 'journal', label: 'Changed who reads a line' },
@@ -113,11 +135,32 @@ export const EVENT_TYPES = {
   campaign_founded:   { cat: 'world', label: 'A campaign began', notable: true },
   section_filed:      { cat: 'world', label: 'Filed from a book' },
   price_changed:      { cat: 'world', label: 'Prices turned' },
+  // The DM's alone, in no feed: that the game runs or stands, and a deed that was not given.
+  play_marked:        { cat: 'world', label: 'The DM began or stopped running the game' },
+  deed_passed:        { cat: 'world', label: 'A deed was not given' },
   // Written with the quest's id and never its name: see _quest_line in
   // tools/table.py, which gives the name to whoever may see the quest.
   quest_state:        { cat: 'world', label: 'A quest changed', notable: true },
   // `for` says who was told: 'party', or the heroes. See core/reveal.js.
   note_shown:         { cat: 'world', label: 'Told by the DM', notable: true },
+  // A talk (core/scenes.js). Only the DM reads how a turn went, and only that a
+  // talk is over goes to the others, by its title. A rumour is a loose end.
+  social_turn:        { cat: 'world', label: 'A turn in a talk' },
+  social_end:         { cat: 'world', label: 'A talk is over', notable: true },
+  rumour_heard:       { cat: 'world', label: 'Word is going round', thread: 'open', notable: true },
+  // The rules of the table (core/tablerules.js), with the rule's id and never its
+  // name. A secret one writes no line. A count and a table's roll are the DM's alone.
+  rule_changed:       { cat: 'world', label: 'A rule of the table changed', notable: true },
+  rule_step:          { cat: 'world', label: 'A count moved' },
+  rule_roll:          { cat: 'world', label: 'Rolled for a rule of the table' },
+  // What a phone sends the DM in a talk, in no feed: it is asked for by its type.
+  social_move:        { cat: 'social', label: 'Made a move in a talk' },
+  // A check the DM asks the phones for (core/checks.js), in no feed: one line
+  // for each hero asked, read by the DM and that hero's own player. They are
+  // told by their labels alone: no DC and no total is in what is said of them.
+  check_called:       { cat: 'social', label: 'The DM asked for a check' },
+  check_answered:     { cat: 'social', label: 'Answered a check' },
+  check_closed:       { cat: 'social', label: 'A check is over' },
 };
 
 export const CATEGORIES = {
@@ -148,12 +191,17 @@ export function setContext(patch) {
 }
 export function getContext() { return { ...context }; }
 
+/** On these lines a screen says which rules of the table it played by: whoseIsBehind() in core/ruledesk.js. */
+export const RULE_STAMPED = ['roll', 'rest_short', 'rest_long', 'death_save'];
+export const OF_A_RULE = ['rule_changed', 'rule_step', 'rule_roll'];
+
 // Random, and not counted on from the last line: a player is sent the DM's lines
 // with their ids, and a gap in the numbers is a line they may not know of.
 // Digits: no letters that could spell something a test looks for.
 const uid = () => `e-${[...crypto.getRandomValues(new Uint8Array(16))].map((b) => b % 10).join('')}`;
 
 function makeEvent(type, payload, opts) {
+  const unmet = [...(context.unmet?.() || []), ...(opts.unmet ? ['giver'] : [])];
   return {
     id: opts.id || uid(),
     ts: new Date().toISOString(),
@@ -170,6 +218,10 @@ function makeEvent(type, payload, opts) {
     summary: opts.summary || describe(type, payload),
     tags: opts.tags || [],
     ...(opts.for ? { for: opts.for } : {}),
+    // Who is lined up that no player has met. The server says if this line tells of one: stamp_events().
+    // 'giver': who laid the effect is one of them, whether or not they are lined up still.
+    ...(db.mode === 'server' && unmet.length ? { unmet } : {}),
+    ...(context.rules && RULE_STAMPED.includes(type) ? { rules: context.rules } : {}),
     payload,
   };
 }
@@ -197,6 +249,7 @@ export async function setReaders(line, to) {
  * @param {object} [opts]  {summary, tags, characterId, campaignId, actor, for, id}.
  *   characterId null means nobody's; left out, it is the hero in hand.
  *   `for` says who reads it, on the few types that have readers (READERS).
+ *   `unmet`: the effect it tells of was laid by a foe no player has met.
  */
 export async function log(type, payload = {}, opts = {}) {
   if (!EVENT_TYPES[type]) {
@@ -208,6 +261,40 @@ export async function log(type, payload = {}, opts = {}) {
     try { fn(ev); } catch (err) { console.error('[events] subscriber threw', err); }
   }
   return ev;
+}
+
+/** For this device alone: the server wrote this line itself, as part of what was asked of it. */
+export function heard(type, payload, opts) {
+  const ev = makeEvent(type, payload, opts);
+  for (const fn of subscribers) {
+    try { fn(ev); } catch (err) { console.error('[events] subscriber threw', err); }
+  }
+}
+
+/**
+ * Append several events at once: all of them are kept, or none. `lines` are
+ * [[type, payload, opts]], each as log() takes them. A call for a check is
+ * written so (callLines() in core/checks.js): one line for each hero asked.
+ */
+export async function logAll(lines) {
+  const made = linesOf(lines);
+  if (!made.length) return made;
+  await db.appendEvents(made);
+  tellLines(made);
+  return made;
+}
+
+/** Those lines made and not written, for an act of the server's that writes them; tellLines() is for when it has. */
+export const linesOf = (lines) => lines.map(([type, payload = {}, opts = {}]) => {
+  if (!EVENT_TYPES[type]) console.warn(`[events] unknown type "${type}" - add it to EVENT_TYPES`);
+  return makeEvent(type, payload, opts);
+});
+export function tellLines(made) {
+  for (const ev of made) {
+    for (const fn of subscribers) {
+      try { fn(ev); } catch (err) { console.error('[events] subscriber threw', err); }
+    }
+  }
 }
 
 /**
@@ -256,15 +343,46 @@ function endedWords({ spell = 'a spell', why, dc, roll, condition, to }) {
   }[why] || lost;
 }
 
+/**
+ * A casting. With no `spell` it is a slot somebody tapped away: "Cast
+ * undefined" once reached the Chronicle verbatim.
+ */
+function castLine({ spell, level, ritual, minutes, used, without }) {
+  const said = (list, words) => (Array.isArray(list) && list.length ? list.map(words).join(' and ') : '');
+  const gone = said(used, (u) => (u?.qty > 1 ? `${u.qty} x ${u.name}` : u?.name || 'a material'));
+  const lacked = said(without, (what) => what);
+  return `Cast ${spell || 'a spell'}${ritual ? ` as a Ritual${minutes ? `, ${plural(minutes, 'minute')}` : ''}` : level ? ` at level ${level}` : ''}`
+    + `${gone ? `, using up ${gone}` : ''}${lacked ? `${gone ? ' and' : ''} without ${lacked}` : ''}`;
+}
+
+// The names of `deals` in data/social.json, by how much was agreed to.
+const DEALS = ['A no that costs you', 'A no', 'A small thing', 'Yes, at a price', 'Yes', 'Yes, and more'];
+const TURNS = { won5: 'a great success', won: 'it worked', lost: 'it did not work', lost5: 'it went badly wrong' };
+
+/** One turn of a talk, for the DM. */
+function turnLine({ n, back, approach, stance, result, dc, total }) {
+  const which = `Talk${Number.isInteger(n) ? `, turn ${n}` : ''}`;
+  if (back) return `${which}: taken back`;
+  const said = [approach, stance].filter((x) => typeof x === 'string' && x).join(', ') || 'by hand';
+  if (result === 'token') return `${which}: ${said}. It answered them, with no roll`;
+  const rolled = Number.isFinite(total) && Number.isFinite(dc) ? `. ${total} against DC ${dc}` : '';
+  return `${which}: ${said}${rolled}${TURNS[result] ? `, ${TURNS[result]}` : ''}`;
+}
+
 /** A short human sentence for an event, used when no summary is supplied. */
 export function describe(type, p = {}) {
   switch (type) {
-    case 'day_advanced':     return `Day ${p.day} dawns`;
-    case 'faction_standing': return `${p.name || 'A faction'}: standing ${p.value}`;
+    case 'rule_changed': case 'rule_step': case 'rule_roll':
+      return ruleLine(type, p, getState().tableRules, (getState().characters || []).find((c) => c.id === p.hero)?.name);
+    case 'day_advanced':     return p.back ? `Back to day ${p.day}` : `Day ${p.day} dawns`;
+    case 'faction_standing': return `${p.name || 'A faction'}: ${standingWords(p.value)}`;
     case 'region_moved':     return `The party crossed into ${p.regionName || 'a new region'}`;
     case 'campaign_founded': return `${p.name || 'A campaign'} begins${p.source ? `, from ${p.source}` : ''}`;
     case 'section_filed':    return `${p.title || 'A section'} filed as ${p.as}`;
     case 'note_shown':       return `From the DM: ${p.name || 'a note'}`;
+    case 'social_end':       return `The talk is over: ${p.title}${DEALS[p.deal] ? `. ${DEALS[p.deal]}` : ''}`;
+    case 'social_turn':      return turnLine(p);
+    case 'rumour_heard':     return p.what || 'Word is going round';
     case 'price_changed':    return `${p.name || 'A region'}: prices x${p.value}`;
     case 'attack':      return `Attacked ${p.target || 'a target'}${p.hit === false ? ' and missed' : ''}`;
     case 'crit':        return `Critical hit on ${p.target || 'a target'}`;
@@ -277,16 +395,17 @@ export function describe(type, p = {}) {
     case 'kill':        return `Defeated ${p.target || 'a foe'}`;
     case 'damage_dealt':return `Dealt ${p.amount} ${p.damageType || ''} damage to ${p.target || 'a foe'}`.replace(/\s+/g, ' ');
     case 'damage_taken':return `Took ${p.amount} ${p.damageType || ''} damage${p.from ? ` from ${p.from}` : ''}`.replace(/\s+/g, ' ');
-    case 'healed':      return `Healed ${p.amount}`;
-    // p.spell missing = a bare slot tile spend; "Cast undefined" once
-    // reached the Chronicle verbatim.
-    case 'spell_cast':  return `Cast ${p.spell || 'a spell'}${p.level ? ` at level ${p.level}` : ''}`;
+    case 'healed':      return `Healed ${p.amount}${p.from ? `, by ${p.from}` : ''}${p.with ? ` with ${p.with}` : ''}`;
+    case 'spell_cast':  return castLine(p);
+    case 'magic_converted': return p.from === 'slot'
+      ? `Turned a level ${p.level}${p.pact ? ' pact' : ''} slot into ${plural(p.points, 'Sorcery Point')}`
+      : `Made a level ${p.level} slot for ${plural(p.points, 'Sorcery Point')}`;
     case 'resource_spent': return `Spent ${p.amount} ${p.resource}`;
     case 'death_save':  return `Death save: ${p.result}`;
     case 'downed':      return 'Dropped to 0 hit points';
     case 'concentration_broken': return endedWords(p);
     case 'concentration_back': return `Still concentrating on ${p.spell || 'a spell'} after all`;
-    case 'level_up':    return `Reached level ${p.level}${p.class ? ` (${p.class})` : ''}`;
+    case 'level_up':    return `Reached level ${p.level}${p.class ? ` (${classNamed(p.class)})` : ''}`;
     case 'purchase':    return `Bought ${p.item}${p.price ? ` for ${p.price}` : ''}`;
     case 'sale':        return `Sold ${p.item}${p.price ? ` for ${p.price}` : ''}`;
     case 'haggle':      return `Haggled with ${p.vendor || 'a merchant'}`;
@@ -298,6 +417,7 @@ export function describe(type, p = {}) {
     case 'choice_made': return p.what || 'Made a choice';
     case 'location_visited': return `Visited ${p.name}`;
     case 'quest_step':  return `${p.quest || 'A quest'}: ${p.step || 'a step further'}`;
+    case 'deed_awarded': return `Earned a deed: ${p.title || 'one with no name'}`;
     case 'quest_complete': return `Finished: ${p.quest || 'a quest'}${p.how ? ` - ${p.how}` : ''}`;
     case 'quest_state': return { rumour: 'A quest is a rumour', open: 'A quest is open', done: 'A quest is done',
       failed: 'A quest has failed' }[p.state] || 'A quest changed';
@@ -308,20 +428,35 @@ export function describe(type, p = {}) {
       if (gave && got) return `Traded ${gave} to ${who} for ${got}`;
       return gave ? `Gave ${gave} to ${who}` : `Got ${got} from ${who}`;
     }
+    case 'word':        return p.closed ? 'A word between two players, for them alone' : `${p.to === 'dm' ? 'To the DM: ' : ''}${p.text || ''}`;
     case 'item_gained': return `Gained ${(p.items || []).join(', ') || 'an item'}`;
+    case 'item_known':  return `${p.was || 'Something'} is ${p.item || 'a thing with a name now'}`;
     case 'item_lost':   return `Lost ${p.item || 'an item'}`;
     case 'attuned':     return `Attuned to ${p.item || 'an item'}`;
+    case 'item_used':   return `Used ${p.item || 'an item'}${p.usedUp ? ', and it is gone'
+      : Number.isFinite(p.charges) ? `, ${p.charges} charge${p.charges === 1 ? '' : 's'}` : ''}`;
     case 'gold_change': return `${p.delta < 0 ? 'Lost' : 'Gained'} ${Math.abs(p.delta || 0) / 100} GP`;
     case 'homebrew_trigger': return `${p.feature} triggered${p.result ? ` - ${p.result}` : ''}`;
     case 'turn_done':   return `${p.who || 'Someone'} is done${p.round ? ` (round ${p.round})` : ''}`;
+    case 'save_rolled': return `${p.who || 'Someone'} rolled ${p.total} on a save${p.by === 'hand' ? ', with real dice' : ''}`;
+    case 'reaction_called': return `${p.who || 'Someone'} called a reaction${p.what ? `: ${p.what}` : ''}`;
     case 'rest_short':  return 'Took a short rest';
+    // The DM's hand: a hero who gets or spends it by themselves has the label.
+    case 'inspiration_gained': return p.by === 'dm' ? 'Got Heroic Inspiration from the DM' : EVENT_TYPES[type].label;
+    case 'inspiration_spent':  return p.by === 'dm' ? 'The DM took Heroic Inspiration back' : EVENT_TYPES[type].label;
     case 'effect_given':  return `Gave ${p.name} to ${inWords(p.to || [])}`;
-    case 'effect_gained': return `${p.name}${p.from ? ` from ${p.from}` : ''}`;
+    case 'effect_gained': return p.from ? givenWords({ name: p.name, from: { name: p.from } }) : `${p.name}`;
     case 'effect_ended':  return `${p.name} ${{ concentration: `ended: ${p.from || 'the giver'} stopped concentrating`,
       hand: 'was taken off', used: 'was used', day: 'ran out with the day', rest: 'ran out during a rest' }[p.why] || 'has ended'}`;
     case 'effect_back':   return `${p.name} is still there`;
     case 'rest_long':   return 'Took a long rest';
     case 'journal':     return p.text ? String(p.text).slice(0, 120) : 'Journal entry';
+    case 'making_begun': {
+      // A Candle costs 1 CP: half of that, rounded down, is no price to name.
+      const facts = [p.priceCp > 0 && fromCopper(p.priceCp), Number.isFinite(p.days) && plural(p.days, 'day')].filter(Boolean).join(', ');
+      return `Began making ${aThing(p.name || 'thing')}${facts && `: ${facts}`}`;
+    }
+    case 'making_done':  return `Finished ${aThing(p.name || 'thing')}`;
     default:            return EVENT_TYPES[type]?.label || type;
   }
 }
@@ -358,11 +493,15 @@ export function heldBack(campaignId = null) {
  * read the whole log, this is chosen from that and there is one copy.
  */
 export async function logOf(types, { own = null } = {}) {
-  if (books.get(`|${own || ''}`)?.read) {
+  // What is said to the DM beside the Story is not in the whole log: it is asked for by its type.
+  if (books.get(`|${own || ''}`)?.read && !types.some((t) => SUGGESTED.includes(t))) {
     return (await wholeLog({ own })).filter((e) => types.includes(e.type));
   }
   return readBook(types.join(','), own);
 }
+
+/** A player is sent a rule's line without words, for its name is only theirs who have the rule. */
+const worded = (ev) => (OF_A_RULE.includes(ev.type) && !ev.summary ? { ...ev, summary: describe(ev.type, ev.payload) } : ev);
 
 const books = new Map();   // '<types>|<own>'; no types is the whole log
 
@@ -374,7 +513,7 @@ function readBook(name, own) {
   book.reading = (book.reading || Promise.resolve()).catch(() => {}).then(async () => {
     const got = await db.eventsAfter(book.cursor, { ...(name ? { type: name.split(',') } : {}), own });
     if (got.reset) { book.events = []; book.held = {}; }
-    for (const ev of got.events) book.events.push(ev);
+    for (const ev of got.events) book.events.push(worded(ev));
     for (const [c, n] of Object.entries(got.held || {})) book.held[c] = (book.held[c] || 0) + n;
     book.cursor = got.cursor;
     book.read = true;
@@ -390,7 +529,7 @@ function readBook(name, own) {
 
 /** Events that match, oldest first. All of them unless `limit` says fewer. */
 export async function query(filter = {}) {
-  const events = await db.queryEvents(filter);
+  const events = (await db.queryEvents(filter)).map(worded);
   let out = events;
   if (filter.type) {
     const types = Array.isArray(filter.type) ? filter.type : [filter.type];
@@ -475,9 +614,9 @@ export function openThreads(events, quests = [], { all = false } = {}) {
   const threads = [...opened.values()]
     .filter((t) => !closed.has(t.key))
     .map((t) => ({
-      kind: { secret_learned: 'secret', quest_step: 'quest' }[t.event.type] || 'promise',
+      kind: { secret_learned: 'secret', quest_step: 'quest', rumour_heard: 'rumour' }[t.event.type] || 'promise',
       key: t.key,
-      summary: t.event.summary,
+      summary: typeof t.event.summary === 'string' ? t.event.summary : '',
       since: t.event.ts,
       for: t.event.for,
       payload: t.event.payload,
@@ -585,6 +724,13 @@ function damage(events, type, whose) {
   return total;
 }
 
+/** Did somebody play here? What the DM writes about the world is no evening, nor is a move of a talk. */
+/** What the DM's own screens write down for themselves. No Story shows it. */
+export const isAside = (e) => e.type === 'play_marked' || e.type === 'deed_passed';
+export const isPlay = (e) => e.cat !== 'world' && e.cat !== 'social' && e.type !== 'session_end';
+/** Steps of a talk. They are read there, and are no moment of a campaign. */
+const UNCOUNTED = ['social_turn', 'social_move', 'check_called', 'check_answered', 'check_closed'];
+
 /**
  * Nights played: every session with more in it than the DM preparing, plus
  * the starts marked before sessions had an id. Numbered in the order they
@@ -595,14 +741,15 @@ export function numberSessions(events) {
   let count = 0;
   for (const e of events) {
     if (e.sessionId) {
-      if (e.cat !== 'world' && e.type !== 'session_end' && !of.has(e.sessionId)) of.set(e.sessionId, count += 1);
+      if (isPlay(e) && !of.has(e.sessionId)) of.set(e.sessionId, count += 1);
     } else if (e.type === 'session_start') count += 1;
   }
   return { count, of };
 }
 
 /** Headline counts for a set of events - used by the Chronicle and the export. */
-export function summarise(events) {
+export function summarise(whole) {
+  const events = whole.filter((e) => !UNCOUNTED.includes(e.type));
   const byType = {};
   for (const ev of events) byType[ev.type] = (byType[ev.type] || 0) + 1;
 

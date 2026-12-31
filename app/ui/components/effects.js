@@ -4,17 +4,18 @@
  * the word on the bearer's phone. Fetched with the first effect.
  */
 
-import { el, getState, inWords, sign, toast, watch } from '../../core/store.js';
-import { log, logAfter } from '../../core/events.js';
+import { el, getState, inWords, sign, sources, toast, watch } from '../../core/store.js';
+import { derive } from '../../core/derive.js';
+import { logAfter } from '../../core/events.js';
 import { roll } from '../../core/dice.js';
 import { DAMAGE_TYPES } from '../../core/engine.js';
-import { CONDITIONS } from '../../core/rules2024.js';
+import { CONDITIONS, slug } from '../../core/rules2024.js';
 import * as session from '../../core/session.js';
 import * as g from '../../core/giving.js';
-import { bringing } from '../../core/given.js';
+import { bringing, fromWords, givenWords } from '../../core/given.js';
 import { counted } from '../../core/laid.js';
 import { combatRows, hand, newAct, readHeroes, restEnds, shownFight } from '../../core/hand.js';
-import { given, giveBack, heldNow, nowOver, owe, priceOf } from '../../core/owed.js';
+import { given, giveBack, nowOver, owe } from '../../core/owed.js';
 import { db } from '../../core/db.js';
 import { saveWorked } from '../../app.js';
 import { askSheet, holdFocus, keepFocus, loadSheet } from '../kit.js';
@@ -45,7 +46,7 @@ export function timeLeft(e, fight) {
   if (e.left) return `${some(e.left, 'round')} left`;
   if (time.rounds) return time.rounds % 10 === 0 ? lasting(time.rounds / 10) : some(time.rounds, 'round');
   if (time.minutes) return lasting(time.minutes);
-  if (time.turn) return 'about one round';
+  if (time.turn) return time.wait > 0 ? `for ${lasting(time.wait)}` : 'about one round';
   if (time.rest) return `until a ${time.rest} rest`;
   return 'until it is taken off';
 }
@@ -57,7 +58,7 @@ const RULE_WORDS = {
   save_bonus: (r) => `${sign(r.value)} to saves`, check_bonus: (r) => `${sign(r.value)} to checks`,
   speed_bonus: (r) => `${sign(r.value)} feet speed`,
   speed_times: (r) => ({ 0: 'no speed', 0.5: 'half speed', 2: 'double speed' }[r.value] || `speed times ${r.value}`),
-  hp_max: (r) => `${sign(r.value)} maximum hit points`, temp_hp: (r) => `${r.value} temporary hit points`,
+  hp_max: (r) => `${sign(r.value)} maximum hit points`, hp_less: (r) => `most hit points ${r.value} lower`, temp_hp: (r) => `${r.value} temporary hit points`,
   roll_die: (r) => `${r.less ? 'subtract' : 'add'} ${r.dice} ${r.less ? 'from' : 'to'} ${plain(r.on)}`,
   advantage_rule: (r) => `${r.mode} on ${plain(r.on)}`, resistance: (r) => `resistance to ${inWords(r.types)}`,
   condition: (r) => r.condition,
@@ -172,6 +173,18 @@ const field = (words, control) => el('label', { class: 'give-field' }, el('span'
 const picker = (options, value, onPick) => el('select', { onChange: (e) => onPick(e.target.value) },
   options.map(([v, words]) => el('option', { value: v, selected: String(v) === String(value) }, words)));
 
+/** One of its choices. Where some are tools (Help), the skills and the tools stand apart. */
+function choicePicker(choices, value, onPick) {
+  if (!choices.some((c) => c.tool)) return picker(choices.map((c) => [c.key, c.label]), value, onPick);
+  const group = (words, some_) => (some_.length ? el('optgroup', { label: words },
+    some_.map((c) => el('option', { value: c.key, selected: c.key === value }, c.label))) : null);
+  return el('select', { onChange: (e) => onPick(e.target.value) },
+    group('Skills', choices.filter((c) => !c.tool)), group('Tools', choices.filter((c) => c.tool)));
+}
+/** What is asked over them. */
+const whichWords = (spec) => (!spec.bySkill ? 'Which one?' : !spec.choices.some((c) => c.tool) ? 'With which skill?'
+  : spec.choices.every((c) => c.tool) ? 'With which tool?' : 'With which skill or tool?');
+
 /** The effect a spell, or a feature of one of the giver's classes, lays on somebody, or null. */
 export const givenBy = (what, giver) => Object.entries(list).find(([, s]) => !s.hidden
   && (what.spell ? s.spell === what.spell : s.feature === what.feature
@@ -181,6 +194,59 @@ export const givenBy = (what, giver) => Object.entries(list).find(([, s]) => !s.
 const takers = (spec, giver, fight) => people(giver.id, fight).filter((p) => (spec.harm ? !p.to.hero
   : (spec.any || !p.foe) && !(spec.others && p.to.hero === giver.id)));
 const nobodyHere = (spec) => (spec.harm ? `${spec.name} can be given in a fight.` : `Nobody else is here to get ${spec.name}.`);
+
+/* ---------- hit points ---------- */
+
+/** Beyond healing: three death saves failed. */
+const isDead = (hero) => Number(hero.hp?.current) <= 0 && Number(hero.deathSaves?.failures) >= 3;
+
+/**
+ * Who gets the hit points: { to, amount }, or 'off', or 'nobody' when it is for
+ * somebody the app does not know. `most` is how many it reaches. With `left`,
+ * what a pool still has, the healer says how much of it.
+ */
+export const healWho = (by, name, { most = 1, left = null, live = null, says = null, alone = 'Cast it for nobody here' } = {}) => once(`heal:${name}`, async () => {
+  const { characters = [] } = getState();
+  const all = people(by, fightOf(null, live)).filter((p) => !p.foe && (p.to.hero || session.isOpen())).flatMap((p) => {
+    const hero = p.to.hero && characters.find((c) => c.id === p.to.hero);
+    if (!hero) return [p];
+    if (isDead(hero)) return [];
+    const { hp } = derive(hero, sources());
+    return [{ to: p.to, name: `${p.name}, ${hp.current} of ${hp.max}` }];
+  });
+  const picked = [];
+  let amount = left && 1;
+  const said = await askSheet(name, (done) => {
+    const go = el('button', { type: 'button', class: 'act sheet-act', disabled: true, onClick: () => done('give') }, 'Heal');
+    return [says ? el('p', { class: 'fine' }, says) : null,
+      left ? field(`How many of the ${left}?`, el('input', { type: 'number', min: 1, max: left, value: 1, inputmode: 'numeric',
+        onInput: (e) => { amount = Math.max(1, Math.min(left, Math.trunc(Number(e.target.value)) || 1)); } })) : null,
+      whoBoxes(all, picked, most, () => { go.disabled = !picked.length; }), go,
+      alone ? el('button', { type: 'button', class: 'act ghost sheet-act', onClick: () => done('nobody') }, alone) : null].filter(Boolean);
+  });
+  return said === 'give' ? { to: picked, amount } : said || 'off';
+}).then((said) => said ?? 'off');
+
+/**
+ * Heal them: { by, to, amount, name }. It is paid for, so when it does not
+ * arrive the player is told what to say. True when it did.
+ */
+export async function heal(ask) {
+  // Only the browser has the rules for a hero's maximum: whoever they are picked by, it goes along.
+  const { characters = [] } = getState();
+  const to = ask.to.map((t) => {
+    const hero = characters.find((c) => c.id === t.hero);
+    return hero ? { hero: hero.id, max: derive(hero, sources()).hp.max } : t;
+  });
+  const out = await sent({ ...ask, to, do: 'heal' }, null);
+  if (out.done) {
+    const got = out.done.healed || [];
+    toast(got.map((x) => (x.amount ? `${x.name} regains ${some(x.amount, 'hit point')}` : `${x.name} had no need of it`)).join('. ') || 'Healed already', 'ok');
+    return true;
+  }
+  toast(`${out.words ? `${out.words.replace(/\.?$/, '.')} ` : 'Nobody knows if it arrived. '}Tell the DM: ${some(ask.amount, 'hit point')} from ${ask.name}`, 'bad');
+  return false;
+}
 
 const inHand = new Set();         // acts this page is busy with; the panel is silent about them
 
@@ -199,22 +265,28 @@ export async function gift(what, giver, live = null, rows = null) {
   if (all && !all.length) return null;
   const act = what.act || newAct();
   inHand.add(act);
-  return { key, spec, all, act, what, giver, rows, harm: Boolean(spec.harm) };
+  return { key, spec, all, act, what, giver, rows, harm: Boolean(spec.harm), onFail: g.byTheSave(key, spec) };
 }
 /** Does it need no concentration when cast from this slot? Bestow Curse from level 5. */
 export const lastsAlone = (spell, level) => Object.values(list).some((s) => s.spell === spell && s.concentration && !g.isHeld(s, level));
-/** Before a price is paid: what it takes, and what they hold until then. Then `owe` writes it down. */
-export const before = (hero, how, paid, d) => ({ took: priceOf(how, paid, d), was: heldNow(hero) });
 export { combatRows, counted, newAct, nowOver, owe };
 export const release = (one) => { if (one) inHand.delete(one.act); };
+/** It was paid for under another act: this one goes on as that. */
+export function goOnAs(one, act) {
+  release(one);
+  one.act = act;
+  inHand.add(act);
+}
 
 /**
  * Ask who gets it. What to send; or 'off' when it was called off, and then
  * nothing may have been spent; or 'nobody' when it is for somebody the app does
- * not know, or for nobody after all. That is only offered with `alone`.
+ * not know, or for nobody after all. That is only offered with `alone`. With
+ * `one.leave` the DM is asked for its save and lays it on who fails: 'leave' when
+ * it is left to that, and the question goes away by itself when that has happened.
  */
 export const choose = (one, level, { alone = true } = {}) => once(`ask:${one.key}`, async () => {
-  const { key, spec, all, act, giver, what } = one;
+  const { key, spec, all, act, giver, what, note } = one;
   const ask = { act, do: 'give', key, by: giver.id, to: [{ hero: giver.id }], ...(spec.level ? { level: Math.max(spec.level, level || 0) } : {}) };
   if (!all) {
     if (!spec.choices) return ask;
@@ -234,8 +306,16 @@ export const choose = (one, level, { alone = true } = {}) => once(`ask:${one.key
     const says = el('p', { class: 'fine' });
     const tell = () => { says.textContent = does(g.fromList(key, spec, { ...ask, amount: own ?? ask.amount })); };
     tell();
-    return [says,
-      spec.choices ? field('Which one?', picker(spec.choices.map((c) => [c.key, c.label]), ask.choice, (v) => { ask.choice = v; tell(); })) : null,
+    if (one.leave) {
+      const gone = setInterval(() => {
+        if (says.isConnected && owedNow(act)) return;
+        clearInterval(gone);
+        if (says.isConnected) done('leave');
+      }, 400);
+    }
+    return [says, one.leave ? el('p', { class: 'fine' }, 'The DM is asked for the save, and that puts it on whoever fails.') : null,
+      one.leave ? el('button', { type: 'button', class: 'act sheet-act', onClick: () => done('leave') }, 'Leave it to the save') : null, note ? el('p', { class: 'fine' }, note) : null,
+      spec.choices ? field(whichWords(spec), choicePicker(spec.choices, ask.choice, (v) => { ask.choice = v; tell(); })) : null,
       ask.amount && !aura ? field('How much?', picker(amounts(spec).map((n) => [n, n]), ask.amount, (v) => { ask.amount = +v; tell(); })) : null,
       whoBoxes(all, picked, most, () => { go.disabled = !picked.length; }), go,
       alone ? el('button', { type: 'button', class: 'act ghost sheet-act', onClick: () => done('nobody') },
@@ -269,7 +349,7 @@ const unknown = (name) => toast(`Nobody knows if ${name} arrived. Look under Eff
 async function undo(act, why = '') {
   let out;
   if (!await saveWorked((c) => { out = giveBack(c, act); Object.assign(c, out.hero); })) return;
-  if (out.back?.took) await logAfter('journal', { text: `${out.back.name} reached nobody, so what it cost is back` });
+  if (out.back?.took) await logAfter('journal', { text: `${out.back.name} reached nobody, so what it cost is back`, back: act });
   const said = [why.replace(/\.?$/, why && '.'), out.back?.took ? `What ${out.back.name} cost is back.` : ''].filter(Boolean).join(' ');
   if (said) toast(said, why ? 'bad' : 'ok');
 }
@@ -313,6 +393,66 @@ const giveNow = (what, hero, live, level, owed) => once(`now:${what.spell || wha
   } finally { release(one); }
 });
 
+/**
+ * Help from this hero, with a skill or a tool of theirs, to another. Anybody
+ * can, so it is under no feature. "Choose one of your skill or tool
+ * proficiencies": a tool is one they are proficient with, a skill likewise.
+ */
+export const giveHelp = (hero, d, live) => keepFocus(async () => {
+  await ready();
+  const tools = new Set((d.tools || []).map((t) => slug(t.name)));
+  const known = list.help.choices.filter((c) => {
+    if (c.tool) return tools.has(c.tool);
+    const s = d.skills[c.label.toLowerCase()];
+    return Boolean(s && (s.proficient || s.expertise));
+  });
+  const spec = { ...list.help, choices: known };
+  const all = takers(spec, hero, live || shownFight()).filter((p) => p.to.hero);
+  if (!known.length || !all.length) { toast(known.length ? nobodyHere(spec) : 'You can only help with a skill or tool you are proficient in', 'warn'); return; }
+  const one = { key: 'help', spec, all, act: newAct(), giver: hero, what: {},
+    note: `In a fight it takes your action, and is gone at the start of your next turn. Outside a fight it is there for ${lasting(spec.time.wait)}. The DM says whether you are near enough, and whether it helps.${
+      known.some((c) => c.tool) ? ' Help with a tool is for a check made with that tool.' : ''}` };
+  const said = await choose(one, null, { alone: false });
+  if (said !== 'off') await finish(one, said);
+});
+
+/**
+ * `own` as it is rolled when a Help on this hero is for that check: the Help is
+ * used up first, and only then the dice fall. Without its advantage when it had
+ * ended meanwhile. Null when nobody can say, and then nothing is rolled.
+ */
+export const withHelp = (hero, own) => once(`next:${hero}`, async () => {
+  const used = [];
+  for (const x of own.next) {
+    // eslint-disable-next-line no-await-in-loop
+    const { done, lost } = await sent({ do: 'use', on: { hero }, effect: x.id });
+    if (done) used.push(x.name);
+    if (lost && !used.length) { toast(`Not rolled: nobody knows if ${x.name} was used up`, 'bad'); return null; }
+  }
+  if (!used.length) await readHeroes();
+  const up = own.tilt.up.filter((n) => used.includes(n) || !own.next.some((x) => x.name === n));
+  return { ...own, next: [], tilt: { ...own.tilt, up }, advantage: up.length > 0 };
+});
+
+const MINUTE = 60000;
+const timers = new Map();        // effect -> the clock that ends it
+/**
+ * Where no turn ends a Help, minutes do, and the bearer's own page counts them.
+ * At least one from when it is first seen here: a phone's clock may be ahead.
+ */
+function runOut(hero) {
+  for (const { id, at, time, ends, over } of hero.effects || []) {
+    if (!(time?.wait > 0) || ends || over || timers.has(id)) continue;
+    const gone = Math.max(0, Date.now() - Date.parse(at)) || 0;
+    timers.set(id, setTimeout(async () => {
+      timers.delete(id);
+      const e = getState().characters.find((c) => c.id === hero.id)?.effects?.find((x) => x.id === id);
+      // Not reached, or used up just now: the next redraw counts again if it is still there.
+      if (e && !e.ends && !e.over) await hand({ do: 'end', on: { hero: hero.id }, effect: id }).catch(() => {});
+    }, Math.max(MINUTE, time.wait * MINUTE - gone)));
+  }
+}
+
 /** Before what is owed is given or taken back: another page of theirs may have done it. True when there is nothing more to do. */
 async function settled(x, live) {
   let who;
@@ -353,7 +493,7 @@ const TIMES = [['', 'As its text says'], ['r', 'Some rounds'], ['m1', '1 minute'
 const ROLLS = [['attack rolls', 'attack rolls'], ['saving throws', 'saving throws'], ['ability checks', 'ability checks'],
   ['attack rolls and saving throws', 'attack rolls and saves'], ['D20 Tests', 'every d20 roll']];
 const NUMBERS = [['ac_bonus', 'AC', 10], ['attack_bonus', 'To hit', 10], ['damage_bonus', 'Damage', 20], ['save_bonus', 'Saves', 10],
-  ['check_bonus', 'Checks', 10], ['speed_bonus', 'Speed, feet', 120], ['hp_max', 'Maximum HP', 200], ['temp_hp', 'Temporary HP', 500]];
+  ['check_bonus', 'Checks', 10], ['speed_bonus', 'Speed, feet', 120], ['hp_max', 'Most hit points raised by', 200], ['hp_less', 'Most hit points lowered by', 999], ['temp_hp', 'Temporary HP', 500]];
 
 const fresh = () => ({ key: '', name: '', says: '', numbers: {}, die: '', dieOn: ROLLS[3][0], lean: '', leanOn: ROLLS[0][0], resist: '',
   condition: '', time: '', rounds: '3', by: '', level: null, amount: null, choice: null });
@@ -368,6 +508,9 @@ function timeOf(f) {
   return f.time[0] === 'm' ? (m === 1 ? { rounds: 10 } : { minutes: m }) : {};
 }
 
+/** What stands in "How long?" while the DM has not chosen: what lowers the maximum lasts until a long rest. */
+const spanOf = (f) => f.time || (f.key ? '' : f.numbers.hp_less > 0 ? 'long' : 'none');
+
 function ownRules(f) {
   const rules = NUMBERS.filter(([t]) => Number(f.numbers[t])).map(([type]) => ({ type, value: Math.trunc(Number(f.numbers[type])) }));
   if (f.die) rules.push({ type: 'roll_die', dice: f.die.replace('-', ''), on: f.dieOn, ...(f.die[0] === '-' ? { less: true } : {}) });
@@ -380,7 +523,7 @@ function ownRules(f) {
 /** Does it only take away, or bring a condition nobody wants? Then it is shown as a bad one. */
 function isBad(rules) {
   const takes = (r) => (r.type === 'condition' ? r.condition !== 'Invisible' : r.type === 'advantage_rule' ? r.mode === 'disadvantage'
-    : r.type === 'roll_die' ? Boolean(r.less) : r.value < 0);
+    : r.type === 'hp_less' ? true : r.type === 'roll_die' ? Boolean(r.less) : r.value < 0);
   return rules.length > 0 && rules.every(takes);
 }
 
@@ -417,7 +560,7 @@ export async function dmGive({ to = [], live = null, rows = null, prepare = null
         const say = () => { says.textContent = does(g.fromList(form.key, spec, askOf(spec))); };
         say();
         return [says,
-          spec.choices ? field('Which one?', picker(spec.choices.map((c) => [c.key, c.label]), form.choice, (v) => { form.choice = v; say(); })) : null,
+          spec.choices ? field('Which one?', choicePicker(spec.choices, form.choice, (v) => { form.choice = v; say(); })) : null,
           spec.level ? field('Slot level', picker([1, 2, 3, 4, 5, 6, 7, 8, 9].filter((n) => n >= spec.level).map((n) => [n, n]), form.level, (v) => { form.level = +v; say(); })) : null,
           span ? field(spec.dice ? 'Die' : 'How much', picker(span.map((n) => [n, spec.dice ? `d${n}` : n]), die ?? form.amount, (v) => { form.amount = +v; say(); })) : null]
           .filter(Boolean);
@@ -425,18 +568,28 @@ export async function dmGive({ to = [], live = null, rows = null, prepare = null
       const own = () => [field('Name', typed('name', { maxLength: 60, placeholder: 'Blessing of the well' })),
         field('What it does, in a line', typed('says', { maxLength: 400 })),
         el('div', { class: 'give-grid' }, NUMBERS.map(([k, words, most]) => field(words, el('input', { type: 'number', inputmode: 'numeric',
-          min: k === 'hp_max' || k === 'temp_hp' ? 0 : -most, max: most, value: form.numbers[k] || '', placeholder: '0', onInput: (e) => { form.numbers[k] = e.target.value; } })))),
+          min: /^(hp_|temp_)/.test(k) ? 0 : -most, max: most, value: form.numbers[k] || '', placeholder: '0', onInput: (e) => { form.numbers[k] = e.target.value; if (k === 'hp_less') lowering(); } })))),
+        drained,
         el('div', { class: 'give-pair' }, field('A die', picker([['', 'none'], ...['1d4', '1d6', '1d8', '1d10', '1d12'].flatMap((x) => [[x, `+${x}`], [`-${x}`, `-${x}`]])], form.die, (v) => { form.die = v; })),
           field('The die counts on', picker(ROLLS, form.dieOn, (v) => { form.dieOn = v; }))),
         el('div', { class: 'give-pair' }, field('Advantage or disadvantage', picker([['', 'none'], ['advantage', 'advantage'], ['disadvantage', 'disadvantage']], form.lean, (v) => { form.lean = v; })),
           field('It counts on', picker(ROLLS, form.leanOn, (v) => { form.leanOn = v; }))),
         el('div', { class: 'give-pair' }, field('Resistance', picker([['', 'none'], ...DAMAGE_TYPES.map((t) => [t, t])], form.resist, (v) => { form.resist = v; })),
           field('Condition', picker([['', 'none'], ...CONDITIONS.filter((c) => c !== 'Exhaustion').map((c) => [c, c])], form.condition, (v) => { form.condition = v; })))];
+      // A long rest brings the maximum back, so that is how long it lasts until the DM says otherwise.
+      const drained = el('p', { class: 'fine', hidden: !(form.numbers.hp_less > 0) }, 'Laid again under the same name, it adds up. A long rest gives the most hit points back, unless it lasts until you take it off. They stay at 1 or more here: what happens at 0 is yours to say.');
+      const lowering = () => {
+        const on = form.numbers.hp_less > 0;
+        drained.hidden = !on;
+        if (!form.time) body.querySelector('.give-long select').value = spanOf(form);
+      };
       const timing = () => {
         const rounds = field('Rounds', typed('rounds', { type: 'number', inputmode: 'numeric', min: 1, max: 100 }));
         rounds.hidden = form.time !== 'r';
-        return el('div', { class: 'give-pair' }, field('How long?', picker(form.key ? TIMES : TIMES.slice(1), form.time || (form.key ? '' : 'none'),
+        const pair = el('div', { class: 'give-pair' }, field('How long?', picker(form.key ? TIMES : TIMES.slice(1), spanOf(form),
           (v) => { form.time = v; rounds.hidden = v !== 'r'; })), rounds);
+        pair.firstChild.classList.add('give-long');
+        return pair;
       };
       const from = () => {
         const givers = [['', 'You, the DM'], ...(fight?.combatants || []).map((c) => [isHero(c) ? c.characterId : c.id, c.name])];
@@ -455,7 +608,7 @@ export async function dmGive({ to = [], live = null, rows = null, prepare = null
     const rules = ownRules(form);
     const ask = { do: 'give', to: picked, ...(by ? { by } : {}), ...(spec ? askOf(spec)
       : { own: { name: form.name, says: form.says, rules, ...(isBad(rules) ? { harm: true } : {}) } }),
-    ...(spec && !form.time ? {} : { time: timeOf(form.time ? form : { time: 'none' }) }) };
+    ...(spec && !form.time ? {} : { time: timeOf({ ...form, time: spanOf(form) }) }) };
     // eslint-disable-next-line no-await-in-loop
     if (by && spec?.concentration && prepare) await prepare(by, spec.name);
     // eslint-disable-next-line no-await-in-loop
@@ -478,7 +631,7 @@ function lines(effects, fight, act) {
   const count = new Set(g.counting(effects));
   return el('ul', { class: 'given' }, effects.filter((e) => !e.over).map((e) => el('li', { class: `given-one${e.harm ? ' is-harm' : ''}` },
     el('div', { class: 'given-words' },
-      el('strong', {}, e.name), el('span', { class: 'given-from' }, `from ${e.from?.name || 'somebody'}`),
+      el('strong', {}, e.name), el('span', { class: 'given-from' }, fromWords(e)),
       el('span', { class: 'given-time' }, timeLeft(e, fight)),
       el('p', {}, does(e), count.has(e) ? '' : ' A stronger one counts instead.')),
     act ? el('div', { class: 'given-hands' },
@@ -534,6 +687,7 @@ export function heroPanel(hero, live, redraw) {
 
 /** The panel in its frame on the sheet, again with each turn. */
 export function fill(at, hero, live, redraw) {
+  runOut(hero);
   const back = holdFocus();
   at.replaceChildren(heroPanel(hero, live, redraw) || '');
   back();
@@ -542,14 +696,21 @@ export function fill(at, hero, live, redraw) {
 /** What a rest ends: taken from the hero in the same save as the rest, and told after it. */
 export function restOver(kind) {
   let off = [];
+  let first = [];
   return {
     /** Does the spell they hold end with it? A night ends all but what the DM timed. Null: its time is not known. */
     spell({ concentrationId: id, concentrationClock: clock }) {
       return id && clock?.id === id && clock.time ? restEnds(kind)(clock) || (kind === 'long' && !clock.said) : null;
     },
-    from(hero) { const out = g.without(hero, restEnds(kind)); off = out.off; Object.assign(hero, out.hero); },
+    /** The maximum is whole again before anybody counts what a long rest heals. */
+    lowered(hero) {
+      const out = kind === 'long' ? g.without(hero, (e) => restEnds(kind)(e) && (e.rules || []).some((r) => r.type === 'hp_less')) : { off: [] };
+      first = out.off;
+      return out.off.length ? out.hero : null;
+    },
+    from(hero) { const out = g.without(hero, restEnds(kind)); off = [...first, ...out.off]; Object.assign(hero, out.hero); },
     async tell() {
-      for (const e of off) await logAfter('effect_ended', { name: e.name, from: e.from?.name, why: 'rest' }); // eslint-disable-line no-await-in-loop
+      for (const e of off) await logAfter('effect_ended', { name: e.name, from: e.from?.name, why: 'rest' }, { unmet: e.unmet }); // eslint-disable-line no-await-in-loop
       return off.length ? `. Over with it: ${inWords(off.map((e) => e.name))}` : '';
     },
   };
@@ -565,7 +726,8 @@ export async function useOne(on, e, { first = null, rows } = {}) {
   const total = (first ? first.total : 0) + (die.less ? -r.total : r.total);
   pushRollCard({ ...cardModel({ label, roll: { total }, extra: first ? `${first.total} ${die.less ? '-' : '+'} ${r.total} (${die.dice})` : `Add it to your roll (${die.dice})` }),
     faces: r.rolls.flatMap((x) => x.values).map((v) => ({ v, used: true })) });
-  await log('roll', safeRollPayload({ kind: 'effect', label, total }));
+  // The die is spent: it counts whether or not the Story hears of it, and does not wait for that.
+  logAfter('roll', safeRollPayload({ kind: 'effect', label, total }));
   return total;
 }
 
@@ -630,15 +792,18 @@ export const chips = (effects, fight) => g.counting(effects).map((e) => el('span
 
 /** Hit points on a row follow its effects: Aid comes and goes, and hurts nobody. True when they moved. */
 export function rowHp(c, effects) {
-  const { more, temp } = counted(c, effects);
+  const { more, less: asked, temp } = counted(c, effects);
   const had = c.given || { more: 0, temp: [] };
+  // It takes no more than leaves 1, and that much comes back.
+  const less = Math.min(asked, Math.max(0, c.hpMax - had.more + (had.less || 0) + more - 1));
+  const lost = less - (had.less || 0);
   const late = temp.filter(([id]) => !had.temp.includes(id));
-  if (more === had.more && !late.length && temp.length === had.temp.length) return false;
+  if (more === had.more && !lost && !late.length && temp.length === had.temp.length) return false;
   const by = more - had.more;
-  c.hpMax += by;
-  c.hp = by > 0 ? c.hp + by : Math.min(c.hp, c.hpMax);
+  c.hpMax += by - lost;
+  c.hp = Math.min(by > 0 ? c.hp + by : c.hp, by > 0 && lost <= 0 ? Infinity : c.hpMax);
   c.temp = Math.max(c.temp || 0, ...late.map(([, n]) => n));
-  c.given = { more, temp: temp.map(([id]) => id) };
+  c.given = { more, ...(less ? { less } : {}), temp: temp.map(([id]) => id) };
   return true;
 }
 
@@ -654,7 +819,7 @@ function moved(was, now, whose) {
   for (const e of now.effects || []) {
     const old = had.get(e.id);
     had.delete(e.id);
-    if (!old && !e.over) out.push([`${whose}${e.name} from ${e.from?.name || 'somebody'}`, e.harm ? 'warn' : 'ok']);
+    if (!old && !e.over) out.push([`${whose}${givenWords(e)}`, e.harm ? 'warn' : 'ok']);
     else if (old && !old.over && e.over) out.unshift([whose + (ENDED[e.over.why] || (() => `${e.name} has ended`))(e), 'warn']);
     else if (old?.over && !e.over) out.push([`${whose}${e.name} is still there`, 'ok']);
   }

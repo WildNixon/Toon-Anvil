@@ -19,16 +19,22 @@ import * as live from '../../core/live.js';
 import {
   activeCampaign, changeCampaign, writePerson, newRegion, newFaction, castOf, setShown, logStanding,
 } from '../../core/campaign.js';
+import { standingWords } from '../../core/regard.js';
 import { drawPortrait } from '../../core/portraits.js';
+import { lookWords } from '../../core/book-voice.js';
+import { lookLine } from './voice.js';
 import { go } from '../../app.js';
 import { wantedInBook } from './shared.js';
+import { callButtons } from './callit.js';
 import { peopleQuestion } from './whose-people.js';
+import { metBox } from './met.js';
 import { grow, linkable, saved as tellLinks, writtenPanel } from '../../ui/links.js';
 import {
   PAGE_KINDS, addPage, addPart, changePage, changePart, keepPages, loreOf, moveLore, pagesOf,
   isShownPage, partsOf, removePage, removePart, shownTo, sorter,
 } from '../../core/pages.js';
 import { questFields } from './quests.js';
+import { personFields } from './social.js';
 import { eventFields } from './timeline.js';
 import { lineOf } from '../../core/timeline.js';
 import { questStart, stateOf, STATES } from '../../core/quests.js';
@@ -36,6 +42,7 @@ import { asKind, heroName, hideAgain, openTo, pageItem, tell } from '../../core/
 import { askToHide, revealRow, tellNow } from './reveal.js';
 import { mustFind, isShown, changeNote, addNote, patched } from './book-data.js';
 import { handoutFields } from './handing.js';
+import { clampRepute } from '../shop/pricing.js';
 import { pagesIn } from '../../core/adventure.js';
 import { adventureEnd, adventureTop, boxField, partsDrawn } from './adventure-pages.js';
 
@@ -77,6 +84,7 @@ const removed = new Set(); // people removed here, for a list asked for before
 
 export async function render(root) {
   container = root;
+  const feed = live.fromHere();
   const want = wantedInBook();
   if (want) {
     view.open = want;
@@ -95,7 +103,7 @@ export async function render(root) {
   if (left()) return;
   moveOld();
   if (unsubscribe) unsubscribe();
-  const stop = live.subscribe(['campaigns', 'npcs', 'pages'], async (news) => {
+  const stop = feed.subscribe(['campaigns', 'npcs', 'pages'], async (news) => {
     if (left()) { stop(); return; }
     await refresh(news);
     if (left()) return;
@@ -179,9 +187,9 @@ async function amendPage(id, save) {
 
 /** What dm/reveal.js wants of a screen. `act` resolves the page as saved, or null. */
 const revealHost = () => ({ campaign, redraw: () => { if (container.dataset.rendered === 'dm-book') draw(); },
-  act: async (save) => {
+  act: async (save, what) => {
     let saved = null;
-    const did = await press(async () => { saved = await save(); pages.put(saved); tellLinks('pages'); }, 'reveal');
+    const did = await press(async () => { saved = await save(); pages.put(saved); tellLinks('pages'); }, what);
     return did ? saved : null;
   } });
 
@@ -204,7 +212,7 @@ function gather() {
       hidden: !isShown(p), text: words(p.where, p.want && `Wants: ${p.want}`, p.notes || []) })),
     places: some(campaign?.regions).map((r) => ({ id: r.id, name: r.name, about: r.terrain || '',
       hidden: r.shown === false && r.id !== campaign.currentRegionId, text: words(r.note, r.terrain) })),
-    factions: some(campaign?.factions).map((f) => ({ id: f.id, name: f.name, about: `standing ${f.standing || 0}`,
+    factions: some(campaign?.factions).map((f) => ({ id: f.id, name: f.name, about: standingWords(f.standing),
       hidden: !f.public, text: words(f.agenda) })),
     pages: pagesOf(pages.all(), campaign).map((p) => {
       const text = words(partsOf(p).map((x) => x.text),
@@ -281,13 +289,15 @@ function listPanel() {
   panel.append(el('div', { class: 'book-head' }, el('span', { class: 'lvl' }, campaign?.name || 'No campaign yet'),
     all ? el('span', { class: 'chip book-count' }, `Players can see ${visible} of ${all} ${all === 1 ? 'person' : 'people'}`) : null));
   if (!campaign) {
-    panel.append(el('p', { class: 'fine' }, 'Regions, factions and pages belong to a campaign. Begin one on the Deck.'),
-      el('div', { class: 'btnrow' }, el('button', { class: 'act', onClick: () => go('dm-deck') }, 'Go to the Deck')));
+    panel.append(el('p', { class: 'fine' }, 'Regions, factions and pages belong to a campaign. Begin one on Campaign.'),
+      el('div', { class: 'btnrow' }, el('button', { class: 'act', onClick: () => go('dm-deck') }, 'Go to Campaign')));
   }
   const lore = oldLore();
   if (lore) panel.append(lore);
   const notice = oldPeople();
   if (notice) panel.append(notice);
+  const newly = metBox(campaign, { cast: () => everybody, then: async (what) => { if (what === 'npcs') await refresh(); else keepCampaign(what); draw(); } });
+  if (newly) panel.append(newly);
   const whose = peopleQuestion({ people: everybody, campaign, inside: true, after: async () => { await refresh(); draw(); } });
   if (whose) panel.append(whose);
   for (const key of leftOver()) {
@@ -309,7 +319,7 @@ function listPanel() {
       shown = ROWS;
       paint();
     },
-  }), adder(), campaign ? notesInOut() : null, found);
+  }), adder(), ...(campaign ? [notesInOut()] : []), found);
   paint();
   return panel;
 }
@@ -673,17 +683,22 @@ function webButton(label, at = null) {
     } })).catch((err) => toast(err.message || String(err), 'bad')) }, label);
 }
 
-/** Two buttons, one of them pressed: how it is now, and the other way. */
+/**
+ * Two buttons, one of them pressed: how it is now, and the other way. While a
+ * save is on its way they still say how it was, and either is a real press.
+ */
 function shownSwitch({ open, yes, set }) {
   const one = (on, label) => el('button', { class: 'act ghost small', 'aria-pressed': String(open === on),
-    'data-keep': `book:shown:${on}`, onClick: () => { if (open !== on) press(() => set(on)); } }, label);
+    'data-keep': `book:shown:${on}`, onClick: () => { if (open !== on || turn.waiting()) press(() => set(on)); } }, label);
   return el('div', { class: 'btnrow book-shown', role: 'group', 'aria-label': 'Who can see this' },
     one(false, 'Hidden from players'), one(true, yes));
 }
 
-function standingField({ key, value, most, open, save }) {
+/** `says(n)` puts the number in words beside it, where it has any. */
+function standingField({ key, value, most, open, save, says = null }) {
   const input = el('input', { type: 'number', id: `f-${key}`, min: String(-most), max: String(most), step: '1',
     value: String(value), class: 'is-short', 'data-keep': key });
+  const said = says && el('output', { for: input.id, class: 'book-step' }, says(value));
   whenTyped(input, async (typed, was) => {
     const n = Math.max(-most, Math.min(most, Math.round(Number(typed))));
     if (typed.trim() === '' || !Number.isFinite(n)) { input.value = input.defaultValue = String(value); return; }
@@ -691,6 +706,8 @@ function standingField({ key, value, most, open, save }) {
       await save(n);
       const now = document.getElementById(input.id);
       if (now && (now !== input || now.value === typed)) now.value = now.defaultValue = String(n);
+      const beside = says && now?.parentElement.querySelector('.book-step');
+      if (beside) beside.textContent = says(n);
       if (view.open) sayAgain(view.open);
     } catch (err) {
       giveBack(key, typed, was);
@@ -699,7 +716,8 @@ function standingField({ key, value, most, open, save }) {
     }
   });
   return el('div', { class: 'book-field' },
-    el('div', { class: 'book-label' }, el('label', { for: input.id }, `Standing, from ${-most} to ${most}`), readers(open)), input);
+    el('div', { class: 'book-label' }, el('label', { for: input.id }, `Standing, from ${-most} to ${most}`), readers(open)),
+    said ? el('div', { class: 'book-stand' }, input, said) : input);
 }
 
 /* ---- removed on another screen, with words typed here ---- */
@@ -822,6 +840,7 @@ const PANES = {
       text('want', 'Wants', open, { long: true, placeholder: 'What they want' }),
       standingField({ key: `people:${p.id}:disposition`, value: Number(p.disposition) || 0, most: 10, open,
         save: (n) => SAVES.people(p.id, { disposition: n }) }),
+      personFields(p, async (fn) => { await amendPerson(p.id, (now) => changeRecord('npcs', now, fn)); return mustFind(everybody, p.id); }),
       notes(p, say),
     ];
   },
@@ -844,7 +863,7 @@ const PANES = {
     return [
       shownSwitch({ open, yes: 'Players can see this faction', set: (on) => SAVES.factions(f.id, { public: on }) }),
       text('name', 'Name', open, { needed: true }),
-      standingField({ key: `factions:${f.id}:standing`, value: Number(f.standing) || 0, most: 10, open,
+      standingField({ key: `factions:${f.id}:standing`, value: clampRepute(f.standing), most: 10, open, says: standingWords,
         save: (n) => setStanding(f.id, n) }),
       text('agenda', 'Agenda', false, { long: true, placeholder: 'What they are really doing' }),
     ];
@@ -938,6 +957,9 @@ function partField(page, part, label, more, say, host_) {
       return stored;
     } });
   if (part.as) box.classList.add('adv-box', `is-${part.as}`);
+  // The checks its saved words ask for, to put into the Stage's fold.
+  const calls = callButtons(part.text);
+  if (calls) box.append(calls);
   // To be shown by itself, without the name of the page it stands on.
   if (part.as === 'read' && page.adventure && part.who === 'dm') { box.append(boxField(page, part, box, more, host_)); return box; }
   const some = Array.isArray(part.who) && part.who.length;
@@ -981,14 +1003,14 @@ function face(p, open) {
           drawing === p.id ? 'Drawing...' : has ? 'Draw again' : 'Draw a portrait'),
         has ? el('button', { class: 'act ghost small', onClick: () => {
           if (window.confirm(`Remove the picture of ${p.name}?`)) press(() => SAVES.people(p.id, { portrait: null }));
-        } }, 'Remove the picture') : null)));
+        } }, 'Remove the picture') : null), lookLine(campaign, 'npc_portrait')));
 }
 
 async function portray(p) {
   if (drawing) return;
   drawing = p.id;
   draw();
-  const r = await drawPortrait(p.name, [p.where && `Seen at ${p.where}`]);
+  const r = await drawPortrait(p.name, [p.where && `Seen at ${p.where}`], { look: lookWords(campaign?.voice, 'npc_portrait') });
   try {
     if (!r.ok) throw new Error(r.reason || 'No picture came back');
     await SAVES.people(p.id, { portrait: r.portrait });

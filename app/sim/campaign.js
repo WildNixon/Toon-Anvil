@@ -13,7 +13,6 @@
 
 import { derive } from '../core/derive.js';
 import { seededRng } from '../core/rng.js';
-import { STANDARD_ARRAY } from '../core/rules2024.js';
 import { d20, roll } from '../core/dice.js';
 import {
   resolveAttack, applyDamage, deathSave, fireTriggers,
@@ -25,22 +24,12 @@ import {
   chooseAction, chooseReaction, shouldShortRest, hitDiceToSpend,
 } from './policy.js';
 import { checkAll } from './invariants.js';
+import { CAMPAIGN } from './measured.js';
+import { runWritten } from './written.js';
+import { ablateEffect, fillHp, makeCharacter, ownClass } from './newhero.js';
+import { chosen, pointsOf, withOwnRules } from './ownhero.js';
 
-/** Ability priority per class, used to assign the standard array. */
-const PRIORITY = {
-  barbarian: ['str', 'con', 'dex', 'wis', 'cha', 'int'],
-  bard: ['cha', 'dex', 'con', 'wis', 'int', 'str'],
-  cleric: ['wis', 'con', 'str', 'dex', 'cha', 'int'],
-  druid: ['wis', 'con', 'dex', 'int', 'cha', 'str'],
-  fighter: ['str', 'con', 'dex', 'wis', 'cha', 'int'],
-  monk: ['dex', 'wis', 'con', 'str', 'cha', 'int'],
-  paladin: ['str', 'cha', 'con', 'wis', 'dex', 'int'],
-  ranger: ['dex', 'wis', 'con', 'str', 'int', 'cha'],
-  rogue: ['dex', 'con', 'int', 'wis', 'cha', 'str'],
-  sorcerer: ['cha', 'con', 'dex', 'wis', 'int', 'str'],
-  warlock: ['cha', 'con', 'dex', 'wis', 'int', 'str'],
-  wizard: ['int', 'con', 'dex', 'wis', 'cha', 'str'],
-};
+export { makeCharacter };
 
 /**
  * Adventuring-day pacing by tier.
@@ -60,115 +49,29 @@ function pacing(level) {
 
 const MAX_ROUNDS = 30;          // reported when hit, never silent
 
-/* ------------------------------------------------------------------ */
-/* character construction                                              */
-/* ------------------------------------------------------------------ */
-
 /**
- * Starting kit by class.
- *
- * Without this every martial fights bare-handed for 1 damage and dies at level
- * 1, while casters cantrip along fine - which would read as "martials are
- * terrible" when it actually means "the simulator forgot to arm them".
- *
- * Monks and Barbarians are deliberately left unarmoured so their Unarmored
- * Defense actually applies, which is the whole point of those features.
+ * derive() for one campaign, which asks for the same sheet again and again: a
+ * round in which only hit points moved gives the same sheet with other hit
+ * points on it. The key is everything the character is but those two numbers,
+ * and derive() uses them for nothing but `hp`. What is kept goes with the level.
  */
-const KIT = {
-  barbarian: { weapon: 'Greataxe', armor: null },
-  bard:      { weapon: 'Rapier', armor: 'Leather Armor' },
-  cleric:    { weapon: 'Mace', armor: 'Chain Shirt' },
-  druid:     { weapon: 'Quarterstaff', armor: 'Leather Armor' },
-  fighter:   { weapon: 'Greatsword', armor: 'Chain Mail' },
-  monk:      { weapon: null, armor: null },
-  paladin:   { weapon: 'Longsword', armor: 'Chain Mail' },
-  ranger:    { weapon: 'Longbow', armor: 'Studded Leather Armor' },
-  rogue:     { weapon: 'Shortsword', armor: 'Leather Armor' },
-  sorcerer:  { weapon: 'Dagger', armor: null },
-  warlock:   { weapon: 'Dagger', armor: 'Leather Armor' },
-  wizard:    { weapon: 'Dagger', armor: null },
-};
-
-function startingInventory(classId, equipment) {
-  const kit = KIT[classId] || KIT.fighter;
-  const items = [];
-  const find = (list, name) => (list || []).find((x) => x.name === name);
-
-  if (kit.weapon) {
-    const w = find(equipment?.weapons, kit.weapon);
-    if (w) {
-      items.push({
-        id: `w-${w.id}`, name: w.name, kind: 'weapon', qty: 1, equipped: true,
-        damage: w.damage, properties: w.properties, mastery: w.mastery,
-        category: w.category, weight: w.weight,
-      });
+export function sheetsOf(sources, fit = (sheet) => sheet) {
+  const seen = new Map();
+  let level = null;
+  return (character) => {
+    const now = character.classes[0].level;
+    if (now !== level) { seen.clear(); level = now; }
+    const { current, temp, ...hp } = character.hp || {};
+    const key = JSON.stringify({ ...character, hp });
+    const had = current === undefined ? null : seen.get(key);
+    if (!had) {
+      const sheet = fit(derive(character, sources));
+      seen.set(key, sheet);
+      return sheet;
     }
-  }
-  if (kit.armor) {
-    const a = find(equipment?.armor, kit.armor);
-    if (a) {
-      items.push({
-        id: `a-${a.id}`, name: a.name, kind: 'armor', qty: 1, equipped: true,
-        ac: a.ac, category: a.category, weight: a.weight,
-      });
-    }
-  }
-  return items;
-}
-
-export function makeCharacter(classId, subclassId, level, sources, opts = {}) {
-  const priority = PRIORITY[classId] || PRIORITY.fighter;
-  const abilities = {};
-  priority.forEach((ab, i) => { abilities[ab] = STANDARD_ARRAY[i]; });
-
-  const cls = (sources.classes || []).find((c) => c.id === classId);
-  const hitDie = cls?.hitDie || 8;
-
-  const hero = {
-    id: `sim-${classId}-${subclassId || 'none'}-${level}`,
-    name: `${classId}/${subclassId || 'base'}`,
-    ruleset: '2024',
-    classes: [{ class: classId, subclass: subclassId, level }],
-    abilities,
-    skills: (cls?.savingThrows || []).slice(0, 2),
-    feats: [],
-    hp: {},
-    hitDice: { die: hitDie, remaining: level },
-    inventory: opts.inventory || startingInventory(classId, sources.equipment),
-    currency: { gp: 10 + level * 50 },
-    spells: { prepared: [], known: [] },
-    slotState: {},
-    resourceState: {},
-    toggles: {},
-    conditions: [],
-    exhaustion: 0,
-    deathSaves: { successes: 0, failures: 0 },
-    campaignId: 'sim',
+    const { max } = had.hp;
+    return { ...had, hp: { ...had.hp, current: Math.max(0, Math.min(Number(current ?? 0), max)), temp: Number(temp || 0) } };
   };
-  fillHp(hero, sources);
-  return hero;
-}
-
-/** A hero as they are after a good night: nothing spent, nothing wrong with them, and nothing laid on them. */
-function rested(hero) {
-  return { ...structuredClone(hero), effects: [], conditions: [], exhaustion: 0, slotState: {}, resourceState: {},
-    deathSaves: { successes: 0, failures: 0 }, concentration: null, hp: { ...(hero.hp?.override ? { override: hero.hp.override } : {}), temp: 0 } };
-}
-
-/** The spells a hero has picked, as the policy wants them. */
-function spellsOf(hero, spells) {
-  const mine = new Set([...(hero.spells?.known || []), ...(hero.spells?.prepared || [])]);
-  return (spells || []).filter((s) => mine.has(s.id)).map((s) => ({ name: s.name, level: s.level }));
-}
-
-/**
- * Full hit points, by the sheet's own arithmetic. The simulator had a copy of
- * it, and the copy did not know that a level 20 barbarian's Constitution goes
- * up by 4, or that a draconic sorcerer has a hit point more each level.
- */
-function fillHp(character, sources) {
-  const { max } = derive(character, sources).hp;
-  character.hp = { temp: 0, ...character.hp, max, current: max };
 }
 
 /* ------------------------------------------------------------------ */
@@ -249,6 +152,9 @@ function runCombat(state, encounter, rng, cov, violations, where, allies,
   let damageDealt = 0;
   let damageTaken = 0;
   let hitRoundCap = false;
+  // Did the hero go down in this fight, once or more? Set where the blow lands:
+  // what is left of the hit points afterwards is after an ally picked them up.
+  let fell = false;
   // Rounds in which the character actually had a living target and acted.
   // Dividing damage by total rounds instead would credit the character with
   // zero output for rounds where the fight was already over - which measures
@@ -284,7 +190,7 @@ function runCombat(state, encounter, rng, cov, violations, where, allies,
           const action = chooseAction({
             character, derived: state.derived, enemies, party,
             spells: state.spells, mechanics: state.mechanics,
-            classDef: state.classDef, ownSpells: state.ownSpells, rng,
+            classDef: state.classDef, own: state.own, rng,
           });
           // Extra Attack multiplies weapon attacks only - a spell is still one
           // spell, which is exactly the martial/caster tradeoff the game makes.
@@ -407,6 +313,7 @@ function runCombat(state, encounter, rng, cov, violations, where, allies,
             // and it counts the amount that ACTUALLY landed - crediting the raw
             // roll would make resistance invisible in dtpr.
             if (victim === pc) {
+              if (pc.hp <= 0) fell = true;
               const landed = res.events.find((e) => e.type === 'damage_taken');
               damageTaken += landed ? landed.payload.amount : amount;
               for (const ev of res.events) bump(cov.eventTypes, ev.type);
@@ -441,7 +348,7 @@ function runCombat(state, encounter, rng, cov, violations, where, allies,
 
     // Sync the character's HP so invariants see the real state.
     character.hp = { ...character.hp, current: pc.hp, temp: pc.temp };
-    state.derived = derive(character, state.sources);
+    state.derived = state.sheetOf(character);
     violations.push(...checkAll(
       { character, derived: state.derived },
       { ...where, round },
@@ -477,7 +384,7 @@ function runCombat(state, encounter, rng, cov, violations, where, allies,
   }
 
   return {
-    round, damageDealt, damageTaken, died, pcActions,
+    round, damageDealt, damageTaken, died, fell, pcActions,
     singleTargetDealt, control, reactionsUsed,
     survivedAtHp: pc.hp, hitRoundCap,
     enemiesDefeated: enemies.filter((e) => e.hp <= 0).length,
@@ -504,9 +411,7 @@ function executePcAction(action, state, enemies, rng, cov, opts = {}) {
     // damage_rider showed as "present but never fired" and why the Rogue's
     // output was a third of what it should be.
     const riders = (derived.damageRiders || []).filter(
-      // Dice with words or a price are a choice, and those of a weapon are its own.
-      (r) => (r.itemId === undefined || (!r.when && !r.cost && (!r.itemId || r.itemId === action.attack.itemId)))
-        && (r.trigger === 'unarmed_hit'
+      (r) => (r.trigger === 'unarmed_hit'
         ? action.attack.kind === 'unarmed'
         : r.trigger === 'on_hit')
         // once-per-turn riders only apply on the first swing of the turn
@@ -516,7 +421,7 @@ function executePcAction(action, state, enemies, rng, cov, opts = {}) {
       rng, target: action.target, attackerName: derived.name,
       // Honour an expanded crit range, or Improved Critical is a claim with no
       // mechanism behind it.
-      critRange: Math.min(derived.critRange || 20, action.attack.critRange || 20),
+      critRange: derived.critRange || 20,
       extraDamage: riders.map((r) => ({
         dice: r.dice, type: r.damageType, source: r.source,
       })),
@@ -561,7 +466,10 @@ function executePcAction(action, state, enemies, rng, cov, opts = {}) {
     bump(cov.spells, action.spell.name);
     for (const ev of res.events) bump(cov.eventTypes, ev.type);
 
-    if (action.slotLevel) {
+    if (action.pay) {
+      const paid = spendResource(character, derived, action.pay.resource, action.pay.amount);
+      if (!paid.error) character.resourceState = paid.resourceState;
+    } else if (action.slotLevel) {
       const slot = useSlot(character, derived, action.slotLevel);
       // Ordinary slots or pact slots: whichever paid is the one written back.
       if (!slot.error) {
@@ -629,17 +537,20 @@ export function featureControlScore(a) {
  * Run one character from level 1 to `maxLevel`.
  *
  * @param {object} cfg {classId, subclassId, seed, sources, monsters, spells,
- *                      mechanics, maxLevel, ablate}
- *
- * With `hero`, a character of their own at the one level they are, for `days`
- * adventuring days. With `ownSpells` they cast what they have picked, and not
- * the best of their class's whole list.
+ *                      mechanics, maxLevel, ablate, fit, campaign}
+ *   `fit` is given each sheet and gives back the one that is played (fitted.js).
+ *   Without it the hero is played as derive() has it.
+ *   `campaign`, a written one (data/test-campaign.json), is played by written.js.
+ *   Without it this is the first campaign, and its numbers never move.
  */
 export function runCampaign(cfg) {
+  if (cfg.campaign) return runWritten(cfg);
   const {
-    classId, subclassId, seed, sources, monsters, spells, mechanics,
-    maxLevel = 20, ablate = null, hero = null, days: daysAsked = null, ownSpells = false,
+    classId, subclassId, seed, sources: rules, monsters, spells, mechanics,
+    maxLevel = 20, ablate = null, fit = undefined,
   } = cfg;
+  const own = ownClass(classId, rules);
+  const sources = own ? withOwnRules(rules, own) : rules;
 
   const rng = seededRng(seed, `${classId}:${subclassId}`);
   const combatRng = rng.stream('combat');
@@ -658,7 +569,7 @@ export function runCampaign(cfg) {
   const perLevel = [];
   const notes = [];
 
-  let character = hero ? rested(hero) : makeCharacter(classId, subclassId, 1, sources);
+  let character = makeCharacter(classId, subclassId, 1, sources);
   const classDef = (sources.classes || []).find((c) => c.id === classId);
 
   // Ablation: strip one effect from the homebrew so the SAME seed can be run
@@ -668,10 +579,15 @@ export function runCampaign(cfg) {
     ? { ...sources, homebrew: ablateEffect(sources.homebrew, ablate) }
     : sources;
 
-  let derived = derive(character, activeSources);
+  const sheetOf = sheetsOf(activeSources, fit);
   const state = {
-    character, derived, sources: activeSources, spells, mechanics, classDef,
-    ownSpells: ownSpells ? spellsOf(hero, spells) : null,
+    character, derived: sheetOf(character), sheetOf, sources: activeSources, spells, mechanics, classDef,
+  };
+
+  // What a class of your own brings: its lists answered, its magic paid for.
+  const grow = (hero) => {
+    hero.choices = chosen(hero, activeSources, own, { spells, mechanics });
+    state.own = { points: pointsOf(own, hero.classes[0].level, derive(hero, activeSources)) };
   };
 
   let died = false;
@@ -680,22 +596,21 @@ export function runCampaign(cfg) {
   let wipes = 0;
   const wipeLevels = [];
 
-  const heroLevel = hero ? hero.classes.reduce((n, c) => n + (Number(c.level) || 0), 0) : null;
-  for (let level = heroLevel || 1; level <= (heroLevel || maxLevel); level += 1) {
-    if (!hero) character.classes[0].level = level;
-    fillHp(character, activeSources);
+  for (let level = 1; level <= maxLevel; level += 1) {
+    if (own) grow(Object.assign(character, { classes: [{ ...character.classes[0], level }] }));
+    character.classes[0].level = level;
+    fillHp(character, activeSources, sheetOf);
     character.hitDice = { die: classDef?.hitDie || 8, remaining: level };
-    state.derived = derive(character, activeSources);
+    state.derived = sheetOf(character);
 
     const levelStats = {
       level, encounters: 0, damageDealt: 0, damageTaken: 0,
       rounds: 0, pcActions: 0, singleTargetDealt: 0, control: 0,
-      reactionsUsed: 0, downed: 0, wipes: 0, shortRests: 0, longRests: 0,
+      reactionsUsed: 0, falls: 0, downed: 0, wipes: 0, shortRests: 0, longRests: 0,
       roundCaps: 0,
     };
 
-    const { days: usual, encounters: perDay } = pacing(level);
-    const days = daysAsked || usual;
+    const { days, encounters: perDay } = pacing(level);
     for (let day = 0; day < days; day += 1) {
       let sinceRest = 0;
       // Fresh party at the start of each adventuring day (they long-rested too).
@@ -726,6 +641,7 @@ export function runCampaign(cfg) {
         levelStats.reactionsUsed += result.reactionsUsed;
         totalRounds += result.round;
         if (result.hitRoundCap) levelStats.roundCaps += 1;
+        if (result.fell) levelStats.falls += 1;
         if (result.survivedAtHp <= 0) levelStats.downed += 1;
 
         // A party wipe is RECORDED, not fatal to the run.
@@ -745,13 +661,13 @@ export function runCampaign(cfg) {
           character.deathSaves = { successes: 0, failures: 0 };
           character.exhaustion = Math.min(6, (character.exhaustion || 0) + 1);
           for (const ally of allies) ally.hp = Math.round(ally.hpMax * 0.5);
-          state.derived = derive(character, activeSources);
+          state.derived = sheetOf(character);
         }
 
         // Won lying down: they come round on 1, or nobody could rest.
         if (state.derived.hp.current <= 0) {
           character.hp = { ...character.hp, current: 1 };
-          state.derived = derive(character, activeSources);
+          state.derived = sheetOf(character);
         }
 
         sinceRest += 1;
@@ -760,7 +676,7 @@ export function runCampaign(cfg) {
             spendHitDice: hitDiceToSpend(state.derived), rng: combatRng,
           });
           Object.assign(character, rest.patch);
-          state.derived = derive(character, activeSources);
+          state.derived = sheetOf(character);
           // Allies spend hit dice too, AND downed allies are picked back up.
           // Healing only those still standing meant a downed ally stayed down
           // for the rest of the day; they accumulated until nobody was left to
@@ -778,7 +694,7 @@ export function runCampaign(cfg) {
       // End of adventuring day.
       const rest = longRest(character, state.derived);
       Object.assign(character, rest.patch);
-      state.derived = derive(character, activeSources);
+      state.derived = sheetOf(character);
       levelStats.longRests += 1;
       for (const ev of rest.events) bump(cov.eventTypes, ev.type);
     }
@@ -796,9 +712,11 @@ export function runCampaign(cfg) {
 
   return {
     classId, subclassId, seed, ablate,
+    // Which test campaign this was. Numbers of two of them are never compared.
+    campaign: CAMPAIGN,
     // "Completed" now means the run produced data at every level, which is
     // what the sweep needs. Survivability lives in wipeRate, not here.
-    completed: perLevel.length === (hero ? 1 : maxLevel),
+    completed: perLevel.length === maxLevel,
     reachedLevel: maxLevel,
     wipes,
     wipeLevels,
@@ -822,6 +740,8 @@ function summarise(perLevel) {
     rounds,
     damageDealt: sum('damageDealt'),
     damageTaken: sum('damageTaken'),
+    // Fights in which the hero went down, whoever picked them up again.
+    falls: sum('falls'),
     downed: sum('downed'),
     shortRests: sum('shortRests'),
     longRests: sum('longRests'),
@@ -844,27 +764,10 @@ function summarise(perLevel) {
     cpa: actions ? +(sum('control') / actions).toFixed(4) : 0,
     dtpr: rounds ? +(sum('damageTaken') / rounds).toFixed(3) : 0,
     downRate: encounters ? +(sum('downed') / encounters).toFixed(4) : 0,
+    // How tough the hero is. Not the wipes: the fight ends when the hero falls,
+    // so an early fall saves the party, and a tough hero has more of them.
+    fallRate: encounters ? +(sum('falls') / encounters).toFixed(5) : 0,
     wipes: sum('wipes'),
     wipeRate: encounters ? +(sum('wipes') / encounters).toFixed(5) : 0,
   };
-}
-
-/** Return a homebrew list with one effect removed, for paired ablation. */
-function ablateEffect(homebrew, ablate) {
-  return (homebrew || []).map((brew) => {
-    if (brew.id !== ablate.brewId) return brew;
-    return {
-      ...brew,
-      features: brew.features.map((f) => {
-        if (f.id !== ablate.featureId) return f;
-        return {
-          ...f,
-          effects: (f.effects || []).filter(
-            (e, i) => !(e.type === ablate.effectType
-              && (ablate.effectIndex === undefined || i === ablate.effectIndex)),
-          ),
-        };
-      }),
-    };
-  });
 }

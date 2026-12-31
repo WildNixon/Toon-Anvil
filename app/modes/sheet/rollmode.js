@@ -12,12 +12,20 @@ let rollMode = null; // null | 'adv' | 'dis'
 
 export const armed = () => rollMode;
 
+/** The chances on the sheet lean the way the next roll does. */
+const told = new Set();
+/** Hear of it. What this returns stops it. */
+export const onArmed = (fn) => { told.add(fn); return () => told.delete(fn); };
+
 function sync() {
   for (const b of document.querySelectorAll('#rollmode button')) {
     b.setAttribute('aria-pressed', String((b.dataset.mode || null) === rollMode));
   }
-  document.dispatchEvent(new Event('rollmode'));
+  for (const fn of told) fn();
 }
+
+/** Arm it for the next roll: 'adv', 'dis' or null. */
+export function arm(mode) { rollMode = mode; sync(); }
 
 /** Consume the armed mode - one roll spends it, back to normal. */
 export function takeRollMode() {

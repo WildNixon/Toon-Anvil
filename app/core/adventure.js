@@ -100,6 +100,7 @@ export async function reviewOf(read, { book, name }) {
   const seen = new Map();
   const times = new Map();
   const maps = [];
+  let tables = 0;
   const stands = new Map();       // a stat block -> the row it is printed in
   for (const s of list(read.sections)) {
     if (!s || typeof s !== 'object') continue;
@@ -116,6 +117,7 @@ export async function reviewOf(read, { book, name }) {
     row.on = !row.front;
     for (const p of parts) {
       if (p.kind === 'monster') stands.set(p.id, row);
+      if (p.kind === 'table') tables += 1;
       if (p.kind === 'map') maps.push({ title: str(p.title).trim(), page: Number(p.page) || row.page });
     }
     if (s.id) seen.set(s.id, row);
@@ -148,7 +150,7 @@ export async function reviewOf(read, { book, name }) {
   const about = read.about || {};
   const [low, high] = list(about.levels).map(Number);
   return { book, title: str(about.title).trim() || name, levels: low ? (high && high !== low ? `Levels ${low} to ${high}` : `Level ${low}`) : '',
-    flat: Boolean(read.flat), ocr: Boolean(about.ocr), maps, rows, monsters, items, world };
+    places: Boolean(about.places), flat: Boolean(read.flat), ocr: Boolean(about.ocr), maps, tables, rows, monsters, items, world };
 }
 
 /** "page 11" or "pages 11 and 12": where the maps are in the book. */
@@ -237,17 +239,24 @@ export function linker(own, srd = []) {
   }).join('');
 }
 
-/** The stat blocks of a page, with how many the text speaks of: [{ id, count }]. */
+/**
+ * The stat blocks of a page, with how many the text speaks of: [{ id, count,
+ * named }]. `named` is true for one that is only spoken of: not printed with
+ * the page, and with no number and no "a" before its name. "The bandit captain
+ * fled to the coast" puts nobody into this fight, so it is offered and not sent.
+ */
 export function foesOn(page) {
   const found = new Map(list(page.foes).map((id) => [id, 1]));
+  const here = new Set(found.keys());
   for (const part of partsOf(page)) {
     // "Three wary [thugs]": the number is one of the two words before the name.
     for (const m of part.text.matchAll(/((?:[\w-]+\s+){0,2})\[[^[\]\n]*\]\(monsters\/([^()[\] \n]+)\)/g)) {
       const said = m[1].toLowerCase().split(/\s+/).map((w) => (/^\d{1,2}$/.test(w) ? Number(w) : NUMBERS.indexOf(w) + 2)).reverse().find((c) => c > 1);
+      if (said || /\b(?:an?|one|another|single|lone)\s+(?:[\w-]+\s+)?$/i.test(m[1])) here.add(m[2]);
       found.set(m[2], Math.max(found.get(m[2]) || 1, Math.min(said || 1, 20)));
     }
   }
-  return [...found].map(([id, count]) => ({ id, count }));
+  return [...found].map(([id, count]) => (here.has(id) ? { id, count } : { id, count, named: true }));
 }
 
 /* ------------------------------------------------------------------ */
@@ -257,7 +266,9 @@ export function foesOn(page) {
 const words = (page) => longHash(JSON.stringify([page.name, partsOf(page).map((p) => p.text)]));
 // What bringIn() and showBox() write on a page, and then what showing it and moving it do.
 const CAME = new Set(['id', 'campaignId', 'kind', 'name', 'parts', 'source', 'within', 'adventure', 'book', 'holds', 'made', 'foes', 'boxOf', 'bookPage',
-  'createdAt', 'updatedAt', 'shown', 'names', 'given', 'tonight', 'pictureWho', 'order', 'depth']);
+  'createdAt', 'updatedAt', 'shown', 'names', 'given', 'tonight', 'pictureWho', 'order', 'depth',
+  // What a model wrote and nobody kept (core/screen.js) is no work of the DM's.
+  'drafts', 'draftOpens', 'ideas', 'noticed']);
 const holdsSomething = (v) => (Array.isArray(v) ? v.length > 0 : v !== undefined && v !== null && v !== '' && v !== false);
 /**
  * Has the DM done anything to it since it came? On a page that is its name and
@@ -266,7 +277,7 @@ const holdsSomething = (v) => (Array.isArray(v) ? v.length > 0 : v !== undefined
  * stands is not work that would be lost with it.
  */
 export const wasChanged = (rec) => (Array.isArray(rec.parts)
-  ? rec.kind === 'quest' ? rec.made !== pageStamp(rec) || hasPicture(rec) : rec.made !== words(rec) || rec.kind !== (rec.boxOf ? 'handout' : 'lore') || Object.keys(rec).some((k) => !CAME.has(k) && holdsSomething(rec[k]))
+  ? rec.kind === 'quest' ? rec.made !== pageStamp(rec) || hasPicture(rec) : rec.made !== words(rec) || rec.kind !== (rec.boxOf ? 'handout' : 'lore') || Object.keys(rec).some((k) => !CAME.has(k) && holdsSomething(rec[k])) || list(rec.noticed).some((x) => x?.kept)
   : rec.made !== stamp(rec) || Boolean(rec.portrait));
 /** A quest is its state, its steps and its sides as well as its words. */
 const pageStamp = (page) => (page.kind === 'quest' ? longHash(questWords(page)) : words(page));

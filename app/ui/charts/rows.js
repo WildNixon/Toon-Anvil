@@ -155,7 +155,9 @@ export function bars({ rows = [], title, unit = '', edit = null, ref = null,
 
 /**
  * Bars that lean either way from zero: how the factions feel. `ends` names
- * the two sides, so that the direction never has to be guessed.
+ * the two sides, so that the direction never has to be guessed. A row's `note`
+ * is a word for where it stands. `edit.note(value)` gives the word for where
+ * the handle is now, which may be on its way to another.
  */
 export function diverging({ rows = [], min = -10, max = 10, title, unit = '',
   edit = null, ends = ['Against you', 'With you'], ...o } = {}) {
@@ -170,11 +172,12 @@ export function diverging({ rows = [], min = -10, max = 10, title, unit = '',
   const ctl = edit && data.length ? controls(key, data, { ...edit, min: num(edit.min, lo), max: num(edit.max, hi) },
     (v) => fmt(v, unit, true), geo, () => fig?.refresh()) : null;
   const value = (i) => (ctl ? ctl.kit[i].value() : data[i].value);
+  const note = (i) => String((ctl && edit.note ? edit.note(value(i)) : data[i].note) || '');
 
   const paint = (w) => {
     const wide = w >= 520;
     const right = edit ? TYPED + 8 : 0;
-    const widest = Math.max(...data.map((r) => textWidth(r.label, 15, 600)), 0);
+    const widest = Math.max(...data.map((r, i) => Math.max(textWidth(r.label, 15, 600), textWidth(note(i), 13))), 0);
     const pad = 12;
     const x = (wide ? Math.min(widest + 14, w * 0.34) : 0) + pad;
     geo.x = x; geo.w = w - x - right - pad; geo.rows = [];
@@ -198,8 +201,17 @@ export function diverging({ rows = [], min = -10, max = 10, title, unit = '',
       geo.rows.push({ x, w: geo.w, mid, inputY: mid - 20 });
       const colour = tone(r.colour);
       const said = fmt(v, unit, true);
-      if (wide) marks.push(txt(x - pad - 10, mid + 5, fit(r.label, x - pad - 12, 15, 600), { anchor: 'end', cls: 'b', size: 15 }));
-      else marks.push(txt(0, y + 20, fit(r.label, w - right - (edit ? 0 : textWidth(said, 14, 700) + 12), 15, 600), { cls: 'b', size: 15 }));
+      const word = note(i);
+      if (wide) {
+        marks.push(txt(x - pad - 10, mid + (word ? -2 : 5), fit(r.label, x - pad - 12, 15, 600), { anchor: 'end', cls: 'b', size: 15 }));
+        if (word) marks.push(txt(x - pad - 10, mid + 14, fit(word, x - pad - 12, 13), { anchor: 'end', cls: 'm', size: 13 }));
+      } else {
+        // The word keeps its room, and a long name gives way to it.
+        const room = w - right - (edit ? 0 : textWidth(said, 14, 700) + 12);
+        const name = fit(r.label, room - (word ? textWidth(word, 13) + 8 : 0), 15, 600);
+        marks.push(txt(0, y + 20, name, { cls: 'b', size: 15 }));
+        if (word) marks.push(txt(textWidth(name, 15, 600) + 8, y + 20, word, { cls: 'm', size: 13 }));
+      }
       marks.push(s('line', { x1: geo.at(lo), x2: geo.at(hi), y1: mid, y2: mid, class: 'chart-grid' }));
       const len = geo.at(v) - zero;
       if (v) marks.push(s('path', { d: lying(zero, mid - 6, len, 12), fill: colour, class: 'chart-mark' }));
@@ -212,7 +224,7 @@ export function diverging({ rows = [], min = -10, max = 10, title, unit = '',
         else marks.push(txt(zero + (v < 0 ? 8 : -8), mid + 5, said, { cls: 'b n halo', anchor: v < 0 ? 'start' : 'end' }));
       }
       spots.push({ x: 0, y: y + 1, w: w - right, h: pitch - 2,
-        tip: { title: r.label, note: r.note,
+        tip: { title: r.label, note: word,
           rows: [{ value: said, label: v < 0 ? ends[0] : v > 0 ? ends[1] : 'Neither way', colour }] } });
     });
     return { height: foot + 24, marks, spots };
@@ -221,9 +233,12 @@ export function diverging({ rows = [], min = -10, max = 10, title, unit = '',
   fig = frame({ title, ...o }, {
     form: 'diverging', none: !data.length, sorry: 'Nobody has taken a side yet.',
     paint, over: ctl?.layer, place: () => ctl?.place(),
-    summary: () => data.map((r, i) => `${r.label} ${fmt(value(i), unit, true)}`).join(', '),
-    table: () => ({ head: [o.rowHead || 'Name', o.valueHead || 'Standing'],
-      rows: data.map((r, i) => [r.label, fmt(value(i), '', true)]) }),
+    summary: () => data.map((r, i) => `${r.label} ${fmt(value(i), unit, true)}${note(i) ? `, ${note(i)}` : ''}`).join('; '),
+    table: () => {
+      const words = data.some((r, i) => note(i));
+      return { head: [o.rowHead || 'Name', o.valueHead || 'Standing', ...(words ? [o.noteHead || 'Note'] : [])],
+        rows: data.map((r, i) => [r.label, fmt(value(i), '', true), ...(words ? [note(i)] : [])]) };
+    },
   });
   return fig;
 }

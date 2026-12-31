@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import unittest
 
+from tests.doors import hero_page
 from tests.test_link import hero
 from tests.test_words import Screens, setUpModule, tearDownModule  # noqa: F401
 
@@ -24,13 +25,17 @@ GUARD = {"id": "storm-guard", "name": "Storm Guard", "kind": "subclass", "class"
               "text": "You swore to the storm, and it listens.", "effects": [{"type": "narrative_only"}]}]}
 
 # A campaign as short as a sum: each point of armour class over 12 is worth a tenth.
+# The last line is what the written campaign counts, and the app measures in that one. Without its rule a subclass
+# stands a hair lower: one of 12 is level then, and is not one whose rule never did anything.
 QUICK = """
 export function runCampaign({ classId, subclassId, sources }) {
   const brew = sources.homebrew.find((h) => h.id === subclassId);
-  const ac = brew ? brew.features.flatMap((f) => f.effects).find((e) => e.type === 'ac_formula')?.base ?? 12 : 12;
-  const metrics = { stDpr: 10 * (1 + (ac - 12) * 0.35), dpr: 10, wipeRate: 0.02, cpa: 0, downRate: 0, encounters: 1 };
+  const ac = brew ? brew.features.flatMap((f) => f.effects).find((e) => e.type === 'ac_formula')?.base ?? 11.99 : 12;
+  const metrics = { stDpr: 10 * (1 + (ac - 12) * 0.35), dpr: 10, fallRate: 0.4, wipeRate: 0.02, cpa: 0, downRate: 0, encounters: 1,
+    hits: (1 + (ac - 12) * 0.35), hurt: 1, helps: 0.2 };
   return { metrics, violations: [] };
 }
+export const makeCharacter = () => { throw new Error('nobody pays for anything here'); };
 """
 GUIDE = "export const buildGuide = () => ({ combat: [], roleplay: [], comparative: [], limits: [] });"
 
@@ -71,10 +76,13 @@ class Bench(Screens):
         page.click("button[aria-label='Edit Storm Guard']")
         page.wait_for_selector(".hb-review")
 
-    def on_sheet(self, where=".is-ac", local=None):
-        """What Kim's own sheet says, on a screen that is opened now."""
+    def on_sheet(self, where=".f-lead:has-text('Armor Class')", local=None, door="defences"):
+        """What Kim's own sheet says behind a door, or on its first screen, opened now."""
         page = local or self.page(role="player", last="kim")
         page.goto(f"{self.base}/#sheet")
+        page.wait_for_selector("main [data-rendered='sheet'] .hero-vitals")
+        if door:
+            hero_page(page, door)
         page.wait_for_selector(f"main [data-rendered='sheet'] {where}")
         out = page.locator(f"main {where}").first.inner_text()
         if not local:
@@ -86,6 +94,21 @@ class Bench(Screens):
 
 
 class Editor(Bench):
+    def test_the_form_offers_no_moment_that_no_fight_plays_and_the_chip_calls_it_not_live(self):
+        """"Hit Points back, When a friend is hurt" could be made, and "It counts in the test fights" stood beside it."""
+        hum = {"id": "hum", "level": 3, "name": "Hum", "mappingStatus": "hand", "text": "You hum.",
+               "effects": [{"type": "friend_help", "gives": "heal", "amount": "5", "to": 1, "when": "turn"}]}
+        self.keep("homebrew", {**GUARD, "features": [hum]})
+        page = self.bench()
+        self.edit(page)
+        chip = page.locator(".hb-feature summary .chip").first
+        self.assertEqual(chip.inner_text().lower(), "in the test fights only")
+        self.assertNotIn("ok", chip.get_attribute("class").split())
+        self.unfold(page, "Hum").get_by_text("Change", exact=True).click()
+        page.wait_for_selector(".rule-form [data-keep$=':when']")
+        shut = page.eval_on_selector_all(".rule-form [data-keep$=':when'] option", "(all) => all.filter((o) => o.disabled).map((o) => o.value).sort()")
+        self.assertEqual(shut, ["always", "failed", "hurt", "miss", "rest", "struck", "theirhit"])
+
     def test_a_wrong_guess_is_changed_and_the_sheet_follows(self):
         self.keep("homebrew", GUARD)
         self.assertIn("14", self.on_sheet())
@@ -162,7 +185,7 @@ class Editor(Bench):
         self.press(page, "Add this rule")
         self.press(page, "Save changes")
         self.told(page, "Saved Storm Guard")
-        self.assertIn("Old Oath", self.on_sheet("#play-spend, .stones"))
+        self.assertIn("Old Oath", self.on_sheet("#play-spend, .stones", door="features"))
 
     def test_taken_back_removed_and_discarded(self):
         self.keep("homebrew", {**GUARD, "features": [GUARD["features"][0], {**GUARD["features"][1], "mappingStatus": "hand",
@@ -278,6 +301,77 @@ class Editor(Bench):
         self.assertEqual(page.locator("text=Edit Storm Guard").count() + page.locator("[aria-label='Edit Storm Guard']").count(), 0)
 
 
+class ItemRulesOnTwoScreens(Bench):
+    SASH = {"id": "moon-sash", "name": "Moon Sash", "kind": "Wondrous Item", "rarity": "Rare", "attunement": False,
+            "text": "The old words.", "effects": [{"type": "ac_bonus", "value": 1, "needsArmor": False}]}
+    STRONG = {"type": "ability_set", "ability": "str", "value": 19}
+
+    def rules(self):
+        return self.disk("custom-items", "moon-sash")["effects"]
+
+    def opened_rules(self):
+        self.keep("custom-items", self.SASH)
+        page = self.open("dm-setup", role="dm")
+        page.click("summary:has-text('1 custom item')")
+        page.click("button[aria-label='Rules of Moon Sash']")
+        return page
+
+    def test_a_rule_added_leaves_what_the_other_screen_did(self):
+        page = self.opened_rules()
+        self.press(page, "Add a rule", ".own-rules")
+        page.click(".own-rules .rule-kinds button:has-text('Bonus to saving throws')")
+        page.fill(".own-rules .rule-form input[type=number]", "2")
+        self.keep("custom-items", {**self.SASH, "text": "New words.", "effects": [*self.SASH["effects"], self.STRONG]})
+        page.evaluate("() => { const b = [...document.querySelectorAll('.own-rules button')].find((x) => x.textContent === 'Add this rule'); b.click(); b.click(); }")
+        self.came(self.rules, [*self.SASH["effects"], self.STRONG, {"type": "save_bonus", "value": 2}])
+        self.assertEqual(self.disk("custom-items", "moon-sash")["text"], "New words.")
+        self.shows(page, "Rules (3)", ".own-row")
+        self.assertEqual(len(self.rules()), 3, "pressed twice, added once")
+        self.assertEqual(page.crashed, [])
+
+    def test_a_rule_removed_is_that_rule_wherever_it_stands_now(self):
+        page = self.opened_rules()
+        self.keep("custom-items", {**self.SASH, "text": "New words.", "effects": [self.STRONG, *self.SASH["effects"]]})
+        page.click("button[aria-label='Remove the rule: +1 to Armor Class']")
+        self.came(self.rules, [self.STRONG])
+        self.assertEqual(self.disk("custom-items", "moon-sash")["text"], "New words.")
+        self.shows(page, "Rules (1)", ".own-row")
+        self.assertEqual(page.crashed, [])
+
+    def test_two_rules_removed_quickly_are_both_gone(self):
+        self.SASH = {**self.SASH, "effects": [*self.SASH["effects"], {"type": "save_bonus", "value": 1}, self.STRONG]}
+        page = self.opened_rules()
+        page.evaluate("""() => { for (const w of ['Armor Class', 'saving throw']) {
+          const b = [...document.querySelectorAll('.own-rules button')].find((x) => (x.getAttribute('aria-label') || '').includes('Remove the rule') && x.getAttribute('aria-label').includes(w));
+          b.click(); b.click(); } }""")
+        self.came(self.rules, [self.STRONG])
+        self.assertEqual(page.crashed, [])
+
+    def test_two_rules_removed_quickly_are_both_gone_with_no_server(self):
+        page = self.page(role="dm")
+        crashed = []
+        page.on("pageerror", lambda e: crashed.append(str(e)))
+        page.goto(f"{self.base}/?storage=memory#dm-setup")
+        page.wait_for_selector("main button:visible")
+        page.evaluate("async (r) => { await (await import('/core/db.js')).db.put('custom-items', r); }",
+                      {**self.SASH, "effects": [*self.SASH["effects"], {"type": "save_bonus", "value": 1}, self.STRONG]})
+        if page.text_content("#seat").strip() != "Dungeon Master":
+            page.evaluate("() => document.querySelector('#seat').click()")          # it is in the fold of who plays
+            page.wait_for_function("() => document.querySelector('#seat').textContent.trim() === 'Dungeon Master'")
+        page.evaluate("() => { location.hash = '#dm-world'; }")
+        page.wait_for_timeout(300)
+        page.evaluate("() => { location.hash = '#dm-setup'; }")
+        page.locator("summary:has-text('1 custom item')").evaluate("(s) => s.click()")
+        page.locator("button[aria-label='Rules of Moon Sash']").evaluate("(b) => b.click()")
+        page.wait_for_selector(".own-rules button", state="attached")
+        page.evaluate("""() => { const all = [...document.querySelectorAll('.own-rules button')];
+          for (const w of ['Armor Class', 'saving throw']) all.find((x) => (x.getAttribute('aria-label') || '').match(new RegExp(`^Remove the rule.*${w}`))).click(); }""")
+        kept = "async () => JSON.stringify((await (await import('/core/db.js')).db.get('custom-items', 'moon-sash')).effects)"
+        page.wait_for_timeout(800)
+        self.assertEqual(json.loads(page.evaluate(kept)), [self.STRONG])
+        self.assertEqual(crashed, [])
+
+
 class KeepThisVersion(Bench):
     def keep_it(self, page):
         self.edit(page)
@@ -297,13 +391,13 @@ class KeepThisVersion(Bench):
         self.assertEqual([kept["base"], kept["ownNumbers"]], [12, {"base": 14}])
         self.assertIn("13", self.on_sheet())
         page.reload()
-        page.wait_for_selector(".hb-row .chip:text-is('Balanced')")
+        page.wait_for_selector(".hb-row .chip:text-is('Numbers changed')")
         page.click(".hb-changes summary")
         self.shows(page, "Frost Plate: the armour class starts at 12. Yours was 14.", ".hb-changes")
         self.press(page, "Go back to your own numbers")
         self.came(lambda: self.effects(), self.HOT["features"][0]["effects"])
         self.assertIn("15", self.on_sheet())
-        self.assertEqual(page.locator(".hb-row .chip:text-is('Balanced')").count(), 0)
+        self.assertEqual(page.locator(".hb-row .chip:text-is('Numbers changed')").count(), 0)
 
     def test_after_an_edit_by_hand_only_the_other_numbers_go_back(self):
         hot = json.loads(json.dumps(self.HOT))
@@ -340,7 +434,7 @@ class KeepThisVersion(Bench):
         ctx.reload()
         ctx.wait_for_selector("button[aria-label='Edit Storm Guard']")
         self.keep_it(ctx)
-        ctx.wait_for_selector(".hb-row .chip:text-is('Balanced')")
+        ctx.wait_for_selector(".hb-row .chip:text-is('Numbers changed')")
         look = """async () => { const { db } = await import('/core/db.js');
           const h = await db.get('homebrew', 'storm-guard'); return h.features[0].effects[0].base; }"""
         self.assertEqual(ctx.evaluate(look), 12)
@@ -351,7 +445,7 @@ class KeepThisVersion(Bench):
         ctx.evaluate(seat, "dm")
         ctx.goto("about:blank")
         ctx.goto(f"{self.base}/#dm-setup")
-        ctx.wait_for_selector(".hb-row .chip:text-is('Balanced')")
+        ctx.wait_for_selector(".hb-row .chip:text-is('Numbers changed')")
         ctx.context.set_offline(True)
         ctx.click(".hb-changes summary")
         self.press(ctx, "Go back to your own numbers")

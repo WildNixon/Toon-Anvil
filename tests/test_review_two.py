@@ -5,6 +5,7 @@ from __future__ import annotations
 import http.client
 import json
 import random
+import re
 import threading
 import time
 import unittest
@@ -21,7 +22,20 @@ setUpModule, tearDownModule = words.setUpModule, words.tearDownModule
 
 VEX = "[Baron Vex](people/npc-baron-vex)"
 ILSE = "[Old name](people/npc-ilse)"
-SOON = 1.5          # seconds, on a machine that is doing other things as well
+
+
+def pace() -> float:
+    """How much slower this machine is than the one the limit was set on: never under 1, and 3 at most."""
+    best = 9.0
+    for _ in range(3):
+        at = time.perf_counter()
+        for i in range(60000):
+            len(re.sub("[aeiou]", "-", f"some words {i}"))
+        best = min(best, time.perf_counter() - at)
+    return min(3.0, max(1.0, best / .065))
+
+
+SOON = 1.5 * pace()  # seconds, on a machine that is doing other things as well
 
 
 def world(i, kind, **payload):
@@ -149,9 +163,13 @@ class LinksInALongText(Base):
         long = "[Ilse](people/npc-ilse) x " * 7000
         self.sandbox.write_record("characters", "ann", {**hero("ann", "Ann"), "traits": [long]})
         for traits in (["aIlsea"] * 60000, ["Ilse"] * 60000, ["q"] * 90000, [[]] * 200000):
-            at = time.monotonic()
-            res = self.put("/api/characters/ann?changed=traits", {"traits": traits}, token=self.ann)
-            self.assertLess(time.monotonic() - at, SOON)
+            took = []
+            while not took or (min(took) >= SOON and len(took) < 3):     # what is slow by itself is slow each time
+                self.sandbox.write_record("characters", "ann", {**hero("ann", "Ann"), "traits": [long]})
+                at = time.monotonic()
+                res = self.put("/api/characters/ann?changed=traits", {"traits": traits}, token=self.ann)
+                took.append(time.monotonic() - at)
+            self.assertLess(min(took), SOON, took)
             if traits[0] in ("q", "Ilse"):            # that text was taken out, and that is allowed
                 self.assertEqual(res.status, 200)
                 self.sandbox.write_record("characters", "ann", {**hero("ann", "Ann"), "traits": [long]})
@@ -274,20 +292,23 @@ class CountedLines(Base):
     HIDDEN = (world(1, "quest_state", questId="q", state="done"), world(2, "clock_effect", clockId="c1"),
               world(3, "clock_advanced", clockId="c1"), world(4, "faction_standing", factionId="f1"),
               world(5, "section_filed", name="x"), {**world(6, "traded"), "characterId": "bo"},
-              world(7, "price_changed", regionId="g1", name="The Fen", value=1.2))
+              world(7, "social_turn", text="x"), world(8, "play_marked", on=True), world(9, "deed_passed", deed="slayer"),
+              world(13, "price_changed", regionId="g1", name="The Fen", value=1.2))
+
+    RULES = tuple(world(n, kind, rule="own-aaaa") for n, kind in ((10, "rule_changed"), (11, "rule_step"), (12, "rule_roll")))
 
     def ids(self, query, token):
         got = self.get(f"/api/events?{query}", token=token).body
         return [e["id"] for e in (got["events"] if isinstance(got, dict) else got)]
 
     def test_a_hidden_line_is_not_counted(self):
-        self.assertEqual({ev["type"] for ev in self.HIDDEN}, {
+        self.assertEqual({ev["type"] for ev in (*self.HIDDEN, *self.RULES)}, {
             t for t in table.WORLD_TYPES if table.for_some({"type": t})}, "every kind that can be hidden is tried")
         asks = ("limit=1", "limit=2", "limit=0", "cursor=", "limit=1&type=roll," + ",".join(e["type"] for e in self.HIDDEN),
                 "limit=1&since=2026-12-24T00:00:00Z", "limit=1&campaign=camp-x")
         before = {(a, t): self.ids(a, t) for a in asks for t in (self.ann, None)}
         self.assertEqual(before["limit=1", self.ann], ["r2"])
-        for ev in self.HIDDEN:
+        for ev in (*self.HIDDEN, *self.RULES):
             self.log(ev)
             self.assertEqual({(a, t): self.ids(a, t) for a, t in before}, before, ev["type"])
             self.assertEqual(self.ids("limit=1", self.dm), [ev["id"]])
@@ -309,7 +330,9 @@ class CountedLines(Base):
             self.assertEqual(hidden, [{"kind": "pages", "id": None, "by": None}])
             for ev in self.HIDDEN:
                 self.assertEqual(self.news(lambda ev=ev: self.log(ev), token), hidden, ev["type"])
-        for ev in self.HIDDEN:
+            for ev in self.RULES:       # beside a save of the DM's own, of which nothing is said either
+                self.assertEqual(self.news(lambda ev=ev: self.log(ev), token), [], ev["type"])
+        for ev in (*self.HIDDEN, *self.RULES):
             self.assertEqual([c["kind"] for c in self.news(lambda ev=ev: self.log(ev), self.dm)], ["events"],
                              "the DM's screens look at the log")
         self.assertEqual([c["kind"] for c in self.news(

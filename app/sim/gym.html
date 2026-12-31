@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Toon Anvil — application gym</title>
-<link rel="icon" href="../icons/icon.svg" type="image/svg+xml">
+<link rel="icon" href="../icons/forge-32.png" type="image/png">
 <link rel="stylesheet" href="../ui/design.css">
 <style>
   body { padding: 0 0 80px; }
@@ -109,6 +109,9 @@ import * as founding from '../modes/dm/founding.js';
 import * as ribbon from '../ui/ribbon.js';
 import { mapView, PIN_KINDS } from '../ui/map.js';
 import { unitPrice, sellBack } from '../modes/shop/pricing.js';
+import { standing as counterNow } from '../modes/shop/stock.js';
+import * as casting from '../core/casting.js';
+import { pointsFromSlot, slotFromPoints } from '../core/sorcery.js';
 import {
   parseStartingEquipment, pointBuySpend, arrayAssignment,
   spellBudget, spellbookProblems,
@@ -182,6 +185,8 @@ async function buildCtx() {
     campaign: { weatherFor, forecastFor, newCampaign, newRegion, stampDay,
       unitPrice, sellBack, newClock, tickClock, advanceDayClocks,
       listCampaigns, activeCampaign },
+    market: { standing: counterNow },
+    casting: { ...casting, pointsFromSlot, slotFromPoints },
     live,
     store,
     effects,

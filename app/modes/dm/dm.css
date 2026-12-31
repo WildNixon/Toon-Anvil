@@ -55,6 +55,8 @@
 
 :where([data-seat='dm']) .stage-bar { display: flex; gap: 10px; align-items: flex-start; margin-bottom: 12px; }
 :where([data-seat='dm']) .stage-bar > :first-child { flex: 1; min-width: 0; margin-bottom: 0; }
+/* Where the bar of screens scrolls, Mechanics is off its edge, and a fight has one press to it. */
+@media (min-width: 981px) { .stage-rules { display: none !important; } }
 :where([data-seat='dm']) .stage-charts { flex: none; min-height: 42px; display: inline-flex; align-items: center; gap: 8px; }
 :where([data-seat='dm']) .strip.is-trouble { border-left-color: var(--bad); }
 :where([data-seat='dm']) .table-fold { background: var(--panel); border: 1px solid var(--etch); border-radius: 5px; padding: 0 14px; }
@@ -161,6 +163,7 @@
 :where([data-seat='dm']) .party-hp { min-width: 62px; }
 :where([data-seat='dm']) .party .is-key { font-weight: 700; }
 :where([data-seat='dm']) .party-said { color: var(--bad); font-size: 14px; font-weight: 500; }
+:where([data-seat='dm']) .party-stands { font-size: 14px; }
 :where([data-seat='dm']) .party-saves th[scope='row'] { border-bottom-color: var(--etch); color: var(--ink); overflow-wrap: anywhere; }
 :where([data-seat='dm']) .party-saves :is(td, th[scope='col']:not(:first-child)) { text-align: right; }
 :root[data-seat='dm'] .party-saves :is(th, td) { padding: 4px 3px; }
@@ -186,6 +189,11 @@
 :where([data-seat='dm']) .clock-tools { display: flex; gap: 4px; flex-wrap: wrap; justify-content: center; }
 :root[data-seat='dm'] .clock-tools button.act.small { padding-inline: 7px; }
 :where([data-seat='dm']) .faction-dot { width: 11px; height: 11px; border-radius: 50%; flex: none; }
+:where([data-seat='dm']) .faction-step { margin-left: 8px; color: var(--muted); font: 500 14px/1.3 var(--ui); white-space: nowrap; }
+/* What a changed standing would do to those tied to it: asked, never done by itself. */
+:where([data-seat='dm']) .ripples:not([hidden]) { margin: 0 0 12px; padding: 2px 10px; border-left: 4px solid var(--accent-2); background: color-mix(in srgb, var(--ink) 4%, transparent); }
+:where([data-seat='dm']) .ripple-row .grow { overflow-wrap: anywhere; }
+:where([data-seat='dm']) .ripple-row .btnrow { margin: 0; }
 :where([data-seat='dm']) .region-row .chip { margin-left: 8px; }
 :where([data-seat='dm']) .region-row .is-wide { margin-top: -2px; }
 :where([data-seat='dm']) .shelf { margin-top: 14px; }
@@ -225,7 +233,9 @@
   :where([data-seat='dm']) .c-more { grid-column: 3 / -1; }
 }
 @media (max-width: 720px) {
-  :where([data-seat='dm']) .stage-bar { flex-direction: column; align-items: stretch; }
+  :where([data-seat='dm']) .stage-bar { flex-wrap: wrap; }
+  :where([data-seat='dm']) .stage-bar > :first-child { flex: 1 1 100%; }
+  :where([data-seat='dm']) .stage-bar > .act { flex: 1 1 auto; }
   :where([data-seat='dm']) .order:not(.is-read) { --cols: 26px 26px minmax(0, 1fr) auto; }
   :where([data-seat='dm'], .order.is-read) .order-head { display: none; }
   :where([data-seat='dm'], .order.is-read) .order-head, :where([data-seat='dm'], .order.is-read) .combatant { gap: 0 8px; padding-inline: 4px; }
@@ -269,6 +279,8 @@
 :where([data-seat='dm']) .statblock { max-width: 860px; }
 :where([data-seat='dm']) .statblock-name { display: flex; gap: 8px; align-items: baseline; }
 :root[data-seat='dm'] .statblock-name h3 { font-size: 22px; margin: 0; }
+:where([data-seat='dm']) .statblock-kept { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; margin: 4px 0 8px; }
+:where([data-seat='dm']) .statblock-kept p { margin: 0; }
 :where([data-seat='dm']) .statblock-line { font-weight: 600; margin-bottom: 12px; }
 :where([data-seat='dm']) .statblock-text { font-size: 15px; margin: 6px 0; max-width: 74ch; }
 :where([data-seat='dm']) .rule-row { border-bottom: 1px solid var(--etch); padding: 7px 0; }
@@ -325,6 +337,9 @@
   :where([data-seat='dm']) .builder-pair > :last-child { order: -1; }
   :where([data-seat='dm']) .faction-row { gap: 6px; }
   :where([data-seat='dm']) .faction-row strong { flex: 1 1 60px; }
+  :where([data-seat='dm']) .faction-step { display: block; margin-left: 0; }
+  :where([data-seat='dm']) .ripple-row > * { flex: 1 1 100%; }
+  :root[data-seat='dm'] .ripple-row .btnrow button.act.small { min-height: 44px; flex: 1 1 120px; }
 }
 :where([data-seat='dm']) .check-row .act { white-space: nowrap; }
 @media (max-width: 720px) { :where([data-seat='dm']) .check-row .btnrow { justify-content: flex-start; } }
@@ -357,6 +372,8 @@
 :where([data-seat='dm']) .book-field { margin-top: 16px; max-width: 74ch; }
 :where([data-seat='dm']) .book-field > textarea { display: block; min-height: 62px; line-height: 1.5; field-sizing: content; }
 :where([data-seat='dm']) .book-field > textarea + .act, :where([data-seat='dm']) .book-field > .book-waits + .act, :where([data-seat='dm']) .book-field > .link-more + .act { margin-top: 6px; }
+:where([data-seat='dm']) .book-stand { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; }
+:where([data-seat='dm']) .book-step { font: 600 15px/1.3 var(--ui); }
 :where([data-seat='dm']) .book-part { margin-top: 6px; }
 :where([data-seat='dm']) .book-part select { width: auto; max-width: 100%; }
 :where([data-seat='dm']) .book-label { display: flex; align-items: baseline; justify-content: space-between; gap: 2px 12px; flex-wrap: wrap; margin-bottom: 4px; }
@@ -416,6 +433,7 @@
 :where([data-seat='dm']) .quest-head .btnrow, :where([data-seat='dm']) .quest-offer .btnrow { gap: 6px; }
 :where([data-seat='dm']) .quest-head strong, :where([data-seat='dm']) .quest-offer .grow { flex: 1 1 180px; min-width: 0; overflow-wrap: anywhere; }
 :where([data-seat='dm']) .quest-row > .fine { margin: 2px 0; overflow-wrap: anywhere; }
+:where([data-seat='dm']) .quest-over { margin: 4px 0; overflow-wrap: anywhere; }
 :where([data-seat='dm']) .quest-offer select { width: auto; max-width: 150px; }
 :where([data-seat='dm']) .quest-board .eyebrow { margin: 14px 0 0; }
 :where([data-seat='dm']) .quest-step {
@@ -569,6 +587,144 @@
 :where([data-seat='dm']) .next-form input { width: 100%; }
 @media (pointer: coarse), (max-width: 720px) { :where([data-seat='dm']) .prep-tick { min-width: 44px; min-height: 44px; } }
 
+/* A shop's rules: how it regards the party, and how far haggling goes. */
+:where([data-seat='dm']) .shop-rules { display: grid; gap: 10px; margin: 10px 0; padding: 10px 12px; border: 1px solid var(--etch); border-radius: 6px; }
+:where([data-seat='dm']) .shop-rule { display: flex; gap: 10px 14px; align-items: end; flex-wrap: wrap; }
+:where([data-seat='dm']) .shop-rule input[type='number'] { width: 7ch; }
+:where([data-seat='dm']) .shop-rule .check { white-space: nowrap; display: inline-flex; align-items: center; gap: 8px; min-height: 44px; font-family: var(--ui); }
+:where([data-seat='dm']) .shop-says { flex: 1 1 100%; margin: 0; font-size: 14px; color: var(--muted); }
+:where([data-seat='dm']) .shop-says strong { color: var(--ink); }
+:where([data-seat='dm']) .shop-haggled { margin: 0 0 10px; padding-left: 18px; font-size: 14px; color: var(--muted); }
+:where([data-seat='dm']) .shop-shelf td { vertical-align: top; }
+:where([data-seat='dm']) .shop-shelf td:first-child { min-width: 200px; }
+:where([data-seat='dm']) .shelf-kept { display: block; font-size: 13px; color: var(--muted); }
+/* One line of a hoard, and the gift by name: the name, then who gets it. It wraps on a phone. */
+:where([data-seat='dm']) .loot-line { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 6px 0; border-bottom: 1px solid var(--etch); }
+:where([data-seat='dm']) .loot-name { flex: 1 1 180px; font-size: 14px; overflow-wrap: anywhere; }
+:where([data-seat='dm']) .loot-give { display: flex; gap: 8px; min-width: 0; }
+:where([data-seat='dm']) .loot-give select { flex: 1 1 110px; max-width: 200px; min-width: 0; min-height: 44px; font-size: 16px; }
+:where([data-seat='dm']) .loot-give button { flex: none; min-width: 64px; min-height: 44px; }
+:where([data-seat='dm']) .loot-gift { margin-top: 18px; }
+:where([data-seat='dm']) .loot-gift .loot-line { align-items: end; border-bottom: 0; }
+:where([data-seat='dm']) .loot-gift .loot-line > label { flex: 1 1 220px; }
+:where([data-seat='dm']) .loot-gift input { width: 100%; min-height: 44px; }
+/* A shelf that is not open yet: every row has boxes to change it by. */
+:where([data-seat='dm']) .shelf-draft label.shelf-kept { display: flex; align-items: center; gap: 8px; min-height: 44px; font-family: var(--ui); }
+:where([data-seat='dm']) .shelf-draft input[type='number'] { width: 9ch; min-height: 44px; font-size: 16px; }
+:where([data-seat='dm']) .shelf-draft input[aria-label^='How many'] { width: 6ch; }
+:where([data-seat='dm']) .shelf-draft button { min-height: 44px; }
+:where([data-seat='dm']) :is(.shelf-draft label.shelf-kept, .loot-one) input { flex: none; width: 20px; height: 20px; }
+/* On a phone a row of it is a card: no box and no Remove past the edge of the screen. */
+@media (max-width: 720px) {
+  :where([data-seat='dm']) .shelf-draft tr:first-child { display: none; }
+  :where([data-seat='dm']) .shelf-draft tr { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 0 10px; padding: 10px 0; border-bottom: 1px solid var(--etch); }
+  :where([data-seat='dm']) .shelf-draft td { grid-column: span 2; padding: 4px 0; border: 0; }
+  :where([data-seat='dm']) .shelf-draft td:first-child { grid-column: 1 / -1; min-width: 0; }
+  :where([data-seat='dm']) .shelf-draft td:is(:nth-child(2), :nth-child(3)) { grid-column: span 3; }
+  :where([data-seat='dm']) .shelf-draft td:last-child { grid-column: 1 / -1; }
+  :where([data-seat='dm']) .shelf-draft td[data-head]::before { content: attr(data-head); display: block; font-family: var(--ui); font-size: 13px; color: var(--muted); }
+  :where([data-seat='dm']) .shelf-draft input[type='number'] { width: 100%; }
+}
+:where([data-seat='dm']) [data-shelf-desk] input[type='text'] { min-width: min(260px, 70vw); }
+:where([data-seat='dm']) .party-packs h4 { margin: 12px 0 4px; font-size: 16px; }
+:where([data-seat='dm']) .party-packs h4 small { font-weight: 400; color: var(--muted); }
+:where([data-seat='dm']) .party-pack { margin: 0; padding: 0; list-style: none; }
+:where([data-seat='dm']) .party-pack li { padding: 4px 0; border-top: 1px solid var(--etch); }
+:where([data-seat='dm']) .party-pack li small { color: var(--muted); }
+
+/* ---------- the fight: what the DM alone has (modes/dm/fightdesk.js) ---------- */
+
+/* What the last step of the turn did. */
+:where([data-seat='dm']) .turn-notes { list-style: none; margin: 10px 0 0; padding: 7px 12px; border-left: 4px solid var(--accent-2); background: var(--paper); font: 500 15px/1.4 var(--ui); }
+:where([data-seat='dm']) .turn-notes li + li { margin-top: 2px; }
+
+/* A player calls a reaction: it stays until it is answered. */
+:where([data-seat='dm']) .react-call { display: flex; align-items: center; gap: 6px 12px; flex-wrap: wrap; margin-top: 10px; padding: 8px 12px; border: 2px solid var(--accent); border-radius: 5px; background: var(--paper); font: 500 15px/1.3 var(--ui); }
+:where([data-seat='dm']) .react-call strong { font-size: 16px; }
+:where([data-seat='dm']) .react-call .btnrow { margin-left: auto; }
+/* A cast that waits, and a Ritual: the words wrap and the buttons go under them. */
+:where([data-seat='dm']) .cast-call { border-width: 1px; border-left-width: 4px; }
+:where([data-seat='dm']) .cast-said { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
+:where([data-seat='dm']) .cast-said small { color: var(--muted); font-size: 14px; }
+:where([data-seat='dm']) .ritual-note { flex-wrap: wrap; margin-bottom: 10px; }
+
+/* A save asked of many. */
+:where([data-seat='dm']) .call-start { margin-top: 10px; }
+:where([data-seat='dm']) .call { margin-top: 10px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 5px; background: var(--paper); }
+:where([data-seat='dm']) .call h4 { margin: 0 0 6px; font: 700 17px/1.3 var(--ui); }
+:where([data-seat='dm']) .call .fine { margin: 0 0 8px; }
+:where([data-seat='dm']) .call-line { display: flex; align-items: flex-end; gap: 8px 14px; flex-wrap: wrap; margin-top: 10px; }
+:where([data-seat='dm']) .call-line label { font: 500 14px/1.3 var(--ui); color: var(--muted); }
+:where([data-seat='dm']) .call-line label > :is(input, select) { display: block; }
+:where([data-seat='dm']) .call-line input[type='number'] { width: 84px; }
+:where([data-seat='dm']) .call-line .check { display: inline-flex; align-items: center; gap: 7px; min-height: 32px; color: var(--ink); font-size: 15px; }
+:where([data-seat='dm']) .call-line .check input { display: inline; width: auto; flex: none; margin: 0; }
+/* A tick of the fold "A check": the box keeps its own width, and its words stay on one line beside it. */
+.call-tick { display: inline-flex; flex-direction: row; align-items: center; gap: 8px; min-height: 44px; white-space: nowrap; }
+.call-tick input { display: inline; width: auto; flex: none; margin: 0; }
+:where([data-seat='dm']) .call-ability button { min-width: 52px; }
+:where([data-seat='dm']) .call-picks, :where([data-seat='dm']) .call-who { margin-top: 10px; align-items: center; gap: 6px; }
+:where([data-seat='dm']) .call-ask { color: var(--muted); font: 500 14px/1.3 var(--ui); }
+:where([data-seat='dm']) .call-who + .btnrow, :where([data-seat='dm']) .call-list + .btnrow { margin-top: 12px; align-items: center; }
+:where([data-seat='dm']) .call-list { list-style: none; margin: 0; padding: 0; }
+:where([data-seat='dm']) .call-one { display: flex; align-items: center; gap: 4px 12px; flex-wrap: wrap; padding: 6px 0 6px 10px; border-top: 1px solid var(--etch); border-left: 4px solid var(--line); font: 400 15px/1.3 var(--ui); }
+:where([data-seat='dm']) .call-one.is-made { border-left-color: var(--ok); }
+:where([data-seat='dm']) .call-one.is-failed { border-left-color: var(--bad); }
+:where([data-seat='dm']) .call-one strong { min-width: 110px; }
+:where([data-seat='dm']) .call-one .call-said { flex: 1 1 150px; }
+:where([data-seat='dm']) .call-one.is-waiting .call-said { color: var(--muted); }
+:where([data-seat='dm']) .call-takes { font-weight: 700; font-variant-numeric: lining-nums tabular-nums; }
+:where([data-seat='dm']) .call-one .btnrow { gap: 6px; }
+:where([data-seat='dm']) .call-yours { flex: 1 1 100%; color: var(--muted); font-size: 14px; }
+
+/* What a monster does, on its line. */
+:where([data-seat='dm']) .c-now, :where([data-seat='dm']) .c-more > :is(.acts, .effects, .hand-row) { margin-top: 8px; }
+:where([data-seat='dm']) .c-now { grid-column: 3 / -1; }
+:where([data-seat='dm']) .c-now > * + * { margin-top: 8px; }
+:where([data-seat='dm']) .acts-aim { display: flex; align-items: flex-end; gap: 8px; flex-wrap: wrap; }
+:where([data-seat='dm']) .acts-aim label { font: 500 14px/1.3 var(--ui); color: var(--muted); display: inline-flex; align-items: center; gap: 6px; }
+:where([data-seat='dm']) .acts-aim input[type=checkbox] { flex: none; width: 20px; height: 20px; margin: 0; }
+:where([data-seat='dm']) .acts-aim select { max-width: 220px; }
+:where([data-seat='dm']) .acts-list { margin-top: 8px; gap: 6px; }
+:where([data-seat='dm']) .acts-odds { font-weight: 400; opacity: .85; }
+:where([data-seat='dm']) .swings { list-style: none; margin: 8px 0 0; padding: 0; }
+:where([data-seat='dm']) .swing { display: flex; align-items: center; justify-content: space-between; gap: 4px 12px; flex-wrap: wrap; padding: 6px 0 6px 10px; border-top: 1px solid var(--etch); border-left: 4px solid var(--ok); font: 400 15px/1.35 var(--ui); }
+:where([data-seat='dm']) .swing.is-miss { border-left-color: var(--line); color: var(--muted); }
+:where([data-seat='dm']) .swing.is-crit { border-left-color: var(--accent); }
+:where([data-seat='dm']) .swing.is-done { border-left-color: var(--line); }
+:where([data-seat='dm']) .swing .btnrow { gap: 6px; align-items: center; }
+:where([data-seat='dm']) :is(.acts-all, .behind, .quick-foes) { margin-top: 8px; }
+:where([data-seat='dm']) :is(.acts-all, .behind, .quick-foes) > summary { cursor: pointer; min-height: 30px; font: 500 14px/1.3 var(--ui); color: var(--link, var(--accent-2)); }
+:where([data-seat='dm']) .acts-spells { margin-top: 8px; }
+:where([data-seat='dm']) .acts-spells .acts-list { margin-top: 4px; }
+:where([data-seat='dm']) .acts-all p { margin: 6px 0 0; font-size: 14px; line-height: 1.45; white-space: pre-line; }
+:where([data-seat='dm']) :is(.behind, .quick-foes) { border-top: 1px solid var(--etch); padding-top: 8px; margin-top: 12px; }
+:where([data-seat='dm']) :is(.behind, .quick-foes) .fine { margin: 4px 0 8px; }
+:where([data-seat='dm']) .behind-list { list-style: none; margin: 8px 0 0; padding: 0; font: 400 15px/1.5 var(--ui); }
+:where([data-seat='dm']) .behind-list strong { display: inline-block; min-width: 28px; font-size: 17px; }
+
+/* What a boss has left. */
+:where([data-seat='dm']) .uses { display: flex; align-items: center; gap: 6px 10px; flex-wrap: wrap; font: 500 14px/1.3 var(--ui); }
+:where([data-seat='dm']) .uses-one { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+:where([data-seat='dm']) .pips { display: inline-flex; gap: 4px; }
+:where([data-seat='dm']) .pip { width: 13px; height: 13px; border-radius: 50%; border: 2px solid var(--accent); }
+:where([data-seat='dm']) .pip.is-left { background: var(--accent); }
+
+/* Effects that end, and the order by hand. */
+:where([data-seat='dm']) .effects-add { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font: 500 14px/1.3 var(--ui); color: var(--muted); }
+:where([data-seat='dm']) .effects-add input { width: 150px; }
+:where([data-seat='dm']) .effects-add select { max-width: 230px; }
+:where([data-seat='dm']) .effects-list { list-style: none; margin: 6px 0 0; padding: 0; font: 400 15px/1.3 var(--ui); }
+:where([data-seat='dm']) .effects-list li { display: flex; align-items: center; gap: 10px; padding: 3px 0; }
+:where([data-seat='dm']) .hand-row > span { color: var(--muted); font: 500 14px/1.3 var(--ui); }
+
+@media (max-width: 720px) {
+  :where([data-seat='dm']) .c-now { grid-column: 1 / -1; }
+  :where([data-seat='dm']) .call-one strong { min-width: 0; flex-basis: 100%; }
+  :where([data-seat='dm']) .effects-add input, :where([data-seat='dm']) .effects-add select { flex: 1 1 130px; max-width: none; }
+  :where([data-seat='dm']) .acts-aim select { max-width: none; flex: 1 1 130px; }
+}
+
 /* ---------- an adventure: adventure.js and adventure-pages.js ---------- */
 
 :where([data-seat='dm']) .adv-rows, .adv-contents ul { list-style: none; margin: 0 0 14px; padding: 0; }
@@ -600,3 +756,196 @@
   :where([data-seat='dm']) .adv-tick, :where([data-seat='dm']) .adv-contents .book-link, :where([data-seat='dm']) .adv-fight .book-link { min-height: 44px; }
   :where([data-seat='dm']) .adv-row { padding-left: calc(var(--in, 0) * 10px); }
 }
+/* The drawer: one card for each thing, never a table. The buttons wrap on a phone. */
+:where([data-seat='dm']) .drawer { display: grid; gap: 16px; }
+:where([data-seat='dm']) .drawer > * { min-width: 0; margin: 0; }
+:where([data-seat='dm']) .drawer-make :is(select, input, textarea) { width: 100%; min-width: 0; min-height: 44px; font-size: 16px; }
+:where([data-seat='dm']) .drawer-roll { display: flex; gap: 8px 12px; align-items: end; flex-wrap: wrap; margin-bottom: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--etch); }
+:where([data-seat='dm']) .drawer-roll > div { flex: 1 1 160px; min-width: 0; }
+:where([data-seat='dm']) .drawer-does { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 0 12px; }
+:where([data-seat='dm']) .drawer-does > div { min-width: 0; }
+.cover-worth { display: flex; gap: 8px; }
+.cover-worth input { flex: 1; min-width: 0; }
+.cover-worth select { flex: none; width: 84px; }
+.drawer-wrong { margin: 4px 0 0; color: var(--bad, var(--accent)); font: 600 14px/1.4 var(--ui); }
+.drawer-wrong:empty { display: none; }
+:where([data-seat='dm']) .drawer-comes { margin-top: 12px; padding: 10px 12px; border: 1px solid var(--etch); border-radius: 6px; }
+:where([data-seat='dm']) .drawer-comes p { margin: 0 0 4px; overflow-wrap: anywhere; }
+.spells input[hidden] { display: none; }
+:where([data-seat='dm']) .spell-part { min-width: 0; margin: 0 0 14px; padding: 10px 12px 12px; border: 1px solid var(--etch); border-radius: 6px; }
+:where([data-seat='dm']) .spell-part legend { display: flex; flex-wrap: wrap; gap: 4px 8px; padding: 0 4px; font: 600 16px/1.3 var(--ui); }
+:where([data-seat='dm']) .spell-ticks { display: flex; flex-wrap: wrap; gap: 0 18px; }
+:where([data-seat='dm']) .spell-tick { display: flex; align-items: center; gap: 8px; min-height: 44px; font: 16px/1.3 var(--ui); }
+:where([data-seat='dm']) .drawer .spell-tick input { flex: none; width: 20px; height: 20px; min-height: 0; margin: 0; }
+:where([data-seat='dm']) .spell-power { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--etch); }
+:where([data-seat='dm']) .spell-power ul { margin: 4px 0 8px; padding-left: 20px; }
+:where([data-seat='dm']) .drawer-list { list-style: none; margin: 0; padding: 0; }
+:where([data-seat='dm']) .drawer-thing { padding: 12px 0; border-top: 1px solid var(--etch); }
+:where([data-seat='dm']) .drawer-thing h4 { margin: 0; font: 600 17px/1.3 var(--ui); overflow-wrap: anywhere; }
+:where([data-seat='dm']) .drawer-thing p { margin: 2px 0; overflow-wrap: anywhere; }
+:where([data-seat='dm']) .drawer-thing :is(.loot-give, .btnrow) { margin-top: 8px; }
+:where([data-seat='dm']) .loot-give { flex-wrap: wrap; }
+:where([data-seat='dm']) .drawer .act, :where([data-seat='dm']) .drawer summary { min-height: 44px; }
+:where([data-seat='dm']) .drawer summary { display: flex; align-items: center; }
+:where([data-seat='dm']) [data-out-of-drawer] :is(select, input, button) { min-height: 44px; font-size: 16px; }
+:where([data-seat='dm']) [data-out-of-drawer] > div { min-width: 0; max-width: 100%; }
+:where([data-seat='dm']) [data-out-of-drawer] select { max-width: 100%; }
+:where([data-seat='dm']) .shop-rule[data-out-of-drawer] input[type='number'] { width: 11ch; }
+
+/* ---------- a talk (modes/dm/social.js) ---------------------------------- */
+.talk-host { min-width: 0; overflow-wrap: anywhere; }
+.talk-panel :is(h3, h4) { margin: 0 0 6px; }
+.talk-panel ul, .talk-sheet ul { margin: 4px 0; padding: 0; list-style: none; }
+.talk-panel :is(.talk-notes, .talk-turns) { padding-left: 22px; list-style: revert; }
+.talk-notes li, .talk-turns li { margin: 6px 0; }
+.talk-turns small { display: block; color: var(--muted); }
+.talk-who { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0; }
+.talk-who small { margin-left: 6px; }
+.talk-clocks { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; margin: 4px 0; }
+.talk-clocks strong { font-size: 17px; }
+.talk-cue { margin: 8px 0 4px; font-size: 18px; line-height: 1.4; }
+.talk-feel { margin: 0 0 6px; color: var(--muted); }
+.talk-might { align-items: center; }
+.talk-said ol { margin: 4px 0 8px; padding: 0; list-style: none; }
+.talk-panel .talk-said li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 4px 0; border-bottom: 1px solid var(--etch); }
+.talk-panel .talk-said li .grow { flex: 1 1 180px; min-width: 0; }
+.talk-said .is-held { border-left: 3px dashed var(--line); padding-left: 10px; }
+.talk-move { margin: 12px 0; padding: 10px 12px; border: 2px solid var(--accent); border-radius: var(--btn-radius); }
+.talk-move p { margin: 4px 0; }
+.talk-words { font-style: italic; }
+.talk-result { font-size: 17px; }
+.talk-no { font-weight: 700; }
+.talk-over { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 10px 0; font-size: 18px; }
+.talk-pair { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0 10px; }
+.talk-pair > .talk-line { flex: 1 1 170px; min-width: 0; }
+.talk-pair > .act { margin-bottom: 8px; }
+.talk-panel .talk-go { align-items: flex-end; }
+.talk-go .talk-line { flex: 0 1 110px; margin: 0; }
+.talk-hand > .btnrow { margin: 0; }
+.talk-panel .talk-give { display: block; }
+.talk-clock { display: inline-flex; align-items: center; gap: 6px; }
+.talk-clock strong { min-width: 1ch; text-align: center; }
+.talk-tags { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0; }
+.talk-panel .act[aria-pressed='true'] { border-color: var(--accent); box-shadow: inset 0 0 0 2px var(--accent); }
+.talk-panel .act[aria-pressed='true']::after { content: ' \2713'; }
+.talk-objection { padding: 4px 0 8px; border-bottom: 1px solid var(--etch); }
+.talk-veil { max-width: min(92vw, 420px); color: var(--ink); }
+.talk-host .strip .grow { min-width: 0; }
+@media (max-width: 640px) {
+  .talk-host .talk-tags .act, .talk-clock .act { min-width: 44px; }
+  .talk-panel .desk-fold > summary, .talk-panel > summary { min-height: 44px; }
+}
+
+/* ---------- the life of the campaign: one row under the bar (ui/life-row.js) ---------- */
+
+.life {
+  position: relative; display: flex; align-items: center; gap: 14px; height: 44px; padding: 0 18px;
+  background: var(--panel); color: var(--ink); border-bottom: 1px solid var(--line); font-family: var(--ui); font-size: 15px; white-space: nowrap;
+}
+.life[hidden] { display: none; }
+.life[data-waits] > * { visibility: hidden; }
+.life-who { position: relative; flex: 0 1 auto; min-width: 90px; max-width: 240px; }
+.life-camp {
+  display: flex; align-items: center; gap: 7px; max-width: 100%; min-height: 32px; padding: 3px 8px; margin-left: -8px;
+  border: 1px solid transparent; border-radius: var(--btn-radius); background: none; color: inherit; font: 700 16px/1.2 var(--ui); cursor: pointer;
+  overflow: hidden; text-overflow: ellipsis;
+}
+.life-camp::after { content: ''; flex: none; border: 5px solid transparent; border-top-color: currentColor; margin-top: 5px; }
+.life-camp:hover, .life-camp[aria-expanded='true'] { background: var(--etch); }
+.life-steps { display: flex; flex: none; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.life-steps li > * { display: block; padding: 4px 9px; border: 0; border-radius: 4px; background: none; color: var(--muted); font: 500 14px/1.3 var(--ui); }
+.life-steps button { min-height: 26px; cursor: pointer; color: var(--ok); }
+.life-steps button:hover { background: var(--etch); }
+.life-steps .is-now > * { background: var(--accent); color: var(--on-accent); font-weight: 700; }
+.life-steps li.is-now > button:hover { background: var(--accent); }
+.life-steps .is-seen > * { box-shadow: inset 0 0 0 2px currentColor; }
+.life-next { flex: 1 1 0; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; text-align: right; }
+button.act.life-go { flex: none; min-height: 32px; padding: 4px 12px; margin: 0; }
+.life-go kbd { margin-left: 5px; padding: 0 5px; border: 1px solid currentColor; border-radius: 3px; font: 500 13px/1.3 var(--ui); }
+.life-list {
+  position: absolute; z-index: 60; top: calc(100% + 4px); left: -8px; display: grid; gap: 2px; min-width: 240px; max-width: 360px; max-height: 60vh; overflow-y: auto; padding: 6px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 8px 28px rgba(0, 0, 0, .3);
+}
+.life-list p { margin: 6px 10px 2px; color: var(--muted); font-size: 14px; }
+.life-list button {
+  min-height: 32px; padding: 6px 10px; border: 0; border-radius: 4px; background: none; color: inherit; font: 500 15px/1.3 var(--ui);
+  text-align: left; white-space: normal; overflow-wrap: anywhere; cursor: pointer;
+}
+.life-list button:hover:not(:disabled) { background: var(--etch); }
+.life-list button:disabled { color: var(--muted); cursor: default; }
+.life-away { display: flex; gap: 2px; }
+.life-away button:first-child { flex: 1 1 0; min-width: 0; }
+.life-away button + button { flex: none; font-size: 14px; color: var(--accent-text); }
+.life-steps button.is-ahead { color: var(--muted); }
+
+/* Below a laptop the steps that are still to come go, and those that lead to a board stay. On a phone the button is what counts. */
+@media (max-width: 1180px) { .life-steps li:not(.is-now, .is-done) { display: none; } }
+@media (max-width: 980px) { .life { gap: 8px; padding: 0 10px; } .life-go kbd { display: none; } }
+@media (max-width: 720px) {
+  .life-steps li:not(.is-now) { display: none; }
+  .life { height: 48px; }
+  .life-next { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .life-who { flex: 1 1 0; min-width: 0; }
+  .life-camp, .life-list button { min-height: 44px; }
+}
+@media (hover: none) { .life-go kbd { display: none; } }
+
+/* ---------- the clock of the world: a thin row under it, while a session runs (ui/clock-row.js) ---------- */
+
+.world-clock { background: var(--bg); color: var(--ink); border-bottom: 1px solid var(--line); font: 500 14px/1.3 var(--ui); white-space: nowrap; }
+.world-clock[hidden], .life[hidden] + .world-clock, .clock-presses[hidden], .clock-due[hidden] { display: none; }
+.clock-row-line { position: relative; display: flex; align-items: center; gap: 12px; height: 32px; padding: 0 18px; }
+.clock-at { position: relative; display: flex; flex: 0 1 auto; align-items: center; gap: 4px; min-width: 0; }
+.clock-words { overflow: hidden; text-overflow: ellipsis; }
+.clock-now { flex: none; min-height: 26px; padding: 2px 8px; margin-left: -8px; border: 0; border-radius: 4px; background: none; color: inherit; font: 700 15px/1.2 var(--ui); cursor: pointer; }
+.clock-now:disabled { cursor: default; opacity: 1; }
+.clock-now:disabled kbd { display: none; }
+.clock-now kbd { margin-left: 4px; padding: 0 5px; border: 1px solid currentColor; border-radius: 3px; font: 500 13px/1.3 var(--ui); }
+.clock-now:hover:not(:disabled), .clock-now[aria-expanded='true'], .clock-due:hover, .clock-due[aria-expanded='true'] { background: var(--etch); }
+.clock-presses { display: flex; flex: none; gap: 6px; }
+.clock-presses .clock-press, .clock-said .clock-press {
+  min-height: 24px; padding: 1px 9px; border: 1px solid var(--line); border-radius: var(--btn-radius); background: var(--panel); color: inherit; font: 500 14px/1.3 var(--ui); cursor: pointer;
+}
+.clock-presses .clock-press:hover:not(:disabled), .clock-said .clock-press:hover { background: var(--etch); }
+.clock-presses .clock-press:disabled { color: var(--muted); cursor: default; opacity: 1; border-style: dashed; }
+.clock-due { flex: 0 1 auto; min-width: 0; min-height: 26px; padding: 2px 8px; margin: 0 -8px 0 auto; border: 0; border-radius: 4px; background: none; color: inherit; font: 500 14px/1.3 var(--ui); overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.clock-list {
+  position: absolute; z-index: 59; top: calc(100% + 4px); left: -8px; display: grid; gap: 2px; min-width: 220px; padding: 6px;
+  background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 8px 28px rgba(0, 0, 0, .3);
+}
+.clock-list .clock-press { display: flex; justify-content: space-between; gap: 14px; min-height: 30px; padding: 4px 10px; border: 0; border-radius: 4px; background: none; color: inherit; font: 500 15px/1.3 var(--ui); text-align: left; cursor: pointer; }
+.clock-list .clock-press:hover { background: var(--etch); }
+.clock-list small { color: var(--muted); font-size: 13px; }
+.clock-list.is-due { right: 10px; left: auto; max-width: min(460px, calc(100vw - 20px)); max-height: 60vh; overflow-y: auto; white-space: normal; }
+.clock-list.is-due p { margin: 2px 8px; overflow-wrap: anywhere; }
+.clock-list .clock-list-head { color: var(--muted); }
+.clock-said { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 4px 18px 6px; border-top: 1px solid var(--etch); background: var(--panel); white-space: normal; }
+.clock-said:empty { display: none; }
+.clock-said p { margin: 0; }
+
+@media (max-width: 1180px) { .clock-presses { display: none; } }
+@media (max-width: 980px) { .clock-row-line { gap: 8px; padding: 0 10px; } .clock-said { padding: 4px 10px 6px; } }
+@media (max-width: 720px) {
+  .clock-row-line { height: 44px; }
+  .clock-now, .clock-due, .clock-list .clock-press, .clock-said .clock-press { min-height: 44px; }
+  .clock-words { display: none; }
+}
+@media (hover: none) { .clock-now kbd { display: none; } }
+
+/* The tables of the table's rules: modes/dm/ruletables.js. */
+.table-came { margin: 10px 0; padding: 8px 12px; border: 2px solid var(--accent); border-radius: 5px; background: var(--paper); font: 15px/1.4 var(--ui); }
+.table-came p { margin: 0 0 6px; }
+.table-came .table-says { font-size: 17px; overflow-wrap: anywhere; }
+.table-came .btnrow { align-items: center; }
+.table-came .act, .table-rule .act { white-space: normal; text-align: left; }
+.table-rule { margin: 10px 0; }
+.table-rule p { margin: 0 0 4px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.table-who { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; font: 500 15px/1.3 var(--ui); color: var(--ink); }
+.table-who select { width: auto; max-width: 100%; min-height: 40px; font-size: 16px; }
+
+/* ---- what goes on here (news.js) ---- */
+.news-line { padding: 8px 0; overflow-wrap: anywhere; }
+.news-line + .news-line { border-top: 1px solid var(--line); }
+.news-line p { margin: 0 0 4px; }
+.news-line .btnrow { align-items: center; }
+.news-line .act { white-space: normal; text-align: left; }
