@@ -24,7 +24,7 @@ LEAD = "The road is long and the night is cold. They walk to the mill, and that 
 
 def ask(code, given):
     head = """import fs from 'node:fs';
-      const { alike, speller, correctReview, pairKey, tidyFixes } = await import('./app/core/spellings.js');
+      const { alike, speller, correctReview, pairKey, tidyFixes, respell, unspell } = await import('./app/core/spellings.js');
       const { misread } = await import('./app/core/misread.js');
       const right = new Set(JSON.parse(fs.readFileSync('app/data/words.json', 'utf8')).words.split(' '));
       const given = JSON.parse(fs.readFileSync(0, 'utf8'));"""
@@ -89,6 +89,41 @@ class Finding(unittest.TestCase):
         said = " ".join(f"der m\u00fcller geht zum wasser und sieht dort {w} am ufer stehen" for w in ("einen", "keinen", "seinen", "meinen", "deinen", "kleinen", "gro\u00dfen", "alten"))
         self.assertEqual(self.words(said + " und dann kommt wieder jemand vorbei der etwas sucht oder findet weil es nachts regnet aber niemand wei\u00df warum"), {})
 
+    def test_a_word_that_may_be_somebody_is_never_sure(self):
+        for name in ("Toby", "Asher", "Orin", "Andor", "Theon", "Hasan", "Thal"):
+            got = self.words(LEAD * 3 + f"{name} opens the door. To him that is as good as it has been.")
+            self.assertFalse(any(sure for _, sure in got.values()), (name, got))
+        self.assertEqual(self.words(LEAD * 3 + "Lt. Marsh waits. Al. Marsh too."), {})
+        got = ask("console.log(JSON.stringify(misread([{ text: 'Toby Marsh', title: true }, { text: given }], right)))", LEAD * 3 + "Toby opens the door.")
+        self.assertEqual(got, [], "a title has the name")
+        self.assertEqual(self.words(LEAD * 3 + "Tbe door. Tlie end. Wben it rains when they sleep."), {"Tbe": ("The", True), "Tlie": ("The", True), "Wben": ("When", True)})
+
+    def test_a_sister_is_not_her_brother(self):
+        for often, once in (("Dara", "Clara"), ("Ella", "Elia"), ("Marlan", "Marian"), ("Amos", "Arnos"), ("Alexandra", "Alexander"), ("Christina", "Christian"),
+                            ("Frederica", "Frederick"), ("Marlene", "Marlena"), ("Vespera", "Vesper"), ("Coldfield", "Goldfield")):
+            got = self.names(*[f"We saw {often} again."] * 12, f"Then we saw {once} there.")
+            self.assertFalse(any(sure for forms in got.values() for sure in forms.values()), got)
+
+    def test_thousands_of_names_are_compared_at_once(self):
+        got = ask("""let x = 7; const pick = (s) => { x = (x * 48271) % 2147483647; return s[x % s.length]; };
+          const name = () => { let w = pick('BCDFGHKLMNPRSTV'); for (let i = 0; i < 3; i += 1) w += pick(['a', 'e', 'i', 'o', 'u']) + pick(['l', 'r', 'n', 'st', 'rn', 'm', 'd', 'th']); return w; };
+          const rows = Array.from({ length: 6000 }, () => { const w = name(); return { text: `We saw ${w} there. Then we met ${w} again.` }; });
+          const at = performance.now(); alike(rows, { real: right }); console.log(JSON.stringify(performance.now() - at));""", {})
+        self.assertLess(got, 6000)
+
+    def test_the_way_back_leaves_what_was_written_since(self):
+        got = ask("""const put = speller([{ from: 'Thomwick', to: 'Thornwick' }]);
+          const part = (id, text) => ({ id, text });
+          const was = { id: 'p', name: 'Thomwick', at: '1', parts: [part('x1', 'one Thomwick'), part('x2', 'two Thomwick'), part('x3', 'three'), part('x4', 'Thomwick and Thornwick')] };
+          const after = respell('pages', was, put);
+          const now = { ...after, at: '2', parts: [part('new', 'one Thornwick'), after.parts[0], { ...after.parts[1], text: 'NEW WORK in Thornwick' }, after.parts[2], after.parts[3], part('end', 'x')] };
+          const notes = unspell(['Thomwick a', 'b'], ['Thornwick a', 'b'], ['c', 'Thornwick a', 'b'], put);
+          console.log(JSON.stringify([unspell(was, after, now, put), unspell(was, after, after, put), was, notes]));""", {})
+        self.assertEqual([p["text"] for p in got[0]["parts"]], ["one Thornwick", "one Thomwick", "NEW WORK in Thornwick", "three", "Thomwick and Thornwick", "x"])
+        self.assertEqual((got[0]["name"], got[0]["at"]), ("Thomwick", "2"))
+        self.assertEqual(got[1], got[2])
+        self.assertEqual(got[3], ["c", "Thomwick a", "b"])
+
     def put(self, said, *fixes):
         return ask("console.log(JSON.stringify(speller(given.fixes)(given.said)))", {"said": said, "fixes": fixes})
 
@@ -97,6 +132,12 @@ class Finding(unittest.TestCase):
         self.assertEqual(self.put("Thomwick's THOMWICK, the Thomwicks. Thomwicken. [Thomwick guard](monsters/Thomwick)", fix),
                          "Thornwick's THORNWICK, the Thornwicks. Thomwicken. [Thornwick guard](monsters/Thomwick)")
         self.assertEqual(self.put("data:image/png;base64,/Thomwick/", fix), "data:image/png;base64,/Thomwick/")
+
+    def test_an_address_stays(self):
+        fix = {"from": "Thomwick", "to": "Thornwick"}
+        said = "Thomwick: https://thomwick.example/Thomwick and ![x](https://a.example/Thomwick) Thomwick"
+        self.assertEqual(self.put(said, fix), "Thornwick: https://thomwick.example/Thomwick and ![x](https://a.example/Thomwick) Thornwick")
+        self.assertEqual(self.put("Past the Marsh. Marsh lies low.", {"from": "Marsh", "to": "The Marsh"}), "Past the Marsh. The Marsh lies low.")
 
     def test_a_longer_name_is_not_put_twice(self):
         fix = {"from": "Thorn", "to": "Thorn Keep"}
@@ -129,6 +170,16 @@ class OnTheScreen(Mill):
     def says(self, name):
         """The words of a page as they are read, without where its links lead."""
         return re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", " ".join(p["text"] for p in self.one(name)["parts"]))
+
+    def fix_by_hand(self, page, a, b):
+        box = page.locator(".names-check")
+        if not box.get_by_label("It says").is_visible():
+            box.get_by_text("Change any name everywhere").click()
+        box.get_by_label("It says").fill(a)
+        box.get_by_label("It should say").fill(b)
+        box.get_by_role("button", name="Change it everywhere").click()
+        self.until(page, "(b) => document.querySelector('.names-check [role=status]')?.textContent.startsWith('Put right') && !document.querySelector('[data-keep$=\"names-from\"]').value && !document.querySelector('.names-check button').disabled", b)
+        page.wait_for_timeout(400)
 
     def test_before_it_is_brought_in(self):
         page = self.review()
@@ -174,6 +225,49 @@ class OnTheScreen(Mill):
         self.until(page, "() => !document.querySelector('.adv-contents')")
         self.assertEqual(self.pages(), [])
         self.assertEqual(page.crashed, [])
+
+    def test_what_somebody_wrote_since_stays_when_it_is_undone(self):
+        page = self.brought()
+        page.get_by_text("Check the spelling", exact=True).first.click()
+        box = page.locator(".names-check")
+        box.get_by_role("button", name="sure one").wait_for()
+        # Another device, before the correction and after it: this page knows of neither.
+        had = self.one("3. Thomwick Keep")
+        page.evaluate("""async (id) => { const { db } = await import('/core/db.js'); const p = await db.get('pages', id);
+          const other = { ...p, parts: [{ ...p.parts[0], id: 'first', text: 'NEW WORK of the DM.' }, ...p.parts] }; await db.put('pages', other, p); }""", had["id"])
+        box.get_by_role("button", name="sure one").click()
+        box.get_by_text("Put right in").wait_for()
+        now = self.one("3. Thornwick Keep")
+        self.assertEqual([len(now["parts"]), now["parts"][0]["text"]], [len(had["parts"]) + 1, "NEW WORK of the DM."])
+        box.get_by_role("button", name="Undo the last correction").click()
+        box.get_by_text("The old spelling is back in").wait_for()
+        self.assertEqual([p["text"] for p in self.one("3. Thomwick Keep")["parts"]], ["NEW WORK of the DM.", *[p["text"] for p in had["parts"]]])
+        root = next(p for p in self.all("pages") if p.get("adventure") and not p.get("within"))
+        self.assertFalse(root.get("spellings"))
+        # There and back and there again: the last word counts when the book is opened anew.
+        for a, b in (("Mill", "Weir"), ("Weir", "Mill"), ("Mill", "Weir")):
+            self.fix_by_hand(page, a, b)
+        root = next(p for p in self.all("pages") if p.get("adventure") and not p.get("within"))
+        self.assertEqual([(f["from"], f["to"]) for f in root["spellings"]], [("Weir", "Mill"), ("Mill", "Weir")])
+
+    def test_one_that_broke_off_can_be_undone_whole(self):
+        page = self.brought()
+        page.get_by_text("Check the spelling", exact=True).first.click()
+        box = page.locator(".names-check")
+        box.get_by_role("button", name="sure one").wait_for()
+        page.route("**/custom-monsters/**", lambda r: r.abort() if r.request.method == "PUT" else r.continue_())
+        box.get_by_role("button", name="sure one").click()
+        box.get_by_text("Not everything was saved").wait_for()
+        self.assertTrue(self.one("3. Thornwick Keep"))
+        self.assertIn("Thomwick Guard", [m["name"] for m in self.all("custom-monsters")])
+        page.unroute("**/custom-monsters/**")
+        box.get_by_role("button", name="sure one").click()
+        box.get_by_text("Put right in").wait_for()
+        self.assertIn("Thornwick Guard", [m["name"] for m in self.all("custom-monsters")])
+        box.get_by_role("button", name="Undo the last correction").click()
+        box.get_by_text("The old spelling is back in").wait_for()
+        self.assertIn("Thomwick Guard", [m["name"] for m in self.all("custom-monsters")])
+        self.assertIn("Tbe lamp", self.says("3. Thomwick Keep"))
 
     def test_two_names_and_a_right_word_are_not_asked_again(self):
         page = self.brought()

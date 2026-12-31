@@ -10,7 +10,8 @@
  * commonest first. A word that is not in the list and is like none that is in
  * the book is left alone: an adventure makes up words of its own. `sure` is
  * true where the way it differs is a known one, the right word is met much
- * more often, and no other word is as near.
+ * more often, and no other word is as near. A word that has a capital wherever
+ * it stands may be a name ("Toby" is not "To by"), so that is asked about.
  */
 
 import { SMALL, linesOf } from './spellings.js';
@@ -20,7 +21,9 @@ export const MOST_WORDS = 400;
 /* What is read for what, both ways. */
 const PAIRS = [['h', 'b'], ['e', 'c'], ['h', 'li'], ['m', 'rn'], ['d', 'cl'], ['i', 'l'], ['l', 't'], ['i', 't'], ['n', 'u'], ['w', 'vv'], ['u', 'ii'],
   ['h', 'n'], ['o', 'c'], ['f', 't'], ['m', 'in'], ['g', 'q'], ['y', 'v'], ['t', 'r'], ['l', '1'], ['i', '1'], ['o', '0'], ['l', '|'], ['s', '5'], ['ff', 'f'], ['fi', 'f'], ['fl', 'f'], ['ll', 'u']];
-const UNITS = 'ft gp sp cp ep pp lb lbs hp ac dc xp cr npc npcs pc pcs dm str dex con int wis cha arcana'.split(' ');
+const UNITS = 'ft gp sp cp ep pp lb lbs hp ac dc xp cr npc npcs pc pcs dm str dex con int wis cha arcana lt al st mr mrs ms dr sr jr'.split(' ');
+/* No name begins like this: "Tbe", "Tliat", "Wben". Any other word that always has a capital may be somebody. */
+const NO_NAME = /^(?:tb|tli|tii|wb|wli|wii|vv)|[\d|]/;
 const LETTERS = 'abcdefghijklmnopqrstuvwxyz';
 const WORD = /[\p{L}\p{N}|]+(?:['\u2019]\p{L}+)?/gu;
 
@@ -67,10 +70,11 @@ const cased = (like, word) => (like.length > 1 && like === like.toUpperCase() ? 
 export function misread(texts, right, { not = [], known = [] } = {}) {
   const met = new Map();        // in small letters -> { n, forms: written -> { n, pages, says }, low, inside }
   const mine = new Set([...not, ...UNITS, ...known.flatMap((name) => name.toLowerCase().split(/[^a-z]+/).flatMap((w) => [w, `${w}s`]))]);
+  const heads = new Set();      // the words of titles: a monster or a person has one
   let odd = 0;
   for (const { said, page, title } of linesOf(texts)) {
-    if (title) continue;
     const found = [...said.matchAll(WORD)];
+    if (title) { for (const [w] of found) heads.add(w.toLowerCase()); continue; }
     found.forEach((m, i) => {
       const [text] = m;
       const low = text.toLowerCase();
@@ -95,7 +99,7 @@ export function misread(texts, right, { not = [], known = [] } = {}) {
     const name = !it.small;
     if (it.small) odd += 1;
     // With a capital inside a sentence it is a name.
-    if (name && it.inside) continue;
+    if (name && (it.inside || (heads.has(low) && !NO_NAME.test(low)))) continue;
     const near = [...nearTo(low, there)].filter(([w]) => !name || SMALL.has(w))
       .sort((a, b) => a[1] - b[1] || count(b[0]) - count(a[0]) || a[0].localeCompare(b[0]));
     let to = '';
@@ -104,12 +108,13 @@ export function misread(texts, right, { not = [], known = [] } = {}) {
       const [[word, far], next] = near;
       to = word;
       sure = far < 2 && (count(word) >= Math.max(3, it.n * 3) || (far === 0 && SMALL.has(word) && count(word) >= it.n)) && (!next || next[1] > far || count(next[0]) * 3 <= count(word)) && (SMALL.has(word) || low.length > (far ? 3 : 2));
+      if (name && !NO_NAME.test(low)) sure = false;
       // A word that is there again and again, and only near another, is one of the book's own.
       if (!sure && it.n > 2) continue;
-    } else if (low.length > 3 && !/[\d|]/.test(low)) {
+    } else if (low.length > 3 && !/[\d|]/.test(low) && !(name && it.n > 2)) {
       for (let i = 1; i < low.length && !to; i += 1) {
         const [a, b] = [low.slice(0, i), low.slice(i)];
-        if (SMALL.has(a) && SMALL.has(b) && (a.length > 1 || b.length > 2) && b.length > 1) { to = `${a} ${b}`; sure = true; }
+        if (SMALL.has(a) && SMALL.has(b) && (a.length > 1 || b.length > 2) && b.length > 1) { to = `${a} ${b}`; sure = !name; }
       }
     }
     if (!to) continue;

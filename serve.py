@@ -489,11 +489,12 @@ def stop_pictures(digest: str) -> bool:
     import pdf_guard                                           # noqa: PLC0415
     with _pictures_lock:
         now = _pictures.get(digest) or {}
-        copy = now.get("copy") if now.get("state") == "reading" else None
-    if not copy or not pdf_guard.stop(copy):
-        return False
-    with _pictures_lock:
-        now["halted"] = True
+        if now.get("state") != "reading" or now.get("kept"):
+            return False
+        now["halted"] = True               # seen between two jobs too, when none is running that could be ended
+        copy = now.get("copy")
+    if copy:
+        pdf_guard.stop(copy)
     return True
 
 
@@ -503,11 +504,18 @@ def _copy_with_words(digest: str, source: Path, entry: dict, report: dict) -> No
     tmp = SHELF / ".incoming" / f"{secrets.token_hex(8)}.part"
     name = str(entry.get("file") or source.name)
     now = {"state": "failed", "error": "The pages could not be read. Try it again."}
+
+    def go_on():
+        with _pictures_lock:
+            if _pictures[digest].get("halted"):
+                raise pdf_guard.Stopped()
     try:
         tmp.parent.mkdir(parents=True, exist_ok=True)
         _coming.add(tmp)
+        go_on()
         # The reader knows which pages it could not read, also where a shop put a line of text on each.
         made = pdf_guard.run("words", {"path": str(source), "copy": str(tmp), "garbled": report.get("garbled") or [], "pictures": report.get("unread") or []}, digest, name)
+        go_on()
         if made["words"] < 5:
             now["error"] = "No words were found on these pages. They may be drawings or maps, or the scan is too faint."
         else:
@@ -516,7 +524,10 @@ def _copy_with_words(digest: str, source: Path, entry: dict, report: dict) -> No
                 _pictures[digest]["copy"] = copy
             # It says nearly the same as the book it was made of, and is wanted all the same.
             answer, status = Handler._shelve(shelf_mod, tmp, None, f"{Path(name).stem} (with words).pdf", copy, {"told": ["apart"], "wordsOf": digest})
-            if _pictures[digest].get("halted"):
+            with _pictures_lock:
+                halted = _pictures[digest].get("halted")
+                _pictures[digest]["kept"] = not halted
+            if halted:
                 now = {"state": "stopped"}
                 with shelf_mod.manifest_lock(_shelf_paths()):
                     man = read_manifest()

@@ -8,7 +8,7 @@
 import { el, toast } from '../../core/store.js';
 import { compendiumWithCustom, db } from '../../core/db.js';
 import { changeCampaign } from '../../core/campaign.js';
-import { boxShown, canMove, correctCampaign, foesOn, joinPages, joinSays, movePage, noteNames, showBox, textsOfCampaign } from '../../core/adventure.js';
+import { booksShared, boxShown, canMove, correctCampaign, foesOn, joinPages, joinSays, movePage, noteNames, showBox, textsOfCampaign } from '../../core/adventure.js';
 import { hideAgain } from '../../core/reveal.js';
 import { isShownPage } from '../../core/pages.js';
 import { takeItBack } from './adventure.js';
@@ -52,7 +52,13 @@ function contents(root, all, host) {
 }
 
 /** Names in more than one way and words that look wrong, in all of the campaign: looked for when the fold is opened. */
-let looked = null;               // { root, at, names, undo, said }
+let looked = null;               // { root, at, names, undo, half, said }
+/** Two corrections undone as one, the later first. */
+const both = (last, first) => (!last || !first ? last || first || null : async (campaign) => {
+  const one = await last(campaign);
+  const two = await first(one.campaign);
+  return { changed: one.changed + two.changed, campaign: two.campaign };
+});
 function namesIn(root, host) {
   const mine = () => (looked?.root === root.id ? looked : null);
   const box = el('div', { 'data-names': root.id });
@@ -60,23 +66,30 @@ function namesIn(root, host) {
     const now = mine();
     box.replaceChildren(!now ? el('p', { class: 'muted fine', role: 'status' }, 'Looking through the campaign...')
       : now.failed ? el('p', { role: 'alert' }, now.failed)
-        : namesBlock({ ...now.names, said: now.said, id: `names-${root.id}`, undo: now.undo ? () => work(now.undo, 'The old spelling is back') : null,
+        : namesBlock({ ...now.names, said: now.said, id: `names-${root.id}`, undo: now.undo ? () => work(now.undo, 'The old spelling is back', now.undo) : null,
           onFix: (fixes) => work(() => correctCampaign(host.campaign, root, fixes), 'Put right'),
           onApart: leave, onRight: leave }));
   };
   const leave = (keys) => host.press(async () => { host.put(await noteNames(root, { twoNames: keys })); await look(); }, 'names-apart');
   const look = async (more = {}) => {
     try {
-      const [texts, right, fresh] = await Promise.all([textsOfCampaign(host.campaign), rightWords(), db.get('pages', root.id)]);
-      looked = { root: root.id, at: Date.now(), names: checked(texts, right, fresh?.twoNames), ...more };
+      const [texts, right, fresh, shared] = await Promise.all([textsOfCampaign(host.campaign), rightWords(), db.get('pages', root.id), booksShared(host.campaign)]);
+      looked = { root: root.id, at: Date.now(), names: { ...checked(texts, right, fresh?.twoNames), shared }, ...more };
     } catch (err) { looked = { root: root.id, failed: err.message || String(err) }; }
     draw();
   };
-  const work = (fn, words) => host.press(async () => {
-    const did = await fn();
+  const work = (fn, words, back = null) => host.press(async () => {
+    const half = mine()?.half ? mine().undo : null;       // one that broke off before this
+    let did = null;
+    try { did = await fn(host.campaign); } catch (err) {
+      // What was done of it can be undone, and so can an undoing be pressed again.
+      const undo = back || both(err.undo, half);
+      await look({ undo, half: Boolean(undo), said: undo ? 'Not everything was saved. Press it again to go on, or undo what was done.' : '' });
+      throw err;
+    }
     host.campaign = did.campaign; // eslint-disable-line no-param-reassign
     const said = `${words} in ${did.changed} ${did.changed === 1 ? 'place' : 'places'}.`;
-    await look({ undo: did.undo || null, said });
+    await look({ undo: both(did.undo, back ? null : half), said });
     toast(said, 'ok');
     await host.fresh(did.campaign);
   }, 'names-fix');

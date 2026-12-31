@@ -15,7 +15,8 @@
  * another one where the letters say so by themselves: a sign, a space or a capital is all the
  * difference, or a rare one is a known misreading of a common one, or a long
  * name is met ten times as often as one that is a letter away. Two short names
- * that are close may be two people, so those are never called sure.
+ * that are close may be two people, and so may two that differ only in how they
+ * begin or end ("Alexandra" and "Alexander"), so those are never called sure.
  *
  * It looks at words and not at whole names: "Elison" beside "Ellison Marsh" is
  * the first name written wrong, wherever it stands.
@@ -55,17 +56,25 @@ export const SMALL = new Set(`a an the of in on at to by for from with and or bu
   when where which who while what if as not no all any each has have had will can into his her you your one some`.split(/\s+/));
 
 const ENDS = /^(?:e?s|n|an|ian|en|er|ers|i|ic|y|ish|ese|ling|lings|ed|ing|ly)$/;
-function madeOf(a, b) {
+// "City" and "Cities", "Elf" and "Elves", "Guardsman" and "Guardsmen".
+const stem = (w) => w.replace(/(?:ies|y)$/, 'y').replace(/(?:ves|fe?)$/, 'f').replace(/m[ae]n$/, 'man');
+function madeOf(a, b, stemA, stemB) {
   if (a === b) return false;
   const [short, long] = a.length < b.length ? [a, b] : [b, a];
   if (long.startsWith(short) && ENDS.test(long.slice(short.length))) return true;
-  // "City" and "Cities", "Elf" and "Elves", "Guardsman" and "Guardsmen".
-  const stem = (w) => w.replace(/(?:ies|y)$/, 'y').replace(/(?:ves|fe?)$/, 'f').replace(/m[ae]n$/, 'man');
-  return stem(a) === stem(b);
+  return stemA === stemB;
 }
 
-/** Another first letter makes another name, unless a program takes the one for the other. */
-const begins = (a, b) => a === b || ['cgoq', 'itlj1', 'ef', 'rbpk', 'uv', 'mnh'].some((all) => all.includes(a) && all.includes(b));
+/** The same but for the last two letters: a sister and a brother may be. */
+function endsApart(a, b) {
+  let i = 0;
+  while (i < a.length && a[i] === b[i]) i += 1;
+  return Math.max(a.length, b.length) - i <= 2;
+}
+
+/* Which letters are in a name, each a bit: far quicker to compare than the names. */
+const bitsOf = (w) => [...w].reduce((all, c) => all | (1 << (c.codePointAt(0) % 31)), 0);
+function bitCount(x) { let n = 0; for (let y = x; y; y &= y - 1) n += 1; return n; }
 
 /** How many letters have to change, no further than `most`. Two that changed places are one. */
 function apart(a, b, most) {
@@ -159,26 +168,35 @@ export function alike(texts, { known = [], not = [], real = null } = {}) {
     taken.add(form.text);
   };
   const together = (a, b) => [...b.with].some((x) => a.with.has(x));
-  const facts = new Map(names.map((w) => [w, { l: letters(w.text), k: looks(w.text) }]));
-  names.forEach((main, i) => {
-    if (taken.has(main.text)) return;
-    const a = facts.get(main);
-    for (const w of names.slice(i + 1)) {
-      if (taken.has(w.text) || groups.has(w.text)) continue;
-      const b = facts.get(w);
-      if (Math.abs(a.l.length - b.l.length) > 2) continue;
-      if (a.l === b.l) { into(main, w, true); continue; }
-      if (madeOf(a.l, b.l)) continue;
-      if (madeOf(a.k, b.k)) continue;       // "Thomwicks" goes with "Thomwick", see finds()
-      const rare = w.n * 3 <= main.n;
-      if (a.k === b.k) { into(main, w, rare && !together(main, w)); continue; }
-      // Only close. One that is met as often, or in the same breath, is somebody else.
+  const rows = names.map((w) => { const l = letters(w.text); const k = looks(w.text); return { w, l, k, ls: stem(l), ks: stem(k), bits: bitsOf(l), away: false, heads: false }; });
+  rows.forEach((a, i) => {
+    if (a.away) return;
+    const main = a.w;
+    const joins = (b, sure) => { into(main, b.w, sure); a.heads = true; b.away = true; };
+    const asks = main.n > 1 && main.inside;
+    for (let j = i + 1; j < rows.length; j += 1) {
+      const b = rows[j];
+      const { w } = b;
+      if (b.away || b.heads || Math.abs(a.l.length - b.l.length) > 2) continue;
+      if (a.l === b.l) { joins(b, true); continue; }
       const len = Math.min(a.l.length, b.l.length);
+      const alone = a.k === b.k;
       const most = len >= 8 ? 2 : 1;
-      if (real?.has(b.l) || len < 5 || main.n < 2 || !main.inside || w.n * 2 > main.n || together(main, w)) continue;
+      // The cheap questions come first: a big book has thousands of names, and each meets all the others.
+      if (!alone && (!asks || len < 5 || w.n * 2 > main.n || bitCount(a.bits ^ b.bits) > most * 2)) continue;
+      if (madeOf(a.l, b.l, a.ls, b.ls)) continue;
+      if (madeOf(a.k, b.k, a.ks, b.ks)) continue;       // "Thomwicks" goes with "Thomwick", see finds()
+      if (alone) {
+        // "Marlan" and "Marian" look alike and are two people. A sign or a figure in a name is in none.
+        const odd = /[\d|!]/.test(w.text) || (len >= 7 && !endsApart(a.l, b.l));
+        joins(b, odd && w.n * 3 <= main.n && !together(main, w));
+        continue;
+      }
+      // Only close. One that is met as often, or in the same breath, is somebody else.
+      if (real?.has(b.l) || together(main, w)) continue;
       const far = apart(a.l, b.l, most);
       if (far > most || (far === 2 && a.l[0] !== b.l[0])) continue;
-      into(main, w, len >= 6 && main.n >= 8 && main.n >= w.n * 10 && begins(a.l[0], b.l[0]));
+      joins(b, len >= 6 && main.n >= 8 && main.n >= w.n * 10 && a.l[0] === b.l[0] && !endsApart(a.l, b.l));
     }
   });
   // A name with a space in it where it has none elsewhere. Both halves may be words, so the DM is asked.
@@ -217,7 +235,7 @@ export const tidyFixes = (fixes) => list(fixes).map((f) => ({ from: str(f?.from)
 
 /**
  * A function that puts the corrections into a text, one after the other. Where
- * a link leads and a picture stay as they are. The name in capitals is put
+ * a link leads, an address and a picture stay as they are. The name in capitals is put
  * right as well: a heading may be written so.
  */
 export function speller(fixes) {
@@ -231,9 +249,9 @@ export function speller(fixes) {
   });
   // "Thorn" to "Thorn Keep": where the Keep stands already nothing is put twice, so a press that was cut off can be pressed again.
   const plain = (text) => (small.size ? text.replace(/(?<![\p{L}\p{N}|])[\p{L}\p{N}|]+(?![\p{L}\p{N}|])/gu, (w) => small.get(w) ?? w) : text);
-  const one = (text) => all.reduce((out, [re, to, at]) => out.replace(re, (was, more, i, whole) => (at >= 0 && whole.startsWith(to, i - at) ? was : to + (more || ''))), plain(text));
+  const one = (text) => all.reduce((out, [re, to, at]) => out.replace(re, (was, more, i, whole) => (at >= 0 && i >= at && whole.slice(i - at, i - at + to.length).toLowerCase() === to.toLowerCase() ? was : to + (more || ''))), plain(text));
   return (text) => (typeof text !== 'string' || !every.length || text.startsWith('data:') ? text
-    : text.split(/(\]\([a-z]+\/[^()\s]+\))/).map((x, i) => (i % 2 ? x : one(x))).join(''));
+    : text.split(/(\]\([a-z]+\/[^()\s]+\)|https?:\/\/[^\s)]+)/).map((x, i) => (i % 2 ? x : one(x))).join(''));
 }
 
 /** `keys` of a record, each through `put`. Only what is a text and changes. A new record, or the same one. */
@@ -246,6 +264,37 @@ function fields(rec, keys, put) {
   }
   return out;
 }
+/**
+ * The way back: `now` with the old words wherever a correction wrote the new
+ * ones and nobody has written since. `was` and `after` are the record right
+ * before and after it. Things are known by their id, and those without one by
+ * their place, or by what they say where some have come or gone.
+ */
+export function unspell(was, after, now, put) {
+  if (typeof now === 'string') return now === after && typeof was === 'string' && was !== after && put(was) === after ? was : now;
+  if (!now || typeof now !== 'object' || !was || !after || Array.isArray(now) !== Array.isArray(was) || Array.isArray(now) !== Array.isArray(after)) return now;
+  let changed = false;
+  const one = (a, b, x) => { const to = unspell(a, b, x, put); changed = changed || to !== x; return to; };
+  if (!Array.isArray(now)) {
+    const out = Object.fromEntries(Object.entries(now).map(([k, x]) => [k, Object.hasOwn(was, k) && Object.hasOwn(after, k) ? one(was[k], after[k], x) : x]));
+    return changed ? out : now;
+  }
+  // A correction makes no list longer. Where these two differ, somebody else wrote between them.
+  if (was.length !== after.length) return now;
+  const said = (x) => JSON.stringify(x);
+  const out = now.map((x, i) => {
+    if (x?.id) {
+      const [a, b] = [was, after].map((all) => all.find((y) => y?.id === x.id));
+      return a && b ? one(a, b, x) : x;
+    }
+    if (now.length === after.length) return one(was[i], after[i], x);
+    const at = after.flatMap((y, n) => (said(y) === said(x) ? [n] : []));
+    // Two that say the same now and said different things before: nobody knows which this one was.
+    return at.length && at.every((n) => said(was[n]) === said(was[at[0]])) ? one(was[at[0]], x, x) : x;
+  });
+  return changed ? out : now;
+}
+
 /** A list on a record, each through `fn`. */
 function each(rec, key, fn) {
   if (!Array.isArray(rec?.[key])) return rec;

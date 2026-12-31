@@ -42,7 +42,7 @@ import { slug } from './rules2024.js';
 import { inWords, linkTo } from './store.js';
 import { changePage, hasPicture, isShownPage, longHash, newPage, partsOf } from './pages.js';
 import { openTo, tell } from './reveal.js';
-import { respell, speller, tidyFixes } from './spellings.js';
+import { respell, speller, tidyFixes, unspell } from './spellings.js';
 import { parseMagicItem, parseStatblock } from '../homebrew/parse-content.js';
 
 const list = (x) => (Array.isArray(x) ? x : []);
@@ -451,15 +451,17 @@ export async function bringIn(review, campaign, step = () => {}) {
 /* ---- names that were written in more than one way, in what came in already ---- */
 
 /** Write on the adventure's page what was put right, and what is two names, beside what stands there. */
-export const noteNames = (root, { spellings = [], twoNames = [], drop = [] }) => {
-  const key = (f) => `${f.from}\n${f.to}`;
-  const without = new Set(drop.map(key));
-  if (!spellings.length && !twoNames.length && !drop.length) return Promise.resolve(root);
-  return changePage(root, (p) => {
-    const had = tidyFixes(p.spellings).filter((f) => !without.has(key(f)));
-    return { ...p, spellings: [...had, ...tidyFixes(spellings).filter((f) => !had.some((h) => key(h) === key(f)))], twoNames: [...new Set([...list(p.twoNames), ...twoNames])] };
-  });
+export const noteNames = (root, { spellings = [], twoNames = [] }) => {
+  if (!spellings.length && !twoNames.length) return Promise.resolve(root);
+  return changePage(root, (p) => ({ ...p, spellings: withFixes(p.spellings, spellings), twoNames: [...new Set([...list(p.twoNames), ...twoNames])] }));
 };
+const fixKey = (f) => `${f.from}\n${f.to}`;
+/** The newest stand last, also one that was there: they are played in order, and the last word counts. */
+function withFixes(had, more) {
+  const fresh = tidyFixes(more);
+  const keys = new Set(fresh.map(fixKey));
+  return [...tidyFixes(had).filter((f) => !keys.has(fixKey(f))), ...fresh];
+}
 
 /** What a campaign has with names in it. The stat blocks and items are those of the books its pages came from. */
 async function namedIn(campaign) {
@@ -492,62 +494,81 @@ const stamped = (kind, was, now) => {
   const mark = kind === 'pages' ? pageStamp : stamp;
   return was.made && was.made === mark(was) ? { ...now, made: mark(now) } : now;
 };
-const spelled = (kind, rec, put) => {
-  const now = respell(kind, rec, put);
+const marked = (kind, rec, now) => {
   if (kind !== 'campaigns' || now === rec) return stamped(kind, rec, now);
   const out = { ...now };
   for (const k of ['factions', 'regions']) if (Array.isArray(now[k])) out[k] = now[k].map((x, i) => stamped(k, rec[k][i], x));
   return out;
 };
 
+/** The page as it is saved: the one in hand is from before the correction. */
+const freshest = async (page) => await db.get('pages', page.id) || page;
+
 /**
  * Put corrections, [{ from, to }], into all a campaign has. Resolves
  * { changed, campaign, undo }: how many records, the campaign as it is now, and
  * a function that writes the old words back wherever nobody has written since.
  * What was said and done at the table (the Story's own record) stays as it was.
- * Throws when something was not saved; pressed again, it goes on.
+ * Throws when something was not saved. Pressed again, it goes on, and the error
+ * has an `undo` as well, for the half that was done.
  */
 export async function correctCampaign(campaign, root, fixes) {
   const put = speller(fixes);
-  const did = [];                // [kind, as it was, as it was saved]
-  const now = await through(campaign, () => put, did);
-  if (root) await noteNames(root, { spellings: fixes });
-  const undo = async () => {
-    const held = new Map(did.map(([kind, was, after]) => [`${kind}/${was.id}`, wordsBack(kind, was, after)]));
-    const back = [];
-    const to = await through(now, (kind, rec) => held.get(`${kind}/${rec.id}`)?.(rec) || ((text) => text), back);
-    if (root) await noteNames(root, { drop: fixes });
-    return { changed: back.length, campaign: to };
+  const did = new Map();         // `kind/id` -> the record before and after
+  let noted = null;              // the corrections on the adventure's page, before and after
+  const undo = async (now) => {
+    const back = new Map();
+    const to = await through(now, (kind, rec) => {
+      const it = did.get(`${kind}/${rec.id}`);
+      return it ? unspell(it.was, it.after, rec, put) : rec;
+    }, back);
+    if (noted) {
+      const [was, after] = noted.map((all) => JSON.stringify(all));
+      const old = new Set(noted[0].map(fixKey));
+      const mine = new Set(tidyFixes(fixes).map(fixKey).filter((k) => !old.has(k)));
+      await changePage(await freshest(root), (p) => {
+        const here = tidyFixes(p.spellings);
+        return { ...p, spellings: JSON.stringify(here) === after ? JSON.parse(was) : here.filter((f) => !mine.has(fixKey(f))) };
+      });
+    }
+    return { changed: back.size, campaign: to };
   };
-  return { changed: did.length, campaign: now, undo };
+  try {
+    const now = await through(campaign, (kind, rec) => respell(kind, rec, put), did);
+    if (root) {
+      await changePage(await freshest(root), (p) => {
+        noted = [tidyFixes(p.spellings), withFixes(p.spellings, fixes)];
+        return { ...p, spellings: noted[1] };
+      });
+    }
+    return { changed: did.size, campaign: now, undo };
+  } catch (err) {
+    if (did.size) err.undo = undo;
+    throw err;
+  }
 }
 
-/** Every record of a campaign through `putFor(kind, record)`, which gives what is done with each of its texts. Resolves the campaign as it is then. */
-async function through(campaign, putFor, did) {
+/** Every record of a campaign through `to(kind, record)`. What changed goes into `did`. Resolves the campaign as it is then. */
+async function through(campaign, to, did) {
   const all = await namedIn(campaign);
   const one = async (kind, rec, change) => {
-    if (spelled(kind, rec, putFor(kind, rec)) === rec) return null;
-    const saved = await change((now) => spelled(kind, now, putFor(kind, now)));
-    did.push([kind, rec, saved]);
-    return saved;
+    if (to(kind, rec) === rec) return null;
+    // Somebody may have written since the list was read. What counts is the record this was worked out on.
+    let was = rec;
+    const after = await change((now) => { was = structuredClone(now); return marked(kind, now, to(kind, now)); });
+    did.set(`${kind}/${rec.id}`, { was, after });
+    return after;
   };
   await each(Object.entries(all).flatMap(([kind, rows]) => rows.map((r) => [kind, r])),
     ([kind, r]) => one(kind, r, (fn) => (kind === 'maps' ? changeMap(r.id, fn) : changeRecord(kind, r, fn))));
   return await one('campaigns', campaign, (fn) => changeCampaign(campaign, fn)) || campaign;
 }
 
-/** The way back for one record: by the place of each text while they are the same ones, else by its words where those say it alone. */
-function wordsBack(kind, was, after) {
-  const texts = (rec) => { const out = []; respell(kind, rec, (t) => { out.push(t); return t; }); return out; };
-  const [old, then] = [texts(was), texts(after)];
-  const by = new Map();
-  then.forEach((t, i) => by.set(t, by.has(t) && by.get(t) !== old[i] ? t : old[i]));
-  return (rec) => {
-    const here = texts(rec);
-    if (here.length !== old.length || here.some((t, i) => t !== then[i])) return (t) => (by.has(t) ? by.get(t) : t);
-    let i = 0;
-    return () => { i += 1; return old[i - 1]; };
-  };
+/** Does another campaign have pages of the same books? The stat blocks and items are those of the book, and the same in both. */
+export async function booksShared(campaign) {
+  const pages = (await db.list('pages')).filter((p) => p.book);
+  const mine = new Set(castOf(pages, campaign).map((p) => p.book));
+  return pages.some((p) => p.campaignId && p.campaignId !== campaign.id && mine.has(p.book));
 }
 
 /** Has the world that moves, or the DM on its screen, made something else of a faction? */

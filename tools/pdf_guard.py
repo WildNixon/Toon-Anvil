@@ -172,13 +172,15 @@ def _watched(job, ask, mine):
         (Path(td) / "ask.json").write_text(json.dumps(ask), encoding="utf-8")
         proc = _start([job, td, str(MEGABYTES)], apart)
         began = time.monotonic()
-        heard = {"at": began, "saving": False}
+        heard = {"at": began, "saving": False, "looked": 0.0}
 
         def listen():
             for line in proc.stdout:
                 word, _, page = line.decode("ascii", "replace").strip().partition(" ")
                 heard["at"] = time.monotonic()
                 heard["saving"] = word == "saving"
+                if word == "looking":      # which pages there are to read is not found out yet
+                    heard["looked"] = heard["at"] - began
                 if word == "pages" and page.isdigit():
                     _lengths[mine["key"]] = int(page)
                 elif page.isdigit():
@@ -196,7 +198,7 @@ def _watched(job, ask, mine):
                 now = time.monotonic()
                 if mine["stopped"] and not heard["saving"]:
                     raise Stopped()
-                if now - heard["at"] > silence or now - began > min(total, start + per_page * mine["page"]):
+                if now - heard["at"] > silence or now - began > min(total, start + heard["looked"] + per_page * mine["page"]):
                     raise Heavy("time")
                 if not heard["saving"] and (held(proc) or 0) > MEGABYTES * 1024 * 1024:
                     raise Heavy("memory")

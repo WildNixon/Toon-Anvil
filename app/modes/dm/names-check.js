@@ -32,7 +32,7 @@ const typed = { from: '', to: '' };       // what stands in the two fields, whil
  * `onFix(fixes)` puts [{ from, to }] right everywhere. `onApart(keys)` is told
  * which are two names, and `onRight(words)` which words are right as they are. `undo` is there while the last correction can be undone.
  */
-export function namesBlock({ groups, words = [], busy = false, id, onFix, onApart, onRight, undo = null, said = '' }) {
+export function namesBlock({ groups, words = [], busy = false, id, onFix, onApart, onRight, undo = null, said = '', shared = false }) {
   const button = (words, onClick, more = {}) => el('button', { type: 'button', class: 'act small ghost', disabled: busy, onClick, ...more }, words);
   const sure = groups.flatMap((g) => g.forms.filter((f) => f.sure).map((f) => ({ from: f.text, to: g.keep })));
   // A name whose other spellings are all sure needs no question of its own.
@@ -76,6 +76,7 @@ export function namesBlock({ groups, words = [], busy = false, id, onFix, onApar
   return el('section', { class: 'names-check', 'aria-label': 'Spelling to check' }, el('h4', {}, 'Check the spelling'),
     el('p', { class: 'muted fine' }, every.length || groups.length || words.length ? 'Reading a PDF can take one letter for another. What you correct here is corrected everywhere: in titles, texts, monsters, people and places.'
       : 'No name was found that is written in more than one way, and no word that looks wrong.'),
+    shared ? el('p', { class: 'muted fine' }, 'Another campaign has this book too. Its monsters and items are the same ones, so their names change there as well. Its pages stay as they are.') : null,
     said ? el('p', { class: 'fine', role: 'status' }, said) : null,
     every.length || undo ? el('div', { class: 'btnrow' },
       every.length ? button(every.length === 1 ? 'Correct the sure one' : `Correct the ${every.length} sure ones`, () => onFix(every), { class: 'act' }) : null,

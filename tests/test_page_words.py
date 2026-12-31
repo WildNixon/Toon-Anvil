@@ -177,6 +177,24 @@ class WithAStandIn(LiveServer):
         self.assertEqual(list(serve.read_manifest()["processed"]), [first["hash"]])
         self.assertEqual(self.read(first["hash"])["state"], "done", "and it can be done again")
 
+    def test_stop_counts_between_two_jobs_too(self):
+        first = self.bring(_scans.scan())
+        begun, go, real = threading.Event(), threading.Event(), pdf_guard.run
+
+        def late(job, ask, key, name=""):
+            answer = real(job, ask, key, name)
+            if job == "words":
+                begun.set()                # it is read, and no job runs
+                go.wait(30)
+            return answer
+        with mock.patch.object(pdf_guard, "run", late):
+            self.post("/api/shelf/words", {"hash": first["hash"]})
+            self.assertTrue(begun.wait(30))
+            self.assertTrue(self.post("/api/shelf/stop", {"hash": first["hash"]}).body["stopped"])
+            go.set()
+            self.assertEqual(self.until(first["hash"], lambda n: n["state"] != "reading")["state"], "stopped")
+        self.assertEqual(list(serve.read_manifest()["processed"]), [first["hash"]])
+
     def test_a_folder_that_cannot_be_made_is_no_reading_for_ever(self):
         first = self.bring(_scans.scan())
         shutil.rmtree(serve.SHELF / ".incoming", True)
