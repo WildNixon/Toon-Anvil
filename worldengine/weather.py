@@ -28,7 +28,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from . import ROOT, age, chance, land, turn
+from . import ROOT, Asked, age, chance, land, turn
 from .state import State
 
 FILE = "config/world_weather.json"
@@ -257,7 +257,7 @@ def _spread(rows: list) -> str:
 
 
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(prog="python -m worldengine.weather", description=__doc__, exit_on_error=False,
+    ap = Asked(prog="python -m worldengine.weather", description=__doc__, exit_on_error=False,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--years", type=int, default=1600, help="how many years to run (1600)")
     ap.add_argument("--seed", type=int, default=7, help="the world's seed (7)")

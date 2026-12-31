@@ -29,7 +29,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from . import ROOT, age, chance, events, land, turn
+from . import ROOT, Asked, age, chance, events, land, turn
 from .state import State
 
 FILE = "config/world_granary.json"
@@ -325,7 +325,7 @@ def joined(world: dict) -> tuple:
 def command(argv, name: str, doc: str, keys: tuple, play) -> int:
     """The free command of this file and of grievance.py: its flags read, `play` called with them, and any
     refusal said in one plain sentence, never a traceback."""
-    ap = argparse.ArgumentParser(prog="python -m worldengine." + name, description=doc, exit_on_error=False,
+    ap = Asked(prog="python -m worldengine." + name, description=doc, exit_on_error=False,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--years", type=int, default=600, help="how many years to run (600)")
     ap.add_argument("--seed", type=int, default=9, help="the world's seed (9)")

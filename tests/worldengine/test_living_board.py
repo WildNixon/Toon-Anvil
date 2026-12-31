@@ -318,7 +318,7 @@ class LivingState(unittest.TestCase):
         loaded = [a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names]
         loaded += [f"{'.' * n.level}{n.module or ''}:{a.name}" for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)
                    for a in n.names]
-        self.assertEqual(sorted(loaded), [".:ROOT", ".:hexes", "__future__:annotations", "argparse", "json",
+        self.assertEqual(sorted(loaded), [".:Asked", ".:ROOT", ".:hexes", "__future__:annotations", "argparse", "json",
                                           "pathlib:Path", "sys", "unicodedata"])
 
 

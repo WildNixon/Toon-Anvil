@@ -34,7 +34,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from . import ROOT, chance, events, turn
+from . import ROOT, Asked, chance, events, turn
 from .state import State
 
 FILE = "config/world_relations.json"
@@ -380,7 +380,7 @@ def made_up() -> dict:
 
 
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(prog="python -m worldengine.relations", description=__doc__, exit_on_error=False,
+    ap = Asked(prog="python -m worldengine.relations", description=__doc__, exit_on_error=False,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--years", type=int, default=1000, help="how many years to run (1000)")
     ap.add_argument("--seed", type=int, default=7, help="the world's seed (7)")

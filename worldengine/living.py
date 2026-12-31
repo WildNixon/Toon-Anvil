@@ -21,7 +21,7 @@ import sys
 import unicodedata
 from pathlib import Path
 
-from . import ROOT, hexes
+from . import ROOT, Asked, hexes
 
 FILE = "config/world_living.json"
 SWITCH = "world_living"
@@ -421,7 +421,7 @@ def made_up(wide: int = 24, tall: int = 12) -> tuple[dict, dict]:
 
 
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(prog="python -m worldengine.living", description=__doc__, exit_on_error=False,
+    ap = Asked(prog="python -m worldengine.living", description=__doc__, exit_on_error=False,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     for flag, start, what in (("steps", 300, "how many steps to run"), ("every", 100, "draw the picture every so many"),
                               ("wide", 24, "hexes across, 14 or more"), ("tall", 12, "hexes down, 8 or more")):

@@ -8,11 +8,20 @@ Standard library only. Its numbers are in config/, each marked PROVISIONAL: they
 tools/world_history.py is how the app asks it for a history."""
 from __future__ import annotations
 
+import argparse
 import os
 import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
+
+
+class Asked(argparse.ArgumentParser):
+    """A command whose mistakes are raised for it to say in one line. Python 3.9 to 3.11 end the program at an unknown
+    word even with exit_on_error=False."""
+
+    def error(self, message):
+        raise argparse.ArgumentError(None, message)
 
 
 def atomic_write(path, text: str) -> None:
