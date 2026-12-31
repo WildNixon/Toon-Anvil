@@ -6,6 +6,7 @@
 
 import { cap, classNamed, el, md, toast } from '../core/store.js';
 import { db, notSaved } from '../core/db.js';
+import { afterPress } from '../ui/press.js';
 import { ABILITIES, ABILITY_NAMES, slug } from '../core/rules2024.js';
 import { CLASS_NAMES, firstLevel, idFor, levelGaps, ownClasses } from './reader.js';
 import { reguess } from './rules.js';
@@ -13,18 +14,7 @@ import { isOn } from './mapping.js';
 
 const KIND_NAMES = { subclass: 'Subclass', monster: 'Monster', 'magic-item': 'Magic item', spell: 'Spell' };
 
-// Leaving a field by pressing a button must not redraw the button away under the
-// finger: what follows a change waits until the press is over.
-let pressed = false;
-let letGo = 0;
-const waiting = new Set();
-const work = () => { if (pressed) return; const all = [...waiting]; waiting.clear(); all.forEach((fn) => fn()); };
-const settled = () => { clearTimeout(letGo); letGo = setTimeout(() => { pressed = false; work(); }, 30); };
-document.addEventListener('pointerdown', (e) => { if (e.button) return; clearTimeout(letGo); pressed = true; }, true);
-for (const over of ['pointerup', 'pointercancel']) document.addEventListener(over, settled, true);
-if (typeof window !== 'undefined') window.addEventListener('blur', settled);      // the readers are also asked without a page (tests in Node)
-/** Do this now, or when the finger is up. The same function asked for twice is done once. */
-export function afterPress(fn) { waiting.add(fn); if (!pressed) setTimeout(work); }
+export { afterPress };
 
 /** The record has every letter already, so the redraw has nothing of its own to bring back. */
 export const typed = (fn) => (e) => { e.target.defaultValue = e.target.value; fn(e); };

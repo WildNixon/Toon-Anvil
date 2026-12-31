@@ -38,9 +38,9 @@
  */
 
 import { ABILITIES, ABILITY_NAMES, CR_XP, SKILLS, fightDifficulty } from './rules2024.js';
-import { checkChance, critsOn, hitChance, multiattack, readActions, spread, usualDamage } from './fight.js';
+import { critsOn, hitChance, multiattack, readActions, spread, usualDamage } from './fight.js';
 import { byFace, settingsOf } from './tablerules.js';
-import { askedIn, bare, sentences } from './checks.js';
+import { askedIn, bare, chanceOf, heroCheck, sentences } from './checks.js';
 import { foesOn } from './adventure.js';
 import { longHash, partsOf } from './pages.js';
 
@@ -106,15 +106,27 @@ export function modOf(d, ask) {
   return own?.mod ?? d.skills?.[ask.skill]?.mod ?? d.mods?.[ask.ability] ?? 0;
 }
 
+const sign = (n) => `${n >= 0 ? '+' : ''}${n}`;
+const howOf = (own) => [...(own.dice || []).map((x) => ` ${x.less ? '-' : '+'}${x.dice}`),
+  Boolean(own.advantage) === Boolean(own.disadvantage) ? '' : own.advantage ? ' with advantage' : ' with disadvantage'].join('');
+/** "+5 with advantage, needs 10", of one of `each`. */
+export const needWords = (h) => (h.fails ? 'fails by the rules' : `${sign(h.mod)}${h.how}, needs ${h.needs > 20 ? 'more than 20' : h.needs}`);
+
 /**
  * The chances of all of them at one check: { each: [{ name, mod, p, needs }],
  * any, all, group, best, worst }. `group` is that at least half make it, as the
  * rules have a group do it. `rules` are the table's: a 20 and a 1 may decide.
+ * Advantage, a die that is added and a save the rules fail count, as they do
+ * on the player's phone. `how` says so in words, for behind the bonus.
  */
-export function oddsOf(heroes, ask, dc, rules = null) {
+export function oddsOf(heroes, ask, dc, rules = null, equipment = null) {
   const naturals = byFace(rules, ask.save ? 'save' : 'check');
-  const each = heroes.map((d) => { const mod = modOf(d, ask);
-    return { name: d.name, mod, p: checkChance({ mod, naturals }, dc), needs: naturals ? held(dc - mod, 2, 20) : held(dc - mod, 1, 21) }; });
+  const each = heroes.map((d) => {
+    const at = (ask.save || typeof d.checkFor === 'function' ? heroCheck(d, ask, equipment, dc, rules) : null) || { own: { mod: modOf(d, ask), naturals } };
+    const { own } = at;
+    const least = own.floor && dc - own.mod <= own.floor.at ? 1 : dc - own.mod;
+    return { name: d.name, mod: own.mod, p: chanceOf(at, dc), fails: Boolean(own.fails), how: howOf(own), needs: naturals ? held(least, 2, 20) : held(least, 1, 21) };
+  });
   if (!each.length) return { each, any: 0, all: 0, group: 0, best: null, worst: null };
   let made = [1];                       // how likely it is that so many made it
   for (const { p } of each) made = [...made, 0].map((x, i) => x * (1 - p) + (i ? made[i - 1] * p : 0));
@@ -172,7 +184,8 @@ export function foeHits(stat, ac, saves = {}, { rules = null, by = 'enemy', leve
     if (found.length) ways.push({ name: found.map((x) => x.a.name).join(', '), hit: hitChance(found[0].a.bonus, ac).hit, dealt: sum(found.map((x) => x.n * one(x.a))) });
   }
   for (const a of acts.filter((x) => x.kind === 'save' && list(x.parts).length)) {
-    const p = 1 - checkChance({ mod: saves[a.ability]?.mod ?? 0, naturals }, a.dc);
+    const own = saves[a.ability] || { mod: 0 };
+    const p = 1 - chanceOf({ own: { ...own, naturals } }, a.dc);
     let whole = 0;
     try { whole = sum(a.parts.map((x) => spread(x.dice).mean)); } catch { /* it is left to the DM */ }
     // Back on a 5 or a 6 is about every third turn.

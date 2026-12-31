@@ -28,15 +28,17 @@ let marking = null;
 let running = false;         // what this page last said, or found said already
 let arrived = false;         // whether this page has looked at what the last one left
 const busy = new Set();
+// The same page, loaded anew while the game ran: it was gone for a moment, and what happened then counts.
+const cameBack = () => !arrived && performance.now() < 60000 && performance.getEntriesByType('navigation')[0]?.type === 'reload';
 
 const on = () => session.isDm() && getState().run;
 const key = (o) => `${o.hero}:${o.deed.id}`;
 
 /** Say in the log that the game runs, or stands. Once: a second screen of the DM's changes nothing. */
-export function markPlay(now) {
+export function markPlay(now, again = false) {
   marking = (marking || Promise.resolve()).then(async () => {
     if (!session.isDm()) return;
-    if (isRunning(await logOf(['play_marked'])) !== now) await log('play_marked', { on: now }, { characterId: null });
+    if (isRunning(await logOf(['play_marked'])) !== now) await log('play_marked', { on: now, ...(again ? { again: true } : {}) }, { characterId: null });
     running = now;
   }).catch(() => {});      // offline: the next look tries again
   return marking;
@@ -57,8 +59,9 @@ async function look() {
     if (session.isDm() && !arrived) { arrived = true; await markPlay(false); }
     return;
   }
+  const again = cameBack();
   arrived = true;
-  await markPlay(true);
+  await markPlay(true, again);
   const heroes = getState().characters || [];
   owed = owedDeeds(await wholeLog(), heroes.map((c) => c.id))
     .map((o) => ({ ...o, name: heroes.find((c) => c.id === o.hero)?.name || 'A hero' }));

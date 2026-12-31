@@ -10,6 +10,7 @@ import * as live from '../../core/live.js';
 import * as session from '../../core/session.js';
 import { activeCampaign } from '../../core/campaign.js';
 import * as setup from './setup.js';
+import { afterPress } from '../../ui/press.js';
 import { makeCtx } from './shared.js';
 
 export const title = 'Setup';
@@ -31,12 +32,17 @@ export async function render(root) {
     // The shell asks who is here at this same moment, and its answer came after
     // the drawing: "Nobody has joined yet" stood there with a player in.
     await session.refresh().catch(() => {});
-    if (container.dataset.rendered === 'dm-setup') await draw();
+    if (container.dataset.rendered === 'dm-setup') await draw(true);
   });
 }
 
-async function draw() {
+/** `news`: nobody here asked for it, so a button that is being pressed is not taken away under the finger. */
+async function draw(news = false) {
   const campaign = await activeCampaign().catch(() => null);      // before the screen is emptied
+  if (news === true) {
+    await new Promise((up) => { afterPress(up); });
+    if (container.dataset.rendered !== 'dm-setup') return;
+  }
   // render() is done in one go once the workshop is loaded, so what somebody
   // is typing when a player joins is put back in the same breath.
   await keeping(container, () => {

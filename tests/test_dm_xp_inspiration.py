@@ -44,9 +44,9 @@ console.log(JSON.stringify(out));""")
 
 class ByChance(unittest.TestCase):
     def test_a_number_in_an_id_or_a_clock_is_not_the_number(self):
-        made = {"id": "e-9906095489638672", "ts": "2026-12-30T10:38:13.867Z", "sessionId": "s-36b3867b9a86", "cursor": "3867" * 22}
+        made = {"id": "e-9906095489638672", "ts": "2026-12-30T10:38:13.867Z", "sessionId": "s-36b3867b9a86", "cursor": "3867" * 22, "at": 1798743628.3433867}
         self.assertNotIn("867", without_chance(json.dumps(made)))
-        for said in ("3867", '{"earned": 7734, "id": "e-1", "each": 3867}', "e-3867", "s-3867"):
+        for said in ("3867", '{"earned": 7734, "id": "e-1", "each": 3867}', "e-3867", "s-3867", '{"at": 3867}', '{"xp": 1798743628.3433867}'):
             self.assertIn("3867", without_chance(said))
 
 

@@ -77,6 +77,25 @@ class OnThePhone(AtTheTable):
         self.shows(bo, "I will", ".words-list")
         self.assertEqual(bo.locator(CARD).inner_text().count("Watch the baker"), 0)
 
+    def test_a_talk_put_off_stays_put_off_while_it_goes_on(self):
+        scene = {"id": "scn-abc", "campaignId": None, "title": "The mill at dusk", "state": "live", "cast": [], "people": {}, "turns": [], "interest": 2, "patience": 3}
+        self.keep("scenes", scene)
+        kim = self.open("pack", token=self.kim)
+        self.shows(kim, "A talk: The mill at dusk", CARD)
+        kim.evaluate("""async () => { const c = await import('/ui/cards.js'); window.up = 0;
+          new MutationObserver(() => { if (document.querySelector('.card-up[data-kind=talk]')) window.up += 1; }).observe(document.body, { childList: true, subtree: true }); }""")
+        self.press(kim, "Later", CARD)
+        self.until(kim, "() => !document.querySelector('.card-up[data-kind=talk]')")
+        kim.evaluate("() => { window.up = 0; }")
+        for turn in (3, 4):
+            res = self.request("PUT", "/api/scenes/scn-abc", {**self.disk("scenes", "scn-abc"), "interest": turn}, token=self.dm)
+            self.assertEqual(res.status, 200, res.body)
+            kim.wait_for_timeout(900)
+        self.assertEqual(kim.evaluate("window.up"), 0)
+        res = self.request("PUT", "/api/scenes/scn-abc", {**self.disk("scenes", "scn-abc"), "state": "over"}, token=self.dm)
+        self.assertEqual(res.status, 200, res.body)
+        self.until(kim, "() => !document.querySelector('.card-up')")
+
     def test_a_save_comes_up_on_the_pack_and_not_twice_on_now(self):
         kim = self.open("pack", token=self.kim)
         self.fight(call=CALL)
