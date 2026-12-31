@@ -15,6 +15,10 @@ and are left as they are.
 
 ## [Unreleased]
 
+### Changed
+- **The README opens with what the app is for, and with pictures of it.** Five pictures and nine plain
+  screenshots are in `docs/screenshots`. The app's own short description says the same as the README.
+
 ### Planned
 - **The arena, and a screen for talks.** A plan and its drawings: four places in a line with real
   feet underneath, people moved by the attacks they make, and a talk drawn around the one person
@@ -22,6 +26,8 @@ and are left as they are.
   pictures and sounds the players' screens will want. Nothing of it is built. See
   `docs/ACTION-PLAN-ARENA.md`, `docs/ARENA-DRAWINGS.html`, `docs/ARENA-WIRING.html`, part 6 of
   `docs/ART-HANDOFF.md` and set E of `docs/SFX-HANDOFF.md`.
+- **A shopping list for sounds.** `docs/SFX-SHOPPING-LIST.md`: 130 sounds with the words to paste, what
+  they cost, and which the app can play. Since 3.27 that is all but the 25 of set E.
 
 ## [3.27.0] - 2026-12-31
 

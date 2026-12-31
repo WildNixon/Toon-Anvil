@@ -11,7 +11,7 @@ the authoritative statement of what is covered by what:
 | Typefaces | `app/data/fonts/` | SIL Open Font License 1.1 |
 | QR encoder | `app/ui/vendor/qrcodegen.js` | MIT (Project Nayuki) |
 | Sound effects | `app/assets/sfx/` | CC0-1.0 (Kenney.nl) - see "Sound effects" |
-| Pictures and icons | `app/assets/art/`, `app/assets/logo/`, `app/icons/`, `docs/icon-mark.png` | not Apache-2.0 - see "Pixel art" |
+| Pictures and icons | `app/assets/art/`, `app/assets/logo/`, `app/icons/`, `docs/icon-mark.png`, `docs/screenshots/` | not Apache-2.0 - see "Pixel art" |
 | Comparison index | `library/_vectors.json` | measurements only — see below |
 
 Homebrew you create or import remains yours. Toon Anvil stores it locally and

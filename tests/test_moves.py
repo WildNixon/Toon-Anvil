@@ -468,7 +468,8 @@ class AtTheTable(Screens):
         desk.get_by_role("button", name='Give Kim Ironhand "The well sickness"').click()
         self.came(lambda: self.effects("kim"), ["The well sickness"])
         self.assertEqual(self.effects("bo"), [])
-        desk.locator("[data-keep='news:give:mv-1']").click()
+        # It is on the disk before the screen is done with it, and until then a second press counts for nothing.
+        desk.get_by_role("button", name='Give Bo Reed "The well sickness"').click()
         self.came(lambda: self.effects("bo"), ["The well sickness"])
         self.assertEqual(self.effects("kim"), ["The well sickness"])
         phone.goto(f"{self.base}/#sheet")
