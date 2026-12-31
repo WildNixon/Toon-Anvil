@@ -786,6 +786,14 @@ function restsLeft(heroId, most, button) {
 const EASES = ['Exhaustion does not ease.', 'Exhaustion eases by one level.', 'Exhaustion eases by two levels.'];
 const LONGER = { slow: 'Is one of these over after a night?', quick: 'Is one of these over after 10 minutes?' };
 
+/** The Hit Dice that can be spent at this rest, by class. None at full hit points, nor where a night heals by itself. */
+function restDice(kind, d) {
+  const long = kind === 'long';
+  const rule = restRule();
+  return (long && rule?.hitPoints !== 'none') || d.hp.current >= d.hp.max ? []
+    : (long ? nightDice(d, rule) : d.hitDice.pools).filter((p) => p.die && p.left > 0);
+}
+
 /**
  * What a rest cannot know by itself: how many Hit Dice, and which conditions are
  * over. Asked only when there is something to ask. Null is "not now".
@@ -794,7 +802,7 @@ function askRest(kind, d) {
   const long = kind === 'long';
   const rule = restRule();
   const dry = long && rule?.hitPoints === 'none';          // a night that heals nothing by itself
-  const pools = (long && !dry) || d.hp.current >= d.hp.max ? [] : (long ? nightDice(d, rule) : d.hitDice.pools).filter((p) => p.die && p.left > 0);
+  const pools = restDice(kind, d);
   const eased = rule?.exhaustion ?? 1;
   const words = acts.restWords(rule, kind);
   if (dry) words.push(`A long rest gives no hit points back here.${pools.length ? ' You can spend Hit Dice at it.' : ''}`);
@@ -864,10 +872,18 @@ async function rest(kind) {
   /** The hero without what a night takes off their maximum, before the healing is worked out. */
   const whole = (c, d) => { const bare = over?.lowered(c); return bare ? [Object.assign(c, bare), derive(c, sources())] : [c, d]; };
   // Said before anybody counts dice. The save below looks again.
-  const said = derived.hp.current > 0 ? await askRest(kind, whole({ ...getState().character }, derived)[1]) : { dice: {}, over: [] };
+  const shown = whole({ ...getState().character }, derived)[1];
+  const knew = getState().character.conditions || [];
+  const said = derived.hp.current > 0 ? await askRest(kind, shown) : { dice: {}, over: [] };
   if (!said) return;
   let res;
+  let behind = false;
   const saved = await saveWorked((had, before) => {
+    // This phone had not heard of a hit, or of a condition, so nobody was asked about it. They are asked now.
+    const [, now] = whole(structuredClone(had), before);
+    behind = now.hp.current > 0 && ((restDice(kind, now).length > 0 && !(derived.hp.current > 0 && restDice(kind, shown).length))
+      || (kind === 'long' && (had.conditions || []).some((x) => !knew.includes(x) && !isExhaustion(x))));
+    if (behind) throw Object.assign(new Error('Something happened to you that this phone had not heard of. Look again'), { stored: had });
     const [c, d] = whole(had, before);
     const how = { ...said, spellOver: over?.spell(c) ?? (kind === 'long' || goneInAnHour(d)), rest: restRule() };
     res = kind === 'long' ? engineLongRest(c, d, how) : engineShortRest(c, d, how);
@@ -888,6 +904,7 @@ async function rest(kind) {
       res.events.push({ type: 'inspiration_gained', payload: {} });
     }
   }, { sure: RESTED });
+  if (behind && getState().character?.id === derived.id) { await rest(kind); return; }
   if (!saved) return;
   for (const ev of res.events) await log(ev.type, ev.payload);
   toast((res.rolled?.length ? `${kind === 'long' ? 'Long' : 'Short'} rest taken: ${res.rolled.map((x) => x.face).join(' + ')} on the dice, ${res.healed} hit points back`

@@ -129,12 +129,16 @@ function hands(say = true) {
 }
 
 const heardOf = new Set();        // talks that were said, one card each
+let talking = [];                 // the cards of those that are on
 async function talks() {
-  if (!player()) { dropKind('talk'); return; }
+  if (!player()) { dropKind('talk'); talking = []; return; }
   let all;
   try { all = await listTogether('scenes'); } catch { return; }
   const open = all.filter((s) => !s._error && s.state === 'live');
-  dropKind('talk');
+  // One that goes on keeps its card: put off is put off, and it is not said aloud again.
+  const now = open.map((s) => `talk:${s.id}`);
+  for (const id of talking) if (!now.includes(id)) drop(id);
+  talking = now;
   for (const s of open) {
     offer({ id: `talk:${s.id}`, kind: 'talk', title: `A talk: ${s.title || 'no name'}`, seen: () => heardOf.has(s.id) || onScreen('.talk-card'),
       yes: { label: 'Join it', run: () => { heardOf.add(s.id); go('now'); } } });

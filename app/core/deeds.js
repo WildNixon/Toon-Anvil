@@ -206,10 +206,22 @@ const turns = (e) => (e.type === 'play_marked' ? Boolean(e.payload?.on) : null);
 /** Whether the DM has the game running, as the log last said. */
 export const isRunning = (log) => (log || []).reduce((was, e) => turns(e) ?? was, false);
 
-/** The lines that were written while the DM ran the game. Only those earn a deed. */
+/**
+ * The lines that were written while the DM ran the game. Only those earn a deed.
+ * A page that is loaded anew says that it closed and, a moment later, that it
+ * runs `again`: what the players did in between counts.
+ */
 export function inPlay(log) {
   let running = false;
-  return (log || []).filter((e) => { running = turns(e) ?? running; return running; });
+  let gap = [];
+  const out = [];
+  for (const e of log || []) {
+    const now = turns(e);
+    if (now && !running && e.payload.again) out.push(...gap);
+    if (now !== null) { running = now; gap = []; }
+    (running ? out : gap).push(e);
+  }
+  return out;
 }
 
 /** What the DM gave this hero, once each, in the order it was given. */

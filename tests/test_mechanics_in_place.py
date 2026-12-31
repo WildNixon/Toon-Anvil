@@ -16,6 +16,7 @@ from tests.test_rules_at_play import DICE
 from tests.test_screen import Bell, setUpModule, tearDownModule  # noqa: F401  (the server and the browser of these tests)
 from tests.test_tablerules_secret import SECRETS, Ruled, line
 from tests.test_v37_fight import Table
+from tests.test_words import Screens
 
 OWN = {"id": "own-marsh1", "family": "journey", "name": "The Marsh Hunts", "kind": "words", "carried": "words", "says": "Something follows them.", "source": {"from": "own"}}
 RULES = {"flanking": {"on": True, "settings": {"gives": "plus2"}}}
@@ -38,6 +39,17 @@ class TheNumbers(unittest.TestCase):
         book, faces = [[0, 21], [100, 1]], [[5, 20], [95, 2]]
         self.assertEqual(got, [book, book, faces, book, faces])
 
+    def test_the_chances_count_what_the_players_own_phone_counts(self):
+        """Advantage, a die that is added, a save the rules fail: DC 15 at +4 is 10 faces of 20."""
+        got = ask(DICE + """const s = await import(app + 'core/screen.js');
+          const h = (name, more = {}) => ({ name, saves: { dex: { mod: 4, ...more } } });
+          const all = [h('A'), h('B', { advantage: true }), h('C', { disadvantage: true }), h('D', { dice: [{ dice: '1d4' }] }), h('E', { fails: true }), h('F', { advantage: true, disadvantage: true })];
+          const sheet = { name: 'G', skills: {}, checkFor: ({ skill }) => ({ mod: 2, skill, label: 'x', advantage: true }) };
+          say([s.oddsOf(all, { save: 'dex' }, 15).each.map((x) => [Math.round(x.p * 1000), s.needWords(x)]),
+            Math.round(s.oddsOf([sheet], { skill: 'stealth', tool: null, ability: '', save: null }, 13).any * 100)]);""")
+        self.assertEqual(got, [[[500, "+4, needs 11"], [750, "+4 with advantage, needs 11"], [250, "+4 with disadvantage, needs 11"], [625, "+4 +1d4, needs 11"],
+                                [0, "fails by the rules"], [500, "+4, needs 11"]], 75])
+
     def test_a_critical_hit_in_the_forecast_and_who_is_spared(self):
         """1d8 + 3 at +5 against AC 15: a hit on 11 faces, one of them critical."""
         got = ask(DICE + """const s = await import(app + 'core/screen.js');
@@ -54,6 +66,17 @@ class TheNumbers(unittest.TestCase):
         book = [round(plain + twice, 3)] * 2
         self.assertEqual(got[:5], [book, book, [round(plain + both, 3)] * 2, [round(plain + most, 3), round(7.5 * 11 / 20, 3)], [round(plain + most, 3)] * 2])
         self.assertEqual(got[5:], [True, False, True, [0, 5]])
+
+
+class OnTheDmsScreen(Screens):
+    def test_who_is_poisoned_has_the_chances_of_the_poisoned(self):
+        self.keep("characters", {**hero("kim", "Kim Ironhand"), "conditions": ["Poisoned"]})
+        desk = self.open("dm-screen", role="dm")
+        desk.wait_for_selector("[data-scr-odds] table", state="attached")
+        desk.evaluate("() => document.querySelectorAll('details').forEach((d) => { d.open = true; })")
+        desk.select_option("[data-keep='scr:odds-what']", "athletics")
+        self.shows(desk, "with disadvantage, needs", "[data-scr-odds] table")
+        self.assertEqual(desk.crashed, [])
 
 
 class InTheStory(Ruled):
