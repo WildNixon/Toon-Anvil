@@ -132,12 +132,17 @@ export async function render(container) {
 /* doing                                                               */
 /* ------------------------------------------------------------------ */
 
+/** While a change is being saved no other is taken: a button drawn meanwhile says so, and act() draws it anew. */
+function waitsNow(where) {
+  if (busy) for (const b of where.querySelectorAll('.mech-foot button')) b.disabled = true;
+}
+
 /** One press, one change. The button that comes into its place is not pressed by the same thumb. */
 async function act(work, said) {
   if (busy || secondTap(HERE)) return;
   busy = true;
   const back = place();
-  for (const b of root.querySelectorAll('.mech-foot button')) b.disabled = true;
+  waitsNow(root);
   try {
     desk = await work(desk);
     if (session.isOpen()) await session.refresh().catch(() => {});
@@ -478,6 +483,7 @@ function rulePart(r) {
   paintDry = () => {
     dry.replaceChildren(...dryPart(r).filter(Boolean));
     foot.replaceChildren(...footPart(r).filter(Boolean));
+    waitsNow(foot);
     for (const b of backs) b();
   };
   const settings = canPress(r) ? r.settings.filter((s) => s.press) : [];
@@ -570,6 +576,7 @@ function formSide() {
   paintDry = () => {
     dry.replaceChildren(...formDry(d).filter(Boolean));
     foot.replaceChildren(...formFoot(d).filter(Boolean));
+    waitsNow(foot);
   };
   const changed = () => paintDry();
   const out = [...headPart(d.id ? `Change ${desk.rules.get(d.id)?.name || 'it'}` : d.words ? 'Write a rule of your own' : 'Make a count of your own'),

@@ -77,6 +77,8 @@ and are left as they are.
 ### Fixed
 - **A rumour reaches the phones.** One that came out of a talk was in the Story and nowhere else until somebody
   looked. Now every player gets a card with its words, on whatever screen they are.
+- **Mechanics: no press is lost.** While one rule was being saved, the button of the next looked ready and did
+  nothing. It is grey until the first is saved.
 
 ## [3.23.0] - 2026-12-30
 
