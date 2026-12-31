@@ -136,16 +136,16 @@
     "dragonborn": {
       "Draconic Ancestry": [
         { "type": "choice", "key": "draconic-ancestry", "name": "Draconic ancestry", "options": [
-          {"key": "black", "label": "Black (acid)", "effects": [{"type": "resistance", "types": ["acid"]}]},
-          {"key": "blue", "label": "Blue (lightning)", "effects": [{"type": "resistance", "types": ["lightning"]}]},
-          {"key": "brass", "label": "Brass (fire)", "effects": [{"type": "resistance", "types": ["fire"]}]},
-          {"key": "bronze", "label": "Bronze (lightning)", "effects": [{"type": "resistance", "types": ["lightning"]}]},
-          {"key": "copper", "label": "Copper (acid)", "effects": [{"type": "resistance", "types": ["acid"]}]},
-          {"key": "gold", "label": "Gold (fire)", "effects": [{"type": "resistance", "types": ["fire"]}]},
-          {"key": "green", "label": "Green (poison)", "effects": [{"type": "resistance", "types": ["poison"]}]},
-          {"key": "red", "label": "Red (fire)", "effects": [{"type": "resistance", "types": ["fire"]}]},
-          {"key": "silver", "label": "Silver (cold)", "effects": [{"type": "resistance", "types": ["cold"]}]},
-          {"key": "white", "label": "White (cold)", "effects": [{"type": "resistance", "types": ["cold"]}]}
+          {"key": "black", "label": "Black (acid)", "text": "Your breath deals Acid damage, and you take half damage from Acid.", "effects": [{"type": "resistance", "types": ["acid"]}]},
+          {"key": "blue", "label": "Blue (lightning)", "text": "Your breath deals Lightning damage, and you take half damage from Lightning.", "effects": [{"type": "resistance", "types": ["lightning"]}]},
+          {"key": "brass", "label": "Brass (fire)", "text": "Your breath deals Fire damage, and you take half damage from Fire.", "effects": [{"type": "resistance", "types": ["fire"]}]},
+          {"key": "bronze", "label": "Bronze (lightning)", "text": "Your breath deals Lightning damage, and you take half damage from Lightning.", "effects": [{"type": "resistance", "types": ["lightning"]}]},
+          {"key": "copper", "label": "Copper (acid)", "text": "Your breath deals Acid damage, and you take half damage from Acid.", "effects": [{"type": "resistance", "types": ["acid"]}]},
+          {"key": "gold", "label": "Gold (fire)", "text": "Your breath deals Fire damage, and you take half damage from Fire.", "effects": [{"type": "resistance", "types": ["fire"]}]},
+          {"key": "green", "label": "Green (poison)", "text": "Your breath deals Poison damage, and you take half damage from Poison.", "effects": [{"type": "resistance", "types": ["poison"]}]},
+          {"key": "red", "label": "Red (fire)", "text": "Your breath deals Fire damage, and you take half damage from Fire.", "effects": [{"type": "resistance", "types": ["fire"]}]},
+          {"key": "silver", "label": "Silver (cold)", "text": "Your breath deals Cold damage, and you take half damage from Cold.", "effects": [{"type": "resistance", "types": ["cold"]}]},
+          {"key": "white", "label": "White (cold)", "text": "Your breath deals Cold damage, and you take half damage from Cold.", "effects": [{"type": "resistance", "types": ["cold"]}]}
         ] }
       ],
       "Breath Weapon": [
@@ -174,13 +174,13 @@
     "elf": {
       "Elven Lineage": [
         { "type": "choice", "key": "elven-lineage", "name": "Elven lineage", "options": [
-          {"key": "drow", "label": "Drow", "effects": [{"type": "always_prepared_spells", "byLevel": {"1": ["Dancing Lights"]}},
+          {"key": "drow", "label": "Drow", "text": "You see 120 feet in the dark, and know Dancing Lights. At level 3 Faerie Fire, at level 5 Darkness: each always prepared, and free once per Long Rest.", "effects": [{"type": "always_prepared_spells", "byLevel": {"1": ["Dancing Lights"]}},
             {"type": "resource", "name": "Free Faerie Fire", "max": [[3, 1]], "recharge": "long"}, {"type": "always_prepared_spells", "byLevel": {"3": ["Faerie Fire"]}, "pool": "Free Faerie Fire"},
             {"type": "resource", "name": "Free Darkness", "max": [[5, 1]], "recharge": "long"}, {"type": "always_prepared_spells", "byLevel": {"5": ["Darkness"]}, "pool": "Free Darkness"}]},
-          {"key": "high-elf", "label": "High Elf", "effects": [{"type": "always_prepared_spells", "byLevel": {"1": ["Prestidigitation"]}},
+          {"key": "high-elf", "label": "High Elf", "text": "You know Prestidigitation, and may swap it for another Wizard cantrip after a Long Rest. At level 3 Detect Magic, at level 5 Misty Step: each always prepared, and free once per Long Rest.", "effects": [{"type": "always_prepared_spells", "byLevel": {"1": ["Prestidigitation"]}},
             {"type": "resource", "name": "Free Detect Magic", "max": [[3, 1]], "recharge": "long"}, {"type": "always_prepared_spells", "byLevel": {"3": ["Detect Magic"]}, "pool": "Free Detect Magic"},
             {"type": "resource", "name": "Free Misty Step", "max": [[5, 1]], "recharge": "long"}, {"type": "always_prepared_spells", "byLevel": {"5": ["Misty Step"]}, "pool": "Free Misty Step"}]},
-          {"key": "wood-elf", "label": "Wood Elf", "effects": [{"type": "speed_grant", "mode": "walk", "value": 35}, {"type": "always_prepared_spells", "byLevel": {"1": ["Druidcraft"]}},
+          {"key": "wood-elf", "label": "Wood Elf", "text": "Your Speed is 35 feet, and you know Druidcraft. At level 3 Longstrider, at level 5 Pass without Trace: each always prepared, and free once per Long Rest.", "effects": [{"type": "speed_grant", "mode": "walk", "value": 35}, {"type": "always_prepared_spells", "byLevel": {"1": ["Druidcraft"]}},
             {"type": "resource", "name": "Free Longstrider", "max": [[3, 1]], "recharge": "long"}, {"type": "always_prepared_spells", "byLevel": {"3": ["Longstrider"]}, "pool": "Free Longstrider"},
             {"type": "resource", "name": "Free Pass without Trace", "max": [[5, 1]], "recharge": "long"}, {"type": "always_prepared_spells", "byLevel": {"5": ["Pass without Trace"]}, "pool": "Free Pass without Trace"}]}
         ] }
@@ -189,9 +189,9 @@
     "gnome": {
       "Gnomish Lineage": [
         { "type": "choice", "key": "gnomish-lineage", "name": "Gnomish lineage", "options": [
-          {"key": "forest", "label": "Forest Gnome", "effects": [{"type": "always_prepared_spells", "byLevel": {"1": ["Minor Illusion"]}},
+          {"key": "forest", "label": "Forest Gnome", "text": "You know Minor Illusion. Speak with Animals is always prepared, and free as many times per Long Rest as your Proficiency Bonus.", "effects": [{"type": "always_prepared_spells", "byLevel": {"1": ["Minor Illusion"]}},
             {"type": "resource", "name": "Free Speak with Animals", "max": "proficiencyBonus", "recharge": "long"}, {"type": "always_prepared_spells", "byLevel": {"1": ["Speak with Animals"]}, "pool": "Free Speak with Animals"}]},
-          {"key": "rock", "label": "Rock Gnome", "effects": [{"type": "always_prepared_spells", "byLevel": {"1": ["Mending", "Prestidigitation"]}}]}
+          {"key": "rock", "label": "Rock Gnome", "text": "You know Mending and Prestidigitation. In 10 minutes you can make a tiny clockwork device that does one small effect of Prestidigitation, three at a time, for 8 hours each.", "effects": [{"type": "always_prepared_spells", "byLevel": {"1": ["Mending", "Prestidigitation"]}}]}
         ] }
       ]
     },
@@ -203,12 +203,12 @@
     "goliath": {
       "Giant Ancestry": [
         { "type": "choice", "key": "giant-ancestry", "name": "Giant ancestry", "options": [
-          {"key": "cloud", "label": "Cloud giant (Cloud's Jaunt)", "effects": [{"type": "resource", "name": "Cloud's Jaunt", "max": "proficiencyBonus", "recharge": "long"}]},
-          {"key": "fire", "label": "Fire giant (Fire's Burn)", "effects": [{"type": "resource", "name": "Fire's Burn", "max": "proficiencyBonus", "recharge": "long"}]},
-          {"key": "frost", "label": "Frost giant (Frost's Chill)", "effects": [{"type": "resource", "name": "Frost's Chill", "max": "proficiencyBonus", "recharge": "long"}]},
-          {"key": "hill", "label": "Hill giant (Hill's Tumble)", "effects": [{"type": "resource", "name": "Hill's Tumble", "max": "proficiencyBonus", "recharge": "long"}]},
-          {"key": "stone", "label": "Stone giant (Stone's Endurance)", "effects": [{"type": "resource", "name": "Stone's Endurance", "max": "proficiencyBonus", "recharge": "long"}]},
-          {"key": "storm", "label": "Storm giant (Storm's Thunder)", "effects": [{"type": "resource", "name": "Storm's Thunder", "max": "proficiencyBonus", "recharge": "long"}]}
+          {"key": "cloud", "label": "Cloud giant (Cloud's Jaunt)", "text": "Bonus Action: teleport up to 30 feet to a free space you can see. As many times per Long Rest as your Proficiency Bonus.", "effects": [{"type": "resource", "name": "Cloud's Jaunt", "max": "proficiencyBonus", "recharge": "long"}]},
+          {"key": "fire", "label": "Fire giant (Fire's Burn)", "text": "When you hit and deal damage, deal 1d10 Fire damage more. As many times per Long Rest as your Proficiency Bonus.", "effects": [{"type": "resource", "name": "Fire's Burn", "max": "proficiencyBonus", "recharge": "long"}]},
+          {"key": "frost", "label": "Frost giant (Frost's Chill)", "text": "When you hit and deal damage, deal 1d6 Cold damage more, and the target's Speed drops by 10 feet until your next turn. As many times per Long Rest as your Proficiency Bonus.", "effects": [{"type": "resource", "name": "Frost's Chill", "max": "proficiencyBonus", "recharge": "long"}]},
+          {"key": "hill", "label": "Hill giant (Hill's Tumble)", "text": "When you hit and deal damage to a creature that is Large or smaller, you can knock it Prone. As many times per Long Rest as your Proficiency Bonus.", "effects": [{"type": "resource", "name": "Hill's Tumble", "max": "proficiencyBonus", "recharge": "long"}]},
+          {"key": "stone", "label": "Stone giant (Stone's Endurance)", "text": "Reaction, when you take damage: take 1d12 plus your Constitution modifier less. As many times per Long Rest as your Proficiency Bonus.", "effects": [{"type": "resource", "name": "Stone's Endurance", "max": "proficiencyBonus", "recharge": "long"}]},
+          {"key": "storm", "label": "Storm giant (Storm's Thunder)", "text": "Reaction, when a creature within 60 feet damages you: deal 1d8 Thunder damage to it. As many times per Long Rest as your Proficiency Bonus.", "effects": [{"type": "resource", "name": "Storm's Thunder", "max": "proficiencyBonus", "recharge": "long"}]}
         ] }
       ],
       "Large Form": [
@@ -229,13 +229,13 @@
     "tiefling": {
       "Fiendish Legacy": [
         { "type": "choice", "key": "fiendish-legacy", "name": "Fiendish legacy", "options": [
-          {"key": "abyssal", "label": "Abyssal (poison)", "effects": [{"type": "resistance", "types": ["poison"]}, {"type": "always_prepared_spells", "byLevel": {"1": ["Poison Spray"]}},
+          {"key": "abyssal", "label": "Abyssal (poison)", "text": "You take half damage from Poison, and know Poison Spray. At level 3 Ray of Sickness, at level 5 Hold Person: each always prepared, and free once per Long Rest.", "effects": [{"type": "resistance", "types": ["poison"]}, {"type": "always_prepared_spells", "byLevel": {"1": ["Poison Spray"]}},
             {"type": "resource", "name": "Free Ray of Sickness", "max": [[3, 1]], "recharge": "long"}, {"type": "always_prepared_spells", "byLevel": {"3": ["Ray of Sickness"]}, "pool": "Free Ray of Sickness"},
             {"type": "resource", "name": "Free Hold Person", "max": [[5, 1]], "recharge": "long"}, {"type": "always_prepared_spells", "byLevel": {"5": ["Hold Person"]}, "pool": "Free Hold Person"}]},
-          {"key": "chthonic", "label": "Chthonic (necrotic)", "effects": [{"type": "resistance", "types": ["necrotic"]}, {"type": "always_prepared_spells", "byLevel": {"1": ["Chill Touch"]}},
+          {"key": "chthonic", "label": "Chthonic (necrotic)", "text": "You take half damage from Necrotic, and know Chill Touch. At level 3 False Life, at level 5 Ray of Enfeeblement: each always prepared, and free once per Long Rest.", "effects": [{"type": "resistance", "types": ["necrotic"]}, {"type": "always_prepared_spells", "byLevel": {"1": ["Chill Touch"]}},
             {"type": "resource", "name": "Free False Life", "max": [[3, 1]], "recharge": "long"}, {"type": "always_prepared_spells", "byLevel": {"3": ["False Life"]}, "pool": "Free False Life"},
             {"type": "resource", "name": "Free Ray of Enfeeblement", "max": [[5, 1]], "recharge": "long"}, {"type": "always_prepared_spells", "byLevel": {"5": ["Ray of Enfeeblement"]}, "pool": "Free Ray of Enfeeblement"}]},
-          {"key": "infernal", "label": "Infernal (fire)", "effects": [{"type": "resistance", "types": ["fire"]}, {"type": "always_prepared_spells", "byLevel": {"1": ["Fire Bolt"]}},
+          {"key": "infernal", "label": "Infernal (fire)", "text": "You take half damage from Fire, and know Fire Bolt. At level 3 Hellish Rebuke, at level 5 Darkness: each always prepared, and free once per Long Rest.", "effects": [{"type": "resistance", "types": ["fire"]}, {"type": "always_prepared_spells", "byLevel": {"1": ["Fire Bolt"]}},
             {"type": "resource", "name": "Free Hellish Rebuke", "max": [[3, 1]], "recharge": "long"}, {"type": "always_prepared_spells", "byLevel": {"3": ["Hellish Rebuke"]}, "pool": "Free Hellish Rebuke"},
             {"type": "resource", "name": "Free Darkness", "max": [[5, 1]], "recharge": "long"}, {"type": "always_prepared_spells", "byLevel": {"5": ["Darkness"]}, "pool": "Free Darkness"}]}
         ] }
@@ -621,11 +621,11 @@
     ],
     "Elemental Affinity": [
       { "type": "choice", "key": "elemental-affinity", "name": "Elemental affinity", "options": [
-        {"key": "acid", "label": "Acid", "effects": [{"type": "resistance", "types": ["acid"]}]},
-        {"key": "cold", "label": "Cold", "effects": [{"type": "resistance", "types": ["cold"]}]},
-        {"key": "fire", "label": "Fire", "effects": [{"type": "resistance", "types": ["fire"]}]},
-        {"key": "lightning", "label": "Lightning", "effects": [{"type": "resistance", "types": ["lightning"]}]},
-        {"key": "poison", "label": "Poison", "effects": [{"type": "resistance", "types": ["poison"]}]}
+        {"key": "acid", "label": "Acid", "text": "You take half damage from Acid, and add your Charisma modifier to one damage roll of a spell that deals it.", "effects": [{"type": "resistance", "types": ["acid"]}]},
+        {"key": "cold", "label": "Cold", "text": "You take half damage from Cold, and add your Charisma modifier to one damage roll of a spell that deals it.", "effects": [{"type": "resistance", "types": ["cold"]}]},
+        {"key": "fire", "label": "Fire", "text": "You take half damage from Fire, and add your Charisma modifier to one damage roll of a spell that deals it.", "effects": [{"type": "resistance", "types": ["fire"]}]},
+        {"key": "lightning", "label": "Lightning", "text": "You take half damage from Lightning, and add your Charisma modifier to one damage roll of a spell that deals it.", "effects": [{"type": "resistance", "types": ["lightning"]}]},
+        {"key": "poison", "label": "Poison", "text": "You take half damage from Poison, and add your Charisma modifier to one damage roll of a spell that deals it.", "effects": [{"type": "resistance", "types": ["poison"]}]}
       ] }
     ],
     "Font of Magic": [

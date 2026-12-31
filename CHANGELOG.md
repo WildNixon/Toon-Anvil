@@ -35,6 +35,12 @@ Reload any page that is still open: the DM can play spoken lines in a talk and i
   what credits are left and never uses more than that. `python tools/voicelines.py` does the same from a terminal.
   The recordings stay in `data/lines` on your computer, and no player's phone can read them.
 
+### Changed
+- Build says what an ancestry, a lineage or a legacy does before you pick it, with all of them side by side: a goliath's
+  giants, a dragonborn's dragons, and those of elves, gnomes and tieflings. Once you have one, each of the others says
+  what you would lose and get by changing, and what it does to your Speed, hit points and Armor Class. Looking changes
+  nothing. The choices of a class with a few answers, such as a cleric's order, have the same under a fold.
+
 ## [3.25.0] - 2026-12-31
 
 Reload any page that is still open: ten more rules of the table can be played now.

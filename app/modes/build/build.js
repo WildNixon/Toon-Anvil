@@ -5,7 +5,7 @@
  * a subclass is just another source; nothing here special-cases it.
  */
 
-import { cap, classNamed, getState, listsHere, NEW_KINDS, notHere, notHereLine, saveJson, setState, el, sign, toast, keeping, giveBack, whenTyped } from '../../core/store.js';
+import { cap, classNamed, getState, listsHere, NEW_KINDS, notHere, notHereLine, saveJson, setState, el, sign, toast, keeping, giveBack, sources, whenTyped } from '../../core/store.js';
 import { db, compendiumWithCustom } from '../../core/db.js';
 import { log, newFeatures } from '../../core/events.js';
 import {
@@ -14,12 +14,12 @@ import {
   POINT_BUY_BUDGET, STANDARD_ARRAY, columnsAt, onLists, spellbookProblems, spellReach, subclassAt,
 } from '../../core/rules2024.js';
 import { rollAbilityScores } from '../../core/dice.js';
-import { setChoice } from '../../core/derive.js';
+import { derive, setChoice } from '../../core/derive.js';
 import { backgroundGifts, skillRoom } from '../../core/feats.js';
 import { activeCampaign } from '../../core/campaign.js';
 import * as live from '../../core/live.js';
 import {
-  answer, levelChanges, openQuestions, pickBackground, pickSpecies,
+  answer, choiceChanges, levelChanges, openQuestions, pickBackground, pickSpecies,
 } from '../../core/levelup.js';
 import { lookAhead, remember, stepsView, takenBack, undone, wayOf, wayRow } from './steps.js';
 import { saveCharacter, selectCharacter, go } from '../../app.js';
@@ -1121,23 +1121,24 @@ function abilitiesPanel(ch) {
 function choiceField(c) {
   const { feats } = listsHere();
   const own = (o) => feats.some((f) => NEW_KINDS.includes(f.kind) && f.id === o.key && f.name === o.label);
+  const pick = (v) => {
+    let lost = null;
+    return update((next) => {
+      const held = next.choices?.[c.key];
+      const ticked = (list) => (list || []).some((s) => s.toLowerCase() === held);
+      const before = ticked(next.skills);
+      const out = answer(next, c, v);
+      // Given up without a word: a tick from the class, or what another device answered.
+      lost = c.ticks && held && held !== v && !c.ticks.given.includes(held) && !ticked(out.skills)
+        && (before || held !== c.value) ? held : null;
+      return out;
+    }, () => lost && toast(`${cap(lost)} is given up.${v ? ` ${c.name}: ${cap(v)}.` : ''}`));
+  };
   const box = field(c.name, picker(
     // What a score is today helps in choosing, and misleads once chosen.
     c.options.map((o) => ({ id: o.key,
       name: o.note && o.key !== c.value ? `${o.label} (${o.note})` : own(o) ? `${o.label} (homebrew)` : o.label })),
-    c.value, (v) => {
-      let lost = null;
-      return update((next) => {
-        const held = next.choices?.[c.key];
-        const ticked = (list) => (list || []).some((s) => s.toLowerCase() === held);
-        const before = ticked(next.skills);
-        const out = answer(next, c, v);
-        // Given up without a word: a tick from the class, or what another device answered.
-        lost = c.ticks && held && held !== v && !c.ticks.given.includes(held) && !ticked(out.skills)
-          && (before || held !== c.value) ? held : null;
-        return out;
-      }, () => lost && toast(`${cap(lost)} is given up.${v ? ` ${c.name}: ${cap(v)}.` : ''}`));
-    }, 'Not chosen yet',
+    c.value, pick, 'Not chosen yet',
   ), c.key);
   box.querySelector('select').setAttribute('aria-label', c.name);
   if (c.problem) {
@@ -1148,7 +1149,43 @@ function choiceField(c) {
     box.append(el('button', { class: 'act ghost small gap-above',
       onClick: () => update({ abilityBonuses: {} }) }, 'Clear the typed bonuses'));
   }
+  box.append(...toldOf(c, pick));
   return box;
+}
+
+const unfolded = new Map();    // a choice -> whether its other answers are open
+const LONGEST = 10;            // more answers than this are not laid out side by side
+const bare = (text) => text.replace(/\*\*|_/g, '').replace(/\s*\n+\s*/g, ' ').trim();
+
+/** What the answer does, and under it the others: what each does, and what would go and come with it. */
+function toldOf(c, pick) {
+  const mine = c.options.find((o) => o.key === c.value);
+  const others = c.options.filter((o) => o !== mine);
+  const out = mine?.text ? [el('p', { class: 'told-mine' }, bare(mine.text))] : [];
+  if (!others.length || c.options.length > LONGEST || !others.every((o) => o.text)) return out;
+  const open = unfolded.get(c.key) ?? /^Species/.test(c.from || '');
+  const list = el('div', { class: 'told-list' });
+  const fill = () => {
+    if (list.childElementCount) return;
+    const { character, derived } = getState();
+    // Opened later on a sheet that is set: as shut as the list above it.
+    const shut = list.closest('[data-choice]')?.querySelector('select')?.disabled;
+    list.append(...others.map((o) => el('button', { type: 'button', class: 'told-one', disabled: shut || null, onClick: () => pick(o.key).then(() => {
+      container?.querySelector(`[data-choice="${CSS.escape(c.key)}"] select`)?.focus({ preventScroll: true });
+    }) }, el('b', {}, o.label), el('span', {}, bare(o.text)), mine ? el('span', { class: 'told-swap' }, swapWords(character, derived, c, o)) : null)));
+  };
+  const fold = el('details', { class: 'fold told', open: open ? 'open' : null }, el('summary', {}, mine ? 'The others, and what would change' : 'What each one does'), list);
+  if (open) fill();
+  fold.addEventListener('toggle', () => { unfolded.set(c.key, fold.open); if (fold.open) fill(); });
+  return [...out, fold];
+}
+
+/** "You would lose Stone's Endurance and get Fire's Burn." Worked out on a copy. */
+function swapWords(ch, derived, c, o) {
+  let d;
+  try { d = choiceChanges(derived, derive(answer(structuredClone(ch), c, o.key), sources())); } catch { return null; }
+  const said = [d.loses.length ? `lose ${d.loses.join(', ')}` : '', d.gets.length ? `get ${d.gets.join(', ')}` : ''].filter(Boolean).join(' and ');
+  return [said ? `You would ${said}.` : '', ...d.rows.map((r) => `${r.name} ${r.from} to ${r.to}.`)].filter(Boolean).join(' ') || null;
 }
 
 function featsPanel() {

@@ -94,6 +94,22 @@ export function levelChanges(before, after) {
       || !/^(Ability Score Improvement|Epic Boon|\w+ Subclass)$/.test(f.name))) };
 }
 
+/** What one hero has and the other has not: { rows: [{ name, from, to }], loses: [names], gets: [names] }. */
+export function choiceChanges(before, after) {
+  const names = (d) => new Set([
+    ...d.resistances.map((t) => `resistance to ${t}`),
+    ...d.grantedSpells.map((s) => s.name),
+    // "Free Misty Step" is told by the spell.
+    ...d.resources.map((r) => r.name).filter((n) => !/^Free /.test(n)),
+    ...Object.entries(d.skills).filter(([, s]) => s.proficient).map(([k]) => `proficiency in ${k}`),
+    ...d.features.filter((f) => /^feat:/.test(f.id)).map((f) => f.name)]);
+  const [a, b] = [names(before), names(after)];
+  const rows = [['Hit points', before.hp.max, after.hp.max], ['Armor Class', before.ac, after.ac],
+    ...[...new Set([...Object.keys(before.speeds), ...Object.keys(after.speeds)])].map((m) => [m === 'walk' ? 'Speed' : `Speed (${m})`, before.speeds[m] || 0, after.speeds[m] || 0])];
+  return { rows: rows.filter(([, x, y]) => typeof y === 'number' && x !== y).map(([name, from, to]) => ({ name, from, to })),
+    loses: [...a].filter((n) => !b.has(n)), gets: [...b].filter((n) => !a.has(n)) };
+}
+
 /**
  * Everything the rules ask of this hero that has no answer yet, as
  * { key, text }. `key` is where in Build the answer is given.
