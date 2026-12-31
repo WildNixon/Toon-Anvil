@@ -49,6 +49,8 @@ Reload any page that is still open: hits, spells and more can have a sound of th
 - **Damage and healing on a hero no longer sound twice** on the DM's computer.
 - A sound of your own that cannot be played leaves the plain one in its place everywhere it has one.
 - Undo in Build went back two picks at once when the screen was drawn again while the last pick was still being saved.
+- A scene picked on the DM's screen opens at once. While the pick was still being saved, a map or a monster made there
+  went into the scene before it.
 
 ### Not yet
 - Nobody has listened to these at a table yet. What is too loud, too long or too often is for you to say.
