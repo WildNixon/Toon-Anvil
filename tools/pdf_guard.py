@@ -242,7 +242,7 @@ def _do(job, ask, tick):
         return handin.read_pdf(path, tick)
     if job == "words":
         import page_words                                      # noqa: PLC0415
-        return page_words.add_words(path, Path(ask["copy"]), garbled=ask.get("garbled") or (), tick=tick)
+        return page_words.add_words(path, Path(ask["copy"]), garbled=ask.get("garbled") or (), pictures=ask.get("pictures") or None, tick=tick)
     if job == "text":
         from extras import READ_PDF, require                   # noqa: PLC0415
         require(READ_PDF[:1], "Reading PDFs")
@@ -286,6 +286,8 @@ def _child(job, folder, megabytes) -> None:
         resource.setrlimit(resource.RLIMIT_AS, (most, most))
     except (ImportError, ValueError, OSError):
         pass
+    # What it lays down on the way goes with the folder of the job, also when it is ended in the middle.
+    tempfile.tempdir = folder
     out = sys.stdout.buffer
     sys.stdout = sys.stderr                # what a package prints is no news of ours
 

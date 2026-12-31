@@ -365,13 +365,20 @@ function dropPanel() {
   }
 
   // --- the ones that gave nothing, with what to do about each ------------
-  const stuck = docs.filter((d) => d.why === 'scan' && !d.wordsCopy);
+  const stuck = docs.filter((d) => d.why === 'scan' && !d.wordsCopy && !d.wordsOf);
   const refused = dropListing.unread || [];
   if (stuck.length || refused.length) {
     panel.append(el('section', { class: 'scan-steps', 'aria-label': 'PDFs that need a next step' }, el('h3', {}, 'These need a next step'),
       el('ul', { class: 'scan-list' },
         stuck.map((d) => el('li', {}, el('strong', {}, d.source || d.document), ' Nothing could be read from it yet, because there is no text in it. ',
-          el('button', { type: 'button', class: 'act small', 'aria-label': `See what to do with ${d.source || d.document}`, onClick: () => { openBook(d.document); container.querySelector(`[data-scan="${d.hash}"]`)?.scrollIntoView({ block: 'center' }); } }, 'See what to do')),
+          el('button', { type: 'button', class: 'act small', 'aria-label': `See what to do with ${d.source || d.document}`, onClick: () => {
+            // The list stands already, so nothing is asked anew.
+            openDocs.add(d.document);
+            draw();
+            const card = container.querySelector(`[data-scan="${d.hash}"]`);
+            card?.scrollIntoView({ block: 'center' });
+            card?.querySelector('button')?.focus({ preventScroll: true });
+          } }, 'See what to do')),
         ),
         refused.map((r) => el('li', {}, el('strong', {}, r.name), ` ${r.say} `,
           r.origin === 'upload' ? el('button', { type: 'button', class: 'act ghost small', 'aria-label': `Take ${r.name} off this list`, onClick: async () => { const out = await removeBook(r.hash); if (out.status !== 200) { toast(out.error || 'It could not be removed.', 'bad'); return; } dropListing = null; draw(); } }, 'Take it off this list') : null)))));
@@ -411,7 +418,7 @@ function dropPanel() {
           if (doc.hash) box.append(againButton('Read it again', doc.hash));
         }
         if (doc.gone) box.append(el('p', { style: 'font-size:13px' }, 'Read by an older reader. Its PDF is no longer here, so what it gave stays as it is. Drop the PDF again to have it read anew.'));
-        if (doc.hash && (doc.why === 'scan' || doc.scanned)) {
+        if (doc.hash && !doc.wordsOf && (doc.why === 'scan' || doc.scanned)) {
           box.append(scanSteps({ hash: doc.hash, scanned: doc.scanned, whole: doc.why === 'scan', found: (copy) => openBook(copy.document) }));
         }
         if (answer) {

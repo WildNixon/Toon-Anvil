@@ -41,8 +41,20 @@ def _typed() -> bytes:
     return out.getvalue()
 
 
-def scan(pages: int = 1, typed: bytes | None = None, before: bytes | None = None) -> bytes:
-    """The page as a picture, `pages` times. `before`: a PDF of real text that comes first."""
+def long(pages: int) -> bytes:
+    """Pages of real text, no two alike."""
+    out = io.BytesIO()
+    page = canvas.Canvas(out, pagesize=(612, 792), invariant=1)
+    for n in range(pages):
+        for row in range(30):
+            page.drawString(60, 720 - row * 20, f"On day {n * 30 + row} the caravan passed mile {n * 97 + row * 13} and met trader number {n * 7 + row * 31}.")
+        page.showPage()
+    page.save()
+    return out.getvalue()
+
+
+def scan(pages: int = 1, typed: bytes | None = None, before: bytes | None = None, stamp: str = "") -> bytes:
+    """The page as a picture, `pages` times. `stamp`: a line of real text at the foot of each. `before`: a PDF of real text that comes first."""
     from pypdf import PdfReader, PdfWriter                     # noqa: PLC0415
     look = pypdfium2.PdfDocument(typed or _typed())[0]
     shot = look.render(scale=200 / 72).to_pil().convert("L")
@@ -50,6 +62,7 @@ def scan(pages: int = 1, typed: bytes | None = None, before: bytes | None = None
     page = canvas.Canvas(out, pagesize=look.get_size(), invariant=1)
     for _ in range(pages):
         page.drawImage(ImageReader(shot), 0, 0, *look.get_size())
+        page.drawString(60, 20, stamp)
         page.showPage()
     page.save()
     if not before:

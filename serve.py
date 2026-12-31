@@ -307,6 +307,7 @@ def book_answer(entry: dict, digest: str) -> dict:
         "ok": True, "alreadyKnown": entry.get("alreadyKnown", False),
         "name": entry.get("file"), "hash": entry.get("hash", digest),
         "category": entry.get("category"),
+        "wordsOf": entry.get("wordsOf"),               # the app made it itself, out of the pictures of that one
         "confidence": entry.get("confidence"),
         "evidence": entry.get("evidence", []),
         "slug": shelf_mod.folder_name(entry),
@@ -413,11 +414,12 @@ def being_read(digest: str) -> bool:
     """An upload on its way, or a book of the shelf that is read again."""
     tools_on_path()
     import pdf_guard                                           # noqa: PLC0415
-    return digest in _shelving or any(r["hash"] == digest for r in pdf_guard.reading())
+    return digest in _shelving or (_pictures.get(digest) or {}).get("state") == "reading" or any(r["hash"] == digest for r in pdf_guard.reading())
 
 
 # A book whose pages are only pictures: tools/page_words.py writes a copy with
-# words, and the copy goes on the shelf as a book of its own. hash -> {state, error}
+# words, and the copy goes on the shelf as a book of its own. hash -> {state, error},
+# and `copy` while the copy itself is read, which takes as long as any book.
 _pictures: dict[str, dict] = {}
 _pictures_lock = threading.Lock()
 
@@ -436,9 +438,11 @@ def pictures_now(digest: str, look: bool = False) -> tuple[dict, int]:
     with _pictures_lock:
         now = dict(_pictures.get(digest) or {})
     how = page_words.engine()
-    row = next((r for r in pdf_guard.reading() if r["hash"] == digest and now.get("state") == "reading"), None)
+    own = now.get("copy")
+    row = next((r for r in pdf_guard.reading() if r["hash"] == (own or digest) and now.get("state") == "reading"), None)
     copy = done.get(entry.get("wordsCopy") or "")
     return {"engine": how, "with": page_words.NAMES.get(how), "system": sys.platform, "state": now.get("state"), "error": now.get("error"),
+            **({"sorting": True} if own and now.get("state") == "reading" else {}),
             **({"page": row["page"], "pages": row["pages"], "waits": row["job"] == "waits"} if row else {}),
             "copy": book_answer(copy, entry["wordsCopy"]) if copy else None}, 200
 
@@ -457,30 +461,71 @@ def read_pictures(digest: str) -> tuple[dict, int]:
     if not page_words.engine():
         return {"error": "This computer has no text recognition that the app can use."}, 501
     with _pictures_lock:
-        if (_pictures.get(digest) or {}).get("state") == "reading" or being_read(digest):
+        if being_read(digest):
             return {"busy": True, "error": "That book is being read already."}, 409
         _pictures[digest] = {"state": "reading"}
     report = shelf_mod.report_of(entry.get("outputDir"))
-    threading.Thread(target=_copy_with_words, args=(digest, source, entry, report.get("garbled") or []), daemon=True).start()
+    threading.Thread(target=_copy_with_words, args=(digest, source, entry, report), daemon=True).start()
     return {"ok": True, "state": "reading"}, 200
 
 
-def _copy_with_words(digest: str, source: Path, entry: dict, garbled: list) -> None:
+def take_off(entry: dict) -> list:
+    """The PDF of a book off the shelf, and what was read from it. What was there."""
+    removed = []
+    src = Path(entry["shelfPath"]).resolve()
+    if SHELF.resolve() in src.parents and src.exists():
+        patiently(src.unlink)
+        removed.append("pdf")
+    if entry.get("outputDir"):
+        out = Path(entry["outputDir"]).resolve()
+        if EXTRACTED.resolve() in out.parents and out.exists():
+            shutil.rmtree(out)
+            removed.append("extraction")
+    return removed
+
+
+def stop_pictures(digest: str) -> bool:
+    """End the reading of its pictures, or that of the copy that came of it."""
+    import pdf_guard                                           # noqa: PLC0415
+    with _pictures_lock:
+        now = _pictures.get(digest) or {}
+        copy = now.get("copy") if now.get("state") == "reading" else None
+    if not copy or not pdf_guard.stop(copy):
+        return False
+    with _pictures_lock:
+        now["halted"] = True
+    return True
+
+
+def _copy_with_words(digest: str, source: Path, entry: dict, report: dict) -> None:
     import pdf_guard                                           # noqa: PLC0415
     import shelf as shelf_mod                                  # noqa: PLC0415
     tmp = SHELF / ".incoming" / f"{secrets.token_hex(8)}.part"
-    tmp.parent.mkdir(parents=True, exist_ok=True)
-    _coming.add(tmp)
     name = str(entry.get("file") or source.name)
     now = {"state": "failed", "error": "The pages could not be read. Try it again."}
     try:
-        made = pdf_guard.run("words", {"path": str(source), "copy": str(tmp), "garbled": garbled}, digest, name)
+        tmp.parent.mkdir(parents=True, exist_ok=True)
+        _coming.add(tmp)
+        # The reader knows which pages it could not read, also where a shop put a line of text on each.
+        made = pdf_guard.run("words", {"path": str(source), "copy": str(tmp), "garbled": report.get("garbled") or [], "pictures": report.get("unread") or []}, digest, name)
         if made["words"] < 5:
             now["error"] = "No words were found on these pages. They may be drawings or maps, or the scan is too faint."
         else:
             copy = shelf_mod.file_hash(tmp)
-            answer, status = Handler._shelve(shelf_mod, tmp, None, f"{Path(name).stem} (with words).pdf", copy)
-            if status == 200:
+            with _pictures_lock:
+                _pictures[digest]["copy"] = copy
+            # It says nearly the same as the book it was made of, and is wanted all the same.
+            answer, status = Handler._shelve(shelf_mod, tmp, None, f"{Path(name).stem} (with words).pdf", copy, {"told": ["apart"], "wordsOf": digest})
+            if _pictures[digest].get("halted"):
+                now = {"state": "stopped"}
+                with shelf_mod.manifest_lock(_shelf_paths()):
+                    man = read_manifest()
+                    half = man.get("processed", {}).get(copy)
+                    if half and half.get("shelfPath"):
+                        take_off(half)
+                        del man["processed"][copy]
+                        write_manifest(man)
+            elif status == 200:
                 with shelf_mod.manifest_lock(_shelf_paths()):
                     man = read_manifest()
                     if digest in man.get("processed", {}):
@@ -497,6 +542,8 @@ def _copy_with_words(digest: str, source: Path, entry: dict, garbled: list) -> N
     except pdf_guard.Unread as exc:
         if exc.kind == "NoWords":
             now["error"] = str(exc)
+        elif f"[Errno {errno.ENOSPC}]" in str(exc):
+            now["error"] = "The disk is full. Make room, and try it again."
         sys.stderr.write(f"  the pictures of a book were not read: {exc.kind}: {exc}\n")
     except ImportError as exc:
         import extras                                          # noqa: PLC0415
@@ -507,10 +554,13 @@ def _copy_with_words(digest: str, source: Path, entry: dict, garbled: list) -> N
         sys.stderr.write(f"  the pictures of a book were not read: {type(exc).__name__}: {exc}\n")
     finally:
         _coming.discard(tmp)
-        if tmp.exists():
-            patiently(tmp.unlink)
         with _pictures_lock:
             _pictures[digest] = now
+        try:
+            if tmp.exists():
+                patiently(tmp.unlink)
+        except (OSError, FileBusy) as exc:     # clear_leftovers() takes it at the next start
+            sys.stderr.write(f"  {tmp} could not be removed: {type(exc).__name__}\n")
 
 
 def clear_leftovers() -> None:
@@ -2824,9 +2874,9 @@ class Handler(SimpleHTTPRequestHandler):
             pass                               # they left. The book is on the shelf
 
     @staticmethod
-    def _shelve(shelf_mod, tmp: Path, category, name: str, digest: str) -> tuple[dict, int]:
+    def _shelve(shelf_mod, tmp: Path, category, name: str, digest: str, more: dict | None = None) -> tuple[dict, int]:
         try:
-            entry = shelf_mod.shelve_file(tmp, category, origin="upload", paths=_shelf_paths(), name=name, digest=digest)
+            entry = shelf_mod.shelve_file(tmp, category, origin="upload", paths=_shelf_paths(), name=name, digest=digest, more=more)
             if entry.get("file") and not entry.get("alreadyKnown"):
                 _split_now.append(digest)              # news for the workshop, whichever screen sent it
             return book_answer(entry, digest), 200
@@ -3613,7 +3663,7 @@ class Handler(SimpleHTTPRequestHandler):
             import shelf as shelf_mod                          # noqa: PLC0415
             digest = str(payload.get("hash") or "")
             if parsed.path.endswith("stop"):
-                return self._send_json({"ok": True, "stopped": pdf_guard.stop(digest)})
+                return self._send_json({"ok": True, "stopped": pdf_guard.stop(digest) or stop_pictures(digest)})
             if any(r["hash"] == digest for r in pdf_guard.reading()):
                 return self._send_json({"busy": True, "error": "that book is being read already"}, 409)
             _no_text.pop(digest, None)
@@ -3663,17 +3713,7 @@ class Handler(SimpleHTTPRequestHandler):
                         {"error": "this book was organised from your files - "
                                   "the shelf copy is the only copy, so remove "
                                   "it by hand if you really mean to"}, 403)
-                removed = []
-                src = Path(entry["shelfPath"]).resolve()
-                if SHELF.resolve() in src.parents and src.exists():
-                    patiently(src.unlink)
-                    removed.append("pdf")
-                out_dir = entry.get("outputDir")
-                if out_dir:
-                    out = Path(out_dir).resolve()
-                    if EXTRACTED.resolve() in out.parents and out.exists():
-                        shutil.rmtree(out)
-                        removed.append("extraction")
+                removed = take_off(entry)
                 del done[digest]
                 write_manifest(man)
             return self._send_json({"ok": True, "removed": removed})
@@ -4997,7 +5037,7 @@ class Handler(SimpleHTTPRequestHandler):
             tools_on_path()
             import leftovers                                   # noqa: PLC0415
             import shelf as shelf_mod                          # noqa: PLC0415
-            cat_by_doc, copies, stuck = {}, {}, []
+            cat_by_doc, copies, made_of, stuck = {}, {}, {}, []
             all_books = read_manifest().get("processed", {})
             # Books whose PDF is still here, so that they can be read again.
             kept = set()
@@ -5006,6 +5046,8 @@ class Handler(SimpleHTTPRequestHandler):
                     stuck.append({"hash": digest, "name": e.get("file"), "say": e["say"], "why": e.get("why"), "origin": e.get("origin")})
                 if e.get("wordsCopy") in all_books and e.get("outputDir"):
                     copies[Path(e["outputDir"]).name] = e["wordsCopy"]
+                if e.get("wordsOf") and e.get("outputDir"):
+                    made_of[Path(e["outputDir"]).name] = e["wordsOf"]
                 if e.get("outputDir") and (Path(e["shelfPath"]).exists() if e.get("shelfPath")
                                            else (INBOX / e.get("file", "")).is_file()):
                     kept.add(Path(e["outputDir"]).name)
@@ -5068,6 +5110,7 @@ class Handler(SimpleHTTPRequestHandler):
                         "source": report.get("file", d.name),
                         "pages": report.get("pages"),
                         "category": cat_by_doc.get(d.name),
+                        "wordsOf": made_of.get(d.name),
                         "wordsCopy": copies.get(d.name),       # its pages were pictures, and this one has the words
                         "contents": contents,
                         "subclasses": seen["subclasses"],

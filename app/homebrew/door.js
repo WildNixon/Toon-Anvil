@@ -399,7 +399,8 @@ function bookRows(r) {
   const out = [el('p', {}, pdf.why === 'scan' && pdf.hash ? 'It is in your library, and nothing could be read from it yet.' : r.say)];
   // The sentence above says it already, but for a scan whose letters a program read, and an adventure with maps.
   if (pdf.scanned && !/only pictures|is a picture/.test(r.say || '')) out.push(el('p', { class: 'is-warn' }, `${howMany(pdf.scanned, 'page is', 'pages are')} only pictures, and could not be read.`));
-  if (pdf.hash && (pdf.why === 'scan' || pdf.scanned)) {
+  // In a copy that the app made of pictures, what is left of them are drawings.
+  if (pdf.hash && !pdf.wordsOf && (pdf.why === 'scan' || pdf.scanned)) {
     out.push(scanSteps({ hash: pdf.hash, scanned: pdf.scanned, whole: pdf.why === 'scan', byHand: pdf.why === 'scan', found: async (copy) => { await foundInPdf(r, { status: 200, ...copy }); app.draw(); } }));
   }
   const subs = pdf.subclasses || [];

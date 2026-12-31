@@ -16,6 +16,8 @@ from __future__ import annotations
 
 import json
 import re
+import tempfile
+import threading
 import time
 from collections import Counter
 from pathlib import Path
@@ -337,19 +339,37 @@ def places(path: Path, reader, pages: int, tick) -> list:
     return out
 
 
+SHEET_PICTURES, ONE_PICTURE = 60.0, 35.0    # seconds for the pictures of one sheet, and for one of them: a player stands and waits
+
+
 def _off_the_pages(path: Path, tick) -> dict | None:
     """A sheet whose pages are pictures, read with the text recognition this
     computer has (tools/page_words.py). None when it has none, or it found nothing."""
     import page_words                                          # noqa: PLC0415
-    copy = path.with_name(f"{path.name}.words")
+    at, end, over = [0], time.monotonic() + SHEET_PICTURES, threading.Event()
+
+    def still_here():
+        # A page of small print takes a slow computer long, and it is no reason to refuse the sheet.
+        while not over.wait(10) and time.monotonic() < end + ONE_PICTURE:
+            tick(at[0])
+
+    def heard(n):
+        if time.monotonic() > end:
+            raise page_words.NoWords("It took too long.")
+        if isinstance(n, int):
+            at[0] = n
+        tick(at[0])
+    threading.Thread(target=still_here, daemon=True).start()
     try:
-        if not page_words.engine() or page_words.add_words(path, copy, most=12, tick=lambda n: tick(n) if isinstance(n, int) else None)["words"] < 5:
-            return None
-        return read_pdf(copy, tick, again=True)
-    except (page_words.NoWords, ImportError):
-        return None
+        with tempfile.TemporaryDirectory(prefix="toon-sheet-") as td:
+            copy = Path(td) / "words.pdf"
+            if not page_words.engine() or page_words.add_words(path, copy, most=12, wait=ONE_PICTURE, at_once=4 if page_words.engine() == "tesseract" else 1, tick=heard)["words"] < 5:
+                return None
+            return read_pdf(copy, tick, again=True)
+    except Exception:                                          # noqa: BLE001
+        return None                        # whatever went wrong, the sheet can still be filled in by hand
     finally:
-        copy.unlink(missing_ok=True)
+        over.set()
 
 
 def read_pdf(path: Path, tick, again: bool = False) -> dict:

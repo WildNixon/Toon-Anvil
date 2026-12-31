@@ -15,6 +15,7 @@ import { noAnswer, stopReading } from '../core/shelf.js';
 
 const books = new Map();        // hash -> { now, opts, asking, polling }
 const LOOK_MS = 1200;
+const OLD_MS = 3000;           // an answer older than this is asked for again when the card is drawn
 export const INSTALL_PAGE = 'https://tesseract-ocr.github.io/tessdoc/Installation.html';
 
 async function ask(hash, opts = {}, more = '') {
@@ -40,9 +41,11 @@ async function look(hash, more = '') {
   book.asking = true;
   const got = await ask(hash, {}, more);
   book.asking = false;
+  book.at = Date.now();
+  const was = JSON.stringify(book.now);
   // The app may be gone for a moment. What is known stays, and it is asked again.
   if (got.status || !book.now) book.now = got;
-  repaint(hash);
+  if (JSON.stringify(book.now) !== was) repaint(hash);
   if (book.now.state === 'reading') follow(hash);
 }
 
@@ -84,13 +87,14 @@ function firstStep(hash, book) {
   if (now.status && now.status !== 200) return [el('p', { role: 'alert' }, now.error || 'That could not be looked up.'), press('Look again', 'look', () => look(hash), 'act ghost small')];
   if (!now.status && now.error && !now.state) return [el('p', { role: 'alert' }, now.error), press('Look again', 'look', () => look(hash), 'act ghost small')];
   if (now.state === 'reading') {
-    const words = now.waits ? 'Waiting: the pages of another book are being read.' : now.page ? `Reading page ${now.page}${now.pages ? ` of ${now.pages}` : ''}.` : 'Getting ready to read the pages.';
+    const words = now.sorting ? `The pages are read. Now what is in them is sorted${now.page ? `: page ${now.page}${now.pages ? ` of ${now.pages}` : ''}` : ''}.` : now.waits ? 'Waiting: the pages of another book are being read.' : now.page ? `Reading page ${now.page}${now.pages ? ` of ${now.pages}` : ''}.` : 'Getting ready to read the pages.';
     return [el('p', { role: 'status' }, words),
       el('progress', { max: String(now.pages || 1), value: String(now.pages ? now.page || 0 : 0), 'aria-label': 'Pages read' }),
       el('p', { class: 'fine' }, 'You can leave this page: the reading goes on.'),
       press('Stop', 'stop', () => stopReading(hash), 'act ghost small')];
   }
   if (now.copy) {
+    if (now.copy.error) return [el('p', { role: 'alert' }, 'The words on the pages are read, and the copy could not be sorted. ', now.copy.say || now.copy.error), el('p', { class: 'fine' }, 'It is in your library under its own name, where it can be read again.')];
     return [el('p', {}, el('strong', {}, 'The words on the pages are read. '), now.copy.say || '', ' A program read them, so look over names and numbers.'),
       opts.found ? press('Show what was found', 'found', () => opts.found(now.copy)) : null];
   }
@@ -124,6 +128,7 @@ export function scanSteps(opts) {
   const known = books.get(hash);
   if (known) known.opts = opts;
   else { books.set(hash, { now: null, opts }); }
-  if (!known) setTimeout(() => look(hash), 0);
+  // Meanwhile the copy may have been taken away, or another window begun to read.
+  if (!known || (!known.polling && !known.asking && Date.now() - (known.at || 0) > OLD_MS)) setTimeout(() => look(hash), 0);
   return card(hash);
 }

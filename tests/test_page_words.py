@@ -139,6 +139,66 @@ class WithAStandIn(LiveServer):
             self.assertEqual(self.post("/api/shelf/words", {"hash": first["hash"]}).status, 501)
         self.assertEqual(self.now(first["hash"], "?look")["engine"], "tesseract")
 
+    def test_a_line_of_the_shop_on_each_page_hides_no_scan(self):
+        out = self.dir / "stamp.pdf"
+        out.write_bytes(_scans.scan(pages=2, stamp="Sold to Somebody Else, order 41234567, for one reader"))
+        first = self.bring(out.read_bytes(), "stamped.pdf")
+        self.assertEqual(first["scanned"], 2)
+        now = self.read(first["hash"])
+        self.assertEqual(now["state"], "done", now)
+        self.assertEqual([s["name"] for s in now["copy"]["subclasses"]], [_scans.NAME])
+
+    def test_one_scanned_page_in_a_long_book_is_kept(self):
+        first = self.bring(_scans.scan(before=_scans.long(30)), "long.pdf")
+        now = self.read(first["hash"])
+        self.assertEqual((now["state"], now["copy"]["why"]), ("done", None), now)
+        self.assertEqual(now["copy"]["wordsOf"], first["hash"])
+        self.assertEqual([s["name"] for s in now["copy"]["subclasses"]], [_scans.NAME])
+
+    def test_while_the_copy_is_sorted_it_can_be_stopped_and_the_book_stays(self):
+        first = self.bring(_scans.scan())
+        real, begun, go = pdf_guard._watched, threading.Event(), threading.Event()
+
+        def slow(job, ask, mine):
+            if job == "book":
+                begun.set()
+                while not go.wait(0.05):
+                    if mine["stopped"]:
+                        raise pdf_guard.Stopped()
+            return real(job, ask, mine)
+        with mock.patch.object(pdf_guard, "_watched", slow):
+            self.post("/api/shelf/words", {"hash": first["hash"]})
+            self.assertTrue(begun.wait(30))
+            self.assertTrue(self.now(first["hash"])["sorting"])
+            self.assertEqual(self.post("/api/shelf/remove", {"hash": first["hash"]}).status, 409)
+            self.assertTrue(self.post("/api/shelf/stop", {"hash": first["hash"]}).body["stopped"])
+            now = self.until(first["hash"], lambda n: n["state"] != "reading")
+        self.assertEqual((now["state"], now["copy"]), ("stopped", None))
+        self.assertEqual(list(serve.read_manifest()["processed"]), [first["hash"]])
+        self.assertEqual(self.read(first["hash"])["state"], "done", "and it can be done again")
+
+    def test_a_folder_that_cannot_be_made_is_no_reading_for_ever(self):
+        first = self.bring(_scans.scan())
+        shutil.rmtree(serve.SHELF / ".incoming", True)
+        (serve.SHELF / ".incoming").write_text("in the way", encoding="utf-8")
+        self.assertEqual(self.read(first["hash"])["state"], "failed")
+
+    def test_nothing_is_left_behind_when_it_is_stopped(self):
+        import glob                                            # noqa: PLC0415
+        before = set(glob.glob(f"{tempfile.gettempdir()}/toon-[pw]*"))
+        first = self.bring(_scans.scan(pages=3))
+        self.program(seconds=60)
+        self.post("/api/shelf/words", {"hash": first["hash"]})
+        self.started()
+        self.post("/api/shelf/stop", {"hash": first["hash"]})
+        self.until(first["hash"], lambda n: n["state"] != "reading")
+        self.assertEqual(set(glob.glob(f"{tempfile.gettempdir()}/toon-[pw]*")) - before, set())
+
+    def test_a_sheet_is_taken_whatever_the_reading_of_pictures_does(self):
+        self.program(says="level\tpage\n5\t1\t1\t1\t1\t1\t1\t1\t1\t1\tnonsense\tx\n")
+        out = self.request("POST", "/api/handin/pdf", raw=_scans.scan(), headers={"Content-Type": "application/pdf"}, wait=60)
+        self.assertEqual((out.status, out.body.get("pictures")), (200, "unread"), out.body)
+
     def test_stop_ends_the_program_too(self):
         first = self.bring(_scans.scan(pages=3))
         self.program(seconds=60)

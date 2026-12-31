@@ -88,10 +88,10 @@ def engine() -> str | None:
     return None
 
 
-def _run(args: list, given: str, wait: float) -> str:
+def _run(args: list, given: str, wait: float, pictures: str = "") -> str:
     try:
         done = subprocess.run(args, input=given.encode("utf-8"), stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=wait,
-                              env={**os.environ, "OMP_THREAD_LIMIT": "1"}, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), check=False)
+                              env={**os.environ, "OMP_THREAD_LIMIT": "1", "TOON_PICTURES": pictures}, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), check=False)
     except subprocess.TimeoutExpired:
         raise NoWords("Reading a page took too long.") from None
     except OSError as exc:
@@ -103,8 +103,8 @@ def _run(args: list, given: str, wait: float) -> str:
 
 # ---- reading pictures: each gives [[(text, x, y, wide, tall)]], the words of each line, in dots ----
 
-def _by_tesseract(picture: Path) -> list:
-    said = _run([_tesseract(), str(picture), "stdout", "--dpi", str(SHARP), "tsv"], "", PATIENCE)
+def _by_tesseract(picture: Path, wait: float) -> list:
+    said = _run([_tesseract(), str(picture), "stdout", "--dpi", str(SHARP), "tsv"], "", wait)
     lines: dict = {}
     for row in said.splitlines()[1:]:
         cell = row.split("\t")
@@ -126,7 +126,7 @@ function Wait-For($op, $type) { $t = $asTask.MakeGenericMethod($type).Invoke($nu
 $english = [Windows.Media.Ocr.OcrEngine]::AvailableRecognizerLanguages | Where-Object { $_.LanguageTag -like 'en*' } | Select-Object -First 1
 $engine = if ($english) { [Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage($english) } else { [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages() }
 if (-not $engine) { exit 3 }
-$files = @([Console]::In.ReadToEnd() -split "`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+$files = @("$env:TOON_PICTURES" -split '\|' | Where-Object { $_ })
 if (-not $files.Count) { "ready $([Windows.Media.Ocr.OcrEngine]::MaxImageDimension)"; exit 0 }
 foreach ($f in $files) {
   $file = Wait-For ([Windows.Storage.StorageFile]::GetFileFromPathAsync($f)) ([Windows.Storage.StorageFile])
@@ -134,8 +134,15 @@ foreach ($f in $files) {
   $decoder = Wait-For ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($stream)) ([Windows.Graphics.Imaging.BitmapDecoder])
   $bitmap = Wait-For ($decoder.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
   $read = Wait-For ($engine.RecognizeAsync($bitmap)) ([Windows.Media.Ocr.OcrResult])
-  $lines = @(foreach ($l in $read.Lines) { ,@(foreach ($w in $l.Words) { $r = $w.BoundingRect; ,@($w.Text, $r.X, $r.Y, $r.Width, $r.Height) }) })
-  ConvertTo-Json -InputObject $lines -Compress -Depth 5
+  'page'
+  $n = 0
+  foreach ($l in $read.Lines) {
+    $n += 1
+    foreach ($w in $l.Words) {
+      $r = $w.BoundingRect
+      [string]::Format([Globalization.CultureInfo]::InvariantCulture, "{0}`t{1}`t{2}`t{3}`t{4}`t{5}", $n, $r.X, $r.Y, $r.Width, $r.Height, $w.Text)
+    }
+  }
   $stream.Dispose()
 }
 """
@@ -165,20 +172,47 @@ function run() {
 """
 
 
-def _by_system(args: list, pictures: list) -> list:
-    said = [json.loads(row) for row in _run(args, "\n".join(map(str, pictures)), PATIENCE * len(pictures)).splitlines() if row.strip()]
+def _by_windows(pictures: list, wait: float) -> list:
+    # The paths go in the environment, which holds every letter of a user's name. "|" is in no path there.
+    pages: list = []
+    for row in _run([_powershell(), *_PS, _WINDOWS], "", wait * len(pictures), "|".join(map(str, pictures))).splitlines():
+        if row == "page":
+            pages.append({})
+        elif row.count("\t") >= 5 and pages:
+            line, x, y, w, h, text = row.split("\t", 5)
+            pages[-1].setdefault(line, []).append((text, float(x), float(y), float(w), float(h)))
+    if len(pages) != len(pictures):
+        raise NoWords("The text recognition of this computer did not answer for every page.")
+    return [list(page.values()) for page in pages]
+
+
+def _by_system(args: list, pictures: list, wait: float) -> list:
+    said = [json.loads(row) for row in _run(args, "\n".join(map(str, pictures)), wait * len(pictures)).splitlines() if row.strip()]
     if len(said) != len(pictures):
         raise NoWords("The text recognition of this computer did not answer for every page.")
     return [[[(str(t), float(x), float(y), float(w), float(h)) for t, x, y, w, h in line] for line in page if line] for page in said]
 
 
-def read_pictures(pictures: list, how: str) -> list:
+def read_pictures(pictures: list, how: str, tick=lambda _n: None, wait: float = PATIENCE) -> list:
     if how == "tesseract":
+        out = []
         with ThreadPoolExecutor(max(1, min(AT_ONCE, (os.cpu_count() or 2) - 1))) as pool:
-            return list(pool.map(_by_tesseract, pictures))
+            for lines in pool.map(functools.partial(_by_tesseract, wait=wait), pictures):
+                out.append(lines)
+                tick("read")
+        return out
     if how == "windows":
-        return _by_system([_powershell(), *_PS, _WINDOWS], pictures)
-    return _by_system(["osascript", "-l", "JavaScript", "-e", _MAC], pictures)
+        return _by_windows(pictures, wait)
+    return _by_system(["osascript", "-l", "JavaScript", "-e", _MAC], pictures, wait)
+
+
+def _inside(page) -> None:
+    """A page is shown no wider than its paper, whatever its other box says."""
+    from pypdf.generic import RectangleObject                  # noqa: PLC0415
+    paper, shown = page.mediabox, page.cropbox
+    box = (max(paper.left, shown.left), max(paper.bottom, shown.bottom), min(paper.right, shown.right), min(paper.top, shown.top))
+    if box[0] < box[2] and box[1] < box[3]:
+        page.cropbox = RectangleObject([float(x) for x in box])
 
 
 # ---- the copy ----------------------------------------------------------------
@@ -265,10 +299,11 @@ def _overlay(lines: list, wide: float, high: float, picture=None) -> bytes:
     return out.getvalue()
 
 
-def add_words(path: Path, copy: Path, *, how: str | None = None, garbled=(), most: int | None = None, tick=lambda _n: None) -> dict:
+def add_words(path: Path, copy: Path, *, how: str | None = None, garbled=(), pictures=None, most: int | None = None, wait: float = PATIENCE, at_once: int = AT_ONCE, tick=lambda _n: None) -> dict:
     """Write the copy: {pages, read, words, how}. `garbled`: pages, from 1, whose
-    letters do not say what they are. They become pictures with words. `most`: read
-    no more pages than that."""
+    letters do not say what they are. They become pictures with words. `pictures`:
+    the pages that are only pictures, where somebody knows; else those with next to
+    no letters. `most`: read no more pages than that. `wait`: seconds for one page."""
     from extras import require                                 # noqa: PLC0415
     require(NEEDS, "Reading the pictures of a PDF")
     import pypdfium2                                           # noqa: PLC0415
@@ -285,6 +320,7 @@ def add_words(path: Path, copy: Path, *, how: str | None = None, garbled=(), mos
         tick(f"pages {count}")
 
         def bare(n):
+            tick("looking")
             try:
                 return n + 1 in bad or len(re.sub(r"\s", "", reader.pages[n].extract_text() or "")) < FEW
             except Exception:                                  # noqa: BLE001
@@ -294,13 +330,14 @@ def add_words(path: Path, copy: Path, *, how: str | None = None, garbled=(), mos
             shot = Path(td) / f"{n}.png"
             drawn[n].render(scale=scale).to_pil().convert("L").save(shot)
             return shot
-        todo = [n for n in range(count) if bare(n)][:most]
+        known = {n for n in {*(pictures or ()), *bad} if 0 < n <= count}
+        todo = (sorted(n - 1 for n in known) if known else [n for n in range(count) if bare(n)])[:most]
         measured = {}
-        for first in range(0, len(todo), AT_ONCE):
+        for first in range(0, len(todo), at_once):
             widest = min(WIDEST, _most.get(how, WIDEST))
-            shots = [(n, min(SHARP / 72, widest / max(drawn[n].get_size()))) for n in todo[first:first + AT_ONCE]]
+            shots = [(n, min(SHARP / 72, widest / max(drawn[n].get_size()))) for n in todo[first:first + at_once]]
             files = [draw(n, scale) for n, scale in shots]
-            for (n, scale), lines in zip(shots, read_pictures(files, how)):
+            for (n, scale), lines in zip(shots, read_pictures(files, how, tick, wait)):
                 points = [[(t, x / scale, y / scale, w / scale, h / scale) for t, x, y, w, h in piece] for line in lines if line for piece in _apart(line)]
                 measured[n] = [(line, *_measure(line)) for line in points]
             for file in files:
@@ -309,6 +346,7 @@ def add_words(path: Path, copy: Path, *, how: str | None = None, garbled=(), mos
         writer = PdfWriter()
         measured, words = _steps(measured), 0
         for n, page in enumerate(reader.pages):
+            tick("writing")
             lines = measured.get(n)
             if not lines:
                 writer.add_page(page)
@@ -321,6 +359,7 @@ def add_words(path: Path, copy: Path, *, how: str | None = None, garbled=(), mos
                 shot.unlink()
                 continue
             page = writer.add_page(page)
+            _inside(page)
             if page.rotation:
                 page.transfer_rotation_to_content()
             over = PdfReader(io.BytesIO(_overlay(lines, wide, high))).pages[0]

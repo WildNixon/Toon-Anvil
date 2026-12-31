@@ -147,7 +147,7 @@ async function sendBook(S, mine) {
   known.delete(res.document || res.slug);      // it may be read in another way now
   const bad = res.status !== 200 || Boolean(res.error);
   const as = !bad && howToLook(res);
-  const scan = res.status === 200 && res.hash && (res.why === 'scan' || res.scanned) ? { hash: res.hash, scanned: res.scanned, whole: res.why === 'scan' } : null;
+  const scan = res.status === 200 && res.hash && !res.wordsOf && (res.why === 'scan' || res.scanned) ? { hash: res.hash, scanned: res.scanned, whole: res.why === 'scan' } : null;
   if (!as) answer = { words: res.why === 'scan' && scan ? `${file.name} is on your shelf, and nothing could be read from it yet. See what to do next.` : `${file.name}: ${verdictLine(res)}`, bad, workshop: !bad && res.why !== 'scan', scan, name: file.name };
   toast(as ? `${cleanTitle(res.name || file.name)} is read. Look it through.` : answer.words, bad ? 'bad' : 'ok');
   await life.lookAgain();
@@ -236,7 +236,7 @@ async function count(S, book) {
       ...Object.entries(KINDS).filter(([k]) => written[k]).map(([k, [name, under]]) => [name, written[k], under])];
   }
   if (Number.isInteger(said.scanned) && said.status === 200) tiles.push(['Could not read', said.scanned, said.scanned ? 'pages that are only pictures' : 'pages']);
-  return { tiles, scan: hash && said.scanned ? { hash, scanned: said.scanned, whole: false } : null, say: said.say || row.say || '', pages: said.pages || row.pages || null };
+  return { tiles, scan: hash && said.scanned && !said.wordsOf ? { hash, scanned: said.scanned, whole: false } : null, say: said.say || row.say || '', pages: said.pages || row.pages || null };
 }
 
 function foundOf(S, book) {
