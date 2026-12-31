@@ -282,8 +282,9 @@ class TheOrderAndTheBar(Fight):
                 hit = f"[data-keep='hit:{i}']"
                 page.wait_for_selector(f".has-bar {hit}")
                 page.evaluate("() => document.fonts.ready")
-                page.locator(f"[data-keep='amount:{i}']").evaluate("(f) => { f.value = '3'; }")
-                # In one go: just after a reload the screen draws itself again, and a row held on to can be gone.
+                # Each looks its thing up and uses it in one go. A locator takes two steps, and just after a reload the
+                # screen draws itself again between them: the 3 went into a box that was gone, and the press hit for nothing.
+                page.evaluate("(s) => { document.querySelector(s).value = '3'; }", f"[data-keep='amount:{i}']")
                 page.evaluate("(s) => document.querySelector(s).scrollIntoViewIfNeeded()", hit)
                 had = int(page.inner_text(f".turn-one[data-who='{i}'] small").split("/")[0])
                 self.hand(page, hit)
