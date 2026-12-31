@@ -38,11 +38,15 @@ import { nextPanel, readAnswers } from '../table/next.js';
 import { classOf, crest } from '../../ui/classes.js';
 import { pageLogo } from '../../ui/logo.js';
 import { seatCard, heroPicks } from '../../ui/welcome.js';
+import { deskHandins, onHandins, playerHandin } from '../../ui/handin.js';
+import { readHandins } from '../../core/handins.js';
+import { db } from '../../core/db.js';
 
 export const title = 'Lobby';
 
 let container = null;
 let unsubscribe = null;
+let deaf = null;
 let busy = false;
 // Held across redraws so a half-typed name survives a player arriving.
 const draft = { host: 'DM', join: '', code: '', colour: null };
@@ -80,10 +84,12 @@ export async function render(root) {
   // Entering the mode re-reads the shelf: it is server state another surface
   // (the Deck, the workshop drop, the CLI) may have grown since we looked.
   shelfListing = null;
-  await session.refresh().catch(() => {});
+  await Promise.all([session.refresh().catch(() => {}), readHandins()]);
   await refreshCampaigns();
   draw();
 
+  deaf?.();
+  deaf = onHandins(() => { if (container?.dataset.rendered === 'lobby') draw(); });
   if (unsubscribe) unsubscribe();
   // The whole screen is other people arriving, so it redraws on the table
   // and on characters - a claim changes a row without changing the table.
@@ -128,7 +134,7 @@ function paint() {
   const status = session.current() || {};
 
   if (session.waiting()) return drawWaiting();
-  if (!open) return drawHost();
+  if (!open) { drawHost(); if (db.mode === 'server') container.append(playerHandin(draw)); return null; }
   if (session.needsJoin()) return drawJoin();
   return drawQueue(status);
 }
@@ -347,9 +353,11 @@ function drawQueue(status) {
   }
   if (started) container.append(startedBanner(isDm));
   if (isDm) {
+    const desk = deskHandins(draw);
+    if (desk) container.append(desk);
     container.append(el('div', { class: 'lobby-dm' }, hostCard(status),
       el('div', {}, rosterCard(status, isDm), dmControls(status, started))));
-  } else container.append(pickCard(status), rosterCard(status, isDm));
+  } else container.append(pickCard(status), playerHandin(draw), rosterCard(status, isDm));
   comingNext();
 }
 

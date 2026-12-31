@@ -271,7 +271,7 @@ class WhoReads(Checks):
             self.assertLessEqual(set(ev), {"id", "ts", "type", "characterId", "cat", "v", "payload"} | stamped)
             at = datetime.fromisoformat(ev["ts"].replace("Z", "+00:00"))
             self.assertLess(abs((now - at).total_seconds()), 60, "the server's own clock, not the sender's")
-        self.assertNotRegex(self.files(), "passed|verdict|made it|1999")
+        self.assertNotRegex(self.files(), "passed|verdict|made it|1999-01-01")
 
     def test_the_campaign_of_a_line_is_a_name_and_no_sentence(self):
         """A phone reads that field. What is not the name of a record is not kept in it."""

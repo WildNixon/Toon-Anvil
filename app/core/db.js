@@ -377,7 +377,7 @@ const RULE = {
   skills: ['word'], values: ['word'], types: ['word'], conditions: ['word'], abilities: ['word'], scope: ['word'],
 };
 const SOUND = {
-  name: 'word', speed: 'plain', acBonus: 'plain', initiativeBonus: 'plain', exhaustion: 'plain',
+  name: 'word', story: 'word', speed: 'plain', acBonus: 'plain', initiativeBonus: 'plain', exhaustion: 'plain',
   spellcastingAbility: 'plain',
   classes: [{ class: 'word', subclass: 'word', level: 'plain' }],
   skills: ['word'], expertise: ['word'], savingThrows: ['word'], conditions: ['word'], feats: ['any'], pins: ['word'],

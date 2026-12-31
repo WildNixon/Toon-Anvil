@@ -27,7 +27,7 @@ const act = (name, more) => f(name, { type: 'action_option', name, action: 'bonu
 const fear = act('Lamp Scare', { save: { ability: 'wis', dc: 'spell' }, conditions: ['frightened'] });
 const push = act('Lamp Push', { save: { ability: 'str', dc: 'spell' }, forcedMove: 15 });
 const item = (brew, more = {}) => ({ key: b.keyOf(brew), id: brew.id, name: brew.name, brew, where: 'saved', from: 'here', ...more });
-const first = { campaign: 1, measure: 4 }; const second = { campaign: W, measure: 2 };
+const first = { campaign: 1, measure: 4 }; const second = { campaign: W, measure: 3 };
 const answer = (after, more = {}) => ({ against: 'x', before: after, after, applied: [], left: [], axes: { dDmg: after, dSurv: after }, check: null, by: first, ...more });
 const written = (after, more = {}) => answer(after, { by: second, band: 0.05, axes: { dDmg: after, dSurv: after, dCtl: after }, ...more });
 const store = () => { const all = new Map(); return { all, get: (k) => all.get(k) || null, set: (k, v) => all.set(k, v) }; };
@@ -49,45 +49,45 @@ out.measure = m.MEASURE_VERSION;
 out.by = [m.byOf(null), m.byOf(campaign)];
 try { m.markOf({ id: 'The Secret Of The Mill' }); } catch (e) { out.unknown = e.message; }
 const row = (k) => [k, answer(0)];
-out.kept = b.currentRows([row('c1m4-a-b-9'), row('cwritten-1m2-a-b-9'), row('cown-ab1m4m2-a-b-9'), row('a-b-9'), row('c1m3-a-b-9'), row('cwritten-1m0-a'), row('cwritten-0m1-a'), row('c1m4'), ['c1m4-x', null], null]).map(([k]) => k);
+out.kept = b.currentRows([row('c1m4-a-b-9'), row('cwritten-1m3-a-b-9'), row('cown-ab1m4m3-a-b-9'), row('a-b-9'), row('c1m3-a-b-9'), row('cwritten-1m0-a'), row('cwritten-0m1-a'), row('c1m4'), ['c1m4-x', null], null]).map(([k]) => k);
 out.none = [b.currentRows(null), b.currentRows({})];
 """)
-        self.assertEqual(got["keys"], ["c1m4-k", "c1m4-k", "cwritten-1m2-k", "cwritten-1m2-k", "cown-ab1m4m2-k"])
+        self.assertEqual(got["keys"], ["c1m4-k", "c1m4-k", "cwritten-1m3-k", "cwritten-1m3-k", "cown-ab1m4m3-k"])
         self.assertEqual(got["measure"], 4, "one number for the store, the notice and 'plays like': raising it throws all three away")
-        self.assertEqual(got["by"], [{"campaign": 1, "measure": 4}, {"campaign": "written-1", "measure": 2}])
+        self.assertEqual(got["by"], [{"campaign": 1, "measure": 4}, {"campaign": "written-1", "measure": 3}])
         self.assertIn("no known id", got["unknown"])
-        self.assertEqual(got["kept"], ["c1m4-a-b-9", "cwritten-1m2-a-b-9", "cown-ab1m4m2-a-b-9"])
+        self.assertEqual(got["kept"], ["c1m4-a-b-9", "cwritten-1m3-a-b-9", "cown-ab1m4m3-a-b-9"])
         self.assertEqual(got["none"], [[], []])
 
     def test_when_it_is_full_the_other_campaign_goes_first(self):
         got = rules("""
-const all = new Map([['c1m4-a', 1], ['c1m4-b', 2], ['cwritten-1m2-a', 3], ['cwritten-1m2-b', 4]]);
+const all = new Map([['c1m4-a', 1], ['c1m4-b', 2], ['cwritten-1m3-a', 3], ['cwritten-1m3-b', 4]]);
 const now = (key, chosen) => { const c = new Map(all); b.keepRow(c, key, 9, 4, chosen); return [...c.keys()]; };
-out.first = now('c1m4-c', null); out.written = now('cwritten-1m2-c', W); out.odd = now('c1m4-c', W);
-const one = new Map([['cwritten-1m2-a', 1], ['cwritten-1m2-b', 1]]); b.keepRow(one, 'c1m4-a', 9, 2, W); out.last = [...one.keys()];
+out.first = now('c1m4-c', null); out.written = now('cwritten-1m3-c', W); out.odd = now('c1m4-c', W);
+const one = new Map([['cwritten-1m3-a', 1], ['cwritten-1m3-b', 1]]); b.keepRow(one, 'c1m4-a', 9, 2, W); out.last = [...one.keys()];
 """)
-        self.assertEqual(got["first"], ["c1m4-a", "c1m4-b", "cwritten-1m2-b", "c1m4-c"])
-        self.assertEqual(got["written"], ["c1m4-b", "cwritten-1m2-a", "cwritten-1m2-b", "cwritten-1m2-c"])
-        self.assertEqual(got["odd"], ["c1m4-b", "cwritten-1m2-a", "cwritten-1m2-b", "c1m4-c"])
-        self.assertEqual(got["last"], ["cwritten-1m2-b", "c1m4-a"], "what was measured just now is not what goes")
+        self.assertEqual(got["first"], ["c1m4-a", "c1m4-b", "cwritten-1m3-b", "c1m4-c"])
+        self.assertEqual(got["written"], ["c1m4-b", "cwritten-1m3-a", "cwritten-1m3-b", "cwritten-1m3-c"])
+        self.assertEqual(got["odd"], ["c1m4-b", "cwritten-1m3-a", "cwritten-1m3-b", "c1m4-c"])
+        self.assertEqual(got["last"], ["cwritten-1m3-b", "c1m4-a"], "what was measured just now is not what goes")
 
     def test_an_older_measure_of_the_written_campaign_is_kept(self):
-        """Made up: no version that went out had measure 1. From the next raise on this is what a device holds."""
+        """From measure 3 on this is what a device holds: it is shown as old, and nobody has to measure it again."""
         got = rules("""
 const row = (k) => [k, answer(0)];
-out.kept = b.currentRows(['cwritten-1m1-a-b-9', 'cwritten-1m2-a-b-9', 'cwritten-1m3-a-b-9', 'cown-ab1m1-a-b-9', 'c1m3-a-b-9', 'cwritten-0m1-a'].map(row)).map(([k]) => k);
-const all = new Map([['cown-ab1m2-a', 1], ['cwritten-1m2-a', 2], ['cwritten-1m1-a', 3], ['cwritten-1m1-b', 4]]);
+out.kept = b.currentRows(['cwritten-1m2-a-b-9', 'cwritten-1m3-a-b-9', 'cwritten-1m4-a-b-9', 'cown-ab1m2-a-b-9', 'c1m3-a-b-9', 'cwritten-0m1-a'].map(row)).map(([k]) => k);
+const all = new Map([['cown-ab1m3-a', 1], ['cwritten-1m3-a', 2], ['cwritten-1m2-a', 3], ['cwritten-1m2-b', 4]]);
 const now = (key, chosen, most) => { const c = new Map(all); b.keepRow(c, key, 9, most, chosen); return [...c.keys()]; };
-out.full = now('cwritten-1m2-c', W, 4); out.fuller = now('cwritten-1m2-c', W, 2); out.first = now('c1m4-c', null, 4);
+out.full = now('cwritten-1m3-c', W, 4); out.fuller = now('cwritten-1m3-c', W, 2); out.first = now('c1m4-c', null, 4);
 out.old = b.oldAnswers([...all.keys(), 'c1m4-a', 'c1m4-c'].map((k) => [k, written(0)]), W).map(([k]) => k);
-out.names = [first, second, { campaign: W, measure: 1 }, undefined].map(m.oldNameOf);
+out.names = [first, second, { campaign: W, measure: 2 }, undefined].map(m.oldNameOf);
 """)
-        self.assertEqual(got["kept"], ["cwritten-1m1-a-b-9", "cwritten-1m2-a-b-9", "cown-ab1m1-a-b-9"])
-        self.assertEqual(got["full"], ["cown-ab1m2-a", "cwritten-1m2-a", "cwritten-1m1-b", "cwritten-1m2-c"], "the oldest of an older measure goes first")
-        self.assertEqual(got["fuller"], ["cwritten-1m2-a", "cwritten-1m2-c"], "and then what is of another campaign")
-        self.assertEqual(got["first"], ["cown-ab1m2-a", "cwritten-1m2-a", "cwritten-1m1-b", "c1m4-c"])
-        self.assertEqual(got["old"], ["cwritten-1m1-b", "c1m4-c"], "one with an answer of today is no news")
-        self.assertEqual(got["names"], ["the first test campaign", "the standard test campaign", "the standard test campaign, measure 1", "the first test campaign"])
+        self.assertEqual(got["kept"], ["cwritten-1m2-a-b-9", "cwritten-1m3-a-b-9", "cown-ab1m2-a-b-9"])
+        self.assertEqual(got["full"], ["cown-ab1m3-a", "cwritten-1m3-a", "cwritten-1m2-b", "cwritten-1m3-c"], "the oldest of an older measure goes first")
+        self.assertEqual(got["fuller"], ["cwritten-1m3-a", "cwritten-1m3-c"], "and then what is of another campaign")
+        self.assertEqual(got["first"], ["cown-ab1m3-a", "cwritten-1m3-a", "cwritten-1m2-b", "c1m4-c"])
+        self.assertEqual(got["old"], ["cwritten-1m2-b", "c1m4-c"], "one with an answer of today is no news")
+        self.assertEqual(got["names"], ["the first test campaign", "the standard test campaign", "the standard test campaign, measure 2", "the first test campaign"])
 
     def test_what_was_balanced_says_the_campaign_and_never_its_name(self):
         got = rules("""
@@ -107,11 +107,11 @@ out.later = [none, three, now, wr, own].map((k) => r.isOldBalance(k, W));
 out.unknown = r.isOldBalance(old({ campaign: 'written-0', measure: 9 }));
 out.unmoved = r.isOldBalance(brew('a', 'fighter', plate), W);
 """)
-        self.assertEqual(got["by"], [{"campaign": 1, "measure": 4}, {"campaign": "written-1", "measure": 2}, {"campaign": got["id"], "measure": 2}])
+        self.assertEqual(got["by"], [{"campaign": 1, "measure": 4}, {"campaign": "written-1", "measure": 3}, {"campaign": got["id"], "measure": 3}])
         self.assertRegex(got["id"], r"^own-[a-z0-9]+$")
         self.assertIsNone(got["silent"])
         self.assertEqual(got["plain"], {"campaign": 1, "measure": 4})
-        self.assertEqual(got["now"], [True, True, False, False, False], "measure 2 of the written campaign is not under 4")
+        self.assertEqual(got["now"], [True, True, False, False, False], "measure 3 of the written campaign is not under 4")
         self.assertEqual(got["later"], [True, True, True, False, False], "with the written one as the standard, what the first balanced is asked about")
         self.assertTrue(got["unknown"], "a campaign that is not here any more")
         self.assertFalse(got["unmoved"])
@@ -136,7 +136,7 @@ out.again = again.items.map((i) => [i.status, i.result.by.campaign]);
 """)
         self.assertEqual(got["items"], [["a", 1], ["b", 1], ["a", "written-1"], ["b", "written-1"], ["c", "written-1"]], "a class of the user's own goes along")
         self.assertEqual(got["seen"], [["a", 1, None], ["b", 1, "fighter of 1"], ["a", "written-1", None], ["b", "written-1", "fighter of written-1"], ["c", "written-1", None]])
-        self.assertEqual(sorted(got["keys"]), ["c1m4"] * 2 + ["cwritten-1m2"] * 3, "one brew measured in both is two answers")
+        self.assertEqual(sorted(got["keys"]), ["c1m4"] * 2 + ["cwritten-1m3"] * 3, "one brew measured in both is two answers")
         self.assertEqual(got["again"], [["done", "written-1"], ["done", 1]])
 
     def test_all_three_ways_of_a_lane_hand_the_campaign_on(self):
@@ -172,7 +172,7 @@ const no = async (o) => { try { await judge(b1, o); return 'played'; } catch (e)
 out.crossed = [await no({ campaign: W, sibling: one.sibling }), await no({ sibling: two.sibling })];
 out.own = await no({ campaign: { ...campaign, id: 'own-a1' }, own: { cls: { id: 'x' }, subs: [] } });
 """, 900)
-        self.assertEqual(got["by"], [{"campaign": 1, "measure": 4}, {"campaign": "written-1", "measure": 2}])
+        self.assertEqual(got["by"], [{"campaign": 1, "measure": 4}, {"campaign": "written-1", "measure": 3}])
         self.assertEqual(got["band"], [None, 0.05], "an answer of the first is as it was before there was another")
         self.assertEqual(got["axes"], [["dDmg", "dSurv"], ["dDmg", "dSurv", "dCtl"]])
         self.assertEqual((got["word"], got["ends"]), ([True, True], True))

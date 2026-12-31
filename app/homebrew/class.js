@@ -17,12 +17,14 @@
 import { getState, inWords, listsHere } from '../core/store.js';
 import { ABILITIES, ABILITY_NAMES, SKILLS, atSteps, parseStartingEquipment, slug, spellName, spellSlotsFor } from '../core/rules2024.js';
 import { classSkills, featLevels } from '../core/feats.js';
-import { fromMarkdown, fromText, plain, wordsOf } from './blocks.js';
-import { feature, featuresOf, findEdition, sectionsOf, withoutJunk } from './reader.js';
+import { fromBookPart, fromMarkdown, fromText, OF_MAGIC, plain, wordsOf } from './blocks.js';
+import { digits, levelLine, levelSaid } from './levels.js';
+import { choicesInOne, choiceWords, feature, featuresOf, findEdition, sectionsOf, withoutJunk } from './reader.js';
 import { entries as toolsText, untag } from './read-json.js';
 import { formulaProblem, isFormulaWord, validateEffect } from './effects.js';
 import { acceptSuggestions } from './mapping.js';
-import { abilitiesIn, benched, list, live, obj, part, skillsIn, title, useClass } from './origin.js';
+import { abilitiesIn, benched, list, live, obj, part, quietOptions, skillsIn, title, useClass } from './origin.js';
+import { mainAbilities } from '../sim/closest.js';
 import { classReview } from './class-review.js';
 import { reopen, stage } from './rules.js';
 
@@ -78,7 +80,7 @@ const byKey = (o, key) => o.columns.find((c) => (c.key || keyOf(c.name)) === key
 
 const EMPTY = () => ({ id: '', kind: 'class', name: '', ruleset: '2024', sourceFile: null, custom: true, about: '', primaryAbility: '', hitDie: null, savingThrows: [],
   skills: { n: 2, from: [] }, armour: [], weaponProficiencies: '', toolProficiencies: '', startingEquipment: '', feats: [...FEATS], boon: true, subclassLevel: 3, basedOn: null,
-  columns: [], pools: [], lists: [], style: '', great: {}, cast: { how: 'none', as: 'wizard', ability: '', pool: '', cost: null, most: '' }, spells: '' });
+  bookName: '', columns: [], pools: [], lists: [], style: '', great: {}, cast: { how: 'none', as: 'wizard', ability: '', pool: '', cost: null, most: '' }, spells: '' });
 
 export const newColumn = (more = {}) => ({ uid: uid(), key: null, name: '', kind: 'number', values: LEVELS.map(() => ''), ...more });
 export const newPool = (more = {}) => ({ uid: uid(), name: '', max: 'classlevel', recharge: 'long', back: 1, most: '', die: '', on: null, ...more });
@@ -104,7 +106,7 @@ const entryParts = (listId, all) => all.map((e) => ({ ...part(String(e.name || '
 function open(saved) {
   const d = structuredClone(saved);
   const o = { ...EMPTY(), ...Object.fromEntries(['id', 'name', 'ruleset', 'sourceFile', 'about', 'primaryAbility', 'hitDie', 'savingThrows', 'weaponProficiencies', 'toolProficiencies',
-    'startingEquipment', 'subclassLevel', 'basedOn', 'updatedAt'].filter((k) => d[k] !== undefined).map((k) => [k, d[k]])) };
+    'startingEquipment', 'subclassLevel', 'basedOn', 'bookName', 'updatedAt'].filter((k) => d[k] !== undefined).map((k) => [k, d[k]])) };
   if (o.toolProficiencies === 'None') o.toolProficiencies = '';
   const skills = classSkills(d);
   o.skills = { n: skills.n, from: /choose any/i.test(d.skillChoices) ? Object.keys(SKILLS).map(title) : skills.from.map(title) };
@@ -162,6 +164,12 @@ const numberIn = (s) => NUMBER[String(s).toLowerCase()] ?? (Number(s) || 0);
 const upper = (s) => String(s || '').trim().replace(/^[a-z]/, (c) => c.toUpperCase());
 const singular = (s) => s.replace(/ies$/i, 'y').replace(/s$/i, '');
 const escaped = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** A text cut at its full stops. One expression over all of it takes a minute where a page has none. */
+const stopsOf = (text) => text.split('.');
+/** Its sentences, without an end that has no full stop. */
+const sentences = (text) => stopsOf(text).slice(0, -1).map((s) => `${s}.`);
+/** So much of a sentence is looked through for several words at once. */
+const LONGEST = 2000;
 
 // "Armor: Light armor Weapons: Simple weapons": several facts that a book sets as one paragraph.
 const RUN_ON = /\s(Hit Dice|Hit Points at \w+ Levels?|Armou?r|Weapons|Tools|Saving Throws|Skills):/g;
@@ -169,10 +177,15 @@ const RUN_ON = /\s(Hit Dice|Hit Points at \w+ Levels?|Armou?r|Weapons|Tools|Savi
 /** Every "label: value" of the page: a bold lead, a row of two cells, a line. */
 function factsIn(blocks) {
   const out = [];
-  for (const b of blocks) {
-    if (b.lead) out.push([plain(b.lead), plain(b.rest || '')]);
+  // "Choose two from Arcana, History," and the rest of it in the next paragraph.
+  const whole = (v, i) => (/(?:,|\b(?:and|or))$/i.test(v) && blocks[i + 1]?.t === 'p' && !blocks[i + 1].lead && !/^[^.\n]{0,40}:\s/.test(blocks[i + 1].text) ? `${v} ${plain(blocks[i + 1].text)}` : v);
+  for (const [i, b] of blocks.entries()) {
+    if (b.lead) out.push([plain(b.lead), whole(plain(b.rest || '').split(RUN_ON)[0].trim(), i)]);
     if (b.t === 'table') out.push(...b.rows.filter((r) => r.length === 2).map((r) => r.map((c) => plain(c))));
-    if (b.t === 'p') for (const line of plain(b.text).replace(RUN_ON, '\n$1:').split('\n')) { const m = /^([A-Z][\w' ]{2,40}?):\s+(\S.*)$/.exec(plain(line)); if (m) out.push([m[1], m[2]]); }
+    if (b.t === 'p') {
+      const lines = plain(b.text).replace(RUN_ON, '\n$1:').split('\n');
+      lines.forEach((line, k) => { const m = /^([A-Z][\w' ]{2,40}?):\s+(\S.*)$/.exec(plain(line)); if (m) out.push([m[1], k === lines.length - 1 ? whole(m[2], i) : m[2]]); });
+    }
   }
   return (re) => out.find(([k]) => re.test(k.trim().replace(/[:.]$/, '')))?.[1].trim().replace(/\.$/, '') || '';
 }
@@ -215,20 +228,37 @@ function dropBonus(head, columns) {
 /** An entry as a page writes it: "Glow (5 sparks)" with "Prerequisite: 5th level" before its text. */
 function entryFrom(listId, name, text) {
   const cost = /\s*\(([^)]*\d[^)]*)\)\s*$/.exec(name);
-  const need = /^\W*[Pp]rerequisites?\s*:\s*([^\n.]+?)(?:[.\n*_]+\s*|\s(?=(?:You|Your|The|When|Whenever|While|As|This|Once)\b))/.exec(text) || /^\W*\(?prerequisites?\s*:\s*([^)]+)\)\s*/i.exec(text);
+  const need = /^\W*[Pp]re-?requisites?\s*:\s*([^\n.]+?)(?:[.\n*_]+\s*|\s(?=(?:You|Your|The|When|Whenever|While|As|This|Once)\b|An? [a-z]))/.exec(text) || /^\W*\(?pre-?requisites?\s*:\s*([^)]+)\)\s*/i.exec(text);
   const level = Number(/level (\d+)|(\d+)(?:st|nd|rd|th)[- ]level/i.exec(need?.[1] || '')?.slice(1).find(Boolean)) || null;
   const only = need && /^\W*(?:level \d+\+?|\d+(?:st|nd|rd|th)[- ]level(?: \w+){0,3})\W*$/i.test(need[1]);
   return newEntry(listId, { name: name.replace(cost?.[0] || '', '').trim(), text: need ? text.slice(need[0].length).trim() : text, cost: cost?.[1] || '',
     needs: level > 1 ? level : null, prerequisite: need && !only ? need[1].trim() : '', repeatable: /\b(?:more than once|multiple times)\b/i.test(text) && !/n[o']t .{0,30}more than once/i.test(text) });
 }
 
-/** The things to choose from under a name, or under several ("Loud Knacks", "Quiet Knacks"): headings below it, or the bold names in its text. */
-function entriesOf(sections, features, stem, listId) {
+/**
+ * Of several lists the one that things under this title belong to: "Greater Runes"
+ * are for "Greater Rune" and "Glass Runes" for "Rune". The longest name that is
+ * all in the title comes first, then the one with the most of its last words.
+ */
+function listFor(under, stems) {
+  const words = (s) => String(s || '').toLowerCase().replace(/(?: (?:options|list|descriptions))$/, '').split(/[^\p{L}\p{N}']+/u).filter(Boolean).map(singular);
+  const [title, all] = [words(under), stems.map(words)];
+  const rated = all.map((stem) => {
+    let n = 0;
+    while (n < stem.length && n < title.length && stem.at(-1 - n) === title.at(-1 - n)) n += 1;
+    return n && n === stem.length ? 100 + n : n;
+  });
+  const most = Math.max(0, ...rated);
+  return most ? stems[rated.indexOf(most)] : null;
+}
+
+/** The things to choose from under a name, or under several ("Loud Knacks", "Quiet Knacks"): headings below it, or the bold names in its text. `stems` are the names of all the lists there are. */
+function entriesOf(sections, features, stem, listId, stems = [stem]) {
   const last = stem.split(' ').pop();
   const like = new RegExp(`^(?:[\\w']+ )?${escaped(last)}(?:s|es)?(?: (?:options|list|descriptions))?$`, 'i');
   const out = [];
   for (const [i, s] of sections.entries()) {
-    if (!like.test(s.name)) continue;
+    if (!like.test(s.name) || listFor(s.name, stems) !== stem) continue;
     let end = i + 1;
     while (end < sections.length && sections[end].level > s.level) end += 1;
     const inside = sections.slice(i + 1, end);
@@ -245,10 +275,74 @@ function entriesOf(sections, features, stem, listId) {
     const leads = s.body.filter((b) => b.lead);
     if (leads.length > 1) out.push(...leads.map((b) => ({ ...entryFrom(listId, plain(b.lead), String(b.rest || '')), _in: s.name })));
   }
-  if (out.length) return out;
+  if (out.length || listFor(last, stems) !== stem) return out;
   // No heading over them, and each is named for what it is: "Knack of Glass", "Knack of Rain".
   const each = sections.filter((s) => new RegExp(`^${escaped(last)}(?: of |: )\\S`, 'i').test(s.name));
   return each.length < 3 ? [] : each.map((s) => ({ ...entryFrom(listId, s.name, s.body.map(wordsOf).join('\n\n')), _said: s.name }));
+}
+
+/**
+ * What the splitter cut out of the class into a list of its own, under a title
+ * such as "Emberwright Sigils", for the list of the column "Sigils Known".
+ */
+function fromTheBook(options, stem, listId, had, stems = [stem]) {
+  const like = new RegExp(`\\b${escaped(stem.split(' ').pop())}(?:s|es)?$`, 'i');
+  const here = new Set(had.map((e) => slug(e._said || e.name)));
+  return options.filter((x) => like.test(String(x.of || '').trim()) && listFor(String(x.of).trim(), stems) === stem && !here.has(slug(x.title))).map((x) => ({ ...entryFrom(listId, x.title, String(x.text).trim()), _said: x.title }));
+}
+/** A feature's text of the splitter's as the bench has it. */
+const inBlocks = (text) => fromMarkdown(text).map(wordsOf).join('\n\n').replace(/\n\n(?=\u2022 )/g, '\n').trim();
+
+/** The features the splitter told by their titles and that were not found by reading the words again, and the levels it had where the words give none. */
+function fromTheRecord(record, features) {
+  const out = [...features];
+  for (const r of list(record.features).filter((x) => x?.name && Number(x.level) >= 1 && !NOT_A_FEATURE.test(x.name))) {
+    const f = out.find((x) => bareName(x.name) === bareName(r.name));
+    if (f) { if (f._guess) { f.level = Number(r.level); delete f._guess; } continue; }
+    const text = inBlocks(r.text || '');
+    if (!text) continue;
+    // "Cantrips" and its like are a part of Spellcasting, also where the splitter or the level table lists them.
+    const magic = OF_MAGIC.test(r.name) && out.find((x) => MAGIC.test(x.name));
+    if (magic) { if (!slug(magic.text).includes(slug(text))) magic.text = `${magic.text}\n\n**${r.name}.** ${text}`; continue; }
+    // It was taken for a part of the one before it: there it goes, or it would count twice.
+    for (const x of out) x.text = x.text.replace(`**${r.name}.** ${text}`, '').replace(`**${r.name}**\n\n${text}`, '').trim();
+    out.push(feature(r.name, text, Number(r.level)));
+  }
+  return out.filter((f) => f.text.trim()).map((f, i) => ({ f, i })).sort((a, b) => a.f.level - b.f.level || a.i - b.i).map((x) => x.f);
+}
+
+/** The facts of the splitter's record, where the words gave none. */
+function factsOfRecord(o, record) {
+  o.hitDie ||= [6, 8, 10, 12].find((n) => String(n) === /\d+$/.exec(String(record.hitDie || ''))?.[0]) || null;
+  if (!o.savingThrows.length) o.savingThrows = abilitiesIn(list(record.savingThrows).join(', ')).slice(0, 2);
+  const skills = String(record.skillChoices || '');
+  if (!o.skills.from.length && skillsIn(skills).length) {
+    const n = numberIn(/\bchoose\s+(?:any\s+)?(\w+)/i.exec(skills)?.[1]);
+    o.skills = { n: n || o.skills.n, from: skillsIn(skills) };
+    if (n) delete o._guess.skills;
+  }
+  if (!o.armour.length) o.armour = armourIn(String(record.armorTraining || ''));
+  for (const k of ['weaponProficiencies', 'toolProficiencies']) if (!o[k] && record[k] && !/^none$/i.test(record[k])) o[k] = upper(record[k]);
+}
+
+const MAGIC = /^(?:spell ?casting|pact magic)$/i;
+/** "Cantrips" and "Spell Slots" under Spellcasting are parts of it. As titles of their own each would be a feature, by the levels of the spells in its words. */
+function magicInOne(blocks) {
+  let magic = false;
+  let part = null;
+  const out = [];
+  for (const b of blocks) {
+    if (b.t === 'h') {
+      part = magic && OF_MAGIC.test(b.text) ? b.text : null;
+      if (part) continue;
+      magic = MAGIC.test(b.text.trim());
+    }
+    const lead = part && b.t === 'p' && !b.lead ? `${part}. ` : '';
+    if (part && !lead) out.push({ t: 'p', text: part });
+    part = null;
+    out.push(lead ? { ...b, text: lead + b.text } : b);
+  }
+  return out;
 }
 
 /** What was found, on the bench: a page, a file of this app, a part of a PDF book, or a class of 5etools. */
@@ -257,18 +351,29 @@ function read(found) {
   if (found._json?.kind === 'class') return readOurs(found._json, meta);
   if (found._json) return readTools(found, meta);
   const row = found._row && String(found._row.text || '');
-  const blocks = found._part?.blocks || (/\*\*|^#/m.test(row) ? fromMarkdown(row) : fromText(row));
-  const sections = withoutJunk(sectionsOf(blocks));
-  const all = blocks.map((b) => (b.t === 'h' ? b.text : plain(wordsOf(b)))).join('\n');
-  const o = { ...EMPTY(), name: found.name || '', sourceFile: meta.filename || null, _guess: {}, _warn: [] };
-  o.ruleset = /\bhit point die\b|\bcore .{2,30} traits\b/i.test(all) ? '2024' : findEdition(all);
+  // Of a part of a PDF book: what the splitter made of it, and what lies beside it in the book.
+  const record = obj(found._row?.record);
+  const options = list(found._options).filter((x) => x?.title && x.text);
+  const told = found._part ? null : fromBookPart(row, { names: list(record.features).map((f) => String(f?.name || '')), under: options.map((x) => String(x.title)) });
+  const blocks = magicInOne(found._part?.blocks || told || (/\*\*|^#/m.test(row) ? fromMarkdown(row) : fromText(row)));
   const table = levelTable(blocks);
+  // What the table or the splitter names as a feature is no choice of the one above it.
+  const own = new Set([...Object.values(table?.features || {}).flat(), ...list(record.features).map((f) => f?.name || '')].map(bareName));
+  const { list: sections, kept: choices } = choicesInOne(withoutJunk(sectionsOf(blocks)), { flat: Boolean(told), ends: (n) => NOT_A_FEATURE.test(n) || own.has(bareName(n)) });
+  const all = blocks.map((b) => (b.t === 'h' ? b.text : plain(wordsOf(b)))).join('\n');
+  // Its subclasses go on calling it what the book does (bookName), whatever the DM calls it here.
+  const o = { ...EMPTY(), name: found.name || '', bookName: found.name || '', sourceFile: meta.filename || null, _guess: {}, _warn: [] };
+  o.ruleset = /\bhit point die\b|\bcore .{2,30} traits\b/i.test(all) ? '2024' : findEdition(all);
+  if (!table) o._warn.push(...choices.map(choiceWords));
+  twoInOne(o, all);
   readFacts(o, factsIn(blocks), all, sections);
-  readLevels(o, table);
-  const { features } = featuresOf(sections, { cls: null, ruleset: o.ruleset });
+  factsOfRecord(o, record);
+  readLevels(o, table, [...sections.map((s) => ({ name: s.name, level: s.said || levelLine(s.body[0]?.text || ''), text: s.body.map(wordsOf).join('\n') })), ...list(record.features)], found._begins);
+  const { features } = featuresOf(sections, { cls: null, ruleset: o.ruleset, start: 1 });
   let kept = features.filter((f) => !NOT_A_FEATURE.test(f.name) && !/^spell ?casting ability$/i.test(f.name) && f.text.trim());
+  kept = fromTheRecord(record, kept);
   o.pools = readPools(o, sections, kept, all);
-  const entries = readLists(o, sections, kept, all);
+  const entries = readLists(o, sections, kept, all, options);
   const names = new Set(entries.map((e) => slug(e._said || e.name)));
   // The heading over them, with nothing but them below it.
   const over = (f) => entries.filter((e) => e._under === f.name && f.text.includes(e.name)).length > 1;
@@ -279,12 +384,21 @@ function read(found) {
   }
   o._left = [];
   o._read = true;
+  if (found._subs) {
+    const over = headOfSubclasses(o, sections, kept);
+    if (over) { kept = kept.filter((f) => f !== over); o._left = [over]; }
+  }
+  const loose = options.filter((x) => !names.has(slug(x.title)) && !kept.some((f) => plain(f.text).includes(plain(x.title)) || bareName(f.name) === bareName(x.title)));
+  if (loose.length) {
+    const from = [...new Set(loose.map((x) => String(x.of || '')).filter(Boolean))];
+    o._warn.push(`The book has ${loose.length} more to choose from${from.length ? ` under ${inWords(from.slice(0, 4))}` : ''}, and they are in no list here: ${inWords(loose.slice(0, 6).map((x) => x.title))}${loose.length > 6 ? ` and ${loose.length - 6} more` : ''}. Read them in the library, and add a list for them if a hero chooses.`);
+  }
   if (table) {
     // The page of a class often goes on with its subclasses. The table says what is the class's own.
     const named = Object.values(table.features).flat();
     const exact = (f) => named.some((n) => bareName(n) === bareName(f.name));
-    const own = kept.filter((f) => exact(f) || named.some((n) => alike(n, f.name) && !kept.some((x) => bareName(x.name) === bareName(n))));
-    if (own.length > 2) { o._left = kept.filter((f) => !own.includes(f)); kept = own; }
+    const its = kept.filter((f) => exact(f) || named.some((n) => alike(n, f.name) && !kept.some((x) => bareName(x.name) === bareName(n))));
+    if (its.length > 2) { o._left.push(...kept.filter((f) => !its.includes(f))); kept = its; }
   }
   o._table = table?.features || null;
   readCasting(o, all, table);
@@ -295,7 +409,33 @@ function read(found) {
   const out = benched(o, parts, (b) => stage(b));
   if (o.cast.how === 'none' && !o._warn.some((w) => /Pact Magic/.test(w)) && (o._mind || givesSpells(out))) out._guess.cast = true;
   for (const f of out.features) if (!isEntry(f) && guessed.get(f.name)) f._guess = true;
-  return out;
+  return quietOptions(out, choices);
+}
+/**
+ * The title over the subclasses stands last on the page of a class whose subclasses were cut out of it: "Lantern Oaths"
+ * after a feature "Lantern Oath", "Soot Reaver Orders", "Guard Subclasses". It is no feature. Null when the last title is one.
+ */
+function headOfSubclasses(o, sections, kept) {
+  const last = kept.find((f) => f.name === sections.at(-1)?.name);
+  if (!last) return null;
+  if (/\bsub-?classes\b/i.test(last.name)) return last;
+  if (!last._guess) return null;
+  const words = (s) => bareName(s).split('-');
+  const many = words(last.name).filter((w) => /[^s]s$/.test(w)).map(singular);
+  // The feature that sends a hero to them comes at the level of the subclass, and at 3 at the latest.
+  const gives = /\byou (?:gain|can|have|learn)\b/i.test(last.text);
+  const sends = kept.some((f) => f !== last && (f.level === o.subclassLevel || (f.level <= 3 && !gives)) && many.includes(words(f.name).at(-1)));
+  const [mine, its] = [words(o.name), words(last.name)];
+  const named = its.length === mine.length + 1 && mine.every((w, i) => w === its[i]) && many.includes(singular(its.at(-1)));
+  return sends || (named && !gives) ? last : null;
+}
+/** The splitter cuts the classes of a book apart. Where it could not, their features are one list here, and that is said. */
+function twoInOne(o, all) {
+  const names = [...new Set([...all.matchAll(/\bhit (?:dice|die)\W{0,8}\d*d\d+ per ([\p{L}'\u2019 -]{2,30}?) levels?\b/giu)].map((m) => m[1].toLowerCase().replace(/^the /, '')))];
+  const facts = (re) => (all.match(re) || []).length;
+  if (names.length > 1 || (facts(/^\W*hit (?:dice|die)\W{0,3}[:.]/gim) > 1 && facts(/^\W*saving throws?\W{0,3}[:.]/gim) > 1)) {
+    o._warn.unshift(`${names.length > 2 ? `${names.length} classes` : 'Two classes'} seem to stand in this text${names.length > 1 ? `: ${inWords(names.map((n) => title(n)))}` : ''}. The facts are those of the first, and the features of all are in one list. Take out what is not of this class.`);
+  }
 }
 /** A feature that is called for it gives a fighting style, at its level. */
 function styleIn(o, features) {
@@ -310,18 +450,26 @@ function alike(a, b) {
 }
 const bareName = (name) => slug(String(name).replace(/\s*\([^)]*\)\s*$/, '').replace(/['\u2019]/g, ''));
 
+const armourIn = (said) => [...ARMOUR, 'Shields'].filter((a) => new RegExp(a.replace(/s$/, ''), 'i').test(said) || (a !== 'Shields' && /\ball armou?r\b/i.test(said)));
+
 function readFacts(o, fact, all, sections) {
   const text = (re) => fact(re);
   o.hitDie = Number(/hit (?:point )?(?:dice|die)\W{0,8}(?:1?d)(6|8|10|12)\b/i.exec(all)?.[1] || /\bd(6|8|10|12)\b/i.exec(text(/^hit (?:point )?dic?e$/i))?.[1]) || null;
   o.savingThrows = abilitiesIn(text(/^saving throws?(?: proficienc\w+)?$/i)).slice(0, 2);
   o.primaryAbility = text(/^primary abilit(?:y|ies)$/i);
+  if (!o.primaryAbility) {
+    // "Strength should be your highest ability score", of its quick build: said as advice, so it is marked as a guess.
+    const advice = stopsOf(all).find((s) => /\bhighest (?:ability )?score\b/i.test(s)) || '';
+    const best = abilitiesIn(advice.slice(0, advice.search(/\bhighest (?:ability )?score\b/i) + 1));
+    if (best.length) { o.primaryAbility = best.map((a) => ABILITY_NAMES[a]).join(', ').replace(/, (\w+)$/, ' or $1'); o._guess.primaryAbility = true; }
+  }
   const skills = text(/^skills?(?: proficienc\w+)?$/i);
   const n = numberIn(/\bchoose\s+(?:any\s+)?(\w+)/i.exec(skills)?.[1]);
   const from = skillsIn(skills);
   o.skills = { n: n || 2, from: from.length || !/\bany\b/i.test(skills) ? from : Object.keys(SKILLS).map(title) };
   if (!n) o._guess.skills = true;
   const armour = text(/^armou?r(?: training| proficienc\w+)?$/i);
-  o.armour = [...ARMOUR, 'Shields'].filter((a) => new RegExp(a.replace(/s$/, ''), 'i').test(armour) || (a !== 'Shields' && /\ball armou?r\b/i.test(armour)));
+  o.armour = armourIn(armour);
   const none = (s) => (/^none$/i.test(s) ? '' : upper(s));
   o.weaponProficiencies = none(text(/^weapons?(?: proficienc\w+| training)?$/i));
   o.toolProficiencies = none(text(/^tools?(?: proficienc\w+)?$/i));
@@ -329,10 +477,58 @@ function readFacts(o, fact, all, sections) {
   o.startingEquipment = text(/^(?:starting )?equipment$/i) || (kit ? kit.body.map((b) => plain(wordsOf(b))).join('\n').trim() : '');
 }
 
-function readLevels(o, table) {
-  if (!table) { Object.assign(o._guess, { feats: true, subclassLevel: true }); return; }
+const COUNTED = /\b(?:fourth|sixth|eighth|tenth|twelfth|fourteenth|sixteenth|eighteenth|nineteenth)\b/gi;
+/** "At 4th, 8th, and 12th level", "levels 4, 8 and 12": two or more in a row. */
+const ROW_OF_LEVELS = /\b\d{1,2}(?:st|nd|rd|th)(?:[- ]levels?)?(?:,|,? and) (?:\d{1,2}(?:st|nd|rd|th)(?:[- ]levels?)?(?:,|,? and) )*\d{1,2}(?:st|nd|rd|th)[- ]levels?\b|\blevels \d{1,2}(?:,|,? and) \d/i;
+/**
+ * "When you reach 4th level, and again at 8th, 12th, 16th and 19th level": the levels of the feats, from the
+ * feature that gives them, as { levels, guess }. "You gain this feature again at levels 8, 12, and 16" counts
+ * on from the level of the feature itself. Where nobody says that one, it is a guess.
+ */
+function featsSaid(parts) {
+  // "Feat of Strength" gives none, and where a class has both titles, the higher scores say it.
+  const called = (re) => parts.filter((p) => re.test(plain(String(p?.name || '')).replace(/\s*\([^)]*\)\s*$/, '')));
+  const feats = [...called(/^ability score (?:improvement|increase)s?\b/i), ...called(/^feats?$/i)];
+  for (const { name, level, text } of feats) {
+    const said = digits(plain(String(text || '')).replace(COUNTED, (w) => digits(`${w} level`).split(' ')[0]));
+    // The one sentence that counts them. "Above 20" and "by 2" are no levels, and neither is one level alone.
+    const lines = said.split(/(?<=[.!?])\s/);
+    const run = lines.find((s) => /\bagain\b/i.test(s) && /\blevels?\b/i.test(s)) || lines.find((s) => ROW_OF_LEVELS.test(s)) || '';
+    const levels = [...run.matchAll(/\b(\d{1,2})(?:st|nd|rd|th)\b/g)].map((m) => Number(m[1]));
+    const plainly = levels.length ? levels : [...(/\blevels? \d.*/i.exec(run)?.[0].matchAll(/(?<=\blevels? |, |\band |\bat )(\d{1,2})\b/g) || [])].map((m) => Number(m[1]));
+    const sound = [...new Set(plainly)].filter((n) => n >= 1 && n <= 20).sort((a, b) => a - b);
+    if (!sound.length) continue;
+    const at = run.search(/\bagain\b/i);
+    // "At 4th, 8th and 12th level" names them all.
+    if (at < 0) return { levels: sound };
+    const before = run.slice(0, at);
+    if (/\blevels? \d|\b\d{1,2}(?:st|nd|rd|th)\b/i.test(before)) { if (sound.length > 1) return { levels: sound }; continue; }
+    const same = (x) => bareName(x?.name) === bareName(name) && Number(x.level) >= 1;
+    const first = [level, parts.find(same)?.level, levelSaid(said.slice(0, said.indexOf(run)))].map(Number).find((n) => n >= 1 && n < sound[0]);
+    return { levels: [...new Set([first || FEATS[0], ...sound])].sort((a, b) => a - b), guess: !first };
+  }
+  return null;
+}
+
+/** `begins` is the lowest level at which a subclass of the same book gives something: a good guess, and marked as one. */
+function readLevels(o, table, parts = [], begins = null) {
+  const said = featsSaid(parts);
+  if (begins >= 1 && begins <= 3) o.subclassLevel = begins;
+  const tells = (re) => parts.some((p) => re.test(String(p?.name || '')));
+  const asSaid = () => {
+    if (!said || said.guess) o._guess.feats = true;
+    // A class of 2014 has no boon that nobody told of.
+    if (!said && o.ruleset === '2014') o.boon = tells(/^epic boon\b/i);
+    // The rules of 2024 give a boon at 19, and say so under a title of its own.
+    if (said) Object.assign(o, { feats: said.levels, boon: !said.levels.includes(19) && (o.ruleset === '2024' || tells(/^epic boon\b/i)) });
+  };
+  if (!table) {
+    asSaid();
+    o._guess.subclassLevel = true;
+    return;
+  }
   const rises = Object.entries(table.features).filter(([, names]) => names.some((n) => /ability score (?:improvement|increase)|^feat$/i.test(n))).map(([n]) => Number(n));
-  if (rises.length) { o.feats = rises; o.boon = Object.values(table.features).flat().some((n) => /epic boon/i.test(n)); } else o._guess.feats = true;
+  if (rises.length) { o.feats = rises; o.boon = Object.values(table.features).flat().some((n) => /epic boon/i.test(n)); } else asSaid();
   const first = Object.entries(table.features).find(([, names]) => names.some((n) => /\bsubclass\b|\barchetype\b|\bspeciali[sz]ation\b/i.test(n) || /^(?!ability score).+ feature$/i.test(n)))?.[0];
   if (Number(first) <= 3) o.subclassLevel = Number(first); else o._guess.subclassLevel = true;
   for (const c of table.columns) {
@@ -378,7 +574,7 @@ function readPools(o, sections, features, all) {
     if (!spent || (!/\b(?:points?|dice|uses)$/i.test(c.name) && entriesOf(sections, features, singular(c.name), '').length > 2)) continue;
     const steps = stepsFrom(c.values);
     const asLevel = steps.every(([l, n]) => l === n) && steps.length === 20;
-    const back = [...all.matchAll(/[^.]*\brest\b[^.]*\./gi)].map((m) => m[0]).filter((s) => new RegExp(`\\b${escaped(bare)}`, 'i').test(s));
+    const back = sentences(all).filter((s) => /\brest\b/i.test(s)).filter((s) => new RegExp(`\\b${escaped(bare)}`, 'i').test(s));
     out.push(newPool({ name: c.name, max: asLevel ? 'classlevel' : c.uid, ...comesBack(back),
       most: o.columns.find((x) => LIMIT.test(x.name) && first(x.name) === first(c.name))?.uid || '', die: o.columns.find((x) => x.kind === 'die' && first(x.name) === first(c.name))?.uid || '', _read: back.length > 0 }));
     if (asLevel) o.columns = o.columns.filter((x) => x !== c);
@@ -387,17 +583,25 @@ function readPools(o, sections, features, all) {
 }
 
 /** The columns that say how many are known, each a list with what the page has under its name. */
-function readLists(o, sections, features, all) {
+function readLists(o, sections, features, all, options = []) {
   const out = [];
-  for (const c of o.columns) {
-    if (c.kind !== 'number' || SPELL_COLUMN.test(c.name)) continue;
-    // Without the word "known" it takes a part of the page by that name with things to choose from.
-    if (!KNOWN.test(c.name) && (LIMIT.test(c.name) || o.pools.some((p) => p.max === c.uid) || entriesOf(sections, features, singular(c.name), '').length < 3)) continue;
-    const stem = singular(c.name.replace(/\s*\bknown\b\s*/i, '').trim());
+  const stemOf = (c) => singular(c.name.replace(/\s*\bknown\b\s*/i, '').trim());
+  const numbers = o.columns.filter((c) => c.kind === 'number' && !SPELL_COLUMN.test(c.name));
+  const known = numbers.filter((c) => KNOWN.test(c.name)).map(stemOf);
+  // Without the word "known" it takes a part of the page by that name with things to choose from.
+  const counts = (c) => {
+    const [stem, beside] = [stemOf(c), [...known, stemOf(c)]];
+    return !LIMIT.test(c.name) && !o.pools.some((p) => p.max === c.uid) && [...entriesOf(sections, features, stem, '', beside), ...fromTheBook(options, stem, '', [], beside)].length > 2;
+  };
+  const lists = numbers.filter((c) => KNOWN.test(c.name) || counts(c));
+  const stems = lists.map(stemOf);
+  for (const c of lists) {
+    const stem = stemOf(c);
     const l = newList({ key: slug(c.name.replace(/\s*\bknown\b\s*/i, '')), name: stem, count: c.uid });
-    const about = [...all.matchAll(/[^.]*\breplace\b[^.]*\./gi)].map((m) => m[0]).filter((s) => new RegExp(`\\b${escaped(stem)}`, 'i').test(s));
+    const about = sentences(all).filter((s) => /\b(?:replace|swap)\b/i.test(s)).filter((s) => new RegExp(`\\b${escaped(stem)}`, 'i').test(s));
     l.changes = about.some((s) => /\blong rest\b/i.test(s)) ? 'rest' : about.some((s) => /\blevel\b/i.test(s)) ? 'level' : 'never';
-    const entries = entriesOf(sections, features, stem, l.uid);
+    const onPage = entriesOf(sections, features, stem, l.uid, stems);
+    const entries = [...onPage, ...fromTheBook(options, stem, l.uid, onPage, stems)];
     o.lists.push(l);
     out.push(...entries);
     if (!entries.length) o._warn.push(`Nothing was found to choose from for "${stem}". Add each one below.`);
@@ -432,7 +636,8 @@ function readCasting(o, all, table) {
       o._warn.push(`Spell slots: at level ${differs} the page has ${say(table.slotRows[differs - 1])}, and the ${nameOf(o.cast.as)} has ${say(theirs[differs - 1])}. The ${nameOf(o.cast.as)}'s are used.`);
     }
   } else {
-    const pool = o.pools.find((p) => p.most && /\bspells?\b/i.test(all) && new RegExp(`\\b(?:cast|casting)\\b[^.]*\\b(?:spend|expend|cost)\\w*\\b[^.]*\\b${escaped(singular(p.name))}|\\b(?:spend|expend)\\w*\\b[^.]*\\b${escaped(singular(p.name))}[^.]*\\b(?:cast|spell)`, 'i').test(all));
+    const pays = (p) => { const one = escaped(singular(p.name)); return new RegExp(`\\b(?:cast|casting)\\b[^.]*\\b(?:spend|expend|cost)\\w*\\b[^.]*\\b${one}|\\b(?:spend|expend)\\w*\\b[^.]*\\b${one}[^.]*\\b(?:cast|spell)`, 'i'); };
+    const pool = o.pools.find((p) => p.most && /\bspells?\b/i.test(all) && stopsOf(all).some((s) => pays(p).test(s.slice(0, LONGEST))));
     if (pool) { Object.assign(o.cast, { how: 'points', pool: pool.uid, most: pool.most }); o._guess.cast = true; }
   }
 }
@@ -440,7 +645,7 @@ function readCasting(o, all, table) {
 /** A class of a 5etools file: its facts, and the features the file has beside it. */
 function readTools(found, meta) {
   const d = obj(found._json);
-  const o = { ...EMPTY(), name: found.name || String(d.name || ''), sourceFile: meta.filename || null, _guess: { feats: true, subclassLevel: true }, _warn: [] };
+  const o = { ...EMPTY(), name: found.name || String(d.name || ''), bookName: String(d.name || ''), sourceFile: meta.filename || null, _guess: { feats: true, subclassLevel: true }, _warn: [] };
   const start = obj(d.startingProficiencies);
   const text = (v) => list(v).filter((x) => typeof x === 'string').map((x) => plain(untag(x))).join(', ');
   o.hitDie = [6, 8, 10, 12].find((n) => n === Number(obj(d.hd).faces)) || null;
@@ -463,7 +668,7 @@ function readOurs(d, meta) {
   const sound = (effects) => live(effects).filter((e) => (e.type === 'choice' ? typeof e.key === 'string' && typeof e.from === 'string' && typeof e.name === 'string' && (!('count' in e) || steps(e.count).length)
     : !validateEffect(e, columns).length)).map((e) => ({ ...structuredClone(e), ...(e.count ? { count: steps(e.count) } : {}) }));
   const words = (v) => list(v).filter((x) => str(x?.name)).map((x) => ({ name: str(x.name), text: str(x.text), level: Math.min(20, Math.max(1, Number(x.level) || 1)), effects: sound(x.effects) }));
-  const text = Object.fromEntries(['id', 'about', 'primaryAbility', 'skillChoices', 'weaponProficiencies', 'toolProficiencies', 'armorTraining', 'startingEquipment'].map((k) => [k, str(d[k])]));
+  const text = Object.fromEntries(['id', 'about', 'primaryAbility', 'skillChoices', 'weaponProficiencies', 'toolProficiencies', 'armorTraining', 'startingEquipment', 'bookName'].map((k) => [k, str(d[k])]));
   const casting = obj(d.casting);
   const points = obj(casting.points);
   const cost = obj(points.cost);
@@ -552,9 +757,11 @@ const nameOf = (id) => borrowedClass(id)?.name || upper(id);
 export function classWarns(o, made = []) {
   const out = [...(o._warn || [])];
   const own = o.features.filter((f) => !isEntry(f) && f.name.trim());
+  if (o._read && !own.length) out.unshift('No feature was found on this page. Saved like this, the class gives its heroes nothing. Add its features by hand, or read the page in the library.');
+  if (o._read && !mainAbilities({ ...o, casting: { ability: o.cast.ability } }).length) out.push('The page does not name its main ability. Write it under "Primary ability", or no subclass of this class can be measured.');
   if (o._table) {
     const here = [...own.map((f) => f.name), ...o.lists.map((l) => l.name)];
-    const lost = Object.entries(o._table).flatMap(([l, names]) => names.filter((n) => !NOT_A_FEATURE.test(n) && !/\bsubclass\b|\barchetype\b| feature$|\bimprovement\b/i.test(n)
+    const lost = Object.entries(o._table).flatMap(([l, names]) => names.filter((n) => !NOT_A_FEATURE.test(n) && !(OF_MAGIC.test(n) && own.some((f) => MAGIC.test(f.name))) && !/\bsubclass\b|\barchetype\b| feature$|\bimprovement\b/i.test(n)
       && !here.some((h) => alike(n, h) || slug(h).startsWith(bareName(n)) || slug(h) === singular(bareName(n)))).map((n) => `${n} at level ${l}`));
     if (lost.length) out.push(`The table names what was not found on the page: ${inWords(lost)}.`);
   } else if (o._read) {
@@ -664,7 +871,7 @@ export function finish(o, on = null) {
     subclassLevel: o.subclassLevel, columns, casting: { castsAs: how === 'as' ? as : null, ability: ability || null,
       points: how === 'points' && pool ? { pool: pool.name.trim(), cost: cost || 'level', most: keyFor(o, o.cast.most) } : null },
     spellList: typed.length ? typed : how === 'as' ? structuredClone(borrowedClass(as)?.spellList || []) : [],
-    options, features: features.map(({ _id, ...f }) => f).sort((a, b) => a.level - b.level), subclasses: [], basedOn: o.basedOn || null, progression: progressionOf(o, columns, features),
+    options, features: features.map(({ _id, ...f }) => f).sort((a, b) => a.level - b.level), subclasses: [], basedOn: o.basedOn || null, ...(o.bookName ? { bookName: o.bookName } : {}), progression: progressionOf(o, columns, features),
   };
 }
 

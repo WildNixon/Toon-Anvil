@@ -5,6 +5,7 @@ Every text here is invented.
 from __future__ import annotations
 
 import json
+import random
 import sys
 import tempfile
 import time
@@ -59,6 +60,48 @@ class Numbers(unittest.TestCase):
         self.assertLessEqual(got["alarms"], 2, got)
         self.assertGreaterEqual(got["flagged"], 0.4, got)
         self.assertGreaterEqual(got["named"], 0.95, got)
+
+    def joined(self, kinds, how=" ", seed=7):
+        """Parts with two things under made names, as the reader leaves them when names are printed like the text."""
+        rows = json.loads((ROOT / "tests" / "leftovers_joined.json").read_text(encoding="utf-8"))
+        pick = random.Random(seed)
+        for a in kinds:
+            for b in kinds:
+                two = [(a, "Pilgrim Buckle"), (b, "Echo of the Third Garden")]
+                yield [k for k, _ in two], "\n\n".join(n + how + pick.choice([t for k2, t in rows if k2 == k]) for k, n in two)
+
+    def test_things_that_run_together(self):
+        """35 texts that were written after the rules for names, and read once. The bar was set before."""
+        found = right = said = one = all_ = 0
+        for seed in range(6):
+            for kinds, text in self.joined(("spell", "item", "feature", "rule"), seed=seed):
+                got = leftovers.things_in(text)
+                said += len(got)
+                right += sum(t["looks"] == kinds[t["at"]] for t in got)
+                found += sum(any(t["at"] == i and t["looks"] == k for t in got) for i, k in enumerate(kinds))
+                one += not got and not leftovers.several(text)
+                all_ += 1
+        self.assertGreaterEqual(found / (2 * all_), 0.6)
+        self.assertGreaterEqual(right / said, 0.95)
+        self.assertLessEqual(one / all_, 0.05)
+
+    def test_a_whole_thing_is_not_cut_up(self):
+        whole = cut = 0
+        for _, _, text in leftovers_train.free_rules():
+            text = text.replace("_", "")
+            if "\n\n" in text and not text.startswith(("Level", "Armor")):
+                whole += 1
+                cut += bool(leftovers.things_in(text))
+        self.assertGreater(whole, 500)
+        self.assertLessEqual(cut / whole, 0.02)
+
+    def test_names_that_are_none(self):
+        self.assertIsNone(leftovers.name_over("The old mill stands empty."))
+        self.assertIsNone(leftovers.name_over("At Higher Levels. The damage increases by 1d6."))
+        self.assertEqual(leftovers.name_over("Crooked Kettle For the duration, it boils."), ("Crooked Kettle", "plain"))
+        self.assertEqual(leftovers.name_over("Echo of the Garden. You hear it."), ("Echo of the Garden", "stop"))
+        self.assertEqual(leftovers.things_in(SPELL["title"] + " " + SPELL["text"]), [], "one thing is not several")
+        self.assertEqual(leftovers.things_in(None), [])
 
     def test_a_part_in_the_wrong_list(self):
         says = leftovers.reads_otherwise
@@ -180,6 +223,23 @@ class InTheWorkshop(Screens):
         page.click("[aria-label=\"Make a spell of Gull's Errand\"]")
         page.wait_for_function("(t) => [...document.querySelectorAll('main textarea')].some((n) => n.value === t)", arg=SPELL["text"])
         self.assertTrue(page.evaluate("[...document.querySelectorAll('main input')].some((n) => n.value === \"Gull's Errand\")"))
+        self.assertEqual(page.crashed, [])
+
+    def test_each_thing_in_one_part_has_its_own_row(self):
+        text = "\n\n".join([STORY["text"], *(f"{r['title']} {r['text']}" for r in (SPELL, ITEM, FEATURE)), "Grey Toll You pay it twice."])
+        (self.book / "unclassified.json").write_text(json.dumps([part("Odds and Ends", text, 3)]), encoding="utf-8")
+        page = self.shown()
+        self.assertIn("3 things stand in it", page.inner_text("main"))
+        self.assertIn("One more name stands in it", page.inner_text("main"))
+        page.click("[aria-label='Make a magic item of Harbour Lantern']")
+        page.wait_for_selector(".hb-words-form")
+        self.assertEqual(page.input_value(".hb-words-form textarea"), ITEM["text"], "its own words, and no others")
+        page.click("[aria-label='Open Salt in the Blood as a feat']")
+        page.wait_for_selector(".hb-origin")
+        self.assertIn("Salt in the Blood", page.inner_text(".hb-origin"))
+        self.assertNotIn("gull", page.inner_text(".hb-origin").lower())
+        page.click("[aria-label=\"Gull's Errand is not a spell\"]")
+        page.wait_for_selector("text=2 things stand in it")
         self.assertEqual(page.crashed, [])
 
     def test_a_feature_opens_as_a_feat_or_in_a_subclass(self):

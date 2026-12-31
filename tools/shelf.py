@@ -31,6 +31,7 @@ the app server STOPPED: a browsing tab rewrites the manifest.
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import re
@@ -63,6 +64,23 @@ def default_paths() -> dict:
 
 
 _manifest_lock = threading.Lock()
+LOCK_WAIT = 60.0
+
+
+def _wait_for(fh, msvcrt) -> None:
+    """The lock of a file on Windows. Its own LK_LOCK asks once a second and
+    gives up after ten: a server that is always a moment late went on without
+    the lock, and one of two books of the same name was lost."""
+    end = time.monotonic() + LOCK_WAIT
+    while True:
+        try:
+            msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+            return
+        except OSError as exc:
+            # EACCES: another has it. Anything else is a disk that knows no locks.
+            if exc.errno != errno.EACCES or time.monotonic() > end:
+                raise
+        time.sleep(0.01)
 
 
 @contextmanager
@@ -82,7 +100,7 @@ def manifest_lock(paths: dict | None = None):
             if sys.platform == "win32":
                 import msvcrt                                  # noqa: PLC0415
                 fh.seek(0)
-                msvcrt.locking(fh.fileno(), msvcrt.LK_LOCK, 1)
+                _wait_for(fh, msvcrt)
             else:
                 import fcntl                                   # noqa: PLC0415
                 fcntl.flock(fh, fcntl.LOCK_EX)

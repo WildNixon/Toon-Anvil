@@ -530,14 +530,6 @@
   },
   {
    "sort": "redundant",
-   "what": "A count of how much of a feature is carried out by rules",
-   "where": "homebrew/live.js",
-   "why": "It works and has tests, and no screen shows it.",
-   "fix": "Show it on the homebrew bench. The rules for homebrew are being built now, so it belongs there.",
-   "loose": "app/homebrew/live.js"
-  },
-  {
-   "sort": "redundant",
    "what": "Four lines that nobody uses",
    "where": "homebrew/scraper.js: scrapeFile",
    "why": "Nothing in the app names them.",

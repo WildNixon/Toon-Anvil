@@ -19,8 +19,9 @@ import { backgroundGifts, skillRoom } from '../../core/feats.js';
 import { activeCampaign } from '../../core/campaign.js';
 import * as live from '../../core/live.js';
 import {
-  forget, levelChanges, openQuestions, pickBackground, pickSpecies,
+  answer, levelChanges, openQuestions, pickBackground, pickSpecies,
 } from '../../core/levelup.js';
+import { lookAhead, remember, stepsView, takenBack, undone, wayOf, wayRow } from './steps.js';
 import { saveCharacter, selectCharacter, go } from '../../app.js';
 import * as session from '../../core/session.js';
 import { carry } from '../shop/stock.js';
@@ -86,6 +87,13 @@ function paint() {
   const active = character && (owned === null || owned.has(character.id))
     ? character : null;
 
+  const gate = active ? buildGate(active) : null;
+  if (active && !gate.locked && wayOf(active, compendium) === 'steps') {
+    if (gate.banner) container.append(gate.banner);
+    container.append(wayRow(draw), stepsView(active, forSteps(active, compendium, homebrew)), rosterPanel(mine, active));
+    return;
+  }
+
   container.append(rosterPanel(mine, active));
   if (!active) {
     container.append(el('div', { class: 'empty' }, scene('empty', 'no-hero'),
@@ -96,8 +104,8 @@ function paint() {
     return;
   }
 
-  const gate = buildGate(active);
   if (gate.banner) container.append(gate.banner);
+  if (!gate.locked) container.append(wayRow(draw));
   container.append(galleryPanel(active, compendium));
   container.append(identityPanel(active, compendium, homebrew));
   const guide = guidePanel(active, compendium);
@@ -111,6 +119,27 @@ function paint() {
   if (spells) container.append(spells);
   container.append(featuresPanel());
   if (gate.locked) lockInputs(container);
+}
+
+/** What steps.js needs of this page: its panels, its lists and its ways to save. */
+function forSteps(ch, compendium, homebrew) {
+  return {
+    compendium, lists: listsHere(), marked, redraw: draw, update,
+    className: (c) => classNamed(c.classes?.[0]?.class),
+    pickSpecies: (id) => update((c) => pickSpecies(c, id, getState().derived)),
+    pickBackground: (id) => update((c) => pickBackground(c, id, listsHere())),
+    scoresLeft: (c) => {
+      if ((c.abilityMethod || 'pointbuy') !== 'pointbuy') return c.abilityMethod === 'roll' && c.abilityRolls?.length !== 6 && !loose ? 'The dice for the scores' : null;
+      const { spent, outOfRange } = pointBuySpend(c.abilities);
+      return !outOfRange.length && spent < POINT_BUY_BUDGET ? `${POINT_BUY_BUDGET - spent} points to spend` : null;
+    },
+    gallery: () => galleryPanel(ch, compendium, true),
+    classes: () => el('div', { class: 'panel rivets' }, el('h3', {}, 'Level and subclass'), classesPart(ch, compendium, homebrew)),
+    name: () => nameField(ch), scores: () => abilitiesPanel(ch), skills: () => skillsPanel(ch, compendium),
+    choiceBoxes, spells: () => spellsPanel(ch, compendium, true), gear: () => equipmentPanel(ch, compendium), features: () => featuresPanel(),
+    openSheet: () => go('sheet'),
+    undo: (was) => saveCharacter((c) => takenBack(c, was)).then(() => { undone(); draw(); }, () => {}),
+  };
 }
 
 /**
@@ -174,6 +203,7 @@ function rosterPanel(characters, active) {
     row.append(el('button', { class: 'act', onClick: createCharacter }, 'New character'));
     row.append(el('button', { class: 'act ghost', onClick: importCharacter }, 'Import JSON'));
   }
+  if (db.mode === 'server' && !session.isDm()) row.append(el('button', { class: 'act ghost', onClick: () => go('lobby') }, 'From a PDF'));
   if (active) {
     row.append(el('button', { class: 'act ghost', onClick: exportCharacter }, 'Export'));
     if (mayForge) {
@@ -347,8 +377,10 @@ async function takeOption(ch, opt, isBackground) {
 // serves.
 let spellPool = null;
 let spellSearch = '';
+let spellLevel = null;         // which level is looked through, or null for the one with something left to pick
 
-function spellsPanel(ch, compendium) {
+/** `browse`: the list itself stands there, by level, for somebody who does not know the names yet. */
+function spellsPanel(ch, compendium, browse = false) {
   const spells = spellPool || compendium.spells || [];
   // What a subclass, a lineage or a Book of Shadows brings is on top.
   const granted = new Set((getState().derived?.grantedSpells || []).map((s) => s.name));
@@ -433,11 +465,24 @@ function spellsPanel(ch, compendium) {
     'aria-label': 'Search spells', class: 'gap-above',
   });
   const hits = el('div', { class: 'gap-above' });
-  panel.append(box, hits);
+  const levels = el('div', { class: 'joined build-levels', role: 'group', 'aria-label': 'Which spells to look through' });
+  panel.append(box, browse ? levels : '', hits);
 
   function renderHits() {
     hits.innerHTML = '';
     const q = spellSearch.trim().toLowerCase();
+    levels.replaceChildren();
+    levels.hidden = q.length >= 2;
+    const through = browse && q.length < 2;
+    if (through) {
+      const theirs = spells.filter((s) => problems.ownList.includes(s.name) || onLists(s, s.level === 0 ? problems.cantripLists : problems.spellLists));
+      const open = [...new Set(theirs.filter((s) => s.level === 0 || s.level <= spellReach(ch, compendium.classes || [], s, compendium.homebrew)).map((s) => s.level))].sort((a, b) => a - b);
+      const wish = count.cantrips < budget.cantrips ? 0 : Math.max(...open);
+      const now = open.includes(spellLevel) ? spellLevel : open.includes(wish) ? wish : open[0];
+      levels.append(...open.map((n) => el('button', { type: 'button', 'aria-pressed': String(n === now), 'data-keep': `spells:level:${n}`, onClick: () => { spellLevel = n; renderHits(); } }, n ? `Level ${n}` : 'Cantrips')));
+      showHits(theirs.filter((s) => s.level === now).sort((a, b) => a.name.localeCompare(b.name)));
+      return;
+    }
     if (q.length < 2) {
       hits.append(el('p', { class: 'fine' },
         'Two letters are enough. Only what your class can learn is here.'));
@@ -451,6 +496,10 @@ function spellsPanel(ch, compendium) {
       return s.name.toLowerCase().includes(q)
         || s.school?.toLowerCase() === q;
     }).slice(0, 25);
+    showHits(list);
+  }
+
+  function showHits(list) {
     if (!list.length) {
       hits.append(el('p', { class: 'muted' }, 'No match on your lists.'));
       return;
@@ -466,7 +515,8 @@ function spellsPanel(ch, compendium) {
       const row = el('div', { class: 'pick-row' });
       row.append(el('span', { class: 'pick-what' }, s.name, el('small', {},
         `${isCantrip ? 'cantrip' : `level ${s.level}`} · ${s.school || 'no school'}`
-        + `${s.custom ? ' · custom' : ''}${far ? ` · needs a level ${s.level} slot` : ''}`)));
+        + `${s.custom ? ' · custom' : ''}${far ? ` · needs a level ${s.level} slot` : ''}`),
+      browse ? el('small', {}, firstWords(s.text)) : null));
       if (have || granted.has(s.name)) {
         row.append(el('span', { class: 'chip ok' }, have ? 'in the book' : 'always yours'));
       } else {
@@ -495,6 +545,12 @@ function spellsPanel(ch, compendium) {
   box.addEventListener('input', () => { spellSearch = box.value; renderHits(); });
   renderHits();
   return panel;
+}
+
+/** How a spell begins, for a list to choose from. */
+function firstWords(text) {
+  const all = String(text || '').replace(/\*\*|_/g, '').replace(/\s+/g, ' ').trim();
+  return all.length <= 130 ? all : `${all.slice(0, all.lastIndexOf(' ', 130))}...`;
 }
 
 /** An option item as the same record shape the Market writes. */
@@ -667,18 +723,18 @@ function goodAt(cls, level) {
     [`At level ${level}:`, columnsAt(cls.columns, level).map((c) => `${c.name} ${c.value}`).join(', ')]].filter(([, b]) => b);
 }
 
-function galleryPanel(ch, compendium) {
+function galleryPanel(ch, compendium, always = false) {
   const rows = ch.classes || [];
   if (gallery.id !== ch.id) gallery = { id: ch.id, open: null, at: 0 };
   const at = Math.min(gallery.at, Math.max(0, rows.length - 1));
   const now = String(rows[at]?.class || '').toLowerCase();
   // A hero who is somebody already has the gallery one tap away.
   const fresh = totalLevel(ch) === 1 && !ch.species && !ch.background;
-  const open = gallery.open ?? fresh;
+  const open = always || (gallery.open ?? fresh);
 
   const panel = el('div', { class: 'panel rivets' });
   const fold = el('details', { class: 'fold gallery', open: open ? 'open' : null });
-  fold.append(el('summary', {}, el('h3', {}, fresh ? 'Choose a class' : 'Change class'),
+  fold.append(el('summary', {}, el('h3', {}, fresh || always ? 'Choose a class' : 'Change class'),
     el('span', { class: 'fold-said' }, open ? '' : classLine(ch))));
   fold.addEventListener('toggle', () => { gallery.open = fold.open; });
 
@@ -720,6 +776,13 @@ function galleryPanel(ch, compendium) {
 /** One of the table's own says so, as a homebrew subclass does. */
 const marked = (x) => (NEW_KINDS.includes(x.kind) ? { ...x, name: `${x.name} (homebrew)` } : x);
 
+function nameField(ch) {
+  const name = el('input', { type: 'text', value: ch.name || '', 'data-keep': `build:name:${ch.id}` });
+  whenTyped(name, (typed) => update({ name: typed }, null,
+    () => giveBack(name.dataset.keep, typed, ch.name || '')));
+  return field('Name', name, 'name');
+}
+
 function identityPanel(ch, compendium, homebrew) {
   const panel = el('div', { class: 'panel rivets' });
   panel.append(el('h3', {}, 'Who they are'));
@@ -733,10 +796,7 @@ function identityPanel(ch, compendium, homebrew) {
 
   const grid = el('div', { class: 'grid two' });
 
-  const name = el('input', { type: 'text', value: ch.name || '', 'data-keep': `build:name:${ch.id}` });
-  whenTyped(name, (typed) => update({ name: typed }, null,
-    () => giveBack(name.dataset.keep, typed, ch.name || '')));
-  grid.append(field('Name', name));
+  grid.append(nameField(ch));
 
   grid.append(field('Species', picker(
     lists.species.map(marked), ch.species,
@@ -766,7 +826,15 @@ function identityPanel(ch, compendium, homebrew) {
 
   panel.append(grid);
   // --- classes
-  panel.append(el('h4', { class: 'sub-head' }, 'Classes'));
+  panel.append(el('h4', { class: 'sub-head' }, 'Classes'), classesPart(ch, compendium, homebrew));
+  const later = lookAhead(ch, compendium, draw);
+  if (later) panel.append(later);
+  return panel;
+}
+
+/** Each class with its subclass and level, and the way to another one. */
+function classesPart(ch, compendium, homebrew) {
+  const panel = el('div', {});
   for (const [i, entry] of (ch.classes || []).entries()) {
     panel.append(classRow(entry, i, compendium, homebrew));
   }
@@ -1083,24 +1151,6 @@ function choiceField(c) {
   return box;
 }
 
-/**
- * Written down by setChoice, as Play does it: a pick a rest can change goes
- * with the stances, and one that is part of who they are does not.
- */
-function answer(next, c, v) {
-  setChoice(next, c, v || '');
-  if (c.panel !== 'feats') return next;
-  next.choices = { ...(next.choices || {}) };
-  // Another feat asks other questions, and another spell list has other spells.
-  if (c.feat) forget(next.choices, c.key);
-  if (c.key.endsWith(':list')) {
-    for (const part of ['cantrip-1', 'cantrip-2', 'spell']) {
-      delete next.choices[`${c.parent}:${part}`];
-    }
-  }
-  return next;
-}
-
 function featsPanel() {
   const { derived } = getState();
   const { feats } = listsHere();
@@ -1112,6 +1162,14 @@ function featsPanel() {
 
   const old = fileFeats();
   if (old) panel.append(old);
+  panel.append(choiceBoxes(all));
+  return panel;
+}
+
+/** Questions with what they ask in turn, each feat with its words. */
+function choiceBoxes(all) {
+  const { feats } = listsHere();
+  const panel = el('div', {});
   const byId = new Map(feats.map((f) => [f.id, f]));
   const parts = (key) => all.filter((c) => c.parent === key);
   for (const c of all.filter((x) => !x.parent)) {
@@ -1439,6 +1497,7 @@ function picker(items, value, onChange, placeholder = 'None') {
  * `failed` when it did not land, to give back what was typed.
  */
 async function update(patch, after = null, failed = null) {
+  remember(getState().character);
   const next = await saveCharacter(patch, { failed });
   after?.();
   draw();

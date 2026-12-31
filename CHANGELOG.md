@@ -25,7 +25,78 @@ and are left as they are.
 - **A shopping list for sounds.** `docs/SFX-SHOPPING-LIST.md`: 130 sounds with the words to paste, what
   they cost, and which 58 the app can play today. None is made yet.
 
+## [3.24.0] - 2026-12-31
+
 ### Added
+- **Ask a model about the rest of a homebrew power.** The app reads a
+  power by itself first. What it left as words, or read with a doubt, can go to a model, one question
+  for each power. What comes back is held against the words of the power: a number, a die, a name or a
+  sentence that is not there is refused. So is a gift that is a friend's and not the hero's, and a rule
+  that would count all day where the words limit it to a place, a weapon or a moment. A power that comes
+  at a later level counts from that level. Nothing counts before you keep it. The switch for your books
+  in Settings now covers the text of your homebrew too, and it stays off until you turn it on.
+- **A rule the app read only in part can be mended.** When the app took a button without its price or
+  its save, a model can propose it whole. You see which rule it takes the place of, and Keep switches
+  the old one off.
+- **Three places to ask from.** At one power, at a whole subclass or class ("Ask a model about the
+  rest"), and in "Balance all" for everything that could hardly be measured. Before anything is sent
+  you read how many questions it is, who answers, whether the text leaves this computer, the price, and
+  whether your limit stands in the way. What was asked before is not asked again unless you say so. You
+  can stop it at once, and what was answered stays, also after a reload. A proposal stands
+  above the rules of its power with the sentence it rests on: Keep, Not this, or Change it first. Where a
+  model doubts a rule the app took, it says so at that rule. After you save what you kept, "Balance
+  all" offers to measure it again. With no model set up, the button says what is missing and leads to
+  Settings. Players see none of it.
+- **Build, step by step.** A hero with something still to choose is now built one step at a time: class,
+  background, species, scores, skills, what the class lets them choose, spells, gear, and a name. Every
+  step says what is open there, and the row of steps shows what is done and goes to any of them.
+  "All on one page" is the Build you know, and each device keeps the one it likes.
+- **Cards for species and backgrounds**, with what each one gives, and which background suits the class.
+- **What a pick does, at once.** Hit points, Armor Class, how often their best attack hits an ordinary
+  foe of their level, the spell DC and the Speed stand at the foot, with what they were before the pick.
+- **Undo** takes back the last picks one by one. What was put into the pack, paid or rolled stays.
+- **Scores that suit the class**, at one press, to start from.
+- **Look ahead.** What one or more levels of any class would bring, without changing the hero.
+- **Spells to look through.** In the spell step the list stands there by level with how each one begins,
+  for somebody who does not know the names yet.
+- **A character out of a PDF.** In the Lobby a player sends the PDF of their filled-in sheet, from the phone too.
+  The app reads class, scores, skills, spells and pack, and asks only for what it could not read. The DM sees them
+  in the Lobby already **fitted to the rules**, with each change in words: scores, skills, spells and levels that
+  no rule allows come down to what is allowed. The DM can take the hero as handed in, bring the scores to 27
+  points, take magic things out, keep hit points that were rolled, test a homebrew subclass with the balancer,
+  write a note on each part, and approve it or send it back. The player hears it at once, has the hero, and can
+  save the approved sheet as a new PDF with the DM's notes. The forge may be closed: nothing is made before the
+  DM says yes. Alone, the hero is there at once. Sheets with boxes to fill in are read, also those whose file does
+  not list its boxes, as the best known export has it. Of a scan or a photo the player fills in the rest, and the
+  DM has the PDF beside it. Reading needs `pypdf`, saving the approved sheet needs `reportlab`, both on the DM's
+  computer (`requirements.txt`).
+- **A character out of any PDF with words in it.** A sheet that was printed flat is read by where its words stand,
+  and so are a homemade table, a page of notes, a stat block and a story. Somebody else's class is not taken for
+  the hero's: "their brother is a wizard" stays the brother's, and gear that a page only names in its rules is not
+  put into the pack. What the pages only hint at, or a number that nothing else bears out, is asked, with the
+  words it comes from: "Your pages say: ...". The DM sees those words too. The story stays with the hero, on the
+  sheet and in the approved PDF, and the other players do not get it. Printed sheets are read best with
+  `pdfplumber` on the DM's computer.
+- **Homebrew rules the test fights can play.** The app reads many more plain rules out of a homebrew text:
+  bonuses to Initiative, attacks, damage, Hit Points, saves, the spell DC and speed, more attacks, Expertise,
+  extra damage with a price, a save on a hit, healing for the hero, and a power that lasts a minute as a switch.
+  Each can also be written by hand. The box beside an attack shows the price and what is left, and a natural 1
+  costs nothing. Of the powers in our own test files most still stay as words, or count on the sheet only.
+- **What holds only at times is not switched on.** A limit, a moment, a number of uses or an end that another
+  sentence tells is heard, and the rule is offered with that sentence as the reason. A bonus that grows with the
+  level is read with its steps. A limit told only by its sense can still slip through, so read what is taken.
+- **Test heroes use homebrew well.** Several rules that share one pool or could follow one hit no longer drag a
+  subclass down: the best one is used. What a fight cannot weigh is named as not weighed.
+- **A whole class out of a book** comes in with its features, skills, feat levels and lists of options. What was
+  guessed is marked, what was left out is listed, and what a hero only may choose counts for nobody until it is chosen.
+- **Balance all names the classes the app does not have.** It opens the class if the book has it, or lets you make
+  it, and offers to balance its subclasses once it is saved, also when you gave the class another name.
+- **Several things in one leftover part of a book.** Where a book prints its names like its text, the
+  Workshop now finds them and gives each a row and a button of its own. On 35 invented texts written
+  after the rules for it were fixed, joined in twos and threes, it found 83 to 91 in 100 of the things
+  when a name is followed straight by its text. After a full stop ("Name. Text") it finds about a third,
+  and says of most others that they may hold several things. Of 1,005 whole things of the free rules it
+  cut up 11.
 - **What the world does is felt at the table.** What you keep stands beside every tab of the Screen while the
   party is in that region, under "What goes on here", and on the page of the region. **Tell the players** puts its
   rumour on every phone at once, and never whether it is true. Some lines do something to the heroes: "The well
@@ -76,7 +147,59 @@ and are left as they are.
   comes after, and its numbers are first guesses. Battles, roads and the living
   board are in the engine but not on a screen yet.
 
+### Changed
+- Attacking with another ability is a choice: the sheet uses it only when it is better.
+- The printed sheet says what extra damage and switches cost, and when a power after a hit applies.
+- A homebrew rule with a broken price, minimum or distance is refused and named.
+- **Homebrew: a button knows its price and its limit in more words.** "Once you use this, you can't again
+  until a rest", a number of uses told in words, "expend one ember die" and "spend 2 tide points" become the
+  pool or the price. A limit or price nobody could read puts the button among the offers, with the reason. A
+  limit for one target ("not the same foe again until a rest"), how many of a thing there may be at a time and
+  a further price for more ("spend one more to push it") are none of the button's own.
+- **Homebrew: more plain rules are read**: "can't be knocked prone or moved", tools named beside skills, a
+  doubled proficiency bonus for one skill, two attacks in other words, a score that becomes a number at a
+  level, healing with a use, and the one free cast of a spell.
+
 ### Fixed
+- On Windows, two servers over one folder that both filed books for more than ten seconds could give two books
+  one name, and one was lost. Each now waits for the other.
+- A species out of a book keeps its traits when each title stands on its own line.
+- A reaction no longer takes the save or the damage of another power, and a friend's spell no longer counts as
+  one cast at you.
+- A Markdown file with a class and its subclasses brings all of them.
+- **Homebrew: a button holds only its own words.** The save, conditions, range, area, damage and feet on a
+  button come from the sentence with the action and those that carry it on ("each creature ...", "on a failed
+  save ..."). They no longer come from the next trigger, another action, a later level or another named power. A
+  step of the same deed ("when you land, ...", "when you hit with this attack, ...") still belongs to it, and so
+  does what follows a word in between. Feet the hero moves, a thing of their own that is moved, and what is
+  thrown at a creature push nobody, and dice of hit points are no damage.
+- **Homebrew: lists to pick from are offered**, also where a page out of a PDF ran them together, and the limit
+  of one option is no pool of the whole list. A name like "Mutations" or "Runes" alone makes no list.
+- **Homebrew: pools that grow take their steps** ("twice from 6th level, three times from 14th", "two additional
+  uses at 10th level"). Where the growth can't be read, the pool is offered with its reason. No pool is made up
+  where the words spend something else, and a die or points of a named pool are the price on the button. A use
+  that may come back ("... if it falls") is still paid.
+- **Homebrew: a reaction to a critical hit** no longer answers every hit.
+- **Homebrew: a table of spells under the name of another subclass** is offered and not given, one under the
+  name of the subclass itself is given, and a list is no longer hung on a feature only because its name ends in
+  "Spell".
+- **Homebrew: more plain rules are read**: more walking speed, conditions that can't be laid on you "against
+  your will" or beside your allies, plain bonus actions and reactions as a reminder, pools told in plain words,
+  a doubled proficiency bonus for one skill, improvised weapons, and more skills at later levels, which are
+  asked for when the hero gets there.
+- **Homebrew: whose words they are.** What ends an effect ("until you are incapacitated") is no longer laid
+  on the foe, and a deed, a range, dice or a limit of a companion, an ally, another part of the feature or of
+  ending the effect no longer stands on the hero's button. Told the other way round ("the jar can be thrown as
+  an action", "you can force a foe to kneel as an action") it is still the hero's; where the words leave it open
+  the button is offered. What follows the numbers of a creature is read again.
+- **Homebrew: one of several is not all of them.** "Choose one of the following" and lists of upgrades or
+  forms are offered, never switched on together.
+- **Homebrew: a save DC told in words** (8 + proficiency bonus + an ability, or a number) is the DC on the
+  sheet, not that of the spells, and never that of a save the hero makes.
+- **Homebrew: a reaction to ranged or melee attacks only** no longer answers every attack; "a melee or ranged
+  attack" is every attack.
+- **Homebrew: spell lists.** Names that ran together are parted (two short ones side by side are offered as they
+  stand), stray marks dropped, spell levels are no spells, and the lists of several origins are not mixed.
 - **A rumour reaches the phones.** One that came out of a talk was in the Story and nowhere else until somebody
   looked. Now every player gets a card with its words, on whatever screen they are.
 - **A condition ends when its time is up, also on a slow network.** Next turn, pressed while a failed save was still

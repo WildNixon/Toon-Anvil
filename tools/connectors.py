@@ -34,7 +34,7 @@ with the model on this computer last. The DM may put another model behind a rung
 (`save_rung`), and a page may ask for another rung for one press. The DM's own
 words stay on this computer whatever the rung, but for two switches the DM may
 turn on: one for recaps (`RECAP_JOBS`), and one for the works that read a book
-(`BOOK_JOBS`).
+or the text of the DM's homebrew (`BOOK_JOBS`).
 A picture is never bought on Automatic.
 
 A local provider costs nothing, needs no key, and works on a train - which is
@@ -926,8 +926,8 @@ AWAY = "recapAway"                          # among the choices of JOBS; only a 
 
 # The works that read a book, which has a switch of its own. Each is marked
 # `book` in the catalogue as well, and it takes both.
-# A foe that is not of the free rules is the DM's own words, or a book's.
-BOOK_JOBS = ("dm_screen_draft", "dm_chapter_draft", "dm_book_holes", "dm_fit_fight", "foe_turn_own", "three_ways_book")
+# A foe that is not of the free rules is the DM's own words, or a book's. So is homebrew.
+BOOK_JOBS = ("dm_screen_draft", "dm_chapter_draft", "dm_book_holes", "dm_fit_fight", "foe_turn_own", "three_ways_book", "homebrew_effects")
 BOOKS_AWAY = "booksAway"                    # beside the other one, and as strict
 # What reads the book and the record of the evenings together. It is in neither list
 # above, because one switch is not enough for it: it takes both.
@@ -1482,7 +1482,7 @@ def plan(cap_id: str | None, how: str, provider: str | None = None, seconds: flo
         if how != "text" or not cap_id or cap.get("internal") or not row:
             refusal = "That is not a rung for this job. Nothing was sent."
         elif cap.get("contentClass") == "user" and rung != HERE and not _goes_by_rung(cap):
-            refusal = STAYS if _reads_books(cap) else STAYS_BOTH if _reads_both(cap) else "This one sends your own writing, so only a model on this computer may do it."
+            refusal = _stays(cap) if _reads_books(cap) else STAYS_BOTH if _reads_both(cap) else "This one sends your own writing, so only a model on this computer may do it."
         elif secrets_damaged():
             refusal = _done_by(cap_id, cap)[2]
         else:
@@ -1513,7 +1513,7 @@ def plan(cap_id: str | None, how: str, provider: str | None = None, seconds: flo
             row = rung_row(_rung_of(cap))
             model, name = _behind(row, service) if row else (None, None)
         if not service and _reads_books(cap):
-            return {"refusal": STAYS if not books_away() else "No model is set up for this. Start Ollama, or add a key in Settings."}
+            return {"refusal": _stays(cap) if not books_away() else "No model is set up for this. Start Ollama, or add a key in Settings."}
         if not service and _reads_both(cap):
             return {"refusal": STAYS_BOTH if not _goes_by_rung(cap) else "No model is set up for this. Start Ollama, or add a key in Settings."}
         if not service and local_only:
@@ -1573,8 +1573,14 @@ def plan(cap_id: str | None, how: str, provider: str | None = None, seconds: flo
 
 STAYS = ("This reads your book, so only a model on this computer may do it. Start Ollama and pull a model, "
          "or let a service read parts of your books: Settings, under Helpers.")
+STAYS_BREW = ("This reads the text of your homebrew, so only a model on this computer may do it. Start Ollama and pull a model, "
+              "or let a service read your books and homebrew: Settings, under Helpers.")
 STAYS_BOTH = ("This reads your book and the record of your evenings, so only a model on this computer may do it. Start Ollama and pull "
               "a model, or turn on two switches in Settings: the one for books, under Helpers, and the one for recaps.")
+
+
+def _stays(cap: dict) -> str:
+    return STAYS_BREW if cap.get("id") == "homebrew_effects" else STAYS
 
 
 def _dearer(service: str, model: str | None, prices: dict, tokens: float) -> float:
@@ -1791,7 +1797,7 @@ def generate_text(prompt: str, now: dict, system: str | None = None, max_tokens:
         if chosen == "ollama":
             whole = "\n\n".join(x for x in (system, book, prompt) if x)
             room = len(whole.encode("utf-8", "replace")) // LETTERS + max_tokens + 200
-            if book:                         # another size for each question would load the model anew each time
+            if book or line:                 # another size for each question would load the model anew each time
                 room = -(-room // 8192) * 8192
             data = _whole(chosen, f"{_ollama_base()}/api/generate", {
                 "model": model,

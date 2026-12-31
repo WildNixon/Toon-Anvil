@@ -28,6 +28,7 @@
 /tools/ending.py     -export-ignore
 /tools/extras.py     -export-ignore
 /tools/giving.py     -export-ignore
+/tools/handin.py     -export-ignore
 /tools/leftovers.py  -export-ignore
 /tools/leftovers.json -export-ignore
 /tools/lots.py       -export-ignore
@@ -64,6 +65,7 @@
 /tools/table.py      -export-ignore
 /tools/together.py   -export-ignore
 /tools/buying.py     -export-ignore
+/tools/asked.py      -export-ignore
 /tools/landing.py    -export-ignore
 /tools/trading.py    -export-ignore
 /tools/world_history.py -export-ignore

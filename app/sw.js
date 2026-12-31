@@ -26,7 +26,7 @@
 //
 // History: this used to be a hand-bumped counter (it reached nine, when the
 // compendium went IMMUTABLE and spell-mechanics.json joined the shell).
-const VERSION = 'toon-anvil-v3.23.0';
+const VERSION = 'toon-anvil-v3.24.0';
 
 /** Immutable between releases: safe to serve from cache without asking. */
 const IMMUTABLE = new RegExp('/(data/fonts|data/compendium|icons|assets/sfx|assets/art|assets/logo)/');
@@ -127,6 +127,7 @@ const SHELL = [
   // The DM's: at an open table it is refused here, and a DM's page brings it (keepDmsFiles in core/db.js).
   './data/social-dm.json',
   './core/veil.js',
+  './ui/handin.js',
   './ui/trade.js',
   './modes/dm/trades.js',
   './core/giving.js',
@@ -199,6 +200,10 @@ const SHELL = [
   './homebrew/friend-words.js',
   './homebrew/mapping.js',
   './homebrew/live.js',
+  './homebrew/ask-check.js',
+  './homebrew/ask-place.js',
+  './homebrew/ask-rules.js',
+  './homebrew/ask-ui.js',
   './homebrew/scraper.js',
   './homebrew/shallow.js',
   './homebrew/homebrew-ui.js',
@@ -223,6 +228,7 @@ const SHELL = [
   './homebrew/spell-power-numbers.js',
   './homebrew/homebrew.css',
   './modes/build/build.js',
+  './modes/build/steps.js',
   './modes/now/now.js',
   './modes/fight/fight.js',
   './modes/fight/room.js',
@@ -414,6 +420,11 @@ const SHELL = [
   './core/speak.js',
   './core/deeds.js',
   './core/export.js',
+  './core/sheetread.js',
+  './core/sheetwords.js',
+  './core/sheetplaces.js',
+  './core/fitrules.js',
+  './core/handins.js',
   './core/transfer.js',
   './core/pregen.js',
   './version.js',

@@ -303,7 +303,7 @@ export default {
       }
     },
     "written-1": {
-      "measure": 2,
+      "measure": 3,
       "band": 0.05,
       "deadband": 0.005,
       "alike": 0.11,
@@ -724,5 +724,5 @@ export default {
       }
     }
   },
-  "mark": "l4shdx"
+  "mark": "1yulwis"
 };

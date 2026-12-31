@@ -315,6 +315,7 @@ class Row(Bell):
         self.press(page, "Roll initiative & start")
         self.says(page, "'s turn", "Next turn")
         page.evaluate("() => { document.activeElement.blur(); window.confirm = () => { window.asked = true; return true; }; }")
+        self.came((self.sandbox.data / "encounters" / "current.json").exists, True)     # the fight is drawn before it is kept
         page.keyboard.press("Space")
         self.came(lambda: self.disk("encounters", "current").get("turn"), 1)
         self.assertIsNone(page.evaluate("() => window.asked || null"))

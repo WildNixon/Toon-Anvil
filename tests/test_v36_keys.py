@@ -1147,7 +1147,7 @@ class OnTheScreen(Kept, words.Screens):
         for word in ("2026-12", "What is deliberately not offered"):
             self.assertIn(word, text)
         rows = more.locator(".menu-row")
-        self.assertEqual(rows.filter(has_text="not built yet").count(), 4)
+        self.assertEqual(rows.filter(has_text="not built yet").count(), 3)
         self.assertEqual(rows.filter(has_text="not built yet").locator(".chip.ok").count(), 0)
         self.assertGreater(rows.locator(".chip.ok").count(), 0)
 
@@ -1212,8 +1212,8 @@ class Ollama(Kept, LiveServer):
     def jobs(self):
         got = [c["id"] for c in connectors.catalogue()["capabilities"] if "ollama" in (c.get("providers") or [])]
         self.assertGreaterEqual(set(got), {"social_cue", "session_recap", "npc_voice", "connector_test"})
-        # Those that read a whole chapter or book go by /api/lot (test_helper_books).
-        return [j for j in got if j not in ("dm_chapter_draft", "dm_book_holes", "campaign_check")]
+        # Those that read a chapter, a book or many powers go by /api/lot (test_helper_books, test_ask_rules).
+        return [j for j in got if j not in ("dm_chapter_draft", "dm_book_holes", "campaign_check", "homebrew_effects")]
 
     def test_ollama_with_no_words_is_no_answer(self):
         for said in ({"response": ""}, {"response": " \n "}, {}, {"response": None}, {"response": 7}):

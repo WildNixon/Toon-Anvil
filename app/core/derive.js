@@ -21,6 +21,7 @@ import {
   SIZES, isExhaustion, exhaustionSlows, pounds, ABILITY_NAMES,
 } from './rules2024.js';
 import { isActive, oddWord, resolveFormula } from './formula.js';
+import { sumWords } from './dice.js';
 import { conditionRules } from './conditions.js';
 import { keysOf, readRolls, tiltsOf } from './tilts.js';
 import { asFeatures, sound } from './given.js';
@@ -83,7 +84,7 @@ export function derive(character, sources = {}) {
   // (Rage in heavy armour) stands at its default, whatever was pressed.
   const toggleDefs = features
     .flatMap((f) => (f.effects || []).filter((e) => e.type === 'toggle' && !(e.minLevel > totalLevel))
-      .map((e) => ({ ...e, from: f.name,
+      .map((e) => ({ ...e, from: f.name, ...(e.cost ? { _from: f } : {}),
         ...(burdened[e.unless] ? { blocked: `Not in ${e.unless} armor` } : {}) })));
   for (const t of toggleDefs) if (t.blocked) toggles = { ...toggles, [t.key]: t.default };
 
@@ -121,6 +122,8 @@ export function derive(character, sources = {}) {
   const subs = {};
   for (const e of byType('ability_substitution')) {
     for (const scope of e.scope || ['all']) {
+      // To attack with another ability is allowed and not demanded, so whoever is better without it goes on as before. A rule of the table is no choice.
+      if (scope === 'attack' && e._from?.origin !== 'Table rule' && (mods[e.with] ?? 0) < (mods[subs.attack?.replace === e.replace ? subs.attack.with : e.replace] ?? 0)) continue;
       subs[scope] = { replace: e.replace, with: e.with };
     }
   }
@@ -525,7 +528,7 @@ export function derive(character, sources = {}) {
   // worth 2-4x a martial's entire damage output. Reading it off the feature
   // list keeps it in one place rather than special-cased in the simulator.
   const extra = (weapons) => Math.max(1, ...byType('extra_attacks')
-    .filter((e) => e.weapons === weapons).map((e) => e.value));
+    .filter((e) => e.weapons === weapons).map((e) => Number(e.value) || 1));
   let attacksPerAction = extra(undefined);
   for (const f of features) {
     if (f.origin !== 'Table rule' && /^((Two|Three) )?Extra Attacks?\b/i.test(f.name)) {
@@ -673,12 +676,36 @@ export function derive(character, sources = {}) {
   const immunities = dedupe(byType('immunity').flatMap((e) => e.types || []));
 
   /* ---- 10. things the combat screen can act on ------------------------ */
+  // A DC of an ability is 8, the proficiency bonus and that ability; a number is itself.
+  const dcOf = (dc, own) => (typeof dc === 'number' ? dc : mods[dc] !== undefined ? 8 + pb + mods[dc] : own?.saveDc ?? null);
   const actions = byType('action_option').map((e) => {
     // Its own class's DC; a feature of no class goes by the first there is.
     const own = saveDcs.find((x) => x.name === e._from?.className) || casting || saveDcs[0];
-    return { ...e, from: e._from?.name, ...(e.save ? { saveDc: own?.saveDc ?? null } : {}) };
+    return { ...e, from: e._from?.name, ...(e.save ? { saveDc: dcOf(e.save.dc, own) } : {}) };
   });
-  const reactions = byType('reaction_option').map((e) => ({ ...e, from: e._from?.name }));
+  // What follows a blow, and what the hero gives themselves, are buttons too: nobody but the table knows when.
+  // `hits` and `mends` say which.
+  for (const e of byType('hit_effect')) {
+    const own = saveDcs.find((x) => x.name === e._from?.className) || casting || saveDcs[0];
+    actions.push({ ...e, hits: true, name: e.name || e._from?.name, from: e._from?.name, action: 'free',
+      saveDc: dcOf(e.save?.dc, own) });
+  }
+  for (const e of byType('self_help')) {
+    const level = e._from?.classLevel ?? totalLevel;
+    const said = String((Array.isArray(e.amount) ? atSteps(e.amount, level) : e.amount) || 0)
+      .replace(/[a-z_]+/gi, (w) => (/^d$/i.test(w) ? w : classFormula(w, level, e._from?.columns) ?? w));
+    const dice = said.match(/\d*d\d+/gi) || [];
+    const flat = Math.floor(amount({ _from: e._from }, said.replace(/\d*d\d+/gi, '0')));
+    // The least it gives holds for what the dice show, so it goes along as `min` (mend() in heroacts.js).
+    const mends = dice.length ? sumWords(dice, flat) : String(Math.max(e.min ?? 0, flat));
+    if (mends !== '0') actions.push({ ...e, mends, name: e.name || e._from?.name, from: e._from?.name, action: /^(?:bonus|action|magic)$/.test(e.when) ? e.when : 'free' });
+  }
+  // "1d10 + dex" off the damage, as a number the fight can throw. Plain dice stay as they are.
+  const lessOf = (e) => { const said = e.response?.dice;
+    if (typeof said !== 'string' || !/[a-z]{2,}/i.test(said)) return e;
+    const dice = said.match(/\d*d\d+/gi) || [];
+    return { ...e, response: { ...e.response, dice: sumWords(dice, amount({ _from: e._from }, said.replace(/\d*d\d+/gi, '0'))) } }; };
+  const reactions = byType('reaction_option').map((e) => ({ ...lessOf(e), from: e._from?.name }));
   const rollTables = byType('roll_table').map((e) => ({ ...e, from: e._from?.name }));
   const triggers = byType('trigger').map((e) => ({ ...e, from: e._from?.name }));
   const choices = picks.list;
@@ -716,7 +743,7 @@ export function derive(character, sources = {}) {
     initiativeTilt: first.tilt,
     initiativeDice: first.dice,
     initiative: checkBonus + modFor('dex', 'initiative') + Number(ch.initiativeBonus || 0) + d20Penalty
-      + byType('initiative_bonus').reduce((n, e) => n + resolveFormula(e.value, ctx), 0),
+      + totalOf(byType('initiative_bonus')),
     speeds,
     slowed,
     untrained,
@@ -774,7 +801,7 @@ export function derive(character, sources = {}) {
     triggers,
     advantages,
     disadvantages,
-    toggles: toggleDefs,
+    toggles: toggleDefs.map((t) => (t.cost ? payingFrom(t, poolName) : t)),
     shortRestEasesExhaustion: byType('rest_exhaustion').length > 0,
     choices,
     grantedSpells: alwaysPrepared,

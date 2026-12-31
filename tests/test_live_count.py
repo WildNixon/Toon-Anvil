@@ -38,7 +38,7 @@ BY_HAND = [
     ("fighter", 3, "Student", "You gain proficiency in Stealth. Your proficiency bonus is doubled for checks with it.", False, ["self", "sheet"]),
     ("fighter", 3, "Student", "You learn one language of your choice.", False, ["choice"]),
     ("fighter", 5, "Extra Attack", "Starting at 5th level, you can attack twice, instead of once, whenever you take the Attack action on your turn.", True, ["self"]),
-    ("fighter", 5, "Twin Blows", "You can attack twice, instead of once, whenever you take the Attack action on your turn.", False, ["amend"]),
+    ("fighter", 5, "Twin Blows", "You can attack twice, instead of once, whenever you take the Attack action on your turn.", True, ["self"]),
     ("fighter", 3, "Keen Edge", "Your weapon attacks score a critical hit on a roll of 19 or 20.", True, ["self"]),
     ("fighter", 3, "Keen Edge", "Your weapon attacks score a critical hit on a roll of 4 or 20.", False, ["dice"]),
     ("fighter", 3, "Ember", "Once per turn when you hit a creature with a weapon attack, you can deal an extra 1d6 fire damage to the target.", True, ["press"]),

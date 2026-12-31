@@ -17,14 +17,13 @@ import { BACKUP_KINDS, countOf, nounOf } from '../core/transfer.js';
 import { authHeaders } from '../core/session.js';
 import { bookWords, bring, doorPanel, fromBook, kindWords, useDoor } from './door.js';
 import { blankBrew, contentRow, headFields, leftRows, missing, placeOf, underFeatures, wordsForm } from './correct.js';
-import { idFor, understand } from './reader.js';
+import { CLASS_NAMES, idFor, understand } from './reader.js';
 import { guessedFirst, leftoverRow, leftoverWords, misfiledIn, misfiledWords } from './leftovers.js';
 import {
   blankOrigin, bundledSubclasses, finishedOrigin, isOrigin, openOrigin, originLacks, originLine, originReview, originTouched, otherKindThere, PICKED_AT, readOrigin, removeWords,
   takenWords, toolsHere,
 } from './origin.js';
-import './class.js';
-import { acceptSuggestions, isOn, mappingStats } from './mapping.js';
+import { acceptSuggestions, isOn, mappingStats, unpaidWords } from './mapping.js';
 import { EFFECT_TYPES, describeEffect, effectProblems } from './effects.js';
 import { ITEM_RULE_KINDS, setItemRules } from '../core/items.js';
 import {
@@ -37,10 +36,13 @@ import { parse as parseAdapter } from './adapters.js';
 import { downloadHtml } from './emit-html.js';
 import { noAnswer, nowReading, readAgain, readingWords, SAY_ELSE, stopReading } from '../core/shelf.js';
 import { sheetJson, downloadSheet } from './sheet.js';
-import { balanceButton, balancePanel, bookRead, howGoodFold, libraryRead, offerCard, oldNotice, pagesRead, useBalance } from './balance-ui.js';
-import { cautionsOf, doubtsOf, isConfirmed, keyOf, leftWords, notJudgedWords, offWords, thinWords, tunedOf, useSpells, whyNoClass, whyNot, withOwn } from './balance.js';
+import { balanceButton, balancePanel, bookRead, changedSince, listedBrews, classSaved, howGoodFold, libraryRead, measureOne, offerCard, oldNotice, pagesRead, useBalance } from './balance-ui.js';
+import { cautionsOf, classTitle, doubtsOf, isClassGuess, isConfirmed, isThatClass, keyOf, leftWords, notJudgedWords, offWords, ownClassOf, thinWords, tunedOf, useSpells, whyNoClass, whyNot, withOwn } from './balance.js';
+import { askFeature, askRest, atWork, beginAsk, changing, chipOf, doubts, forgetAsked, hasKept, keptIsSaved, layAsked, proposals, toFirst, useAsk } from './ask-ui.js';
+import { columnsOn } from './class.js';
 import { byOf, inPoints, nameOf, namedBy, STANDARD } from '../sim/measured.js';
 import { recompute, go } from '../app.js';
+import { mainAbilities } from '../sim/closest.js';
 
 export const title = 'Homebrew';
 
@@ -56,13 +58,17 @@ export async function render(root) {
   draw();
   probeSamples();
   readOwn();
+  beginAsk();
 }
 
 // Typing survives a redraw: the search below draws the screen at every letter.
 function draw() { keeping(container, paint); }
 
 function paint() {
+  layAsked();
   container.innerHTML = '';
+  const asking = atWork();
+  if (asking) container.append(asking);
   container.append(importPanel());
   if (showDrop) container.append(dropPanel());
   const measured = balancePanel();
@@ -109,21 +115,25 @@ useDoor({
     container.querySelector('.hb-review .hb-name')?.focus();
   },
   saved: async () => { dropListing = null; await readOwn(); },
-  bookRead,
+  // The answer to an upload counts its classes and does not name them.
+  bookRead: async (book) => bookRead(book.found?.class && missingOf(book).length ? { ...book, classes: await classesOf(book.document) } : book),
   pagesRead,
-  openBook(doc) {
-    showDrop = true;
-    dropListing = null;
-    openDocs.add(doc);
-    draw();
-    container.querySelector('.hb-library')?.scrollIntoView({ block: 'start' });
-  },
+  openBook,
   openDeck(slug) {
     // The Deck marks this book's row, and opens nothing unasked.
     try { sessionStorage.setItem('toonanvil.deckOpenBook', slug); } catch { /* private mode */ }
     go('dm-deck');
   },
 });
+
+/** The library, with this book open in it. */
+function openBook(doc) {
+  showDrop = true;
+  dropListing = null;
+  openDocs.add(doc);
+  draw();
+  container.querySelector('.hb-library')?.scrollIntoView({ block: 'start' });
+}
 
 const onBench = () => (staged ? staged.batch || [staged] : []);
 
@@ -139,7 +149,8 @@ function stageAll(brews) {
     const open = list.find((b) => b._from === brew);
     if (open) { first ||= open; continue; }
     // The words of the reading stay as they were, so that it can be opened again.
-    const next = { ...stage(structuredClone(brew), savedOf(brew)), _from: brew };
+    // A page's own word stays as it is. One that a book brings may have capitals in the wrong places.
+    const next = { ...stage(structuredClone(brew), savedOf(brew)), _from: brew, ...(/\p{Lu}/u.test(brew._otherClass || '') ? { _otherClass: classTitle(brew._otherClass) } : {}) };
     if (brew._blank) Object.assign(next, { _uid: 'by-hand', features: next.features.map(({ _key, _was, ...f }, i) => ({ ...f, ...brew.features[i] })) });
     for (const f of next.features) if (f._guess) f._edit = false;
     const same = list.find((b) => !b._blank && !brew._blank && b._uid === next._uid);
@@ -627,7 +638,8 @@ function leftoverTools(book, kind, i, r, nth) {
       if (!res.ok) throw new Error('the book did not answer');
       return theOne(await res.json(), i, r.title);
     },
-    openFeat: () => openRow('feat', url, i, book, r.title, `p${r.page} ${nth}`),
+    openFeat: (part, at) => (part ? stageOrigin(`${url} ${part.title} p${r.page} ${nth}:${at}`, () => readOrigin({ kind: 'feat', name: part.title, _row: part, _meta: { filename: `${book}.pdf` } }))
+      : openRow('feat', url, i, book, r.title, `p${r.page} ${nth}`)),
     toSpell: async (record, missing) => (await import('../modes/dm/shared.js')).openInWorld('spells', { name: record.name, from: 'record', record, missing }) };
 }
 
@@ -770,24 +782,62 @@ const asItem = ({ _from, ...brew }, where, from, more = {}) => ({ key: keyOf(bre
 const itemsOfBench = () => onBench().filter((b) => b.features && !b._other).map((b) => asItem(b, b._saved ? 'saved' : 'bench', 'the pages you imported', { uid: b._uid }));
 /** One an older measure moved is measured with its author's numbers: `old` says which those are, and what stands there now. */
 const asSaved = (b, from) => (isOldBalance(b, STANDARD) ? asItem(fromOwnNumbers(reopen(b)), 'saved', from, { old: balancedNumbers(b) }) : asItem(reopen(b), 'saved', from));
+/** For a hero that was handed in: is their subclass as strong as it may be? The answer comes up in the workshop. */
+export const balanceSaved = (id, title) => measureOne(title, async () => itemsOfSaved().filter((x) => x.id === id));
 const itemsOfSaved = () => getState().homebrew.filter((b) => !b._error && b.features && (b.kind || 'subclass') === 'subclass').map((b) => asSaved(b, 'your homebrew'));
 
 /** The subclasses of a book as it is read now: [{ rec, page, brew }], `brew` as it would lie on the bench. */
 async function readBook(doc) {
   const list = await (await readFrom(`/library/extracted/${encodeURIComponent(doc)}/subclasses.json`)).json();
-  return list.map((rec) => { const page = fromBook(rec); return { rec, page, brew: stage(structuredClone(page), null) }; });
+  return list.map((rec) => { const page = fromBook(rec); if (page._otherClass) page._otherClass = classTitle(page._otherClass); return { rec, page, brew: stage(structuredClone(page), null) }; });
+}
+
+/* A class the app does not have: which one of a book it is, and what waits for it. */
+
+/** The whole classes a book holds, [{ title, page }], in their order there. */
+async function classesOf(doc) {
+  const listed = dropListing?.documents?.find((d) => d.document === doc);
+  if (listed) return listed.other?.class || [];
+  try { return await (await readFrom(`/library/extracted/${encodeURIComponent(doc)}/class.json`)).json(); } catch { return []; }
+}
+/** How many subclasses of a book are for a class that is not here: [{ name, n, row }], `row` being that class in the same book. */
+function missingOf(book) {
+  const all = new Map();
+  for (const { class: cls } of book.subclasses || []) {
+    if (!cls || CLASS_NAMES.includes(cls) || ownClassOf(cls, getState().homebrew)) continue;
+    all.set(cls, (all.get(cls) || 0) + 1);
+  }
+  const has = book.classes || book.other?.class || [];
+  return [...all].map(([cls, n]) => ({ name: classTitle(cls, has), n, row: has.find((c) => isThatClass(cls, c)) || null }));
+}
+async function openClass(doc, name) {
+  const rows = await classesOf(doc);
+  const at = rows.findIndex((c) => isThatClass(name, c));
+  if (at < 0) { toast(`${name} is no longer in that book. Drop the PDF again.`, 'warn'); return; }
+  const { title: called, page } = rows[at];
+  const nth = rows.slice(0, at).filter((x) => x.title === called && x.page === page).length;
+  await openRow('class', `/library/extracted/${doc}/class.json`, at, doc, called, `p${page} ${nth}`);
+}
+/** Those that waited for this class: of these books, of the others in the list that have one for it, and of the pages on the bench. */
+async function waitFor(cls, docs) {
+  toItsClass(cls);
+  const more = (dropListing?.documents || []).filter((d) => (d.subclasses || []).some((s) => isThatClass(s.class, cls))).map((d) => d.document);
+  const lists = await Promise.all([...new Set([...docs, ...more])].map((doc) => itemsOfBook(doc).catch(() => [])));
+  return [...itemsOfBench().filter((x) => x.where === 'bench'), ...lists.flat()].filter((x) => x.brew.class === cls.id);
 }
 
 /** Those to measure. One that is in the homebrew already is measured as it is there. */
 async function itemsOfBook(doc) {
   const met = new Set();
-  return (await readBook(doc)).map(({ rec, page, brew }, i) => {
+  const all = await readBook(doc);
+  const classes = all.some((x) => x.page._otherClass) ? await classesOf(doc) : [];
+  return all.map(({ rec, page, brew }, i) => {
     const had = savedOf(brew);
     const twice = met.has(brew.id);
     met.add(brew.id);
     // `title` is what a book read by an older version was called.
     if (had?.features && [rec.source?.document, rec.source?.title || rec.source?.document].includes(had.source?.document)) return asSaved(had, doc);
-    const item = asItem(brew, `book:${doc}:${i}`, doc, { page, doc });
+    const item = asItem(brew, `book:${doc}:${i}`, doc, { page, doc, ...(page._otherClass ? { classRow: classes.find((c) => isThatClass(page._otherClass, c)) || null } : {}) });
     if (had) item.why = 'You have another subclass of this name in your homebrew, which is not from this book. Open it to choose between them.';
     else if (twice) item.why = 'The book has two of this name. Open it and give it a name of its own.';
     return item;
@@ -842,6 +892,15 @@ useBalance({
   booksOf: itemsOfBook,
   bench: async () => itemsOfBench(),
   withOwn: (items, siblings) => withOwn(items, getState().homebrew, siblings),
+  hasClass: (name) => Boolean(ownClassOf(name, getState().homebrew)) || CLASS_NAMES.includes(name.toLowerCase()),
+  ownClass: (name) => ownClassOf(name, getState().homebrew),
+  // From its newest record, and at the one field that is wanted.
+  openSaved: (cls) => { const now = inLibrary(cls.id); if (now) stageOrigin(now.id, () => openOrigin(now), '[data-keep$=":primaryAbility"]'); else toast(`${cls.name} is no longer in your homebrew.`, 'warn'); },
+  missingOf,
+  openBook,
+  openClass,
+  blankClass: (name) => stageOrigin(`blank class ${name}`, () => ({ ...blankOrigin('class'), name, bookName: name }), '.hb-name'),
+  waitFor,
   keep: keepItem,
   async back(item) {
     const b = inLibrary(item.id);
@@ -849,7 +908,8 @@ useBalance({
     await goBack(b);
     return !balancedNumbers(inLibrary(item.id) || b).length;
   },
-  open(item) {
+  /** `look`: go to the first thing a model says of it. */
+  open(item, look = false) {
     const b = item.where === 'saved' && inLibrary(item.id);
     if (b) openSaved(b);
     else if (item.page) stageAll([item.page]);
@@ -859,6 +919,21 @@ useBalance({
       panel?.querySelector('h3')?.focus({ preventScroll: true });
       if (!panel) toast('It is no longer open here.', 'warn');
     }
+    const brew = look && onBench().find((x) => (item.where === 'bench' ? x._uid === item.uid : x.id === item.id));
+    if (brew) toFirst(brew, (i) => ruleId(brew, i));
+  },
+});
+
+useAsk({
+  draw: () => { if (container?.isConnected) draw(); },
+  redrawAt,
+  benches: () => [...onBench().filter((b) => b.features && !b._other), ...origins.filter((o) => o.kind === 'class').map(asClass)],
+  listed: listedBrews,
+  saved: () => getState().homebrew || [],
+  measure(brew) {
+    const press = [...container.querySelectorAll('[data-at]')].find((n) => n.dataset.at === `measure:${brew._uid}`);
+    press?.scrollIntoView({ block: 'center' });
+    press?.click();
   },
 });
 
@@ -882,6 +957,9 @@ async function importFromFolder() {
 }
 
 /* ------------------------------------------------------------------ */
+
+/** What the rules of a feature on the bench go by. */
+const ruleId = (brew, i) => (brew.kind === 'class' ? `${brew._uid}:${brew.features[i].id}` : `${brew._uid}:${placeOf(brew.features[i], keysOf(brew.features)[i])}`);
 
 function reviewPanel(brew) {
   if (brew.batch) {
@@ -924,6 +1002,9 @@ function reviewPanel(brew) {
     brew._other = results;
     draw();
   })) : null }));
+  if (brew._named && !String(brew._otherClass).toLowerCase().includes(brew._named.toLowerCase()) && !brew._saved && (!brew.class || isClassGuess(brew))) {
+    panel.append(el('p', { class: 'is-warn' }, `The page also calls it a subclass or archetype of "${brew._named}". If that is a class of its own, save that class first, and this is for it then.`));
+  }
   if (brew._other) {
     panel.append(...brew._other.map((x) => contentRow(x, { draw, saved: readOwn })), el('div', { class: 'btnrow' },
       el('button', { type: 'button', class: 'act ghost small', onClick: () => { brew._other = null; draw(); } }, 'It is a subclass after all'),
@@ -1003,8 +1084,9 @@ function reviewPanel(brew) {
   panel.append(el('p', { class: 'muted', style: 'font-size:14px' }, 'Open a feature to see what the sheet will do with it. '
     + 'A ticked rule counts. Change one that is wrong, or add one that is missing.'));
 
-  const keys = keysOf(brew.features);
-  brew.features.forEach((f, i) => panel.append(featureRow(brew, f, `${brew._uid}:${placeOf(f, keys[i])}`, have, i)));
+  const rest = askRest(brew, (i) => ruleId(brew, i));
+  if (rest) panel.append(rest);
+  brew.features.forEach((f, i) => panel.append(featureRow(brew, f, ruleId(brew, i), have, i)));
   panel.append(underFeatures(brew, { draw, redrawAt }));
 
   const row = el('div', { class: 'btnrow', style: 'margin-top:16px' });
@@ -1248,7 +1330,7 @@ function outputsBlock(rawBrew) {
   };
 
   analysisRow.append(el('button', {
-    class: 'act', onClick: () => runAnalysis(false),
+    class: 'act', 'data-at': `measure:${brew._uid}`, onClick: () => runAnalysis(false),
   }, cached ? 'Re-run analysis' : 'Measure balance & playstyle'));
   analysisRow.append(el('button', {
     class: 'act ghost', onClick: () => runAnalysis(true),
@@ -1434,10 +1516,10 @@ function analysisSummary(res, rawBrew) {
 
 const wordsOf = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
-/** The rules of one feature, trait or benefit: each in words, and the form for one being written. */
-function rulesPart(f, id, have) {
+/** The rules of one feature, trait or benefit: each in words, and the form for one being written. `of` is { brew, at } where a model may be asked. */
+function rulesPart(f, id, have, of = null) {
   f.suggestions ||= [];
-  const body = [];
+  const body = of ? proposals(of.brew, f, id, have) : [];
   if (!f.suggestions.length) {
     body.push(el('p', { class: 'muted', style: 'font-size:14px' },
       'No mechanics found. This is on the sheet as text, and you play it from that text.'));
@@ -1450,7 +1532,7 @@ function rulesPart(f, id, have) {
         redrawAt(`rule:${id}:${i}:change`);
       },
       cancel: () => { s.form = null; redrawAt(`rule:${id}:${i}:change`); } })
-    : ruleRow(s, `rule:${id}:${i}`, have)));
+    : ruleRow(s, `rule:${id}:${i}`, have, f), ...(of ? doubts(of.brew, f, i, id, ruleLine(s.effect, have)) : [])));
 
   if (f.adding?.effect) {
     body.push(ruleForm(f.adding, { id: `${id}:new`, have, isNew: true,
@@ -1475,7 +1557,8 @@ function rulesPart(f, id, have) {
       },
     }, 'Add a rule')));
   }
-  return body;
+  if (of) body.push(askFeature(of.brew, f, of.at, id));
+  return body.filter(Boolean);
 }
 
 /** One feature: its rules, the form for one being written, and its words. */
@@ -1497,11 +1580,12 @@ function featureRow(brew, f, id, have, i) {
     class: `chip ${live.length ? 'ok' : ''}`, style: 'margin-left:8px',
   }, live.length ? `${live.length} live` : accepted.length ? 'in the test fights only' : 'text only'));
   if (isChanged(f)) sum.append(el('span', { class: 'chip accent', style: 'margin-left:8px' }, 'changed'));
+  sum.append(chipOf(f) || '');
   box.append(sum);
 
   const body = el('div', { class: 'hb-body' });
   body.append(wordsForm(brew, f, placeOf(f, keysOf(brew.features)[i]), { draw, redrawAt, i }));
-  body.append(...rulesPart(f, id, have));
+  body.append(...rulesPart(f, id, have, { brew, at: i }));
 
   if (!f._edit) body.append(el('div', { html: md(f.text || ''), style: 'font-size:14px;margin-top:8px' }));
   box.append(body);
@@ -1520,14 +1604,15 @@ function redrawAt(at) {
 /** Draw, and put the focus on the first thing to fill in. */
 function intoForm(id) {
   draw();
-  [...container.querySelectorAll('.rule-form [data-keep]')].find((n) => n.dataset.keep.startsWith(`rule:${id}:`))?.focus();
+  // A kind with nothing to fill in has its buttons alone.
+  ([...container.querySelectorAll('.rule-form [data-keep]')].find((n) => n.dataset.keep.startsWith(`rule:${id}:`)) || container.querySelector('.rule-form button'))?.focus();
 }
 
 /** One rule in words, with a tick to say whether it counts. */
-function ruleRow(s, at, have) {
+function ruleRow(s, at, have, f) {
   const on = isOn(s);
   const words = ruleLine(s.effect, have);
-  const known = EFFECT_TYPES[s.effect.type];
+  const known = EFFECT_TYPES[s.effect.type] && !(s.effect.type === 'choice' && s.effect.from !== 'expertise');
   const changed = s.was && !(same(s.was.effect, s.effect) && s.was.on === on);
   const small = (text, cls) => (text ? el('small', { class: cls }, text) : null);
   const button = (label, onClick, key) => el('button', {
@@ -1546,6 +1631,7 @@ function ruleRow(s, at, have) {
         : s.own ? 'Saved earlier' : `${Math.round(s.confidence * 100)}% sure · matched: "${String(s.evidence || '').slice(0, 90)}"`),
       ...effectProblems(s.effect, have.columns).map((p) => small(p.say, 'is-wrong')),
       small(idleWords(s.effect, have), 'is-idle'),
+      small(on && unpaidWords(s.effect, f), 'is-idle'),
       s.clash ? el('div', { class: 'rule-clash' },
         el('p', {}, !s.clash.theirs ? 'Another screen took this rule out.'
           : `${on ? 'Another screen changed this rule too' : 'You took this rule out, and another screen changed it'}. There it is: ${ruleLine(s.clash.theirs, have)}`),
@@ -1607,6 +1693,9 @@ async function stored(brew) {
   return first.made ? first.record : changeNewest(first.record, (now) => mergedInto(now, brew));
 }
 
+/** Is a rule being written in it? */
+const isWriting = (f) => f.adding?.effect || changing(f) || (f.suggestions || []).some((s) => s.form);
+
 /** Save what is on the bench. False when it was not saved, and then the bench still has it all. */
 async function save(brew, word = null, from = brew) {
   if (brew._other) { toast(`${brew.name} is open as something else than a subclass. Save it there, or discard it.`, 'warn'); return false; }
@@ -1620,7 +1709,7 @@ async function save(brew, word = null, from = brew) {
     [...container.querySelectorAll('.hb-review')].find((n) => n.dataset.brew === from._uid)?.querySelector(lack.at)?.focus();
     return false;
   }
-  const open = brew.features.find((f) => f.adding?.effect || (f.suggestions || []).some((s) => s.form));
+  const open = brew.features.find(isWriting);
   if (open) {
     toast(`A rule in "${open.name}" is not finished. Use it or cancel it first.`, 'warn');
     const form = container.querySelector('.rule-form');
@@ -1650,6 +1739,7 @@ async function save(brew, word = null, from = brew) {
     return false;
   }
   put(record);
+  if (hasKept(from)) { keptIsSaved(from); changedSince(record.id, brew._uid, asSaved(record, 'your homebrew')); }
   const stats = mappingStats(record);
   toast((word || `Saved ${record.name}: ${stats.live}/${stats.features} features live.`)
     + (hasMore(record, brew) ? ` What another screen changed is in it too.${word ? ' Measure it again.' : ''}` : '') + followWords(record.id), 'ok');
@@ -1761,6 +1851,7 @@ function libraryPanel() {
         try { await db.del('homebrew', b.id); } catch (err) { toast(err.message, 'bad'); return; }
         if (staged?._saved && staged.id === b.id) staged = null;
         setState({ homebrew: getState().homebrew.filter((h) => h.id !== b.id) });
+        forgetAsked(b);
         recompute();
         draw();
       },
@@ -1800,21 +1891,51 @@ async function openRow(kind, url, at, book, name, place) {
     const res = await fetch(`${serverBase()}${url}`, { headers: authHeaders() });
     const row = res.ok ? theOne(await res.json(), at, name) : null;
     if (!row) throw new Error('it is no longer in that book. Drop the PDF again');
-    stageOrigin(from, () => readOrigin({ kind, name: row.title, _row: row, _meta: { filename: `${book}.pdf` } }));
+    const beside = kind === 'class' ? await besideClass(book, row) : {};
+    stageOrigin(from, () => ({ ...readOrigin({ kind, name: row.title, _row: row, ...beside, _meta: { filename: `${book}.pdf` } }), _book: book }));
   } catch (err) { toast(`It could not be opened: ${err.message}`, 'bad'); }
+}
+
+/** What the same book has of this class elsewhere: the things to choose from, and the lowest level at which its subclasses give something. */
+async function besideClass(book, row) {
+  const read = async (file) => { try { return (await (await readFrom(`/library/extracted/${encodeURIComponent(book)}/${file}.json`)).json()) || []; } catch { return []; } };
+  const listed = dropListing?.documents?.find((d) => d.document === book);
+  const [options, subs] = await Promise.all([!listed || listed.other?.class_options ? read('class_options') : [], !listed || listed.subclasses?.length ? read('subclasses') : []]);
+  const its = (x) => isThatClass(x.class, row);
+  const levels = subs.filter(its).flatMap((s) => (s.features || []).filter((f) => !f.levelGuessed && f.level >= 1).map((f) => f.level));
+  return { _options: options.filter(its).map((x) => ({ ...x, text: bookWords(x.text) })), _begins: levels.length ? Math.min(...levels) : null, _subs: subs.filter(its).length };
 }
 
 function originPanel(o) {
   const { compendium } = getState();
   const have = { ...whatItHas(acceptSuggestions({ ...o, class: null }), rules()), called: o.kind };
-  return originReview(o, { draw, redrawAt, lists: listsHere(), tools: toolsHere(compendium.equipment), spells: ownSpells,
-    rules: (f, id, more) => rulesPart(f, id, { ...have, ...more }),
+  const brew = o.kind === 'class' ? asClass(o) : null;
+  const panel = originReview(o, { draw, redrawAt, lists: listsHere(), tools: toolsHere(compendium.equipment), spells: ownSpells,
+    rules: (f, id, more) => rulesPart(f, id, { ...have, ...more }, brew && { brew, at: o.features.indexOf(f) }),
     save: () => saving(() => saveOrigin(o), 'save'),
     discard: () => {
       if (originTouched(o) && !window.confirm(`Leave "${o.name || `the new ${o.kind}`}" without saving?`)) return;
       origins = origins.filter((x) => x !== o);
       draw();
     } });
+  // Nothing measures a class by itself, so it is not offered here.
+  const rest = brew && askRest(brew, (i) => ruleId(brew, i), false);
+  if (rest) panel.querySelector('h3 + p')?.after(rest);
+  return panel;
+}
+/** A whole class of the bench as ask-rules.js reads one. Its features are those of the bench. */
+const asClass = (o) => ({ ...o, class: null, columns: columnsOn(o), ownPools: o.pools.map((p) => p.name.trim()).filter(Boolean) });
+
+/** The pages on the bench that name this class are for it now, as if they were read after it. */
+function toItsClass(cls) {
+  for (const b of onBench()) {
+    if ((b.class && !isClassGuess(b)) || ![b._otherClass, b._named].some((n) => ownClassOf(n, getState().homebrew)?.id === cls.id)) continue;
+    b.class = cls.id;
+    b._was = { ...b._was, class: cls.id };
+    if (!b.classSource) b._classSure = true;
+    delete b._otherClass;
+    delete b._named;
+  }
 }
 
 /** Save one. When it was not saved, the review still has all of it. */
@@ -1828,7 +1949,7 @@ async function saveOrigin(o) {
     panelOf(o)?.querySelector(lack.at)?.focus();
     return;
   }
-  const open = o.features.find((f) => f.adding?.effect || (f.suggestions || []).some((s) => s.form));
+  const open = o.features.find(isWriting);
   if (open) {
     toast(`A rule in "${open.name || 'one part'}" is not finished. Use it or cancel it first.`, 'warn');
     panelOf(o)?.querySelector('.rule-form :is(input, select, textarea)')?.focus();
@@ -1862,6 +1983,10 @@ async function saveOrigin(o) {
     return;
   }
   put(kept);
+  if (o.features) keptIsSaved(o);
+  if (kept.kind === 'class') {
+    toItsClass(kept);
+  }
   if (typeof o._from === 'object') o._from.name = kept.name;
   origins = origins.filter((x) => x !== o);
   draw();
@@ -1869,6 +1994,8 @@ async function saveOrigin(o) {
   const row = [...container.querySelectorAll('.hb-row')].find((n) => n.dataset.brew === kept.id);
   row?.scrollIntoView({ block: 'center' });
   row?.querySelector('button')?.focus({ preventScroll: true });
+  // Its subclasses wait for a class, and for its main ability.
+  if (kept.kind === 'class' && (!o._saved || (!mainAbilities(o._saved).length && mainAbilities(kept).length))) classSaved(kept, o._book);
 }
 
 /** Said before one goes: who has it, and what their sheets lose. */
@@ -1881,6 +2008,7 @@ function leaveBox(b) {
         try { await db.del('homebrew', b.id); } catch (err) { toast(err.message, 'bad'); return; }
         origins = origins.filter((o) => o._from !== b.id);
         setState({ homebrew: getState().homebrew.filter((h) => h.id !== b.id) });
+        forgetAsked(b);
         recompute();
         done();
       } }, 'Remove'),
@@ -1895,7 +2023,7 @@ let own = [];   // [{ store, rows }], only the kinds there are any of
 let itemRules = null;   // { id, picking, form }: the item whose rules are open, and the rule being written
 
 // An item has no pools, stances or tables of its own for a rule to lean on.
-const ITEM_HAS = { classPools: [], pools: [], toggles: [], unarmoured: new Set(), tables: [], tools: null,
+const ITEM_HAS = { thing: true, classPools: [], pools: [], toggles: [], unarmoured: new Set(), tables: [], tools: null,
   weapons: [], spells: new Set() };
 
 /**
@@ -2018,7 +2146,7 @@ function ownPanel() {
 /** Open a subclass of the library on the bench. */
 function openSaved(b) {
   if (!(staged?._saved && staged.id === b.id)) {
-    if (staged && (anyChange(staged) || staged.features.some((f) => f.adding?.effect || f.suggestions.some((s) => s.form)))
+    if (staged && (anyChange(staged) || staged.features.some(isWriting))
       && !window.confirm(`Leave "${staged.batch ? 'the imported pages' : staged.name}" without saving?`)) return;
     staged = reopen(b);
     draw();

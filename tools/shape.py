@@ -32,7 +32,7 @@ RULE = {
 }
 
 HERO = {
-    "name": WORD, "speed": PLAIN, "acBonus": PLAIN, "initiativeBonus": PLAIN, "exhaustion": PLAIN,
+    "name": WORD, "story": WORD, "speed": PLAIN, "acBonus": PLAIN, "initiativeBonus": PLAIN, "exhaustion": PLAIN,
     "spellcastingAbility": PLAIN,
     "classes": [{"class": WORD, "subclass": WORD, "level": PLAIN}],
     "skills": [WORD], "expertise": [WORD], "savingThrows": [WORD], "conditions": [WORD], "feats": [ANY],

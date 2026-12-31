@@ -61,7 +61,9 @@ const own = brew('fighter', { type: 'damage_rider', dice: '3d8', damageType: 'fo
   { type: 'action_option', name: 'P', action: 'bonus', cost: null, save: { ability: 'wis', dc: 'spell' }, conditions: ['stunned'] });
 const answer = await judge(own, { campaign: 'written-1' });
 out.moved = answer.applied.length > 0;
-const hash = (x) => createHash('md5').update(JSON.stringify(x)).digest('hex');
+// An answer says which measure it is of. The pins are of what it says beside that: a raise that moves no pinned hero leaves them.
+const hash = (x) => createHash('md5').update(JSON.stringify(x).replaceAll('"written-1","measure":3', '"written-1","measure":2').replaceAll('cwritten-1m3', 'cwritten-1m2')).digest('hex');
+out.by = answer.by;
 out.answer = hash(answer);
 // Of a caster: one that is conjured and thrown, two for the bonus action, one that holds a foe,.
 const magic = brew('druid', { type: 'always_prepared_spells', byLevel: { 3: ['Produce Flame', 'Healing Word', 'Spiritual Weapon'], 7: ['Banishment'] } });
@@ -71,6 +73,7 @@ out.magic = hash(await judge(magic, { campaign: 'written-1' }));
         for what, worth in {"dDmg": 0.2, "dSurv": 0.25, "dCtl": 0.4, "rms": 0.295804, "all": 0.283333}.items():
             self.assertAlmostEqual(parts[what], worth, places=5, msg=what)
         self.assertTrue(got["moved"], "the search is in the answer too")
+        self.assertEqual(got["by"], {"campaign": "written-1", "measure": 3})
         self.assertEqual(got["answer"], PINNED_ANSWER, "answers kept from the written campaign would say something else now")
         self.assertEqual(got["magic"], PINNED_MAGIC, "and so would those of a caster")
 
@@ -254,7 +257,9 @@ out.free = used(halve); out.once = used(halve, pool); out.said = used({ ...halve
 const { EFFECT_TYPES } = await import(app + 'homebrew/effects.js'); const { inFight } = await import(app + 'sim/ownhero.js');
 const strong = { ac_formula: { base: 18, ability: 'dex' }, ac_bonus: { value: 4, needsArmor: false }, save_bonus: { value: 8 }, ability_set: { ability: 'con', value: 26 }, crit_range: { range: 10 }, unarmed_strike: { die: '4d12', types: ['force'] },
   ability_substitution: { replace: 'int', with: 'dex', scope: ['save_dc', 'spell_attack'] }, resistance: { types: ['slashing', 'piercing', 'bludgeoning'] }, immunity: { types: ['slashing', 'piercing', 'bludgeoning'] }, advantage_rule: { mode: 'advantage', on: 'Dexterity saving throws' },
-  condition_immunity: { conditions: ['Frightened', 'Prone', 'Poisoned'] }, action_option: { action: 'bonus', conditions: ['frightened'] }, reaction_option: { trigger: 'takes_damage', response: { kind: 'reduce_damage', halve: true } }, always_prepared_spells: { byLevel: { 3: ['Hold Person', 'Healing Word'] } }, damage_rider: { trigger: 'on_hit', dice: '3d6', damageType: 'force' } };
+  condition_immunity: { conditions: ['Frightened', 'Prone', 'Poisoned'] }, action_option: { action: 'bonus', conditions: ['frightened'] }, reaction_option: { trigger: 'takes_damage', response: { kind: 'reduce_damage', halve: true } }, always_prepared_spells: { byLevel: { 3: ['Hold Person', 'Healing Word'] } }, damage_rider: { trigger: 'on_hit', dice: '3d6', damageType: 'force' },
+  hit_effect: { save: { ability: 'wis', dc: 20 }, conditions: ['frightened'], once: true }, self_help: { gives: 'heal', amount: '4d8', when: 'turn' },
+  initiative_bonus: { value: 20 }, extra_attacks: { value: 4 }, attack_bonus: { value: 10 }, damage_bonus: { value: 10 }, hp_bonus: { value: '5 * level' }, spell_dc: { value: 5 }, speed_bonus: { value: 30 } };
 const more = { sneak: { type: 'advantage_rule', mode: 'advantage', on: 'Stealth checks' }, focus: { type: 'advantage_rule', mode: 'advantage', on: 'concentration' }, first: { type: 'advantage_rule', mode: 'advantage', on: 'Initiative' }, blows: { type: 'advantage_rule', mode: 'advantage', on: 'attack rolls' },
   charm: { type: 'condition_immunity', conditions: ['Charmed'] }, push: { type: 'action_option', action: 'bonus', forcedMove: 15 }, area: { type: 'action_option', action: 'bonus', expectedDamage: 12, aoe: true },
   charms: { type: 'action_option', action: 'bonus', conditions: ['charmed'] }, stone: { type: 'always_prepared_spells', byLevel: { 3: ['Meld into Stone'] } }, spells: { type: 'spell_damage', cantripsOf: 'Wizard', value: 5 }, none: { type: 'spell_damage', value: 5 },
@@ -539,7 +544,7 @@ PINNED_WRITTEN = {
     "wizard": "adc2f520cfe34de11e037b043ad84ba7",
 }
 
-# Moved with measure 2, as the twelve above.
+# Moved with measure 2, as the twelve above. Measure 3 moved none of all these: what it plays anew no standard hero has.
 # Whole answers of judge() in the written campaign, the first with its search and its check: a fighter's and a druid's.
 PINNED_ANSWER = "f939ddd566bc2eb63d07a2d66d9e2023"
 PINNED_MAGIC = "5d355312b9ded5feef9cb407ad84b22b"

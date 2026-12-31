@@ -14,7 +14,8 @@ from tests.test_items import NODE, ask
 
 LOAD = OWN + """
 const { createHash } = await import('node:crypto');
-const m5 = (x) => createHash('md5').update(JSON.stringify(x)).digest('hex');
+// The pins are of what an answer says, and not of the number of its measure: that is looked at by itself.
+const m5 = (x) => createHash('md5').update(JSON.stringify(x).replaceAll('"written-1","measure":3', '"written-1","measure":2').replaceAll('cwritten-1m3', 'cwritten-1m2')).digest('hex');
 const M = await import(app + 'sim/measured.js'); const own = await import(app + 'sim/ownhero.js');
 const { heroOf } = await import(app + 'sim/hero.js'); const { playFitted } = await import(app + 'sim/fitted.js'); const { score } = await import(app + 'sim/tune.js');
 const { FULL_CASTER_SLOTS } = await import(app + 'core/rules2024.js');
@@ -118,16 +119,16 @@ out.mark = [a.sibling.mark, gold.sibling.mark, first.sibling.mark ?? null]; out.
 out.gold = [gold.before, gold.after, gold.applied.length, Math.abs(gold.check.after) < Math.abs(gold.check.before)];
 out.groups = [a, gold].map((result, i) => b.groupOf({ ...item(three[i * 2]), status: 'done', campaign: W, result }));
 // The level of a class is of one campaign, and of one measure of it.
-const level = (s) => ({ own: how, sibling: s }); const old = { ...a.sibling, mark: 'cwritten-1m1' };
+const level = (s) => ({ own: how, sibling: s }); const old = { ...a.sibling, mark: 'cwritten-1m2' };
 out.crossed = [await refused(() => judge(three[1], level(a.sibling))), await refused(() => judge(three[1], { ...level(first.sibling), campaign: W })), await refused(() => judge(three[1], { ...level(old), campaign: W }))];
 out.again = [await refused(() => judge(three[1], level(first.sibling))), await refused(() => judge(three[1], { ...level(a.sibling), campaign: campaign }))];
 out.mine = await refused(() => judge(three[0], { own: how, campaign: { ...campaign, id: 'own-ab1' } }));
 out.pins = [m5(first), m5(await judge(three[2], { own: how })), m5(a), m5(gold)];
 """)
-        written, first = {"campaign": "written-1", "measure": 2}, {"campaign": 1, "measure": 4}
+        written, first = {"campaign": "written-1", "measure": 3}, {"campaign": 1, "measure": 4}
         self.assertEqual((got["by"], got["band"]), ([written, written, first], [0.05, 0.05, None]))
         self.assertEqual(got["axes"], ["dDmg", "dSurv", "dCtl"])
-        self.assertEqual(got["mark"], ["cwritten-1m2", "cwritten-1m2", None])
+        self.assertEqual(got["mark"], ["cwritten-1m3", "cwritten-1m3", None])
         self.assertEqual(got["level"], 0)
         self.assertIn("standard classes lie up to 18% apart", got["words"])
         self.assertIn("help for its friends", got["words"])
@@ -265,7 +266,7 @@ out.mine = other.items.map((x) => [x.id, x.result.by.campaign]);
 """)
         self.assertEqual(got["unasked"], 2, "what has an answer of the first is measured again only when somebody pressed for that")
         self.assertEqual(got["calls"][:4], [["a", 1, None], ["b", 1, "level in 1"], ["a", "written-1", None], ["b", "written-1", "level in written-1"]])
-        self.assertEqual((got["marks"], got["kept"], got["whole"]), (["c1m4"] * 2 + ["cwritten-1m2"] * 2, 4, True))
+        self.assertEqual((got["marks"], got["kept"], got["whole"]), (["c1m4"] * 2 + ["cwritten-1m3"] * 2, 4, True))
         self.assertEqual(got["mine"], [["a", "written-1"], ["b", "written-1"], ["f", "own-ab1"]])
 
 

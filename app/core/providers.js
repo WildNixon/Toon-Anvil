@@ -156,7 +156,7 @@ async function call(path, body, { timeout = 60000 } = {}) {
     if (data.spend) tellSpent();
     if (!res.ok) {
       return { ok: false, reason: data.error || `server said ${res.status}`, status: res.status, askAgain: data.askAgain,
-        askTwice: data.askTwice, waits: data.waits, cents: data.cents, terms: data.terms, spend: data.spend };
+        askTwice: data.askTwice, waits: data.waits, setup: data.setup, cents: data.cents, terms: data.terms, spend: data.spend };
     }
     return { ok: true, ...data };
   } catch (err) {
@@ -195,7 +195,8 @@ export const letBooksAway = (on) => change({ booksAway: on });
 
 /**
  * Several questions about one book, asked one after the other by the server (tools/lots.py), or sent to be done overnight
- * (tools/overnight.py). `body.do` is terms, start, overnight, stop, taken or close.
+ * (tools/overnight.py). `body.do` is terms, start, overnight, stop, taken or close, and for what was said of homebrew
+ * asked, mark or forget (tools/asked.py). `setup` in a refusal: nobody can do it before something is set up in Settings.
  */
 export const askLot = (body) => call('/api/lot', body);
 /** How far they are: { lot, nights }, `lot` null for none, or undefined when nobody said. */
