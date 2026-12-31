@@ -28,6 +28,7 @@ import threading
 import time
 import urllib.parse
 import urllib.request
+from collections import Counter
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -201,18 +202,28 @@ def _fits(want: dict, voice: dict) -> float:
 
 
 def cast(folder: Path, has: list) -> dict:
-    """{speaker: {id, name}}: whom the DM chose, and for the rest the best that nobody has yet."""
+    """{speaker: {id, name}}: whom the DM chose, then who has spoken for them so far, and for the rest the best that nobody has yet."""
     chosen, known = _read(folder, "cast.json"), {v["id"]: v for v in has}
     speakers = book()["speakers"]
     out = {s: {"id": c["id"], "name": known[c["id"]]["name"]} for s, c in chosen.items() if s in speakers and c.get("id") in known}
+    for lid, row in sorted(_read(folder, "lines.json").items(), key=lambda x: str(x[1].get("made")) if isinstance(x[1], dict) else "", reverse=True):
+        # New speakers in the list, or new voices in the account, do not change a voice halfway.
+        s = lid.split("-")[0]
+        if s in speakers and s not in out and isinstance(row, dict) and row.get("voice_id") in known:
+            out[s] = {"id": row["voice_id"], "name": known[row["voice_id"]]["name"]}
     usable = [v for v in has if v["category"] in OURS] or has
     taken = {c["id"] for c in out.values()}
     pairs = sorted(((_fits(speakers[s]["voice"], v), s, v["id"]) for s in speakers if s not in out for v in usable), key=lambda p: (-p[0], p[1], p[2]))
-    for alone in (True, False):                            # more speakers than voices: then two share one
-        for score, s, vid in pairs:
-            if s not in out and not (alone and (vid in taken or score <= 0)):
-                out[s] = {"id": vid, "name": known[vid]["name"]}
-                taken.add(vid)
+    for score, s, vid in pairs:
+        if s not in out and vid not in taken and score > 0:
+            out[s] = {"id": vid, "name": known[vid]["name"]}
+            taken.add(vid)
+    shared = Counter(c["id"] for c in out.values())
+    for s in speakers:                                     # more speakers than voices: some share one, and not all the same
+        if s not in out and usable:
+            v = max(usable, key=lambda v: (_fits(speakers[s]["voice"], v) - 12 * shared[v["id"]], v["id"]))
+            out[s] = {"id": v["id"], "name": v["name"]}
+            shared[v["id"]] += 1
     return out
 
 

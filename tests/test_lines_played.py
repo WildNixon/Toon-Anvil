@@ -82,13 +82,25 @@ class InAShop(Lines):
         self.assertEqual(page.crashed, [])
 
 
+class WhoSoundsLikeWhom(Lines):
+    def test_by_what_is_written_of_them(self):
+        self.host()
+        page = self.open("settings", role="dm", token=self.dm)
+        want = {"Lord Harrow": "lord", "Lady Harrow": "noble", "The barkeep": "barkeep", "A village healer": "healer", "Sir Ambrose, a knight": "knight", "Gnome tinker": "tinker",
+                "Orc warchief": "orc", "Count Orlo, a vampire": "vampire", "The necromancer": "lich", "Stone golem": "golem", "An old farmer": "farmer", "City clerk": "clerk",
+                "Elf ranger": "ranger", "A captive": "prisoner", "A guard": "guard", "Red dragon": "dragon", "Mira": "innkeeper"}
+        got = page.evaluate("async (names) => { const { soundsLike } = await import('/modes/dm/lines.js'); return Object.fromEntries(names.map((name) => [name, soundsLike({ name })])); }", list(want))
+        self.assertEqual(got, want)
+        self.assertLessEqual(set(got.values()), set(voicelines.book()["speakers"]))
+
+
 class InSettings(Lines):
     def test_voices_chosen_and_lines_recorded(self):
         self.host()
         page = self.open("settings", role="dm", token=self.dm)
         page.evaluate(HEAR)
         page.click("summary:text-is('Spoken lines')")
-        self.shows(page, "0 of 527 lines are recorded")
+        self.shows(page, "0 of 927 lines are recorded")
         self.assertEqual(self.eleven.said, [])
         page.click("[data-does='look']")
         self.shows(page, "100,000 credits left")
@@ -101,8 +113,8 @@ class InSettings(Lines):
         self.until(page, "() => window.played.length === 1")
         self.shot(page, "settings")
         page.click("[data-does='firsts']")
-        self.shows(page, "25 of 527 lines are recorded")
-        self.assertEqual(len(self.eleven.said), 25)
+        self.shows(page, "41 of 927 lines are recorded")
+        self.assertEqual(len(self.eleven.said), 41)
         # The credits run out in the middle: it stops, and says so.
         self.eleven.used = self.eleven.limit - 150
         page.click("[data-does='all']")

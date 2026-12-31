@@ -16,7 +16,7 @@ and are left as they are.
 ## [Unreleased]
 
 ### Added
-- Spoken lines for the DM: 527 lines for 25 speakers, from an innkeeper to a dragon, sorted by the moment (a greeting,
+- Spoken lines for the DM: 927 lines for 41 speakers, from an innkeeper to a dragon, sorted by the moment (a greeting,
   haggling, won over, losing patience, a warning). You pick them in a talk, in each open shop and beside the Screen,
   and your computer plays them. A line that is not recorded is there to read out.
 - Settings, Ambience, "Spoken lines" gives each speaker one of your ElevenLabs voices and records the lines. It says

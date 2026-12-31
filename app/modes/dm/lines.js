@@ -26,12 +26,14 @@ const FIRST = {
 const SHOP = { smith: 'smith', alchemist: 'wizard', arcane: 'wizard' };
 /** Who somebody sounds like, by what is written about them. The DM's own choice comes first. */
 const SOUNDS_LIKE = [
-  ['dragon', /\b(dragon|wyrm)\b/], ['goblin', /\b(goblin|kobold|bugbear)s?\b/], ['ogre', /\b(ogre|troll|giant)\b/], ['ghost', /\b(ghost|spirit|wraith|spectre|specter)\b/],
+  ['vampire', /\bvampires?\b/], ['lich', /\b(lich|necromancer|mummy)\b/], ['golem', /\b(golem|construct|automaton|gargoyle)\b/], ['orc', /\b(orc|orcish|warchief|chieftain)\b/],
+  ['villain', /\b(dark lord|tyrant|overlord|warlord)\b/], ['dragon', /\b(dragon|wyrm)\b/], ['goblin', /\b(goblin|kobold|bugbear)s?\b/], ['ogre', /\b(ogre|troll|giant)\b/], ['ghost', /\b(ghost|spirit|wraith|spectre|specter)\b/],
   ['devil', /\b(devil|demon|fiend|imp)\b/], ['hag', /\b(hag|witch|crone)\b/], ['fey', /\b(fey|fairy|sprite|pixie|satyr)\b/], ['cultist', /\b(cult|cultist|acolyte of)\b/],
-  ['priest', /\b(priest|priestess|cleric|monk|abbot|temple)\b/], ['captain', /\b(captain|commander|general|knight)\b/], ['guard', /\b(guard|watch|watchman|soldier|sheriff|jailer)\b/],
-  ['bandit', /\b(bandit|brigand|raider|outlaw|thug)\b/], ['thief', /\b(thief|rogue|smuggler|fence|spy|guild)\b/], ['smith', /\b(smith|blacksmith|armourer|armorer|dwarf)\b/],
-  ['innkeeper', /\b(innkeeper|inn|tavern|barkeep|bartender|cook)\b/], ['merchant', /\b(merchant|trader|shopkeeper|pedlar|peddler|shop)\b/], ['wizard', /\b(wizard|mage|sage|scholar|alchemist|librarian)\b/],
-  ['sailor', /\b(sailor|ferryman|fisherman|boatman|pirate)\b/], ['noble', /\b(noble|lord|lady|baron|baroness|duke|duchess|count|countess|king|queen|mayor)\b/],
+  ['healer', /\b(healer|physician|nurse|midwife|herbalist|surgeon)\b/], ['priest', /\b(priest|priestess|cleric|monk|abbot|temple)\b/], ['knight', /\b(knight|paladin|squire)\b/], ['captain', /\b(captain|commander|general)\b/], ['watchwoman', /\b(watchwoman|guardswoman|constable)\b/], ['guard', /\b(guard|watch|watchman|soldier|sheriff|jailer)\b/],
+  ['bandit', /\b(bandit|brigand|raider|outlaw|thug)\b/], ['thief', /\b(thief|rogue|smuggler|fence|spy|guild)\b/], ['prisoner', /\b(prisoner|captive|hostage)\b/], ['tinker', /\b(tinker|gnome|inventor|artificer|clockmaker)\b/], ['smith', /\b(smith|blacksmith|armourer|armorer|dwarf)\b/],
+  ['barkeep', /\b(barkeep|bartender|barman|brewer)\b/], ['bard', /\b(bard|minstrel|singer|musician|poet)\b/], ['innkeeper', /\b(innkeeper|inn|tavern|cook)\b/], ['merchant', /\b(merchant|trader|shopkeeper|pedlar|peddler|shop)\b/], ['wizard', /\b(wizard|mage|sage|scholar|alchemist|librarian)\b/],
+  ['sailor', /\b(sailor|ferryman|fisherman|boatman|pirate)\b/], ['lord', /\b(lord|baron|duke|count|king|prince|mayor)\b/], ['noble', /\b(noble|lady|baroness|duchess|countess|queen|princess)\b/],
+  ['clerk', /\b(clerk|scribe|official|steward|tax collector|notary)\b/], ['ranger', /\b(ranger|hunter|scout|elf|druid|huntress)\b/], ['farmer', /\b(farmer|miller|shepherd|villager|peasant)\b/], ['beggar', /\b(beggar|vagrant|drunk|leper)\b/],
   ['child', /\b(child|boy|girl|orphan|urchin)\b/], ['elder', /\b(elder|grandmother|grandfather|old woman|old man)\b/],
 ];
 

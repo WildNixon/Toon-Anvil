@@ -27,7 +27,7 @@ class Eleven:
 
     def __init__(self, left=100000, voices=None):
         self.limit, self.used, self.late = 120000, 120000 - left, False
-        self.has = voices or [voice(n, "male" if n % 2 else "female") for n in range(30)]
+        self.has = voices or [voice(n, "male" if n % 2 else "female") for n in range(50)]
         self.models = [{"model_id": "eleven_v3", "can_do_text_to_speech": True, "model_rates": {"character_cost_multiplier": 1.0}},
                        {"model_id": "eleven_v4", "can_do_text_to_speech": True, "requires_alpha_access": True}]
         self.said, self.answer, self.refuses = [], MP3, None
@@ -98,7 +98,7 @@ class TheMaker(Made):
         with TemporaryDirectory() as d:
             at = voicelines.desk(Path(d))
             self.assertEqual(at["model"], "eleven_v3")             # the newer one is not open to this account
-            self.assertEqual(len(at["voices"]), 30)
+            self.assertEqual(len(at["voices"]), 50)
             who = voicelines.book()["speakers"]
             self.assertEqual(set(at["cast"]), set(who))
             for name, v in at["cast"].items():
@@ -110,6 +110,31 @@ class TheMaker(Made):
             self.assertEqual([n for n, v in again.items() if v["id"] == "voice00001"], ["hag"])
             for bad in (("nobody", "voice00001"), ("hag", "voice99999"), (None, None)):
                 self.assertRaises(voicelines.Refused, voicelines.choose, Path(d), *bad)
+
+    def test_who_has_spoken_goes_on_speaking(self):
+        with TemporaryDirectory() as at:
+            folder = Path(at)
+            has = voicelines.voices()
+            other = next(v for v in has if v["id"] != voicelines.cast(folder, has)["hag"]["id"])
+            voicelines._write_json(folder, "lines.json", {"hag-meet-1": {"text": "x", "voice": other["name"], "voice_id": other["id"], "made": "2026-01-01"}, "gone": 3})
+            self.assertEqual(voicelines.cast(folder, has)["hag"]["id"], other["id"])
+            # The DM's own word is over it, and a voice that has left the account is not asked for.
+            voicelines.choose(folder, "hag", has[0]["id"], has)
+            self.assertEqual(voicelines.cast(folder, has)["hag"]["id"], has[0]["id"])
+            (folder / "cast.json").unlink()
+            left = [v for v in has if v["id"] != other["id"]]
+            self.assertIn(voicelines.cast(folder, left)["hag"]["id"], [v["id"] for v in left])
+
+    def test_more_speakers_than_voices_share_them_out(self):
+        with TemporaryDirectory() as at:
+            few = voicelines.voices()[:12]
+            got = [c["id"] for c in voicelines.cast(Path(at), few).values()]
+            self.assertEqual(len(got), len(self.speakers()))
+            self.assertLessEqual(max(map(got.count, got)), 7)
+
+    @staticmethod
+    def speakers():
+        return voicelines.book()["speakers"]
 
     def test_a_cloned_voice_is_never_given_by_itself(self):
         self.eleven.has = [voice(1, "male"), voice(2, "female")] + [voice(n, "female", category="cloned") for n in range(3, 9)]
