@@ -35,6 +35,7 @@ import { secondTap } from '../../ui/taps.js';
 import { go } from '../../app.js';
 import { countRows, press as pressCount } from './counting.js';
 import { draftOf as formOf, formPart, hasThing, recordFrom, wrongWith } from './rule-form.js';
+import { tablesPart } from './ruletables.js';
 import { alsoIn, anyBooks, booksPart, foundAt, foundPart, readBooks } from './rules-found.js';
 import { openAt, takeWanted } from './shared.js';
 
@@ -242,7 +243,7 @@ const many = (n, one, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
 
 /** What the part "From your books" is lent of this page. */
 const page = { desk: () => desk, at: () => view.at, open: (at) => open(at), act: (...how) => act(...how), redraw: () => draw(), toast, button, small, chip, part, many,
-  head: (name) => headPart(name), fold: (...how) => fold(...how), write: (record, at) => make(null, false, '', false, { record, at }) };
+  head: (name) => headPart(name), fold: (...how) => fold(...how), again: () => readDesk(), write: (record, at) => make(null, false, '', false, { record, at }) };
 
 /* ------------------------------------------------------------------ */
 /* the page                                                            */
@@ -494,6 +495,7 @@ function rulePart(r) {
     still.length ? part('How the app does it', el('dl', { class: 'mech-still' }, ...still.flatMap((s) => [el('dt', {}, s.says), el('dd', {}, cap(valueSays(s, s.now)))])),
       says('Changing this is not built yet.', 'fine muted')) : null,
     !r.waits && r.switchWaits ? says('A switch for this is not built yet.', 'fine muted') : null,
+    canPress(r) ? tablesPart(page, r) : null,
     // What the DM comes back for stands first: the counts and their buttons.
     canPress(r) && r.state.on && (isCount(r) || isGrowth(r)) ? nowPart(r) : null,
     r.own && (heights(recordOf(desk, r.id)).length || r.rules?.length) ? heightsPart(r) : null,

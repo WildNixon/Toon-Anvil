@@ -461,6 +461,19 @@ class WhatIsSaid(Played):
         self.shows(kim, "Hard ground costs nothing more", ".house")
 
 
+class OnATable(Played):
+    def test_each_rule_that_has_a_table_is_turned_on(self):
+        """What a roll on it does is in tests/test_ruletables.py."""
+        families = {f["id"]: f["name"] for f in data("table-rules.json")["families"]}
+        moved = {"fumbles": {"who": "heroes"}, "lingering-injuries": {"crit": False, "down": False}, "wild-magic": {"chance": "each"}, "no-putting-back": {"reversed": True}}
+        mine = [r for r in RULES.values() if "dm:table" in r.get("hooks", []) and not r.get("waits")]
+        self.assertEqual(len(mine), 14)
+        for r in mine:
+            with self.subTest(r["id"]):
+                self.change(r["id"], families[r["family"]], "Turn it off" if r["book"]["on"] else "Turn it on", **moved.get(r["id"], {}))
+        self.assertEqual(self.page_.crashed, [])
+
+
 class ZNothingLeftOut(unittest.TestCase):
     """Last in the file, so that every test before it has run."""
 

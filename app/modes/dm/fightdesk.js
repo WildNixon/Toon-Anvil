@@ -35,6 +35,7 @@ import {
 } from '../../core/fight.js';
 import { castsOf, damageOf, dayUses, resists, spellNamed, spellPuts, sureOf, usesLeft, workOf } from '../../core/foemagic.js';
 import * as runner from './runner.js';
+import { momentLines } from './ruletables.js';
 
 const fight = runner.state;
 const find = (id) => fight.combatants.find((c) => c.id === id) || null;
@@ -651,7 +652,7 @@ export function top(ctx) {
     draft.targets = new Set([...draft.targets].filter(find));
     if (draft.fight && draft.fight !== fight.fightId) draft = null;
   }
-  const out = [...phoneLines(ctx), ...shockLines(ctx.redraw), ...reactionLines(ctx.redraw), ...hitLines(ctx), ...againLines(ctx), ...castLines(ctx), ...owedLines(ctx)];
+  const out = [...phoneLines(ctx), ...shockLines(ctx.redraw), ...momentLines(ctx.redraw), ...reactionLines(ctx.redraw), ...hitLines(ctx), ...againLines(ctx), ...castLines(ctx), ...owedLines(ctx)];
   if (runner.callShown()) out.push(callPanel(ctx));
   else if (draft) out.push(callForm(ctx));
   else {
@@ -713,6 +714,7 @@ function swing(c, act, monsters) {
   const mode = modeOf(c, monsters, act);
   const rng = cryptoRng('monster');
   const r = rollOwn(plainly(c, act), { advantage: mode === 'adv', disadvantage: mode === 'dis' }, rng);
+  if (r.isFumble) runner.foeFumbled(c, act.name);
   const crits = critsBy(c, target);
   const parts = act.parts.map((p) => ({ type: p.type, amount: Math.max(0, roll(p.dice, { crit: r.isCrit, crits, rng }).total) }));
   swingsNow().push({ id: Math.random().toString(36).slice(2), by: c.id, name: act.name, roll: r, parts, flank: flankOf(c, act)?.words, spared: r.isCrit && crits === 'none', note: act.note, then: act.then,
@@ -761,6 +763,7 @@ function swingLine(s, redraw, notSaved) {
           // Each kind of damage by itself: fire and slashing are resisted apart.
           const res = await runner.blow(target.id, -total, null, { quiet: true, parts: s.parts });
           s.done = `${res?.landed || 0} landed on ${target.name}`;
+          if (s.roll?.isCrit && !s.spared) runner.critLanded(target);
           sfx.play('hit');
           redraw();
         } catch (err) { s.done = null; notSaved(err); }

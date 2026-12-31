@@ -54,6 +54,7 @@ class TheFile(unittest.TestCase):
         how = {"runs itself": "self", "press": "press", "tracked": "table"}
         built = {"M-31", "M-36"}                 # the party chest: test_v37_trade_screens.py; a use that comes back with a level: test_trackers.py
         built |= {row for row, (*_, packet) in LATER.items() if packet.startswith("P5")}      # what the table says and plays: test_rules_in_words.py
+        built |= {"M-16", "M-24", "M-46", "M-49"}      # rolled on a table: test_ruletables.py
         for row, (_, where, goes, packet) in LATER.items():
             mine = [r for r in FILE["rules"] if row in r.get("rows", [])]
             with self.subTest(row):
@@ -61,6 +62,9 @@ class TheFile(unittest.TestCase):
                 r = mine[0]
                 self.assertEqual(r["family"], "magic-items" if row in MAGIC else family[where])
                 self.assertEqual((r["source"], r["book"]["on"]), ({"from": "house"}, False))
+                if row in built and packet == "P8":
+                    self.assertEqual((r["carried"], r.get("waits"), r["hooks"]), ("press", None, ["dm:table"]))
+                    continue
                 if row in built and not r.get("waits"):
                     # The server does not check it, so it does not say "Works by itself".
                     self.assertEqual(r["carried"], "table")
@@ -144,6 +148,9 @@ class TheFile(unittest.TestCase):
         # Points that a player spends are read by their kind, and a ready one that others are made from has no switch to ask for.
         old |= {i for i, r in RULE.items() if r.get("whose") == "player" or r.get("makes")}
         self.assertIn("poolsOnSheet(sources.tableRules", code)
+        # One that is rolled on a table is found by its table: tests/test_ruletables.py plays them.
+        old |= {t["rule"] for t in data("rule-tables.json")["tables"]} | {"random-tables"}
+        self.assertIn("tablesOf(f, dm, r.id)", code)
         self.assertEqual(sorted(built - old - asked), [], "nothing asks for these: they need `waits`")
         self.assertEqual(sorted(asked - built), [], "the app asks for these: take their `waits` out")
         for i in sorted(asked & built):
