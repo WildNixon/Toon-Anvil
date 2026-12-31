@@ -285,13 +285,15 @@ class CountedLines(Base):
         self.file(rec=page("q", False, [part("a", "x")], kind="quest", state="open", told=["state"], name="Find Vex"))
         self.file("campaigns", {"id": "camp-x", "name": "X", "clocks": [
             {"id": "c1", "label": "The ritual", "public": False}, {"id": "c2", "label": "Rain", "public": True}],
-            "factions": [{"id": "f1", "name": "The Hand", "public": False}]})
+            "factions": [{"id": "f1", "name": "The Hand", "public": False}],
+            "regions": [{"id": "g1", "name": "The Fen", "shown": False}]})
         self.log(roll(1), roll(2))
 
     HIDDEN = (world(1, "quest_state", questId="q", state="done"), world(2, "clock_effect", clockId="c1"),
               world(3, "clock_advanced", clockId="c1"), world(4, "faction_standing", factionId="f1"),
               world(5, "section_filed", name="x"), {**world(6, "traded"), "characterId": "bo"},
-              world(7, "social_turn", text="x"), world(8, "play_marked", on=True), world(9, "deed_passed", deed="slayer"))
+              world(7, "social_turn", text="x"), world(8, "play_marked", on=True), world(9, "deed_passed", deed="slayer"),
+              world(13, "price_changed", regionId="g1", name="The Fen", value=1.2))
 
     RULES = tuple(world(n, kind, rule="own-aaaa") for n, kind in ((10, "rule_changed"), (11, "rule_step"), (12, "rule_roll")))
 
