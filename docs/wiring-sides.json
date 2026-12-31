@@ -35,7 +35,7 @@
   "/api/table/grant",
   "/api/table/start",
   "/api/table/trading",
-  "/api/table/words"
+  "/api/table/words", "/api/world/history"
  ],
  "links": [
   {
