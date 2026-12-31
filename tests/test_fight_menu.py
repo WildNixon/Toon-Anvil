@@ -277,7 +277,8 @@ class TheOrderAndTheBar(Fight):
                 page.wait_for_selector(f".has-bar {hit}")
                 page.evaluate("() => document.fonts.ready")
                 page.locator(f"[data-keep='amount:{i}']").evaluate("(f) => { f.value = '3'; }")
-                page.locator(hit).scroll_into_view_if_needed()
+                # In one go: just after a reload the screen draws itself again, and a row held on to can be gone.
+                page.evaluate("(s) => document.querySelector(s).scrollIntoViewIfNeeded()", hit)
                 had = int(page.inner_text(f".turn-one[data-who='{i}'] small").split("/")[0])
                 self.hand(page, hit)
                 self.until(page, "([i, hp]) => document.querySelector(`.turn-one[data-who='${i}'] small`).innerText.startsWith(`${hp}/`)", [i, had - 3])
