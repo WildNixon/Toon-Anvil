@@ -16,6 +16,17 @@ and are left as they are.
 ## [Unreleased]
 
 ### Added
+- **A history for the world.** On the DM's Story page, under the timeline: eight
+  made-up realms worked year by year, with their harvests, sickness, towns,
+  houses and wars. You say how many years, which year it ends in, and your own
+  names for the realms. **Keep** puts a line on the timeline, hidden from
+  players until you show it. The same seed gives the same history. It is free
+  and nothing leaves the DM's computer.
+- **The world engine** behind it, in `worldengine/`, with its own tests in
+  `tests/worldengine/`. Also `python tools/world_history.py`. The world is the
+  engine's own: only the realm names are yours, kept lines do not change what
+  comes after, and its numbers are first guesses. Battles, roads and the living
+  board are in the engine but not on a screen yet.
 - **Magic items that work.** An item's words are read into rules: bonuses,
   resistances, extra dice, charges, spells, saves. The DM sees each rule beside
   the sentence it came from, ticks what is right, and adds or changes rules by

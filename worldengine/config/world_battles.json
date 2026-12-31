@@ -1,0 +1,501 @@
+{
+ "note": "PROVISIONAL, every number. kinds: the soldiers. All of it is for ONE soldier, a rider with the horse, a beast with its crew. The measure is a heavy foot soldier, 100 points. `strike` is arms, drill and the weight behind the blow (his are 20, 20, 10); `guard` is armour and thickness, shield, and the neighbours who cover him (20, 15, 15). Hand to hand only the total of all six counts; the guard counts by itself only against arrows; the parts are there to show, and to change, how the total was reached. `speed` is miles an hour over a field, keeping together. `men` is how many hold a band's stretch of front. `against` is what it beats by more than its points say, `ground` where it is better than its usual self. `volley` is for a kind that shoots: what one of them does at the best range, where an archer is 100; hand to hand such a kind has only its strike and guard, cannot turn a charge (unless they are fiends, who always stand), and neither what it is strong against nor the weather that names it is felt; `skirmish` is true if it falls back before a rush. `mounted` is a rider who charges. states: what can act on a band, in four boxes that are each summed or multiplied in any order: `flat` is added to its worth first, `add` is added up in thousandths, `mult` multiplies, `post` is added last; `only` names the kinds it touches. together: when every state in `all` holds, `gives` holds too. battle: a band's heart starts at 1000; under `breaks` it runs; `strain` and `strain_dead` are a turn of standing off; `rush` is how often one side rushes, `through` how often a rush goes right through; deaths (names ending in _dead) are in 100,000 men; `fright` is what a broken band costs those beside it, `dread` its whole army, up to `whole` bands in the smaller army, and above that shared out, so that twice the bands feel each one half as much (the loss of a maker likewise); `grief` is heart lost for each man in 100 who falls; `rest` is what a band out of reach wins back a turn, and `scar` the share of each fright it never does; `worth` is the points of a hundred men who count as 1000; `turns` are of ten minutes, `front` the bands abreast in a small battle; under `tired` a band changes places with one behind, and at `stands` or more it turns a charge, and `turned` is how often it then breaks the riders outright, `impaled` if it is strong against them, as pikes are; `shot` and `shot_dead` are the heart and the dead a shot of worth 1000 costs a band of guard `shot_against` (men with no guard at all take twice that, and it falls as guard rises), `shot_deep` how many bands of a file shoot as the enemy comes in, once at long range and once at the best (`shot_long`, `shot_best` and, falling back, `shot_close` are what of a shot tells there; `shot_close` also sets the odds, each turn, that a band beside a gap picks off a caster who has no line in front), which never takes a band under the heart `shot_leaves` before it has met anybody, and half of it on the quick, of speed `quick` or more, who cross the ground in half the time and whom no skirmisher outruns; `slip` is how often a skirmisher escapes a rush, and `slips` how many times it has the room to in open ground; `won` and `lost` are the heart a rush costs each side, `through_heart` what one that goes through costs, `open_flank` a turn beside a gap; `leader_falls` is how often a leader dies when the men before them break, `leader_shock` what that costs every band; `army_breaks` is the share of bands whose running ends the battle; `rally` is how often in a turn a band that ran comes back, once, behind men of its own who still stand (twice as often near a leader), and `rally_heart` the heart it comes back with; `luck` is how far a day can go for or against a side; `chase` is the share of the beaten cut down with no riders, `chase_each` what each mile an hour by which the winners still standing are faster than the losers (all who came, if none of a side still stands) adds, `chase_most` the most it comes to. magic: a working under Heat `least` does nothing on a field; `pace` how often in a turn each caster or circle makes one while it can; each working's numbers are for Heat 5 and grow with Heat; `loose_share` is what reaches loose men; `turn_often` is how often an enemy caster turns a working they could (a circle always does); `maker_shock` is what the loss of a maker costs every band; `opens` lets the next rush there go through. powers: circle: the highest Heat a circle works and its workings a day. blood: Temper with both halves, with one by generation from the god, and with none. clan: the most children, the age to bear them, the age of full strength, and the lowest and highest Temper of the elder, its children and theirs. oath: the first year, and how many of those who break it die. worship: `full` is followers in thousands times fervour for full strength, `low` and `high` the Temper of a god, `stir` what martyrs add, `cool` how fast fervour goes back. academy: `keeps` mages needed to keep the lore, what a year teaches, loses, learns and forgets, and the lore for each Temper from 1 to 4. subvert: how fast the turned win others, and how many in 1000 an ordinary watch wins back a year.",
+ "kinds": {
+  "levies": {
+   "name": "levies",
+   "price": 35,
+   "nerve": 900,
+   "men": 100,
+   "strike": [
+    10,
+    5,
+    7
+   ],
+   "guard": [
+    4,
+    3,
+    5
+   ],
+   "speed": 3,
+   "against": [],
+   "ground": []
+  },
+  "light_foot": {
+   "name": "light foot",
+   "price": 80,
+   "men": 100,
+   "strike": [
+    13,
+    14,
+    7
+   ],
+   "guard": [
+    6,
+    8,
+    4
+   ],
+   "speed": 5,
+   "against": [
+    "war_beasts"
+   ],
+   "ground": [
+    "forest",
+    "marsh",
+    "hills"
+   ]
+  },
+  "heavy_foot": {
+   "name": "heavy foot",
+   "price": 100,
+   "men": 100,
+   "strike": [
+    20,
+    20,
+    10
+   ],
+   "guard": [
+    20,
+    15,
+    15
+   ],
+   "speed": 3,
+   "against": [],
+   "ground": []
+  },
+  "pikes": {
+   "name": "pikes",
+   "price": 105,
+   "men": 100,
+   "strike": [
+    20,
+    18,
+    14
+   ],
+   "guard": [
+    12,
+    2,
+    25
+   ],
+   "speed": 2,
+   "against": [
+    "light_riders",
+    "heavy_riders"
+   ],
+   "ground": [
+    "open"
+   ]
+  },
+  "archers": {
+   "name": "archers",
+   "price": 75,
+   "volley": 100,
+   "skirmish": true,
+   "men": 100,
+   "strike": [
+    7,
+    9,
+    6
+   ],
+   "guard": [
+    5,
+    0,
+    4
+   ],
+   "speed": 4,
+   "against": [],
+   "ground": [
+    "walls"
+   ]
+  },
+  "light_riders": {
+   "name": "light riders",
+   "price": 75,
+   "men": 50,
+   "strike": [
+    15,
+    17,
+    18
+   ],
+   "guard": [
+    10,
+    7,
+    3
+   ],
+   "speed": 12,
+   "against": [],
+   "ground": [
+    "open"
+   ],
+   "mounted": true
+  },
+  "heavy_riders": {
+   "name": "heavy riders",
+   "price": 90,
+   "men": 50,
+   "strike": [
+    24,
+    22,
+    42
+   ],
+   "guard": [
+    34,
+    8,
+    8
+   ],
+   "speed": 10,
+   "against": [],
+   "ground": [
+    "open"
+   ],
+   "mounted": true
+  },
+  "war_beasts": {
+   "name": "war beasts",
+   "price": 300,
+   "rare": 100,
+   "men": 12,
+   "strike": [
+    60,
+    15,
+    500
+   ],
+   "guard": [
+    260,
+    0,
+    5
+   ],
+   "speed": 10,
+   "against": [
+    "light_riders",
+    "heavy_riders"
+   ],
+   "ground": [
+    "open"
+   ]
+  },
+  "fliers": {
+   "name": "riding fliers",
+   "price": 55,
+   "men": 40,
+   "strike": [
+    16,
+    18,
+    25
+   ],
+   "guard": [
+    9,
+    3,
+    2
+   ],
+   "speed": 35,
+   "against": [
+    "engineers"
+   ],
+   "ground": [
+    "hills",
+    "walls"
+   ]
+  },
+  "engineers": {
+   "name": "engineers",
+   "price": 40,
+   "volley": 250,
+   "men": 40,
+   "strike": [
+    5,
+    5,
+    5
+   ],
+   "guard": [
+    4,
+    0,
+    3
+   ],
+   "speed": 2,
+   "against": [
+    "pikes",
+    "war_beasts"
+   ],
+   "ground": [
+    "walls"
+   ]
+  },
+  "marines": {
+   "name": "marines",
+   "price": 95,
+   "men": 100,
+   "strike": [
+    18,
+    18,
+    9
+   ],
+   "guard": [
+    14,
+    12,
+    10
+   ],
+   "speed": 4,
+   "against": [],
+   "ground": [
+    "ford",
+    "walls"
+   ]
+  }
+ },
+ "lands": {
+  "open": {
+   "front": 1000,
+   "edge": 0
+  },
+  "forest": {
+   "front": 700,
+   "edge": 3
+  },
+  "marsh": {
+   "front": 700,
+   "edge": 3
+  },
+  "hills": {
+   "front": 700,
+   "edge": 4
+  },
+  "pass": {
+   "front": 400,
+   "edge": 7
+  },
+  "ford": {
+   "front": 400,
+   "edge": 7
+  },
+  "walls": {
+   "front": 500,
+   "edge": 7
+  }
+ },
+ "states": {
+  "loose": {
+   "mult": 800
+  },
+  "suited": {
+   "add": 250
+  },
+  "matched": {
+   "add": 500
+  },
+  "leader": {
+   "add": 100
+  },
+  "weary": {
+   "add": -150
+  },
+  "rain": {
+   "add": -300,
+   "only": [
+    "archers"
+   ]
+  },
+  "mud": {
+   "add": -250,
+   "only": [
+    "light_riders",
+    "heavy_riders",
+    "war_beasts"
+   ]
+  },
+  "snow": {
+   "add": -100
+  },
+  "fog": {
+   "add": -200,
+   "only": [
+    "archers",
+    "fliers"
+   ]
+  },
+  "gale": {
+   "mult": 500,
+   "only": [
+    "fliers",
+    "archers"
+   ]
+  }
+ },
+ "together": [
+  {
+   "all": [
+    "rain",
+    "marsh"
+   ],
+   "gives": "mud"
+  },
+  {
+   "all": [
+    "rain",
+    "ford"
+   ],
+   "gives": "mud"
+  }
+ ],
+ "battle": {
+  "turns": 60,
+  "front": 10,
+  "worth": 10000,
+  "breaks": 350,
+  "tired": 550,
+  "strain": 12,
+  "strain_dead": 160,
+  "rush": 350,
+  "won": 35,
+  "won_dead": 800,
+  "lost": 110,
+  "lost_dead": 1000,
+  "through": 150,
+  "through_heart": 650,
+  "through_dead": 3000,
+  "open_flank": 70,
+  "open_dead": 1000,
+  "rest": 15,
+  "scar": 500,
+  "grief": 4,
+  "fright": 100,
+  "dread": 30,
+  "whole": 20,
+  "stands": 700,
+  "turned": 10,
+  "impaled": 60,
+  "army_breaks": 500,
+  "shot": 120,
+  "shot_dead": 1200,
+  "shot_against": 50,
+  "quick": 5,
+  "shot_deep": 2,
+  "shot_long": 250,
+  "shot_best": 1000,
+  "shot_close": 300,
+  "shot_leaves": 500,
+  "slip": 600,
+  "slips": 2,
+  "rally": 50,
+  "rally_heart": 600,
+  "luck": 300,
+  "chase": 100,
+  "chase_each": 150,
+  "chase_most": 600,
+  "leader_falls": 330,
+  "leader_shock": 80
+ },
+ "magic": {
+  "least": 5,
+  "pace": 200,
+  "loose_share": 400,
+  "turn_often": 500,
+  "maker_shock": 40,
+  "workings": {
+   "fire": {
+    "on": "them",
+    "heart": 180,
+    "dead": 12000
+   },
+   "bane": {
+    "on": "them",
+    "heart": 240,
+    "dead": 6000
+   },
+   "sleep": {
+    "on": "them",
+    "heart": 220,
+    "dead": 0
+   },
+   "healing": {
+    "on": "us",
+    "heart": 120,
+    "mend": 500
+   },
+   "earth": {
+    "on": "us",
+    "heart": 200,
+    "mend": 0
+   },
+   "veil": {
+    "on": "us",
+    "heart": 60,
+    "mend": 0,
+    "opens": true
+   },
+   "fortune": {
+    "on": "us",
+    "heart": 60,
+    "mend": 0,
+    "opens": true
+   },
+   "ward": {
+    "on": "us",
+    "heart": 300,
+    "mend": 0
+   }
+  }
+ },
+ "powers": {
+  "circle": {
+   "heat_most": 5,
+   "workings": 2
+  },
+  "blood": {
+   "full": 12,
+   "fade": [
+    12,
+    8,
+    6,
+    5
+   ],
+   "plain": 2
+  },
+  "clan": {
+   "children": 3,
+   "bears_at": 300,
+   "age_full": 6000,
+   "bands": [
+    [
+     13,
+     16
+    ],
+    [
+     9,
+     12
+    ],
+    [
+     5,
+     8
+    ]
+   ]
+  },
+  "oath": {
+   "from": 31,
+   "dies": 990
+  },
+  "worship": {
+   "full": 600000,
+   "low": 17,
+   "high": 20,
+   "stir": 3000,
+   "cool": 100
+  },
+  "academy": {
+   "keeps": 30,
+   "teach": 60,
+   "die": 20,
+   "learn": 10,
+   "forget": 40,
+   "lore_steps": [
+    0,
+    100,
+    300,
+    600
+   ]
+  },
+  "subvert": {
+   "win": 300,
+   "catch": 20
+  }
+ }
+}

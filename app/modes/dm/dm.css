@@ -465,6 +465,15 @@
 :where([data-seat='dm']) .event-row .btnrow { gap: 10px; align-items: center; }
 :where([data-seat='dm']) .event-add .event-what { flex: 3 1 240px; min-width: 0; }
 :where([data-seat='dm']) .event-add .event-what input { width: 100%; max-width: none; }
+/* A history for the world: what is asked, and the lines offered. */
+:where([data-seat='dm']) .world-history-ask { display: flex; flex-wrap: wrap; align-items: end; gap: 10px 12px; margin: 10px 0; }
+:where([data-seat='dm']) .world-history-field { display: flex; flex-direction: column; gap: 4px; flex: 1 1 180px; min-width: 0; }
+:where([data-seat='dm']) .world-history-field:nth-of-type(4) { flex: 3 1 320px; }
+:where([data-seat='dm']) .world-history-field input { width: 100%; max-width: none; }
+:where([data-seat='dm']) .world-history-ask > [role='status'] { flex-basis: 100%; margin: 0; }
+:where([data-seat='dm']) .world-history-rows li > .grow { flex: 1 1 260px; min-width: 0; }
+:where([data-seat='dm']) .world-history-rows li > :last-child { flex: 0 0 auto; }
+:where([data-seat='dm']) .world-history-rows .timeline-when { flex-basis: 110px; }
 :where([data-seat='dm']) .timeline-sides { margin: 12px 0 8px; }
 
 :where([data-seat='dm']) .strike-part { width: 100%; font-family: var(--ui); overflow-wrap: anywhere; }

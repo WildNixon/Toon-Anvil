@@ -3013,6 +3013,23 @@ class Handler(SimpleHTTPRequestHandler):
                     fh.write(json.dumps(payload, ensure_ascii=False) + "\n")
             return self._send_json({"ok": True, "at": payload["at"]})
 
+        if parsed.path == "/api/world/history":
+            # A made-up history from the world engine. Nothing is asked of any
+            # service and nothing is saved: the DM keeps lines of it as events.
+            payload = self._read_json()          # drain before judging
+            allowed, err = self._dm_or_solo("only the DM can make a world's history")
+            if not allowed:
+                return self._send_json(*err)
+            if payload is None:
+                return self._send_json({"error": "bad json body"}, 400)
+            import world_history
+            try:
+                made = world_history.make(payload.get("seed", 1), payload.get("years", 300),
+                                          payload.get("realms"), payload.get("small") is True)
+            except world_history.Refused as e:
+                return self._send_json({"error": str(e)}, 400)
+            return self._send_json(made)
+
         if parsed.path == "/api/sim":
             payload = self._read_json()
             if payload is None:

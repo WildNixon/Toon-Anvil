@@ -28,6 +28,7 @@ import { allPages } from '../../core/pages.js';
 import { STATES } from '../../core/quests.js';
 import { readEvents } from './days.js';
 import { timelinePanel } from './timeline.js';
+import { worldHistoryPanel } from './worldhistory.js';
 import { statTile } from '../../ui/kit.js';
 import { effectLine } from './strikes.js';
 import { heroName } from '../../core/reveal.js';
@@ -113,6 +114,7 @@ function paint() {
     box.append(headlinePanel(events, part));
     if (campaign || events.length) box.append(tradesPanel({ campaign, redraw: () => {} }));
     box.append(timelinePanel(() => ({ campaign, log: all })));
+    if (campaign) box.append(worldHistoryPanel(() => ({ campaign })));
     if (!events.length) return;   // nothing to chart, chase or search yet
     box.append(chartsRow(all));
     box.append(el('div', { class: 'story-body' }, threadsPanel(events), feedPanel(events)));

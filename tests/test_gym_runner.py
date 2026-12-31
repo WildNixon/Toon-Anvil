@@ -141,9 +141,9 @@ class SideBySide(unittest.TestCase):
         self.assertEqual(self.run_one("import time; time.sleep(60)", timeout=1)[0], "it never ended")
 
     def test_no_file_is_left_out(self):
-        have = {p.name for p in (ROOT / "tests").iterdir() if p.name.startswith("test")}
+        have = {p for p in (ROOT / "tests").rglob("*.py") if p.name.startswith("test")}   # folders too: worldengine/
         self.assertGreater(len(have), 30)
-        self.assertEqual({p.name for p in run_tests.test_files()}, have)
+        self.assertEqual(set(run_tests.test_files()), have)
 
 
 if __name__ == "__main__":
