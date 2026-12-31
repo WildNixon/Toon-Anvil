@@ -148,12 +148,17 @@ export const PARTY_LAY = {
   friend: { name: 'A name that opens doors', says: 'A friend has spoken for them.', rules: lean('advantage', 'Persuasion checks'), time: NIGHT },
 };
 
+/** The sickness of a region. Where the table plays with diseases, core/afflictions.js has more to offer in its place (modes/dm/news.js). */
+export const SICKNESS = 'The well sickness';
+/** The app's own disease that fits its rumour: it is caught from bad water. */
+export const SICKNESS_IS = 'grey-fever';
+
 export const LAND = [
   { line: 'Travellers go missing on the road{in}.', rumour: ['It is wolves.', false], hook: 'The last wagon stands empty, and the horses were cut loose with a knife.', folk: 'humanoid', price: 0.05,
     lay: { name: 'Forewarned', says: 'They know the road is not safe.', rules: lean('advantage', 'initiative'), time: NIGHT } },
   { line: 'Something new hunts{in}.', rumour: ['It only takes those who are alone.', true], hook: 'It has a lair less than a day away. It did not come here by choice.', folk: 'monstrosity' },
   { line: 'A sickness goes from house to house{in}.', rumour: ['Do not drink from the old well.', true], hook: 'A healer asks for a plant that grows where people do not go.', price: 0.1,
-    lay: { name: 'The well sickness', says: 'Fever and weak knees. Checks are 1 lower.', rules: [{ type: 'check_bonus', value: -1 }, ...lean('disadvantage', 'Constitution saves')], harm: true, time: NIGHT } },
+    lay: { name: SICKNESS, says: 'Fever and weak knees. Checks are 1 lower.', rules: [{ type: 'check_bonus', value: -1 }, ...lean('disadvantage', 'Constitution saves')], harm: true, time: NIGHT } },
   { line: 'The dead do not lie still{in}.', rumour: ['Somebody took a ring out of a grave.', true], hook: 'The grave is known. So is the thief, and they are frightened.', folk: 'undead',
     lay: { name: 'Grave chill', says: 'Cold that a fire does not help.', rules: lean('disadvantage', 'Wisdom saves'), harm: true, time: NIGHT } },
   { line: 'The stores are short{in}.', rumour: ['The miller has a second cellar.', false], hook: 'A town will pay well for wagons that arrive.', price: 0.15,

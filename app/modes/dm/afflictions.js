@@ -125,6 +125,19 @@ const give = (campaign, thing, hero, redraw) => once(redraw, async () => {
   await settle(campaign, made);
 });
 
+/** For the world that moves (news.js): what a region's sickness can be, the app's and the DM's own. Empty while the rule is off or the file is on its way. */
+export function sicknesses(campaign, redraw) {
+  if (!inPlay().some((r) => r.id === 'diseases')) return [];
+  return aff.thingsOf(things(redraw), recordOf(campaign), 'diseases');
+}
+export const hasIt = (campaign, thing, hero) => aff.illOf(recordOf(campaign)).some((x) => x.hero === hero && x.thing.name === thing.name);
+/** Somebody caught it. It stands under "Afflictions" from now on. False: they have it already. */
+export async function catches(campaign, thing, hero) {
+  const made = await aff.giveThing(campaign, aff.madeFor(thing, { most: mostOf(hero) }), hero, await freshFor(campaign, hero.id));
+  if (made) await settle(campaign, made);
+  return Boolean(made);
+}
+
 const drain = (campaign, rule, hero, redraw) => once(redraw, async () => {
   let what = null;
   await changeRecord('characters', hero, (h) => { const out = aff.drainedOf(h, derive(h, sources()), { which: rule.which, die: rule.die }); what = out?.what || null; return out ? out.hero : h; });

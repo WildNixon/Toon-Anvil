@@ -3,9 +3,12 @@ What a player is sent of it, asked for by hand; the rules, run in a browser as
 the Deck runs them; and the Deck itself."""
 from __future__ import annotations
 
+import json
+import re
 import unittest
 
 import tests.test_words as words
+from tests._harness import ROOT
 from tests.test_link import hero
 from tests.test_private import Seated
 from tests.test_words import CAMPAIGN, Screens
@@ -472,6 +475,68 @@ class AtTheTable(Screens):
         late.wait_for_timeout(1500)
         self.assertEqual(late.locator(".card-up", has_text="Word is going round").count(), 0)
         self.assertEqual((phone.crashed, desk.crashed, late.crashed), ([], [], []))
+
+    def ill(self):
+        return [(x["hero"], x["thing"]["name"], x["step"]) for x in (self.disk("rules-dm", "c") if (self.sandbox.data / "rules-dm" / "c.json").exists() else {}).get("ill", [])]
+
+    def with_diseases(self):
+        line = {"id": "mv-1", "day": 12, "factionId": None, "regionId": "r1", "line": "A sickness goes from house to house.", "hook": "A healer asks for a plant.",
+                "rumour": {"text": "Do not drink from the old well.", "true": True},
+                "lay": {"name": "The well sickness", "says": "Fever and weak knees. Checks are 1 lower.", "rules": [{"type": "check_bonus", "value": -1}], "harm": True, "time": {"rest": "long"}}}
+        self.keep("campaigns", {**WORLD, "day": 13, "moves": {**MOVES, "n": 1, "news": [line]},
+                                "tableRules": {"v": 1, "seen": 7, "set": {"diseases": {"on": True}}, "own": []}})
+        self.keep("rules-dm", {"id": "c", "things": [{"id": "own-1", "rule": "diseases", "name": "SECRETPOX", "steps": [{"says": "Spots."}, {"says": "More spots."}]}]})
+        desk = self.open("dm-deck", role="dm", token=self.dm)
+        desk.wait_for_selector("[data-keep='news:sick:mv-1']")
+        return desk
+
+    def test_a_sickness_of_the_world_is_a_disease_with_steps(self):
+        desk = self.with_diseases()
+        self.assertEqual(desk.eval_on_selector("[data-keep='news:sick:mv-1']", "(s) => s.selectedOptions[0].textContent"), "Grey fever")
+        self.shows(desk, "Caught from bad water.", ".desk-side .news-line")
+        desk.get_by_label('"Grey fever" for').select_option(label="Kim Ironhand")
+        desk.get_by_role("button", name='Give Kim Ironhand "Grey fever"').click()
+        self.came(self.ill, [("kim", "Grey fever", 1)])
+        self.shows(desk, "Kim Ironhand: Grey fever", ".desk-side .news-line")
+        if desk.locator("[data-keep='scr:fold:cling']:not([open])").count():
+            desk.click("[data-keep='scr:fold:cling'] > summary")
+        self.shows(desk, "Kim Ironhand: Grey fever", "[data-keep='scr:fold:cling']")
+        self.assertEqual(self.effects("kim"), [], "the first step is the DM's alone")
+        # It is due on the next day, like any other.
+        self.assertEqual(self.put("/api/campaigns/c", {**self.disk("campaigns", "c"), "day": 14}, token=self.dm).status // 100, 2)
+        self.shows(desk, "Constitution save, DC 12.", ".desk-waits")
+        desk.click(".desk-waits .ill button:text-is('Failed it')")
+        self.came(lambda: self.effects("kim"), ["Grey fever"])
+        # Whoever has it is not offered again, on a page that is opened new too. The rest is Bo.
+        desk.reload()
+        desk.locator("[data-keep='news:give:mv-1']").click()
+        self.came(self.ill, [("kim", "Grey fever", 2), ("bo", "Grey fever", 1)])
+        self.until(desk, "() => !document.querySelector(\"[data-keep='news:give:mv-1']\")")
+        self.assertEqual(desk.crashed, [])
+
+    def test_the_dm_says_which_sickness_it_is(self):
+        desk = self.with_diseases()
+        desk.select_option("[data-keep='news:sick:mv-1']", label="SECRETPOX")
+        self.came(lambda: self.disk("campaigns", "c")["moves"]["news"][0].get("sick"), "own-1")
+        self.assertNotIn(b"SECRETPOX", self.get("/api/campaigns/c", token=self.kim).raw)
+        desk.get_by_label('"SECRETPOX" for').select_option(label="Bo Reed")
+        desk.get_by_role("button", name='Give Bo Reed "SECRETPOX"').click()
+        self.came(self.ill, [("bo", "SECRETPOX", 1)])
+        self.came(lambda: self.effects("bo"), ["SECRETPOX"])
+        # The one bad night it was before is still there.
+        desk.select_option("[data-keep='news:sick:mv-1']", value="")
+        desk.get_by_label('"The well sickness" for').select_option(label="Kim Ironhand")
+        desk.get_by_role("button", name='Give Kim Ironhand "The well sickness"').click()
+        self.came(lambda: self.effects("kim"), ["The well sickness"])
+        self.assertEqual(self.ill(), [("bo", "SECRETPOX", 1)])
+        self.assertEqual(desk.crashed, [])
+
+    def test_the_disease_it_is_at_first_is_in_the_app(self):
+        things = json.loads((ROOT / "app" / "data" / "afflictions.json").read_text(encoding="utf-8"))["things"]
+        words_ = (ROOT / "app" / "core" / "moves-words.js").read_text(encoding="utf-8")
+        first = re.search(r"SICKNESS_IS = '([^']+)'", words_).group(1)
+        self.assertIn((first, "diseases"), [(t["id"], t["rule"]) for t in things])
+        self.assertEqual(words_.count("name: SICKNESS,"), 1)
 
     def test_on_the_page_of_its_region_and_only_there_where_the_party_is(self):
         camp = self.disk("campaigns", "c")
