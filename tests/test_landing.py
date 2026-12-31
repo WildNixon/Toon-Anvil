@@ -366,8 +366,9 @@ class AtTheDesk(crew.Fight):
         self.came(self.hps, (28 - 10 * blows,) * 2)
         self.came(lambda: self.shared().get("call"), None)
         self.assertEqual(self.ogre(), self.full - 10 * blows)
-        self.assertEqual(sorted(e["characterId"] for e in self.story("damage_taken")), ["ann", "kim"] * blows if blows == 1 else ["ann"] * blows + ["kim"] * blows)
-        self.assertEqual(len(self.story("damage_dealt")), blows)
+        # The Story is the last file of the act to be written.
+        self.came(lambda: sorted(e["characterId"] for e in self.story("damage_taken")), ["ann"] * blows + ["kim"] * blows)
+        self.came(lambda: len(self.story("damage_dealt")), blows)
 
     def test_a_page_loaded_again_just_after_hurts_everybody_or_nobody(self):
         dm = self.dm_page

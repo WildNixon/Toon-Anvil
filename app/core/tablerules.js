@@ -41,7 +41,7 @@
  */
 
 /** The version of the file. A campaign founded now starts from the book as of this one. */
-export const RULES_VERSION = 5;
+export const RULES_VERSION = 6;
 export const RULE_FILE = 'table-rules.json';
 
 /** How far the app carries a rule or a setting, the furthest first. */
@@ -281,7 +281,7 @@ export function ruleLine(type, p, rules, who = '') {
   const name = rule?.name || 'a rule of the table';
   const round = p?.round ? `, round ${p.round}` : '';
   if (type === 'rule_step') return `${name === rule?.name ? name : 'A rule of the table'}${who ? `, ${who}` : ''}: ${p.from ?? 0} to ${p.to ?? 0}${round}`;
-  if (type === 'rule_roll') return `${name === rule?.name ? name : 'A rule of the table'}: rolled ${p.total}${p.dice ? ` on ${p.dice}` : ''}${round}`;
+  if (type === 'rule_roll') return `${name === rule?.name ? name : 'A rule of the table'}: rolled ${p.total}${p.dice ? ` on ${p.dice}` : ''}${who ? ` for ${who}` : ''}${round}${p.says ? `. ${p.says}` : ''}`;
   const said = dicts(rule?.settings).filter((s) => p?.settings && has(p.settings, s.key)).map((s) => `${s.says}: ${valueSays(s, p.settings[s.key])}`);
   const more = said.length ? ` (${said.join('; ')})` : '';
   if (typeof p?.on === 'boolean') return `The DM turned ${name} ${p.on ? 'on' : 'off'}${more}${round}`;

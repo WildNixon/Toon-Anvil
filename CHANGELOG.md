@@ -23,7 +23,7 @@ and are left as they are.
   `docs/ACTION-PLAN-ARENA.md`, `docs/ARENA-DRAWINGS.html`, `docs/ARENA-WIRING.html`, part 6 of
   `docs/ART-HANDOFF.md` and set E of `docs/SFX-HANDOFF.md`.
 
-## [3.23.0] - 2026-12-30
+## [3.24.0] - 2026-12-31
 
 ### Added
 - **Ask a model about the rest of a homebrew power.** The app reads a
@@ -148,6 +148,40 @@ and are left as they are.
 - **Homebrew: spell lists.** Names that ran together are parted (two short ones side by side are offered as they
   stand), stray marks dropped, spell levels are no spells, and the lists of several origins are not mixed.
 
+## [3.23.0] - 2026-12-30
+
+Reload any page that is still open: thirteen more rules of the table can be played now.
+Tables that do something, and tables of your own.
+
+### Added
+- **Thirteen rules with tables.** On Mechanics you can now turn on fumbles, injuries that stay, wild magic,
+  mixed potions, a gamble on your own spell, a deck and a wheel with odd results, small powers for small flaws,
+  madness, chases, the first meeting, the marching order, an oracle for playing without a DM, and drawing
+  without putting back. All are off until you turn them on. The 20 tables are in the app's own words.
+- **The box "Tables"** stands beside every tab of the Screen once one of them is on. Say who it is for and roll.
+- **In a fight the moment is offered.** A natural 1, a critical hit on a hero, a hero who falls to 0, and a spell
+  that surges are said on your screen with "Roll on the table" and "Not this time".
+- **What came is a button.** "Give Kim 'Off balance'" lays the effect with its own end, and "3 lightning damage to
+  Ann" takes it off. Nothing happens to anybody before you press.
+- **Tables of your own.** Under a rule, "Write a table of your own": one line for each thing that can come.
+  "Tables to roll on" holds those that belong to no rule. No player is sent the table or its words.
+- **A pile remembers.** With "Drawing without putting back" on, a card that was drawn stays out until you
+  shuffle, and cards can come upside down if you like.
+
+### Changed
+- Players see in the Story that a rule was rolled and the number, and never what the line says. Of a rule that
+  only you see, nothing is written.
+
+### Fixed
+- When you left the Screen and came back to it, a spell, a hit or a call from a phone could stay unseen there until
+  the next thing you pressed. It shows by itself again.
+
+### Not yet
+- The app hears a natural 1 only when it is rolled in the app. A hit that a player writes on their own sheet
+  is not offered as a wound.
+- The price of a small power is yours to take off.
+- A pile of encounters, and a bonus of an item that is rolled anew, come with later parts of Mechanics.
+
 ## [3.22.0] - 2026-12-30
 
 Reload any page that is still open: the rules of the table may be longer now.
@@ -155,7 +189,7 @@ Rules in your own words, the rules your books bring, and a spell that lands with
 
 ### Added
 - **The wiring of both sides of the table**, docs/WIRING.html. The player's screens to the files, the
-  DM's screens to the files, and 33 connections between the two, each held to the code by a test. What is
+  DM's screens to the files, and 36 connections between the two, each held to the code by a test. What is
   missing, broken or double stands at the top, with what there is to do.
 - **What a player writes down reaches the DM.** A quest or a promise that a player calls over is said beside
   the quest: "Kim says it is done", and how it ended. People the players met and the World book does not have

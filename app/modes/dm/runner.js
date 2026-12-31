@@ -52,7 +52,7 @@ import { CONDITIONS, CR_XP, SKILLS, encounterBudget, fightDifficulty } from '../
 import { title } from '../../core/feats.js';
 import * as rules3 from '../../core/fight.js';
 import { changedKeys, changeRecord, db, CLIENT_ID } from '../../core/db.js';
-import { bare, newAct, readHeroes } from '../../core/hand.js';
+import { bare, hand, newAct, readHeroes } from '../../core/hand.js';
 import * as session from '../../core/session.js';
 import * as sfx from '../../core/sfx.js';
 import { show as showMoment, roundMoment } from '../../ui/moments.js';
@@ -1251,7 +1251,6 @@ async function endAgain(x) {
   for (const id of x.timers || []) await endEffect(id); // eslint-disable-line no-await-in-loop
   if (!x.effect) return;
   const c = find(x.on);
-  const { hand } = await import('../../core/hand.js');
   if (isShared()) await publish({ quiet: true });
   await hand({ do: 'end', on: isLinked(c) ? { hero: c.characterId } : { row: c.id }, effect: x.effect }, ownRows());
   if (isShared()) await hearFight();
@@ -1416,6 +1415,53 @@ function shockFrom(c, amount) {
   shocks = [...shocks, { id: nextId(), on: c.id, name: c.name, amount, dc: rule.dc, fight: state.fightId }];
 }
 
+/* Moments that a rule's table is rolled at: a natural 1, a great wound, a spell that may run wild. They wait on
+   this screen alone, and nothing is rolled before the DM presses. What a table is: core/ruletables.js. */
+let moments = [];
+const momentsSeen = new Set();
+const tableRules = () => getState().tableRules;
+const fumbleRule = () => settingsOf(tableRules(), 'fumbles');
+function moment(rule, c, why, id = nextId()) {
+  if (!c || momentsSeen.has(id)) return;
+  // One blow that is critical and fells is one wound.
+  const had = moments.find((m) => m.rule === rule && m.on === c.id && m.fight === state.fightId);
+  if (had && rule === 'lingering-injuries') { had.why = why; return; }
+  momentsSeen.add(id);
+  moments = [...moments, { id, rule, on: c.id, name: c.name, why, fight: state.fightId }];
+}
+export const momentsWaiting = () => moments.filter((m) => m.fight === state.fightId && state.started && find(m.on) && tableRules()?.get(m.rule)?.state.on);
+export function dropMoment(id) { moments = moments.filter((m) => m.id !== id); }
+const wound = () => { const r = settingsOf(tableRules(), 'lingering-injuries'); return r?.on ? r : null; };
+/** A hero fell to 0 by something this screen landed. */
+function fellHere(c) { if (isLinked(c) && wound()?.down) moment('lingering-injuries', c, 'fell to 0 hit points'); }
+/** A foe's critical hit landed on them. */
+export function critLanded(c) { if (c && isLinked(c) && wound()?.crit) moment('lingering-injuries', c, find(c.id)?.hp > 0 ? 'took a critical hit' : 'fell to a critical hit'); }
+/** A foe rolled a natural 1 here. */
+export function foeFumbled(c, what) {
+  const r = fumbleRule();
+  if (r?.on && r.who !== 'heroes') moment('fumbles', c, `rolled a natural 1 with ${what}`);
+}
+/** The same number for the same line on every screen, so two of the DM's agree about it: 0 to 19. */
+const luckOf = (id) => [...String(id)].reduce((n, ch) => (n * 31 + ch.charCodeAt(0)) % 1000003, 7) % 20;
+const SURGES = { one: 1, five: 5, each: 20, never: 0 };
+/** What the heroes' own lines bring: a natural 1, and a spell from a slot. */
+function momentsIn(events) {
+  if (!state.started || !state.fightId) return;
+  const [fumbles, wild, gamble] = [fumbleRule(), settingsOf(tableRules(), 'wild-magic'), settingsOf(tableRules(), 'gamble-on-a-spell')];
+  if (![fumbles, wild, gamble].some((r) => r?.on)) return;
+  const back = rules3.takenBack(events);
+  for (const ev of events || []) {
+    if (ev.fightId !== state.fightId || typeof ev.id !== 'string' || !(Date.parse(ev.ts) >= openedAt - 60000)) continue;
+    const c = ev.characterId && state.combatants.find((x) => x.characterId === ev.characterId);
+    if (!c) continue;
+    if (ev.type === 'fumble' && fumbles?.on && fumbles.who !== 'foes') moment('fumbles', c, `rolled a natural 1${ev.payload?.on ? ` with ${String(ev.payload.on).slice(0, 60)}` : ''}`, `fumbles ${ev.id}`);
+    if (ev.type !== 'spell_cast' || !(ev.payload?.level > 0) || ev.payload.ritual || back(ev)) continue;
+    const cast = `cast ${String(ev.payload.spell || 'a spell').slice(0, 60)}`;
+    if (wild?.on && luckOf(ev.id) < SURGES[wild.chance]) moment('wild-magic', c, `${cast}, and it surges`, `wild ${ev.id}`);
+    if (gamble?.on) moment('gamble-on-a-spell', c, cast, `gamble ${ev.id}`);
+  }
+}
+
 function outcome(res, delta) {
   const landed = res.events.find((e) => e.type === 'damage_taken');
   return {
@@ -1472,6 +1518,7 @@ export async function blow(id, delta, type = null, { quiet = false, parts = null
   if (res?.ended) tellEnds(c, [res.ended]);
   if (res?.toll?.length) tellEnds(c, res.toll);
   if (linked && res) shockFrom(c, res.shocks);
+  if (res?.downed) fellHere(c);
   if (res?.downed) log(ours ? 'downed' : 'kill', { name: c.name, target: c.name }, who);
   return res;
 }
@@ -1955,6 +2002,7 @@ async function landNow(call, ids, statOf, table) {
     for (const { c, blow: b } of todo) {
       if (b.killed) toast(b.killed, 'bad');
       shockFrom(c, b.shocks);
+      if (b.took.downed) fellHere(c);
     }
     if (missed.length) notLanded(call, missed, still);
     return { done: [...foes, ...todo.map((t) => ({ ...t.d, ...t.blow.took }))], spell: spell && { ...spell, said: reply.lay || null } };
@@ -2063,7 +2111,6 @@ async function layFailed(call, done, statOf) {
   if (got.some((d) => hasIt(call, d))) { for (const d of got) if (hasIt(call, d)) d.laid = lays.name; return; }
   if (!got.length) return;
   try {
-    const { hand } = await import('../../core/hand.js');
     const row = find(lays.by);
     const by = casterOf(lays);
     const holder = row && !isLinked(row) ? row.concentrating : (await db.get('characters', by).catch(() => null))?.concentration;
@@ -2144,6 +2191,7 @@ async function landOnHero(c, call) {
   const { landed, downed, ended, killed, toll, shocks: shook } = outcome(res, 0);
   if (killed) toast(killed, 'bad');
   shockFrom(c, shook);
+  if (downed) fellHere(c);
   const who = { characterId: c.characterId || null };
   return { amount: landed, downed, tell: async () => {
     await logAfter('damage_taken', { target: c.name, amount: landed, via: 'dm' }, who);
@@ -2250,12 +2298,13 @@ export function ritualSeen(id) { seenRituals.add(id); }
 
 /** Take the casts in, and the lines of those that were taken back. True when what waits, or a Ritual to tell of, is not what it was. */
 export function takeCasts(events) {
-  const key = () => JSON.stringify([castsWaiting().map((x) => x.id), hitsWaiting().map((x) => x.id), ritualsHeard().map((x) => x.id)]);
+  const key = () => JSON.stringify([castsWaiting().map((x) => x.id), hitsWaiting().map((x) => x.id), ritualsHeard().map((x) => x.id), momentsWaiting().map((x) => x.id)]);
   const was = key();
   // A Ritual from before this page was opened is in the Story. The clocks are
   // asked once, for the first read: what comes after that is new.
   if (!castLines) for (const ev of events || []) if (!(Date.parse(ev.ts) >= openedAt)) seenRituals.add(ev.id);
   castLines = events || [];
+  momentsIn(castLines);
   return key() !== was;
 }
 
@@ -2281,7 +2330,7 @@ export async function hearCasts() {
   if (isShared() && !session.isDm()) return false;
   const newest = castTurn();
   const [cast, swung] = await Promise.all([query({ type: 'spell_cast', limit: rules3.ASKED_KEPT }).catch(() => null),
-    state.started ? query({ type: 'attack', limit: 60 }).catch(() => null) : []]);
+    state.started ? query({ type: fumbleRule()?.on ? ['attack', 'fumble'] : 'attack', limit: 60 }).catch(() => null) : []]);
   if (!cast || !swung) return false;
   const casts = [...cast, ...swung];
   const fresh = cast.filter((ev) => hearCast(ev, listening ? Date.now() : 0));
@@ -2428,6 +2477,14 @@ async function giveEffect(to = []) {
     } });
     if (given && isShared()) await hearFight();
   } catch (err) { toast(String(err.message || err), 'bad'); }
+  redrawFight();
+}
+
+/** Give one of the DM's own effects at once: { act, own, time }. Throws what the server said. */
+export async function layOwn(to, ask) {
+  if (isShared()) await publish();
+  await hand({ ...ask, do: 'give', to: [to] }, ownRows());
+  if (isShared()) await hearFight();
   redrawFight();
 }
 

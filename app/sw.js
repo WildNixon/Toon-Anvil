@@ -26,7 +26,7 @@
 //
 // History: this used to be a hand-bumped counter (it reached nine, when the
 // compendium went IMMUTABLE and spell-mechanics.json joined the shell).
-const VERSION = 'toon-anvil-v3.23.0';
+const VERSION = 'toon-anvil-v3.24.0';
 
 /** Immutable between releases: safe to serve from cache without asking. */
 const IMMUTABLE = new RegExp('/(data/fonts|data/compendium|icons|assets/sfx|assets/art|assets/logo)/');
@@ -175,6 +175,7 @@ const SHELL = [
   './core/falls.js',
   './ui/counts.js',
   './core/ruledesk.js',
+  './core/ruletables.js',
   './core/charges.js',
   './core/adventure.js',
   './core/pages.js',
@@ -281,6 +282,7 @@ const SHELL = [
   './modes/dm/rule-form.js',
   './modes/dm/rules-found.js',
   './modes/dm/counting.js',
+  './modes/dm/ruletables.js',
   './modes/dm/mechanics.css',
   './modes/dm/deck.js',
   './modes/dm/heights.js',
@@ -456,6 +458,7 @@ const SHELL = [
   './data/dm-tables.json',
   './data/srd-effects.json',
   './data/table-rules.json',
+  './data/rule-tables.json',
   './data/feat-effects.json',
   './data/item-effects.json',
   './data/spell-mechanics.json',

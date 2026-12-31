@@ -113,7 +113,6 @@
     ]
   ],
   "waiting": {
-    "rule_roll": "It waits for the tables on Mechanics that do something.",
     "app/homebrew/scraper.js: scrapeFile": "Four lines nobody uses. It can go."
   }
 }

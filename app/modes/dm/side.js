@@ -13,7 +13,7 @@ import { card, shows, trades } from '../../ui/trade.js';
 import { besidePlace } from '../../ui/beside.js';
 import { diceRail } from '../../ui/components/dicerail.js';
 import { doneStrip } from '../../ui/components/liveside.js';
-import { callShown, castsWaiting, hitsWaiting, lain, shocksWaiting, state as fight } from './runner.js';
+import { callShown, castsWaiting, hitsWaiting, lain, momentsWaiting, shocksWaiting, state as fight } from './runner.js';
 import * as desk from './fightdesk.js';
 import { partyPanel } from './party.js';
 import { hiddenPanel } from './hidden.js';
@@ -26,6 +26,7 @@ import { btn, fine, fold } from './screen-parts.js';
 import { wordsPanel } from '../../ui/words.js';
 import { startSession } from '../lobby/begin.js';
 import { askAndClose } from '../lobby/close.js';
+import { rolledHere, tablesFold } from './ruletables.js';
 import { helperCard } from './helper.js';
 import { spokenNote } from './spoken-note.js';
 import { nameOf } from './pointing.js';
@@ -39,7 +40,7 @@ function waiting(S, tab) {
   const list = el('div', { class: 'desk-waits-list' });
   const none = el('p', { class: 'muted fine' }, 'Nobody waits for you.');
   host.append(el('h2', { class: 'desk-side-name' }, 'Waiting for you ', many), list, none);
-  const asked = castsWaiting().length + hitsWaiting().length + shocksWaiting().length + (callShown() ? 1 : 0);
+  const asked = castsWaiting().length + hitsWaiting().length + shocksWaiting().length + momentsWaiting().length + rolledHere().length + (callShown() ? 1 : 0);
   if (tab !== 'combat' && asked) {
     list.append(...desk.top({ characters: getState().characters || [], sources: S.ctx.sources(), monsters: S.ctx.monsters, redraw: S.redraw }));
   }
@@ -104,6 +105,7 @@ export function deskSide(S, tab, tools) {
     party(heroes, S),
     session.isOpen() ? fold('dice', 'Dice', diceRail(heroes), true) : null,
     session.isOpen() ? fold('words', 'Words', wordsPanel(), true) : null,
+    tablesFold(S.campaign, S.redraw),
     tools.table,
     // The world has it in the middle.
     S.campaign && S.height?.h !== 'world' ? readyList(S.campaign) : null,

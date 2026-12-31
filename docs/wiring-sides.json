@@ -499,17 +499,22 @@
    "reads": "rule_changed",
    "wakes": "campaigns",
    "shows": "The numbers on the phones follow, and the rule is under the house rules."
+  },
+  {
+   "topic": "The table and its rules",
+   "side": "dm",
+   "what": "Rolls on the table of a rule",
+   "from": "modes/dm/ruletables.js:rollFor",
+   "says": "rule_roll",
+   "via": "/api/events",
+   "guard": "tools/table.py:_rule_heard",
+   "to": "core/tablerules.js:ruleLine",
+   "reads": "rule_roll",
+   "wakes": "events",
+   "shows": "The Story has the number of a rule they were shown. The words of it are the DM's to tell."
   }
  ],
  "flags": [
-  {
-   "sort": "missing",
-   "what": "The app can tell of a roll on a table's rule, and nothing makes one",
-   "where": "core/events.js: rule_roll",
-   "why": "The words for it are ready and no button writes the line. It waits for the tables on Mechanics that do something.",
-   "fix": "Comes with the next part of Mechanics.",
-   "loose": "rule_roll"
-  },
   {
    "sort": "redundant",
    "what": "The Stage",
