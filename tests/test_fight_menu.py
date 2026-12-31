@@ -282,15 +282,16 @@ class TheOrderAndTheBar(Fight):
                 hit = f"[data-keep='hit:{i}']"
                 page.wait_for_selector(f".has-bar {hit}")
                 page.evaluate("() => document.fonts.ready")
-                page.locator(f"[data-keep='amount:{i}']").evaluate("(f) => { f.value = '3'; }")
-                try:
-                    page.locator(hit).scroll_into_view_if_needed()
-                except Exception as err:
-                    # Seen four times in the full runs on GitHub, never on its own: say where it stands.
-                    self.fail(f"{str(err).splitlines()[0]} {self.stands_at(page, hit)}")
+                # Each looks its thing up and uses it in one go. A locator takes two steps, and just after a reload the
+                # screen draws itself again between them: the 3 went into a box that was gone, and the press hit for nothing.
+                page.evaluate("(s) => { document.querySelector(s).value = '3'; }", f"[data-keep='amount:{i}']")
+                page.evaluate("(s) => document.querySelector(s).scrollIntoViewIfNeeded()", hit)
                 had = int(page.inner_text(f".turn-one[data-who='{i}'] small").split("/")[0])
                 self.hand(page, hit)
-                self.until(page, "([i, hp]) => document.querySelector(`.turn-one[data-who='${i}'] small`).innerText.startsWith(`${hp}/`)", [i, had - 3])
+                try:
+                    self.until(page, "([i, hp]) => document.querySelector(`.turn-one[data-who='${i}'] small`).innerText.startsWith(`${hp}/`)", [i, had - 3])
+                except AssertionError as err:
+                    self.fail(f"{err} {self.stands_at(page, hit)}")          # seen on GitHub now and then: say where it stands
                 self.clear_of_the_bar(page)
         self.assertEqual(page.crashed, [])
 
