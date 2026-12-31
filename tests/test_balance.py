@@ -608,6 +608,26 @@ class OnTheScreen(Bench):
       new MutationObserver(() => { const t = document.querySelector('#toast')?.innerText; if (t && t !== window.lastToast) say('toast', window.lastToast = t); })
         .observe(document.body, { subtree: true, childList: true, characterData: true }); }"""
 
+    def test_a_press_is_not_lost_when_a_player_joins_meanwhile(self):
+        """The whole page is drawn anew when the table changes, and the list beside the button had grown."""
+        self.host()
+        many = book_of(*[sub(f"Number {i:02}", ("fighter", "monk", "rogue")[i % 3], plate(14)) for i in range(40)])
+        page = self.bench(books={"Rime Almanac": many}, slow=10, token=self.dm)
+        self.library(page)
+        page.evaluate(self.PRESSES)
+        page.click("button[aria-label='Balance all in Rime Almanac']")
+        self.until(page, "() => document.querySelectorAll('.hb-balance [data-balanced]').length > 5", timeout=60)
+        self.hold(page, "button[aria-label='Keep: Number 00']")
+        self.seat("Ann")
+        page.wait_for_timeout(900)
+        page.mouse.up()
+        try:
+            self.came(lambda: len(self.homebrew()), 1)
+        except AssertionError as err:
+            raise AssertionError("\n".join([str(err), *page.evaluate("() => window.pressed.slice(-30)")])) from None
+        self.shows(page, "Ann", "main")
+        self.assertEqual(page.crashed, [])
+
     def test_a_press_is_not_lost_while_the_list_grows(self):
         many = book_of(*[sub(f"Number {i:02}", ("fighter", "monk", "rogue")[i % 3], plate(14)) for i in range(40)])
         page = self.bench(books={"Rime Almanac": many}, slow=10)

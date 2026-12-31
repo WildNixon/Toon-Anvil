@@ -26,6 +26,9 @@ and are left as they are.
   as the players' phones do. They say so beside the bonus. So does the forecast of a fight, for the heroes' saves.
 - **A talk that was put off with "Later" stays put off.** The card came back, with its sound, at each turn of the talk.
 
+- **A press on Setup is not lost when the table changes.** A player who joined while the DM held a button down
+  had the page drawn anew under the finger, and nothing happened. It waits now until the button is let go.
+
 ### Changed
 - **The README opens with what the app is for, and with pictures of it.** Five pictures and nine plain
   screenshots are in `docs/screenshots`. The app's own short description says the same as the README.
