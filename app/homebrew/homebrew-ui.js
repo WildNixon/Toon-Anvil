@@ -25,6 +25,7 @@ import {
   takenWords, toolsHere,
 } from './origin.js';
 import { acceptSuggestions, isOn, mappingStats, unpaidWords } from './mapping.js';
+import { enlivened, madeOf, noteOf } from '../core/featurecards.js';
 import { EFFECT_TYPES, describeEffect, effectProblems } from './effects.js';
 import { ITEM_RULE_KINDS, setItemRules } from '../core/items.js';
 import {
@@ -35,9 +36,11 @@ import { begin, idleWords, kindPicker, ruleForm, ruleLine, whatItHas } from './r
 import { loadSheet } from '../ui/kit.js';
 import { parse as parseAdapter } from './adapters.js';
 import { downloadHtml } from './emit-html.js';
-import { noAnswer, nowReading, readAgain, readingWords, SAY_ELSE, stopReading } from '../core/shelf.js';
+import { noAnswer, nowReading, readAgain, readingWords, removeBook, SAY_ELSE, stopReading } from '../core/shelf.js';
+import { scanSteps } from '../ui/scan-steps.js';
 import { sheetJson, downloadSheet } from './sheet.js';
-import { balanceButton, balancePanel, bookRead, changedSince, listedBrews, classSaved, howGoodFold, libraryRead, measureOne, offerCard, oldNotice, pagesRead, useBalance } from './balance-ui.js';
+import { addAll, countOf as thingsIn, NAMES, ORDER, saysOf } from './addall.js';
+import { balanceButton, balancePanel, bookRead, changedSince, keepable, listedBrews, classSaved, howGoodFold, libraryRead, measureOne, offerCard, oldNotice, pagesRead, useBalance } from './balance-ui.js';
 import { cautionsOf, classTitle, doubtsOf, isClassGuess, isConfirmed, isThatClass, keyOf, leftWords, notJudgedWords, offWords, ownClassOf, thinWords, tunedOf, useSpells, whyNoClass, whyNot, withOwn } from './balance.js';
 import { askFeature, askRest, atWork, beginAsk, changing, chipOf, doubts, forgetAsked, hasKept, keptIsSaved, layAsked, proposals, toFirst, useAsk } from './ask-ui.js';
 import { talkLines, talkScore } from './talk-score.js';
@@ -119,6 +122,8 @@ useDoor({
   },
   saved: async () => { dropListing = null; await readOwn(); },
   // The answer to an upload counts its classes and does not name them.
+  addAllButton: (d) => addAllButton(d),
+  addedRows: (d) => addedRows(d),
   bookRead: async (book) => bookRead(book.found?.class && missingOf(book).length ? { ...book, classes: await classesOf(book.document) } : book),
   pagesRead,
   openBook,
@@ -128,6 +133,17 @@ useDoor({
     go('dm-deck');
   },
 });
+
+/** How much of a saved one the sheet carries out: by a rule or a button, and by a reminder. The rest is there to read. */
+const countedOn = new WeakMap();
+function onTheSheet(b) {
+  if (!countedOn.has(b)) {
+    const list = enlivened(b).features || [];
+    const live = list.filter((f) => (f.effects || []).some((e) => e.type !== 'narrative_only')).length;
+    countedOn.set(b, { features: list.length, live, reminds: list.filter((f) => noteOf(f).remind?.when).length });
+  }
+  return countedOn.get(b);
+}
 
 /** The library, with this book open in it. */
 function openBook(doc) {
@@ -366,6 +382,26 @@ function dropPanel() {
     for (const f of inbox) panel.append(fileRow(f));
   }
 
+  // --- the ones that gave nothing, with what to do about each ------------
+  const stuck = docs.filter((d) => d.why === 'scan' && !d.wordsCopy && !d.wordsOf);
+  const refused = dropListing.unread || [];
+  if (stuck.length || refused.length) {
+    panel.append(el('section', { class: 'scan-steps', 'aria-label': 'PDFs that need a next step' }, el('h3', {}, 'These need a next step'),
+      el('ul', { class: 'scan-list' },
+        stuck.map((d) => el('li', {}, el('strong', {}, d.source || d.document), ' Nothing could be read from it yet, because there is no text in it. ',
+          el('button', { type: 'button', class: 'act small', 'aria-label': `See what to do with ${d.source || d.document}`, onClick: () => {
+            // The list stands already, so nothing is asked anew.
+            openDocs.add(d.document);
+            draw();
+            const card = container.querySelector(`[data-scan="${d.hash}"]`);
+            card?.scrollIntoView({ block: 'center' });
+            card?.querySelector('button')?.focus({ preventScroll: true });
+          } }, 'See what to do')),
+        ),
+        refused.map((r) => el('li', {}, el('strong', {}, r.name), ` ${r.say} `,
+          r.origin === 'upload' ? el('button', { type: 'button', class: 'act ghost small', 'aria-label': `Take ${r.name} off this list`, onClick: async () => { const out = await removeBook(r.hash); if (out.status !== 200) { toast(out.error || 'It could not be removed.', 'bad'); return; } dropListing = null; draw(); } }, 'Take it off this list') : null)))));
+  }
+
   // --- 2. from your PDFs ------------------------------------------------
   if (docs.length) {
     panel.append(el('h3', { style: 'margin-top:20px' }, 'From your PDFs'));
@@ -381,11 +417,12 @@ function dropPanel() {
       head.append(el('span', { class: 'chip' }, open ? '−' : '+'));
       head.append(el('span', { style: 'flex:1;font-size:13px' }, doc.document));
       head.append(el('span', { class: 'muted', style: 'font-size:11px' },
-        doc.why === 'twin' ? 'Here already, under another name' : doc.why === 'game' ? 'For another game' : (kindWords(doc.contents) || 'Nothing found in it') + (doc.stale || doc.gone ? ', read by an older reader' : '')));
+        doc.why === 'twin' ? 'Here already, under another name' : doc.why === 'game' ? 'For another game' : doc.why === 'scan' ? (doc.wordsCopy ? 'Pictures of pages, read as another book' : 'Pictures of pages. Open it for the next step') : (kindWords(doc.contents) || 'Nothing found in it') + (doc.stale || doc.gone ? ', read by an older reader' : '')));
       const wrong = misfiledIn(doc.document, doc.other);
       if (wrong) head.append(el('span', { class: 'chip', title: 'Parts that read like something else than they are filed as' }, `${wrong} to look at`));
       if (doc.subclasses?.length) head.append(balanceButton(doc.document, () => itemsOfBook(doc.document)));
-      panel.append(head);
+      if (thingsIn(doc)) head.append(addAllButton(doc.document));
+      panel.append(head, ...addedRows(doc.document));
 
       if (open) {
         const box = el('div', {
@@ -400,10 +437,13 @@ function dropPanel() {
           if (doc.hash) box.append(againButton('Read it again', doc.hash));
         }
         if (doc.gone) box.append(el('p', { style: 'font-size:13px' }, 'Read by an older reader. Its PDF is no longer here, so what it gave stays as it is. Drop the PDF again to have it read anew.'));
+        if (doc.hash && !doc.wordsOf && (doc.why === 'scan' || doc.scanned)) {
+          box.append(scanSteps({ hash: doc.hash, scanned: doc.scanned, whole: doc.why === 'scan', found: (copy) => openBook(copy.document) }));
+        }
         if (answer) {
           box.append(el('p', { style: 'font-size:13px' }, doc.say));
           if (doc.hash) box.append(againButton(answer, doc.hash, as));
-        } else if (!subs.length) {
+        } else if (!subs.length && doc.why !== 'scan') {
           box.append(el('p', { class: 'muted', style: 'font-size:12px' },
             'No subclasses listed for this document.'));
         }
@@ -559,6 +599,93 @@ function dropPanel() {
   }
 
   return panel;
+}
+
+/* ------------------------------------------------------------------ */
+/* all of a book at once (addall.js)                                    */
+/* ------------------------------------------------------------------ */
+
+/** What came of "Add all to the library", by book: { busy } or { say, left }. Shown until the page is left. */
+const added = new Map();
+
+/** One that is in no list of the homebrew yet, kept as its review would keep it. */
+async function keepOrigin(kind, row, document) {
+  const beside = kind === 'class' ? await besideClass(document, row) : {};
+  const o = { ...readOrigin({ kind, name: row.title, _row: row, ...beside, _meta: { filename: `${document}.pdf` } }), _book: document };
+  if (getState().homebrew.some((h) => h.kind === kind && h.id === idFor(o.name || ''))) return 'here';
+  const lists = listsHere();
+  const lack = originLacks(o, lists, getState().homebrew, bundledSubclasses(lists.classes));
+  if (lack?.rules) return 'rules';
+  if (lack) throw new Error(lack.say);
+  let first;
+  try { first = await db.add('homebrew', finishedOrigin(o, lists), { wait: WAIT }); } catch (err) { throw notKept(err); }
+  put(first.record);
+  if (first.made && kind === 'class') toItsClass(first.record);
+  return first.made ? 'new' : 'here';
+}
+
+async function keepOfBook(item, balanced) {
+  if (item.where === 'saved') return 'here';
+  if (item.why) throw new Error(item.why);
+  const measured = balanced.find((x) => x.id === item.id && x.key === item.key);
+  if (measured) { await keepItem(measured); return 'balanced'; }
+  const lack = missing(item.brew);
+  if (lack) throw new Error(lack.say);
+  if (inLibrary(item.brew.id)) throw new Error('You have something else of this name in your homebrew. Give one of them another name.');
+  let record;
+  try { record = await stored(item.brew); } catch (err) { throw notKept(err); }
+  if (!record) throw new Error('Your homebrew has another kind of thing under this name.');
+  put(record);
+  return 'new';
+}
+
+async function addWhole(document) {
+  if ([...added.values()].some((x) => x.busy)) return;
+  const show = (now) => { added.set(document, now); if (container?.isConnected) draw(); };
+  show({ busy: 'Reading the book...' });
+  try {
+    const { parseBlock } = await import('./parse-content.js');
+    const listed = dropListing?.documents?.find((d) => d.document === document);
+    const read = async (kind) => (!listed || listed.other?.[kind]?.length ? (await readFrom(`/library/extracted/${encodeURIComponent(document)}/${kind}.json`)).json().catch(() => []) : []);
+    const kinds = {};
+    for (const kind of ORDER) if (kind !== 'subclass') kinds[kind] = await read(kind).catch(() => []); // eslint-disable-line no-await-in-loop
+    const keep = Object.fromEntries(['class', 'species', 'background', 'feat'].map((kind) => [kind, (row) => keepOrigin(kind, row, document)]));
+    for (const [kind, store] of [['spell', 'custom-spells'], ['monster', 'custom-monsters'], ['magic_item', 'custom-items']]) {
+      keep[kind] = async (block) => {
+        const parsed = parseBlock(kind, block, { source: { document, page: block.page } });
+        if (parsed.container) throw new Error('It is the heading over several, and none itself.');
+        if (!parsed.ok || !parsed.record) throw new Error(`Not found in its words: ${parsed.missing.join(', ') || 'what it is'}.`);
+        try { return (await db.add(store, { ...parsed.record }, { wait: WAIT })).made ? 'new' : 'here'; } catch (err) { throw notKept(err); }
+      };
+    }
+    const balanced = keepable();
+    keep.subclass = (item) => keepOfBook(item, balanced);
+    // The classes of the book are kept before its subclasses are asked for: they are for them then.
+    const step = (n, of) => { if (n % 5 === 0) show({ busy: `Adding ${n + 1} of ${of}...` }); };
+    const one = await addAll({ class: kinds.class, species: kinds.species, background: kinds.background, feat: kinds.feat }, keep, step);
+    const subs = one.lost ? [] : (listed ? listed.subclasses?.length : true) ? await itemsOfBook(document).catch(() => []) : [];
+    const two = one.lost ? one : await addAll({ ...kinds, class: [], species: [], background: [], feat: [], subclass: subs }, keep, step);
+    const both = one.lost ? one : { kept: { ...one.kept, ...two.kept }, balanced: two.balanced, here: one.here + two.here, rules: one.rules + two.rules, left: [...one.left, ...two.left], lost: two.lost, untried: two.untried };
+    show({ say: saysOf(both), left: both.left, unmeasured: Boolean(both.kept.subclass > both.balanced) });
+    if (both.kept.spell || both.kept.monster || both.kept.magic_item) await readOwn();
+    const n = Object.values(both.kept).reduce((a, b) => a + b, 0);
+    toast(n ? `${n} added to the library` : 'Nothing new was added', n && !both.lost ? 'ok' : 'warn');
+  } catch (err) {
+    show({ say: `The book could not be read. ${notSaved(err)}`, left: [] });
+  }
+}
+
+const addAllButton = (document) => el('button', { type: 'button', class: 'act small', 'data-add-all': document, 'aria-label': `Add all of ${document} to the library`, disabled: [...added.values()].some((x) => x.busy),
+  onClick: (e) => { e.stopPropagation(); addWhole(document); } }, 'Add all to the library');
+
+/** What the last press came to, under the row of its book. */
+function addedRows(document) {
+  const was = added.get(document);
+  if (!was) return [];
+  return [el('p', { role: 'status', class: 'hb-added' }, was.busy || was.say,
+    was.unmeasured ? ' Those not balanced have the numbers of the book. "Balance all" measures them, and "Keep all" there puts the balanced numbers in.' : ''),
+  was.left?.length ? el('details', { 'data-keep': `added:${document}`, 'data-opened': 'false' }, el('summary', {}, `What needs you (${was.left.length})`),
+    el('ul', { style: 'font-size:13px' }, was.left.map((x) => el('li', {}, el('strong', {}, x.name), ` (${NAMES[x.kind][0]}): ${x.why}`)))) : null].filter(Boolean);
 }
 
 /* ------------------------------------------------------------------ */
@@ -1569,6 +1696,15 @@ function rulesPart(f, id, have, of = null) {
   return body.filter(Boolean);
 }
 
+/** What the sheet makes of the words by itself, and the tick that leaves its buttons off when they were read wrong. */
+function sheetPart(brew, f, made, id) {
+  if (!made.cards.length) return made.remind?.when ? el('p', { class: 'fine' }, `The sheet reminds the player of it. When: ${made.remind.when}.`) : '';
+  const on = f.cards !== false;
+  return el('div', { class: 'hb-made' }, el('label', { class: 'rule-check' }, el('input', { type: 'checkbox', checked: on, 'data-keep': `cards:${id}`,
+    onChange: (e) => { if (e.target.checked) delete f.cards; else f.cards = false; redrawAt(`cards:${id}`); } }), made.cards.length === 1 ? 'A button on the sheet, read from its words' : `${made.cards.length} buttons on the sheet, read from its words`),
+  el('ul', {}, made.cards.slice(0, 12).map((c) => el('li', { class: on ? null : 'muted' }, c.join(' \u00b7 ')))), made.cards.length > 12 ? el('p', { class: 'fine' }, `And ${made.cards.length - 12} more.`) : '');
+}
+
 /** One feature: its rules, the form for one being written, and its words. */
 function featureRow(brew, f, id, have, i) {
   const box = el('details', {
@@ -1584,9 +1720,10 @@ function featureRow(brew, f, id, have, i) {
   const accepted = f.suggestions.filter((s) => isOn(s));
   // Help for friends is played in the test fights, and the sheet does nothing with it.
   const live = accepted.filter((s) => s.effect.type !== 'friend_help');
+  const made = madeOf({ ...f, effects: accepted.map((s) => s.effect) }, brew.class);
   sum.append(el('span', {
     class: `chip ${live.length ? 'ok' : ''}`, style: 'margin-left:8px',
-  }, live.length ? `${live.length} live` : accepted.length ? 'in the test fights only' : 'text only'));
+  }, live.length ? `${live.length} live` : accepted.length ? 'in the test fights only' : made.cards.length && f.cards !== false ? 'has a button' : made.remind?.when ? 'a reminder' : 'text only'));
   if (isChanged(f)) sum.append(el('span', { class: 'chip accent', style: 'margin-left:8px' }, 'changed'));
   sum.append(chipOf(f) || '');
   box.append(sum);
@@ -1594,6 +1731,7 @@ function featureRow(brew, f, id, have, i) {
   const body = el('div', { class: 'hb-body' });
   body.append(wordsForm(brew, f, placeOf(f, keysOf(brew.features)[i]), { draw, redrawAt, i }));
   body.append(...rulesPart(f, id, have, { brew, at: i }));
+  body.append(sheetPart(brew, f, made, id));
 
   if (!f._edit) body.append(el('div', { html: md(f.text || ''), style: 'font-size:14px;margin-top:8px' }));
   box.append(body);
@@ -1748,7 +1886,7 @@ async function save(brew, word = null, from = brew) {
   }
   put(record);
   if (hasKept(from)) { keptIsSaved(from); changedSince(record.id, brew._uid, asSaved(record, 'your homebrew')); }
-  const stats = mappingStats(record);
+  const stats = onTheSheet(record);
   toast((word || `Saved ${record.name}: ${stats.live}/${stats.features} features live.`)
     + (hasMore(record, brew) ? ` What another screen changed is in it too.${word ? ' Measure it again.' : ''}` : '') + followWords(record.id), 'ok');
   return true;
@@ -1824,7 +1962,7 @@ function libraryPanel() {
   }
 
   for (const b of homebrew) {
-    const stats = mappingStats(b);
+    const stats = onTheSheet(b);
     const moved = balancedNumbers(b);
     const row = el('div', { class: 'hb-row', 'data-brew': b.id });
     row.append(el('span', {
@@ -1834,7 +1972,7 @@ function libraryPanel() {
     info.append(el('div', {}, el('strong', {}, b.name || b.id), moved.length ? el('span', { class: `chip${isOldBalance(b, STANDARD) ? ' warn' : ''}`, style: 'margin-left:8px' }, isOldBalance(b, STANDARD) ? 'Changed by an older measure' : 'Numbers changed') : null));
     info.append(el('div', { class: 'mono muted', style: 'font-size:11px' },
       isOrigin(b) && !b._error ? originLine(b) : `${b.class ? classNamed(b.class) : 'class not known'} · ${stats.live}/${stats.features} features live · `
-      + `${stats.effects} effects · ${b.sourceFile || 'manual'}`));
+      + `${stats.reminds ? `${stats.reminds} with a reminder · ` : ''}${b.sourceFile || 'manual'}`));
     if (moved.length) {
       info.append(el('details', { class: 'hb-changes', 'data-keep': `balanced:${b.id}` },
         el('summary', {}, wordsOf(moved.length, 'number was changed', 'numbers were changed')),

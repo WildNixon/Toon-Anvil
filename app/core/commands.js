@@ -81,7 +81,7 @@ export function commandsOf(d, spells = []) {
   for (const action of d.actions || []) {
     const pool = action.cost?.resource && d.resources.find((r) => r.name === action.cost.resource);
     add({ key: `act:${action.name}`, kind: 'act', name: action.name, time: timeOf(action.time || action.activation), action,
-      off: pool && pool.current < action.cost.amount ? `${pool.name} is used up` : null });
+      off: pool && pool.current < action.cost.amount && !action.card?.again ? `${pool.name} is used up` : null });
   }
   const rage = (d.toggles || []).find((t) => t.key === 'rage');
   if (rage) {

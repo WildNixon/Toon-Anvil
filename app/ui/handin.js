@@ -22,11 +22,13 @@ import { forge, madeOn } from '../modes/shop/magic.js';
 import { offer, drop } from './cards.js';
 import * as session from '../core/session.js';
 import * as live from '../core/live.js';
+import { INSTALL_PAGE } from './scan-steps.js';
 
 let work = null;            // what the player looks over: { id, file, read, hero, asked, scores, base, say, told }
 let busy = false;
 let reading = '';
 let trouble = '';
+let pictures = null;        // an answer whose pages are pictures nobody could read: { out }
 const desk = new Map();     // the DM's answer to each while it is written: id -> { sentAt, notes, asIs, points, hp, out }
 
 const solo = () => !session.isOpen();
@@ -75,6 +77,7 @@ const nameIn = (list, id) => list.find((x) => x.id === id)?.name || '';
 async function take(file, redraw) {
   if (!file) return;
   trouble = '';
+  pictures = null;
   reading = file.name;
   redraw();
   const out = await sendPdf(file);
@@ -84,13 +87,18 @@ async function take(file, redraw) {
     redraw();
     return;
   }
+  if (out.pictures && out.pictures !== 'read') { pictures = { out }; redraw(); return; }
+  await use(out, redraw);
+}
+
+async function use(out, redraw) {
   try {
     const lists = await allLists();
     const read = readSheet(out, lists);
     const { hero, hidden } = heroFrom(read, sources(), lists, thing);
     const d = derived(hero);
     // Asked are the things the sheet did not say, as they were at first: an answer does not take its question away.
-    work = { id: out.id, file: out.file, read, hero, scores: read.scores, base: null, say: '', told: [], lost: new Set(read.missing), hidden,
+    work = { id: out.id, file: out.file, pictures: out.pictures === 'read', read, hero, scores: read.scores, base: null, say: '', told: [], lost: new Set(read.missing), hidden,
       asked: new Set((d?.choices || []).filter((c) => !c.value).map((c) => c.key)) };
   } catch (err) { trouble = `That sheet could not be made into a hero: ${err.message}`; }
   redraw();
@@ -211,7 +219,7 @@ function lookOver(redraw) {
   const own = solo() ? [] : (session.me()?.characterIds || []).map((id) => (getState().characters || []).find((c) => c.id === id)).filter(Boolean);
   const say = labelled(solo() ? 'Note' : 'A word to the DM', el('textarea', { rows: '2', maxlength: '1000', onInput: (e) => { work.say = e.target.value; } }, work.say), 'handin:say');
   return [el('p', {}, el('strong', {}, hero.name && !/^new character$/i.test(hero.name) ? hero.name : 'Your character'), ` from ${work.file}`),
-    work.read.filled ? null : el('p', { class: 'fine is-warn' }, 'This PDF has no boxes to fill in, so its words were read. Look over what was found.'),
+    work.pictures ? el('p', { class: 'fine is-warn' }, 'The pages are pictures, and a program read the words in them. Look over every number.') : work.read.filled ? null : el('p', { class: 'fine is-warn' }, 'This PDF has no boxes to fill in, so its words were read. Look over what was found.'),
     asks.length ? el('div', { class: 'handin-asks' }, el('h4', { class: 'sub-head' }, 'This could not be read'),
       el('p', { class: 'muted' }, 'Fill in what you know. The DM sees what is still open.'), el('div', { class: 'grid two' }, asks))
       : el('p', { class: 'build-ready' }, 'Everything could be read.'),
@@ -294,6 +302,19 @@ function mineRow(rec, redraw) {
       : [btn('Change it', () => press(() => again(rec, redraw)), rec.state === 'back' ? 'small' : 'ghost small'), gone('Take it back')]));
 }
 
+/** The pages are pictures, and no words came of them. */
+function pictureSteps(redraw) {
+  const { out } = pictures;
+  const none = out.pictures === 'none';
+  return el('section', { class: 'scan-steps', role: 'alert', 'aria-label': 'What to do next' }, el('h4', {}, `${out.file} is a picture of a sheet. What to do next`),
+    el('p', {}, none ? 'There are no letters in it to read, and the computer that runs the game has nothing yet that reads words in a picture.' : 'There are no letters in it to read, and no words could be made out in the picture.'),
+    el('ol', {},
+      el('li', {}, el('strong', {}, 'Bring the sheet as it was saved, not a photo or a scan. '), 'Where you made the character, look for "Export to PDF" or "Download". Choose that file below.'),
+      none ? el('li', {}, el('strong', {}, solo() ? 'Or let this computer read pictures. ' : 'Or ask your DM. '), solo() ? 'Install Tesseract, a free program (' : 'With Tesseract, a free program, on their computer (', el('a', { href: INSTALL_PAGE, target: '_blank', rel: 'noopener noreferrer' }, 'how to install it'), '), sheets like this one can be read. Start the app again after that, and choose the file once more.')
+        : el('li', {}, el('strong', {}, 'Or make a clearer picture. '), 'Flat, straight, in good light, and the whole page. Then save it as a PDF and choose it below.'),
+      el('li', {}, el('strong', {}, 'Or fill it in yourself. '), 'You get the same questions, and nothing is filled in for you. ', btn('Fill it in by hand', () => press(async () => { pictures = null; await use(out, redraw); }), 'small'))));
+}
+
 /** For a player, and for somebody who plays alone. */
 export function playerHandin(redraw) {
   const box = el('section', { class: 'panel rivets handin', 'aria-label': 'Your character as a PDF' }, el('h3', { tabindex: '-1' }, 'Your character as a PDF'));
@@ -304,6 +325,7 @@ export function playerHandin(redraw) {
     : 'Have a filled-in character sheet? Hand it in. Your DM looks it over, and you get it back approved, with their notes.'));
   if (rows.length) box.append(el('ul', { class: 'handin-mine' }, rows.map((r) => mineRow(r, redraw))));
   if (trouble) box.append(el('p', { class: 'form-err', role: 'alert' }, trouble));
+  if (pictures) box.append(pictureSteps(redraw));
   box.append(labelled(rows.length ? 'Another PDF' : 'Choose the PDF', el('input', { type: 'file', accept: '.pdf,application/pdf', onChange: (e) => take(e.target.files?.[0], redraw) })));
   return box;
 }

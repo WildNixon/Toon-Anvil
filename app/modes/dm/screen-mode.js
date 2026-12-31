@@ -42,7 +42,7 @@ import { readQuests } from './quests.js';
 import { readPrep } from './tonight.js';
 import { dueStrip, readEvents } from './days.js';
 import { lookAtReady } from './reveal.js';
-import { readTalks } from './social.js';
+import { onStage, readTalks } from './social.js';
 import { dayTurned } from './strikes.js';
 import { DM_CUSTOM, dmData, makeCtx, takeWanted } from './shared.js';
 import { btn, forgetWriting } from './screen-parts.js';
@@ -167,6 +167,7 @@ async function hear(news) {
   if (left()) { unsubscribe?.(); unsubscribe = null; return; }
   // A roll is one line in one panel, unless it is an initiative the fight waits for.
   if (live.onlyEvents(news)) {
+    if (onStage()) readTalks(campaign);          // a feature used in the talk is such a line
     if (await hearTable()) await drawSoon(); else if (!left()) refreshFeeds(container);
     return;
   }

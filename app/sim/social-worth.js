@@ -4,7 +4,8 @@
  *
  * The same hero is played with the subclass, with none, and with the one of the
  * rules that its class is measured against. What the hero brings to a roll is
- * what the sheet says (ownRoll() of core/scenes.js), and every turn is resolve()
+ * what the sheet says (ownRoll() of core/scenes.js) and what the phone lays on
+ * it unasked (talkHelps() of core/talkhelp.js), and every turn is resolve()
  * of the core/social.js that ships. So IT HOLDS NO RULE of a talk. The person
  * they face is the band's own (sim/social.js): neither for nor against, one
  * thing that moves them and one that puts them off.
@@ -22,7 +23,9 @@ import { average, roll } from '../core/dice.js';
 import { seededRng } from '../core/rng.js';
 import { lift, ownRoll } from '../core/scenes.js';
 import { openScene, resolve } from '../core/social.js';
+import { enlivened } from '../core/featurecards.js';
 import { inWords } from '../core/store.js';
+import { talkHelps, withHelps } from '../core/talkhelp.js';
 import { abilitiesAt } from './hero.js';
 import { makeCharacter, ownClass, PRIORITY } from './newhero.js';
 import { priorityOf, withClass, withOwnRules } from './ownhero.js';
@@ -76,11 +79,21 @@ function sheetOf({ classId, subclassId, level, skills, sources, grows }) {
 /** How good a roll is, to choose between two of them: the average of the d20 and what is added. */
 const worthOf = (r) => r.mod + 3.3 * (Number(r.up.length > 0) - Number(r.down.length > 0)) + r.dice.reduce((n, d) => n + (d.less ? -1 : 1) * average(d.dice), 0);
 
+/**
+ * A roll of this skill as the phone offers it: with what a feature always adds and takes nothing for. What holds
+ * only sometimes, or has a price, waits for a tick there and is not in it.
+ */
+function rollOf(sheet, skill) {
+  const own = ownRoll(sheet, skill);
+  const { extra, ...roll } = withHelps(own, talkHelps(sheet, skill, own).filter((h) => h.on));
+  return { ...roll, mod: roll.mod + extra.reduce((n, x) => n + x.n, 0) };
+}
+
 /** { approach: the best roll this sheet has for it }. */
 export function rollsOf(sheet, rules) {
   return Object.fromEntries(Object.entries(rules.approaches).map(([id, a]) => {
     // A skill is written in small letters and with its space on the sheet too.
-    const all = a.skills.map((s) => ownRoll(sheet, s));
+    const all = a.skills.map((s) => rollOf(sheet, s));
     return [id, all.reduce((x, y) => (worthOf(y) > worthOf(x) ? y : x))];
   }));
 }
@@ -160,11 +173,12 @@ const mean = (list) => list.reduce((a, b) => a + b, 0) / list.length;
  * the `hero` of the test campaign, `rules` the words of a talk.
  *
  * @returns {{ gain: number, hero: 'fresh'|'trained', before: number, after: number, levels: Array, training: number,
- *   sibling: { name, gain }|null, left: string[] }}
+ *   sibling: { name, gain }|null, left: string[], sometimes: string[] }}
  *   wins in 100, on average over LEVELS. `training` is what Persuasion gives the first hero, `left` the features
- *   that speak of talking and change no roll
+ *   that speak of talking and change no roll, `sometimes` those that wait for a tick, for they hold only now and then or have a price
  */
-export async function socialWorth(brew, { sources: given, own = null, sibling = null, grows, rules, talks = TALKS, pause = null }) {
+export async function socialWorth(asWritten, { sources: given, own = null, sibling = null, grows, rules, talks = TALKS, pause = null }) {
+  const brew = enlivened(asWritten);
   const classId = own?.id || String(brew.class).toLowerCase();
   const base = own ? withClass(given, own) : given;
   const cls = base.classes.find((c) => c.id === classId);
@@ -201,7 +215,13 @@ export async function socialWorth(brew, { sources: given, own = null, sibling = 
   const whole = at(brew);
   const left = (brew.features || []).filter((f) => SOCIAL.test(f.text || '')
     && at({ ...brew, features: brew.features.filter((x) => x !== f) }) === whole).map((f) => f.name);
-  return { ...mine, training, sibling: beside ? { name: beside.name, gain: (await against(sibling, bare)).gain } : null, left };
+  // What the phone offers beside a roll and does not tick by itself.
+  const sheet = sheetOf({ classId, subclassId: brew.id, level: 20, skills: HEROES.fresh, sources: { ...base, homebrew: [brew] }, grows });
+  // Half proficiency is in the numbers of the sheet already.
+  const names = new Set(brew.features.filter((f) => !(f.effects || []).some((e) => e.type === 'half_proficiency')).map((f) => f.name));
+  const sometimes = [...new Set(Object.values(rules.approaches).flatMap((a) => a.skills)
+    .flatMap((s) => talkHelps(sheet, s, ownRoll(sheet, s)).filter((h) => !h.on && names.has(h.name)).map((h) => h.name)))];
+  return { ...mine, training, sibling: beside ? { name: beside.name, gain: (await against(sibling, bare)).gain } : null, left: left.filter((name) => !sometimes.includes(name)), sometimes };
 }
 
 const round = (n) => Math.round(n);
@@ -217,16 +237,17 @@ export function sizeOf({ gain, training, sibling }) {
 
 /** What is said of it: { size, words, more, warn }. `more` are the numbers level by level, null when nothing moved. */
 export function worthWords(worth) {
-  const { gain, before, after, levels, hero, training, sibling, left } = worth;
+  const { gain, before, after, levels, hero, training, sibling, left, sometimes = [] } = worth;
   const size = sizeOf(worth);
   const missed = left.length ? ` ${inWords(left)} ${left.length === 1 ? 'speaks' : 'speak'} of talking or of ability checks, and moved no roll here. So nothing is counted for it, and it may be worth something at the table.` : '';
+  const now = sometimes.length ? ` ${inWords(sometimes)} ${sometimes.length === 1 ? 'is' : 'are'} offered beside a roll for the player to tick, so that is not counted.` : '';
   const beside = sibling && Math.abs(sibling.gain) >= SMALL ? ` ${sibling.name} gives ${signed(sibling.gain)}.` : '';
-  if (size === 'none') return { size, more: null, warn: false, words: `In talks: nothing in it changes a roll.${missed}${beside}` };
+  if (size === 'none') return { size, more: null, warn: false, words: `In talks: nothing in it changes a roll.${now}${missed}${beside}` };
   const who = hero === 'fresh' ? 'a hero with no skill for talks' : 'a hero trained in Persuasion and Insight';
   const said = { worse: 'It makes them worse at talking.', small: 'That is no large difference.',
     some: `Being trained in Persuasion gives ${signed(training)}.`,
     lot: `That is a lot: being trained in Persuasion gives ${signed(training)}.` }[size];
   return { size, warn: size === 'lot' || size === 'worse',
-    words: `In talks: ${who} wins ${round(after)} of 100 with it, and ${round(before)} without (${signed(gain)}). ${said}${beside}${missed}`,
+    words: `In talks: ${who} wins ${round(after)} of 100 with it, and ${round(before)} without (${signed(gain)}). ${said}${beside}${now}${missed}`,
     more: levels.map((x) => `level ${x.level}: ${round(x.before)} to ${round(x.after)}`).join(', ') };
 }

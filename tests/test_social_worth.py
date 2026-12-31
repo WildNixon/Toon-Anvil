@@ -51,7 +51,7 @@ class TheScore(unittest.TestCase):
         out.pick = await ask('fighter', 'You gain proficiency in one of the following skills of your choice: Deception, Insight, or Persuasion.');
         out.one = await ask('fighter', 'You gain proficiency in the Persuasion skill.');
         out.fight = await ask('fighter', 'Your weapon attacks deal an extra 1d6 fire damage.');
-        out.unread = await ask('fighter', 'You gain a +2 bonus to Persuasion checks.', {SKILLS!r});
+        out.unread = await ask('fighter', 'You learn to tell when somebody is lying.', {SKILLS!r});
         out.again = await ask('fighter', {SKILLS!r});
         console.log(JSON.stringify(out));""")
         for name in ("skills", "tilt", "expert", "pick"):
@@ -65,6 +65,19 @@ class TheScore(unittest.TestCase):
         self.assertEqual(got["unread"]["left"], ["Gift 0"], "what the app could not read is named, and the other is not")
         self.assertAlmostEqual(got["unread"]["gain"], got["skills"]["gain"], delta=0.001)
         self.assertEqual(got["again"], got["skills"], "the same dice every time")
+
+    def test_what_the_phone_lays_on_a_roll_counts_and_what_it_asks_about_does_not(self):
+        got = ask(LOAD + """
+        out.plus = await ask('fighter', 'When you make a Charisma (Persuasion) check, you gain a +2 bonus to the check.');
+        out.die = await ask('fighter', 'When you make a Charisma (Persuasion) check, you can add 1d4 to the check.');
+        out.low = await ask('fighter', 'When you make a Charisma (Persuasion) check, you can treat a roll of 9 or lower on the d20 as a 10.');
+        out.boats = await ask('fighter', 'You have advantage on Charisma checks related to boats and those who own them.');
+        console.log(JSON.stringify(out));""")
+        for name in ("plus", "die", "low"):
+            self.assertGreater(got[name]["gain"], 4, name)
+            self.assertEqual((got[name]["left"], got[name]["sometimes"]), ([], []), name)
+        self.assertEqual((got["boats"]["gain"], got["boats"]["sometimes"], got["boats"]["left"]), (0, ["Gift 0"], []))
+        self.assertIn("Gift 0 is offered beside a roll for the player to tick", got["boats"]["say"]["words"])
 
     def test_the_picks_of_the_class_are_not_the_subclass(self):
         """A bard who gains any skill could put the Expertise of the class into it. That is the bard's, not the gift's."""

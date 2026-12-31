@@ -8,7 +8,7 @@ import { el, getState, keepsPlace, sources, toast } from '../../core/store.js';
 import { PACE, dayOnRoad, milesIn, oddsOf, roadOf } from '../../core/screen.js';
 import { turnDay } from '../../core/strikes.js';
 import { lines } from '../../ui/charts/index.js';
-import { prose } from '../../ui/prose.js';
+import { bookProse } from './crossrefs.js';
 import { partsOf } from '../../core/pages.js';
 import { readyList } from './reveal.js';
 import { bookLink } from './shared.js';
@@ -131,7 +131,7 @@ async function roadDay(S, n) {
 export function outTab(S) {
   if (!S.scene) return el('div', { class: 'cockpit' }, el('div', { class: 'cockpit-main' }, noScene(S)), el('div', { class: 'cockpit-rail' }, roadBox(S)));
   const rest = partsOf(S.scene).filter((p) => p.as !== 'read');
-  const text = keepsPlace(`text:${S.scene.id}`, el('div', { class: 'scr-text' }, ...rest.flatMap((p) => prose(p.text))));
+  const text = keepsPlace(`text:${S.scene.id}`, el('div', { class: 'scr-text' }, ...rest.flatMap((p) => bookProse(p.text, S.scene, S.pages))));
   const whole = [S.scene.bookPage ? fine(`Page ${S.scene.bookPage} of the book`) : null, bookLink('pages', S.scene.id, 'Open it in the World book')];
   const ready = S.campaign ? readyList(S.campaign) : null;
   if (fits(S)) {

@@ -18,6 +18,8 @@ The easiest way: copy a source file, put your own words in, open it in Chrome an
 - **Measured in a fight**: "Balance all" can play it and say whether it is too strong. This is for subclasses.
 - **Measured in a talk**: "Balance all" says how many talks of 100 a hero wins with it and without. See part 4.
 
+Since 3.29.0 the sheet does more than this page asks for. It makes a button, or a reminder, out of the words of many features that are not fully live, and the library counts one with a button as live. The sentences here are the ones that need no luck: every word of them is carried out.
+
 A feature can be one and not the other. Teleporting is live and never weighed. A blast that hits everybody near you is weighed and never fully live.
 
 ## 2. The page
@@ -121,10 +123,13 @@ So each +1 is worth about 7 points, and Advantage 13 to 33. **Advantage on a who
 | Proficiency in Persuasion and Insight | 22 | 47 |
 | Expertise in Persuasion, for one who is trained in it and in Insight | 47 | 71 |
 | Advantage on Charisma (Persuasion) checks, for the same one | 47 | 75 |
+| "When you make a Charisma (Persuasion) check, you gain a +2 bonus to the check.", for the same one | 47 | 55 |
+| "... you can add 1d4 to the check.", for the same one | 47 | 61 |
+| "... you can treat a roll of 9 or lower on the d20 as a 10.", for the same one | 47 | 66 |
 
 These differ from the table above because a hero talks with several skills, and this ability helps only some of them. The hero also finds out first what moves the person, when that goes better.
 
-What the line does not do: it changes no number of yours and is not part of the number of the fights. A sentence the app cannot turn into a roll is named there and not counted. "A lot" means more than one and a half times what training in Persuasion gives. That limit is a choice, and no table has tried it.
+What the line does not do: it changes no number of yours and is not part of the number of the fights. The last three are not "live" by the count of this page, but the phone adds them to the roll by itself. What the phone only offers for a tick, such as "Advantage on checks related to boats" or a bonus that costs a use, is named and not counted. So is a sentence the app cannot turn into a roll. "A lot" means more than one and a half times what training in Persuasion gives. That limit is a choice, and no table has tried it.
 
 ## 5. Sentences that do not work, and what to write instead
 
@@ -136,8 +141,7 @@ What the line does not do: it changes no number of yours and is not part of the 
 | "Each creature in a 15-foot cone must make a save..." | Measured, never fully live | A save on a hit, or give them a spell for it |
 | "One ally within 30 feet gains temporary hit points" | Measured, never fully live | Fine if you only want it measured |
 | "You can use your reaction to reduce that damage by 2d8" | Measured, never fully live | Resistance, or temporary hit points |
-| "You gain a +2 bonus to Persuasion checks", "add 1d4 to the check" | Not live, and does not reach a talk | Proficiency or Advantage |
-| "Treat a roll of 9 or lower as a 10" | Not live in a homebrew feature | Advantage |
+| "You gain a +2 bonus to Persuasion checks" | The player has to tick it at each roll, and "In talks" does not count it | "When you make a Charisma (Persuasion) check, you gain a +2 bonus to the check." |
 | "You can take the Hide action as a Bonus Action" | Not live | No wording found that works |
 | "You have Darkvision" in a subclass | Not live | Give it to a species |
 | Companions, crafting, "a cantrip of your choice", languages | Not live | No wording found that works |

@@ -19,10 +19,45 @@ and are left as they are.
 - **What a homebrew subclass is worth in a talk.** "Balance all" has a new line for each subclass, "In talks":
   how many talks of 100 the same hero wins with it and without, at levels 5, 11 and 17, and what training in
   Persuasion would give. "Measure balance" on the bench and the printed page say it too. It is not in the number
-  of the fights, it changes nothing, and your old answers stay as they are. A feature that speaks of talking and
-  changes no roll is named and not counted.
+  of the fights, it changes nothing, and your old answers stay as they are. What a feature always adds
+  to a roll in a talk is counted. What waits for a tick, or changes no roll, is named and not counted.
 - **How to lay out a book so that the app reads all of it**: `docs/PDF-HANDOFF.md`, for player options, a campaign,
   people and talks, with two sample books to copy. It lists sentences that work and sentences that do not.
+
+### Planned
+- **The arena, and a screen for talks.** A plan and its drawings: four places in a line with real
+  feet underneath, people moved by the attacks they make, and a talk drawn around the one person
+  to win over. One look for the players and one for the DM, the wiring and the flows, and the
+  pictures and sounds the players' screens will want. Nothing of it is built. See
+  `docs/ACTION-PLAN-ARENA.md`, `docs/ARENA-DRAWINGS.html`, `docs/ARENA-WIRING.html`, part 6 of
+  `docs/ART-HANDOFF.md` and set E of `docs/SFX-HANDOFF.md`.
+- **A shopping list for sounds.** `docs/SFX-SHOPPING-LIST.md`: 130 sounds with the words to paste, what
+  they cost, and which the app can play. Since 3.27 that is all but the 25 of set E.
+
+## [3.29.0] - 2026-12-31
+
+Reload any page that is still open: what a book gives your heroes can be pressed and played now, and not only read.
+
+### Added
+- **Features with a button.** The app reads the words of each feature of your homebrew and makes a button of them on the
+  sheet: when it is used, what it costs, how often, what is rolled and what must be saved against. One press spends it,
+  rolls it, heals or shields the hero, and sends the damage or the saving throw to the DM's fight desk. This works for
+  what is in your library already, with nothing to do.
+- **"Keep in mind" on the sheet.** What cannot be pressed stands there by the moment it matters: when you roll Initiative,
+  when you are hurt, when you rest, when you talk to somebody.
+- **Features in a talk.** A roll in a talk shows "What your features add": Advantage, a bonus, an extra die, a low die
+  that counts as more. What always holds is ticked. What holds only sometimes says when, and you tick it. "Your features here"
+  uses a charm or a read thought on the one you talk to: the DM sees the saving throw and says whether it works, and a charm
+  then counts in the talk.
+- **"Add all to the library"** at each book: its classes, species, backgrounds, feats, subclasses, spells, monsters and
+  magic items in one press. A subclass you balanced comes with the balanced numbers. Nothing you have is written over, and
+  what needs you is listed with the reason.
+- The review of a feature says what the sheet makes of it, with a tick to leave the button off when it was read wrong.
+
+### Changed
+- **The README opens with what the app is for, and with pictures of it.** Five pictures and nine plain
+  screenshots are in `docs/screenshots`. The app's own short description says the same as the README.
+- The library counts a feature as live when it has a rule or a button, and says how many have a reminder.
 
 ### Fixed
 - **A rest on a phone that is behind asks again.** A phone that had not heard of a hit took a short rest
@@ -34,23 +69,43 @@ and are left as they are.
 - **The chances on the DM's screen count advantage, disadvantage, added dice and saves that fail by the rules**,
   as the players' phones do. They say so beside the bonus. So does the forecast of a fight, for the heroes' saves.
 - **A talk that was put off with "Later" stays put off.** The card came back, with its sound, at each turn of the talk.
-
 - **A press on Setup is not lost when the table changes.** A player who joined while the DM held a button down
   had the page drawn anew under the finger, and nothing happened. It waits now until the button is let go.
 
-### Changed
-- **The README opens with what the app is for, and with pictures of it.** Five pictures and nine plain
-  screenshots are in `docs/screenshots`. The app's own short description says the same as the README.
+### Not yet
+- What lasts for minutes has no marker that runs out by itself. The button says how long.
+- A reminder does nothing by itself. A saving throw with no number in the words is for the DM to set.
+- A feature that changes another feature, and a companion with numbers of its own, stay words with a reminder.
 
-### Planned
-- **The arena, and a screen for talks.** A plan and its drawings: four places in a line with real
-  feet underneath, people moved by the attacks they make, and a talk drawn around the one person
-  to win over. One look for the players and one for the DM, the wiring and the flows, and the
-  pictures and sounds the players' screens will want. Nothing of it is built. See
-  `docs/ACTION-PLAN-ARENA.md`, `docs/ARENA-DRAWINGS.html`, `docs/ARENA-WIRING.html`, part 6 of
-  `docs/ART-HANDOFF.md` and set E of `docs/SFX-HANDOFF.md`.
-- **A shopping list for sounds.** `docs/SFX-SHOPPING-LIST.md`: 130 sounds with the words to paste, what
-  they cost, and which the app can play. Since 3.27 that is all but the 25 of set E.
+## [3.28.0] - 2026-12-31
+
+Reload any page that is still open: a campaign book has links from part to part, its spelling can be checked, and a
+PDF that is only pictures says what to do next.
+
+### Added
+- A PDF that is only pictures of pages is no dead end any more. Where it was refused there is now a card, "What to do
+  next": the first step is a button that lets your computer read the pages, with the page it is at and a way to stop it.
+  It uses Tesseract, a free program, if you have it, or else the text recognition that is in Windows and macOS. Nothing
+  leaves your computer. Your PDF stays as it is, and a copy with the words goes on the shelf and through the reader.
+- With none of these on the computer, the card says how to get one, and looks again when you press the button.
+- The library has a list, "These need a next step", with every PDF that gave nothing and what to do about it.
+- A character sheet that was scanned or photographed is read as soon as it is handed in. If no words can be made out,
+  the player sees three ways on, and one of them is to fill in the same questions by hand.
+- **Check the spelling** of a campaign book, before it is brought in and at any time after, on the adventure's page in
+  the World book. It finds names that are written in more than one way and words a reading program got wrong, like
+  "tbe" for "the", and shows where each stands. One press corrects all that are sure, in titles, texts, monsters,
+  people and places. It asks about the others, and the last correction can be undone.
+- "Change any name everywhere", for a name you want otherwise in the whole campaign.
+- Renaming a monster, a faction, a region or a quest in the review asks whether the rest of the book should follow.
+- **What a campaign book says of another part of itself can be pressed.** "See area 14", "chapter 3", "the Trinkets
+  table" or the name of a place that has its own part goes to that part, or straight to that table. In the World book
+  a button leads back to where you were. On the DM's Screen the scene stays, and the part is read beside it. It works
+  for every campaign brought in before, and follows when you rename a part. Where two parts could be meant, or the
+  words speak of another book, there is no link.
+
+### Fixed
+- A file of the app that came with its end missing, as on a slow line, stopped what needed it. It is asked for again.
+- A person's note in the World book that was changed and removed right after stayed there. It is removed now.
 
 ## [3.27.0] - 2026-12-31
 

@@ -19,6 +19,7 @@ import {
   keeps, suggestHitDice, gainTemp, setExhaustion, conditionEnds, savesDue,
 } from '../../core/engine.js';
 import * as acts from '../../core/heroacts.js';
+import { noteOf } from '../../core/featurecards.js';
 import { readRolls, slowedSays, tiltWords } from '../../core/tilts.js';
 import { bringing, lowerWords } from '../../core/given.js';
 import {
@@ -265,7 +266,7 @@ function paint() {
     if (tab !== 'overview') main.append(armed() ? rollModeBar() : '', due());
     if (tab === 'overview') paintNumbers(main, character, derived);
     else if (tab === 'spells') paintSpells(main, derived);
-    else main.append(...[kitPanel(derived), readinessPanel(derived), madeChoicesPanel(derived), featuresPanel(derived)].filter(Boolean));
+    else main.append(...[kitPanel(derived), readinessPanel(derived), remindPanel(derived), madeChoicesPanel(derived), featuresPanel(derived)].filter(Boolean));
   }
 
   // The rail. Which panels exist is railPanels' business - it omits the
@@ -1357,7 +1358,9 @@ function defencesPanel(d) {
  * that", and the answer was buried in feature prose.
  */
 function readinessPanel(d) {
-  const reactions = d.reactions || [];
+  // One with a card has its button under Feature actions.
+  const carded = new Set((d.actions || []).filter((a) => a.card).map((a) => `${a.from}:${a.name}`));
+  const reactions = (d.reactions || []).filter((r) => !carded.has(`${r.from}:${r.name}`));
   const tilts = [['advantage', d.advantages], ['disadvantage', d.disadvantages]].filter(([, list]) => list?.length);
   if (!reactions.length && !tilts.length) return null;
 
@@ -1400,7 +1403,18 @@ function kitPanel(d) {
   const panel = el('div', { class: 'panel rivets' });
   if (actions.length) {
     panel.append(el('h3', {}, 'Feature actions'));
+    // A long list to choose from (maneuvers, disciplines) stays shut: a hero knows a few of them.
+    const folds = new Map();
     for (const a of actions) {
+      if (a.card) {
+        if (!a.card.chosen) { panel.append(cardRow(a, d)); continue; }
+        if (!folds.has(a.from)) {
+          folds.set(a.from, el('details', { class: 'feature', 'data-keep': `cards:${a.from}` }, el('summary', {}, el('strong', {}, `${a.from}: the ones you know`))));
+          panel.append(folds.get(a.from));
+        }
+        folds.get(a.from).append(cardRow(a, d));
+        continue;
+      }
       panel.append(el('div', { class: 'deed' },
         el('div', { class: 'deed-what' }, el('strong', {}, a.name),
           a.cost ? el('span', { class: 'deed-cost' }, `${a.cost.amount} ${a.cost.resource}`) : null,
@@ -1418,19 +1432,51 @@ function kitPanel(d) {
   return panel;
 }
 
+/** A feature read from its own words: what it does in short, and what presses it. */
+function cardRow(a, d, { named = true } = {}) {
+  const { card } = a;
+  const lacks = acts.cardLacks(a, d);
+  const own = card.pays.map((p) => d.resources.find((r) => r.name === p.resource)).find((r) => r && [a.name, a.from].includes(r.name));
+  const kinds = card.rolls.find((r) => r.types)?.types;
+  const kind = kinds && el('select', { 'aria-label': `Kind of damage of ${a.name}`, 'data-keep': `kind:${a.name}` }, kinds.map((k) => el('option', { value: k }, k)));
+  const use = (how = {}) => useFeatureAction(a, { ...how, ...(kind ? { type: kind.value } : {}) });
+  const again = lacks && card.again;
+  return el('div', { class: 'deed' },
+    el('div', { class: 'deed-what' }, named ? el('strong', {}, a.name) : null,
+      own ? el('span', { class: 'deed-cost' }, `${own.current} of ${own.max} left`) : null,
+      el('div', { class: 'deed-text' }, acts.cardSays(a, d).join(' \u00b7 ') || 'What it does is in its words'),
+      named ? el('details', { class: 'deed-words', 'data-keep': `words:${a.from}:${a.name}` }, el('summary', {}, 'Its words'), el('div', { class: 'feature-text', html: md(a.text || '') })) : null),
+    el('div', { class: 'btnrow' }, kind || null,
+      again ? el('button', { class: 'act small', type: 'button', 'aria-label': `Use ${a.name} again for ${again.amount} ${again.resource}`, onClick: () => use({ again: true }) }, `Again: ${again.amount} ${again.resource}`)
+        : el('button', { class: 'act small', type: 'button', 'aria-label': `Use ${a.name}`, disabled: Boolean(lacks), title: lacks ? `No ${lacks.resource} left` : null, onClick: () => use() }, 'Use')));
+}
+
+/** The features nothing presses and nothing counts, by the moment they matter. */
+function remindPanel(d) {
+  const by = new Map();
+  for (const f of d.features) {
+    const { remind } = noteOf(f);
+    if (remind?.when) by.set(remind.when, [...(by.get(remind.when) || []), { name: f.name, words: remind.words }]);
+  }
+  if (!by.size) return null;
+  return el('div', { class: 'panel rivets remind-panel' }, el('h3', {}, 'Keep in mind'),
+    [...by].map(([when, list]) => [el('h4', {}, when), list.map((f) => el('div', { class: 'line' }, el('strong', {}, f.name), el('div', { class: 'muted' }, f.words)))]).flat(2));
+}
+
 /** Log what an act did, and say it. */
-async function tell({ events, told }) {
-  for (const ev of events) await log(ev.type, ev.payload);
+async function tell({ events, told, ask }) {
+  try { for (const ev of events) await log(ev.type, ev.payload); }
+  catch (err) { if (!ask) throw err; toast('The DM was not told. Say it at the table.', 'warn'); }
   for (const t of told) toast(t.text, t.tone);
 }
 
-async function useFeatureAction(a) {
+async function useFeatureAction(a, how) {
   let res;
   const saved = await saveWorked((c, d) => {
-    res = acts.useAction(a, c, d);
+    res = acts.useAction(a, c, d, undefined, how);
     if (res.error) throw new Error(res.error);
     Object.assign(c, res.patch);
-  }, a.mends ? { sure: ['hp'] } : undefined);
+  }, a.mends || a.card?.rolls.some((r) => r.mine && ['heal', 'temp'].includes(r.to)) ? { sure: ['hp'] } : undefined);
   if (!saved) return false;
   await tell(res);
   draw();
@@ -1590,7 +1636,7 @@ function castable(d) {
 }
 /** The panels that only one screen of a phone has: the Hero (modes/sheet/phone.js) or the Pack (modes/pack/phone.js). */
 const more = () => ({ classLine, attackFacts, slots: (sc) => [slotHead(sc), slotStones(sc, 'phone-slots')], words: wordsUnder, heroNotes, rareFold,
-  kitPanel, readinessPanel, madeChoicesPanel, featuresPanel, defencesPanel, subclassPanels,
+  kitPanel, readinessPanel, remindPanel, madeChoicesPanel, featuresPanel, defencesPanel, subclassPanels,
   choices: (character, d) => choicesPanel(d, skillLines(character, d, listsHere().classes)), choicesLeft: (character, d) => grouped((d.choices || []).filter((c) => !c.value)).length + skillLines(character, d, listsHere().classes).length + subclassPanels().length,
   missing: (character, d) => missingLines(character, d),
   bag: { attune, drop: dropItem, note: noteItem, find: findRow, sayWhich, books: () => books, readBooks, panel: inventoryPanel } });
@@ -2152,17 +2198,19 @@ function featuresPanel(d) {
   panel.append(el('h3', {}, 'Features'));
   if (d.unmappedFeatures) {
     panel.append(el('p', { class: 'fine' },
-      'The marked ones are counted for you on this sheet. The others you play from their text.'));
+      'The marked ones are counted for you on this sheet, or have a button. The others you play from their text.'));
   }
   for (const f of d.features) {
-    const counted = (f.effects || []).some((e) => e.type !== 'narrative_only');
+    const cards = d.actions.filter((a) => a.card && a.from === f.name);
+    const counted = (f.effects || []).some((e) => e.type !== 'narrative_only' && !e.card && !e.made);
     panel.append(el('details', { class: 'feature', 'data-keep': `feature:${f.level}:${f.name}`, 'data-opened': 'false',
       // Some of them are for others: a paladin's aura, a stunning strike.
       onToggle: (e) => { const at = e.currentTarget; if (at.open) needEffects().then((m) => m.giveAt(at, f.name, fightNow(), () => useFeature(f.name, m.costOf(f.name, getState().derived))), () => {}); } },
       el('summary', {}, el('span', { class: 'feature-level' }, f.origin === 'Table rule' ? 'Table' : `Level ${f.level}`),
         el('strong', {}, f.name),
         f.origin === 'Table rule' ? el('small', { class: 'feature-from' }, f.origin) : null,
-        counted ? el('span', { class: 'feature-counted' }, 'counted') : null),
+        counted || cards.length ? el('span', { class: 'feature-counted' }, counted ? 'counted' : 'has a button') : null),
+      cards.map((a) => cardRow(a, d, { named: cards.length > 1 })),
       el('div', { class: 'feature-text', html: md(f.text || '') })));
   }
   if (!d.features.length) panel.append(el('p', { class: 'muted' }, 'None yet. The first ones come with a class.'));

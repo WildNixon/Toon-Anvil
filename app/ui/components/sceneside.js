@@ -28,11 +28,14 @@ import { cap, el, getState, inWords, keeping, sign, sources, staysInPlace, toast
 import { dataFile, db } from '../../core/db.js';
 import { derive } from '../../core/derive.js';
 import { roll } from '../../core/dice.js';
-import { logOf } from '../../core/events.js';
+import { logAfter, logOf } from '../../core/events.js';
+import { spendResource } from '../../core/engine.js';
 import * as live from '../../core/live.js';
 import { cryptoRng } from '../../core/rng.js';
 import * as session from '../../core/session.js';
 import { handOf, lift, ownRoll, sendMove } from '../../core/scenes.js';
+import { talkFeatures, talkHelps, withHelps } from '../../core/talkhelp.js';
+import { cardLacks, cardSays, useAction } from '../../core/heroacts.js';
 import { opens } from '../../modes/table/bounce.js';
 import { newTap, oneAtATime, secondTap } from '../taps.js';
 import { currentRegion } from '../../core/campaign.js';
@@ -67,7 +70,7 @@ const speech = new Set();     // <talk>|<hero> whose way is picked on a phone, w
 const said = new Map();       // <talk>|<hero> -> what became of the last move, as it was last drawn
 
 const fresh = () => ({ say: '', approach: '', stance: 'sincere', find: 'motivation', skill: '', help: false,
-  claim: '', token: null, total: '', prep: '', hand: false });
+  claim: '', token: null, total: '', prep: '', hand: false, helps: {} });
 const draftOf = (key) => {
   if (!drafts.has(key)) drafts.set(key, fresh());
   return drafts.get(key);
@@ -145,9 +148,43 @@ function throwFor(key, scene, own, typed) {
   return thrown;
 }
 
+/** What the features of this hero can lay on the roll, and which of it is on: what always holds is, until it is taken off. */
+function helpsOf(key, d, skill) {
+  const { helps } = draftOf(key);
+  return talkHelps(d, skill, ownRoll(d, skill)).map((h) => ({ ...h, picked: (helps[h.id] ?? h.on) && !(h.lacks && !isPaid(key, h)) }));
+}
+/** The roll of this skill with what is laid on it. */
+const rollWith = (key, d, skill) => withHelps(ownRoll(d, skill), helpsOf(key, d, skill).filter((h) => h.picked));
+
+// What was paid for the dice that lie there, and in this talk for what lasts for minutes: it is not paid twice.
+const paidFor = new Map();
+const paidAt = (key, h) => `${key}|${h.id}|${h.lasting ? 'talk' : lying(key, full?.at.scene || card?.scene || {})?.throw || kept[key]?.throw || ''}`;
+const isPaid = (key, h) => paidFor.has(paidAt(key, h));
+/** Pay for what is picked and costs something. False when it could not be: then nothing is sent. */
+async function payFor(key, d, skill, hero) {
+  const due = helpsOf(key, d, skill).filter((h) => h.picked && h.pays && !isPaid(key, h));
+  if (!due.length) return true;
+  if (hero.id !== getState().character?.id) { toast(`Make ${hero.name || 'this hero'} the hero in hand first: ${due[0].name} costs something.`, 'warn'); return false; }
+  const { saveWorked } = await import('../../app.js');
+  const spent = [];
+  const saved = await saveWorked((c, now) => {
+    spent.length = 0;
+    for (const h of due) {
+      const r = spendResource(c, now, h.pays.resource, h.pays.amount);
+      if (r.error) throw new Error(`No ${h.pays.resource} left`);
+      c.resourceState = r.resourceState;
+      spent.push(...r.events);
+    }
+  });
+  if (!saved) return false;
+  for (const h of due) paidFor.set(paidAt(key, h), true);
+  for (const ev of spent) await logAfter(ev.type, ev.payload, { characterId: hero.id });
+  return true;
+}
+
 /** What the added dice of this skill came to, with one that was spent: { n, from }. */
 function addedBy(thrown, own) {
-  const parts = own.dice.map((x) => ({ from: x.from, n: thrown.added[dieKey(x)] || 0 }));
+  const parts = [...own.dice.map((x) => ({ from: x.from, n: thrown.added[dieKey(x)] || 0 })), ...(own.extra || [])];
   if (thrown.die) parts.push({ from: thrown.die.from, n: thrown.die.n });
   return { parts, n: parts.reduce((a, p) => a + p.n, 0), from: cut([...new Set(parts.map((p) => p.from))].join(', ')) };
 }
@@ -228,7 +265,7 @@ function whose(scene) {
 }
 
 /** What a drawing of it hangs on. */
-const signOf = ({ updatedAt, ...told }, { key, d }, ...more) => JSON.stringify([told, key, heroesHere().map((h) => [h.id, h.name]), ...more, d && [d.skills, (d.offers || []).map((o) => o.one)]]);
+const signOf = ({ updatedAt, ...told }, { key, d }, ...more) => JSON.stringify([told, key, heroesHere().map((h) => [h.id, h.name]), ...more, d && [d.skills, d.resources, (d.actions || []).filter((a) => a.card?.social).map((a) => a.name), (d.offers || []).map((o) => o.one)]]);
 
 /** The card for the talk that is on, or null. `fight`: one is on, and it comes first. */
 export function scenePanel(scene, redraw, { fight = false } = {}) {
@@ -236,7 +273,7 @@ export function scenePanel(scene, redraw, { fight = false } = {}) {
   const { hero, d, key } = whose(scene);
   const sig = signOf(scene, { key, d }, fight, opened.get(scene.id));
   if (card?.sig === sig) { card.redraw = redraw; return card.node; }
-  const mine = { sig, node: null, redraw };
+  const mine = { sig, scene, node: null, redraw };
   const at = { scene, hero, d, key, fight, redraw: () => mine.redraw(), paint: () => mine.paint() };
   const open = opened.get(scene.id) ?? !fight;
   const node = el('details', { class: 'panel talk-card rail-now', open, 'data-talk-card': scene.id, onToggle: () => {
@@ -333,7 +370,7 @@ function yourTurn(at) {
   const is = pieces(at);
   return [el('h4', {}, 'Your turn'), is.who(), is.say(), is.ways(), is.after(), is.claim(), is.manner(), is.play(), is.help(),
     draftOf(at.key).approach ? rolling(at, at.d) : el('p', { class: 'fine' }, 'Pick a way to go on.'),
-    prepared(at)];
+    featuresHere(at), prepared(at)];
 }
 
 /* ---- the roll ---- */
@@ -353,7 +390,7 @@ function rolling(at, d) {
   const { scene, hero, key } = at;
   const draft = draftOf(key);
   const skill = skillOf(draft, d);
-  const own = ownRoll(d, skill);
+  const own = rollWith(key, d, skill);
   const thrown = kept[key];
   const how = fate(thrown, scene);
   const lies = lying(key, scene);
@@ -367,11 +404,14 @@ function rolling(at, d) {
   } else box.append(el('p', {}, `${cap(skill)} ${sign(own.mod)}`));
   const why = leans(own);
   if (why) box.append(el('p', { class: 'fine' }, why));
+  const helps = helpTicks(at, skill);
+  if (helps) box.append(helps);
 
   const go = (typed) => async () => {
     if (secondTap(tap)) return;
     await oneAtATime(tap, async () => {
       const now = throwFor(key, scene, own, typed?.() ?? null);
+      if (!await payFor(key, d, skill, hero)) { at.paint(); return; }
       at.paint();
       await send(key, scene, moveOf(scene, draft, own, skill, now), hero, now);
     });
@@ -398,6 +438,56 @@ function rolling(at, d) {
   if (!lies?.dice) box.append(ownDice(at, go));
   if (lies?.dice && how === 'waits') offers(at, box, { lies, own, skill, d });
   return box;
+}
+
+/** The features that can be laid on this roll, each to tick. One that holds only sometimes says when, in its own words. */
+function helpTicks(at, skill) {
+  const { key, d } = at;
+  const all = helpsOf(key, d, skill);
+  if (!all.length) return null;
+  const draft = draftOf(key);
+  return el('div', { class: 'talk-helps', role: 'group', 'aria-label': 'What your features add' }, el('span', { class: 'talk-ask' }, 'What your features add'),
+    all.map((h) => el('label', { class: 'talk-tick' }, el('input', { type: 'checkbox', checked: h.picked, disabled: h.lacks && !isPaid(key, h), 'data-keep': `talk:help:${key}:${h.id}`,
+      onChange: (e) => { draft.helps = { ...draft.helps, [h.id]: e.target.checked }; at.paint(); } }), `${h.name}: ${h.says}`,
+    el('small', {}, [h.pays ? (isPaid(key, h) ? 'Paid for' : h.lacks ? `No ${h.pays.resource} left` : `Costs ${h.pays.amount} ${h.pays.resource}, ${h.left} left`) : null, h.only].filter(Boolean).join('. ')))));
+}
+
+/**
+ * What the hero's features do to whoever they talk to. Pressing one spends and rolls it as on the sheet,
+ * and the DM is told in the talk, with the saving throw it asks for.
+ */
+function featuresHere(at) {
+  const { scene, hero, d, key } = at;
+  const { acts, told } = talkFeatures(d);
+  if (!acts.length && !told.length) return null;
+  const mine = hero.id === getState().character?.id;
+  const use = async (a) => {
+    const tap = `talkfeature:${key}:${a.name}`;
+    if (secondTap(tap)) return;
+    await oneAtATime(tap, async () => {
+      const { saveWorked } = await import('../../app.js');
+      let res;
+      const saved = await saveWorked((c, now) => {
+        const fresh = now.actions.find((x) => x.name === a.name && x.from === a.from);
+        res = fresh ? useAction(fresh, c, now) : { error: `${a.name} is not on the sheet any more` };
+        if (res.error) throw new Error(res.error);
+        Object.assign(c, res.patch);
+      });
+      if (!saved) return;
+      for (const ev of res.events) {
+        const says = ['spell_cast', 'homebrew_trigger'].includes(ev.type);
+        await logAfter(ev.type, says ? { ...ev.payload, feature: a.name, spell: a.name, talk: scene.id, ...(a.card.conditions ? { puts: a.card.conditions } : {}), ...(a.save && !Number.isInteger(a.saveDc) ? { asks: a.save.ability } : {}), ...(ev.type === 'spell_cast' ? { feature: true } : {}) } : ev.payload, { characterId: hero.id });
+      }
+      for (const t of res.told) toast(t.text, t.tone);
+    });
+    newTap(tap);
+    at.redraw();
+  };
+  return el('details', { class: 'talk-fold', 'data-keep': `talk:features:${key}`, 'data-opened': 'false' }, el('summary', {}, 'Your features here'),
+    acts.map((a) => { const lacks = cardLacks(a, d); return el('div', { class: 'talk-feature' }, el('strong', {}, a.name), el('small', {}, cardSays(a, d).join(' \u00b7 ')),
+      el('button', { type: 'button', class: 'act ghost', 'aria-label': `Use ${a.name}`, disabled: Boolean(lacks) || !mine, title: lacks ? `No ${lacks.resource} left` : mine ? null : 'Make them the hero in hand first', onClick: () => use(a) }, 'Use'),
+      el('details', { class: 'talk-fold', 'data-keep': `talk:words:${key}:${a.name}` }, el('summary', {}, 'Its words'), el('p', { class: 'fine' }, a.text))); }),
+    told.map((f) => el('div', { class: 'talk-feature' }, el('strong', {}, f.name), el('small', {}, f.words))));
 }
 
 function ownDice(at, go) {
@@ -430,7 +520,7 @@ function offers(at, box, { lies, own, skill, d }) {
   // With the way it was sent, not what was picked since and not sent.
   const sent = lies.move || moveOf(scene, draftOf(key), own, skill, lies);
   const was = sent.added || 0;
-  const total = lift(lies.dice, ownRoll(d, sent.skill))[0] + sent.bonus + was;
+  const total = lift(lies.dice, rollWith(key, d, sent.skill))[0] + sent.bonus + was;
   const host = el('div', { class: 'talk-offer' });
   let looked = false;
   host.addEventListener('click', async (e) => {
@@ -674,7 +764,7 @@ const moreSheet = () => liveSheet('More ways to speak', (done) => {
   // The talk is over, or a fight or a death save has the screen now. What was typed here is kept.
   if (!at?.hero) { queueMicrotask(() => done(null)); return null; }
   return [el('div', { class: 'talk-ways is-list', role: 'group', 'aria-label': 'How you go about it' }, likeliest(at).slice(3).map((x) => wayButton(at, x, true, () => done()))),
-    prepared(at)];
+    featuresHere(at), prepared(at)];
 });
 
 function sceneFrame(at) {

@@ -26,7 +26,7 @@
 //
 // History: this used to be a hand-bumped counter (it reached nine, when the
 // compendium went IMMUTABLE and spell-mechanics.json joined the shell).
-const VERSION = 'toon-anvil-v3.27.0';
+const VERSION = 'toon-anvil-v3.29.0';
 
 /** Immutable between releases: safe to serve from cache without asking. */
 const IMMUTABLE = new RegExp('/(data/fonts|data/compendium|icons|assets/sfx|assets/art|assets/logo)/');
@@ -121,6 +121,7 @@ const SHELL = [
   './core/trade.js',
   './core/social.js',
   './core/scenes.js',
+  './core/talkhelp.js',
   './modes/dm/social.js',
   './ui/components/sceneside.js',
   './data/social.json',
@@ -128,12 +129,14 @@ const SHELL = [
   './data/social-dm.json',
   './core/veil.js',
   './ui/handin.js',
+  './ui/scan-steps.js',
   './ui/trade.js',
   './modes/dm/trades.js',
   './core/giving.js',
   './core/hand.js',
   './core/owed.js',
   './data/effects.json',
+  './data/words.json',
   './data/made-items.json',
   './core/feats.js',
   './core/levelup.js',
@@ -187,6 +190,9 @@ const SHELL = [
   './core/timeline.js',
   './core/strikes.js',
   './core/book-world.js',
+  './core/crossrefs.js',
+  './core/spellings.js',
+  './core/misread.js',
   './core/moves.js',
   './core/moves-words.js',
   './core/reveal.js',
@@ -223,6 +229,7 @@ const SHELL = [
   './homebrew/rule-form.js',
   './homebrew/balance.js',
   './homebrew/talk-score.js',
+  './homebrew/addall.js',
   './homebrew/balance-ui.js',
   './homebrew/balance-lanes.js',
   './homebrew/balance-worker.js',
@@ -340,6 +347,8 @@ const SHELL = [
   './modes/dm/screen-model.js',
   './modes/dm/adventure.js',
   './modes/dm/adventure-pages.js',
+  './modes/dm/crossrefs.js',
+  './modes/dm/names-check.js',
   './modes/table/known.js',
   './modes/dm/suggested.js',
   './modes/dm/prep.js',
@@ -357,6 +366,7 @@ const SHELL = [
   './ui/joingate.js',
   './ui/noserver.js',
   './core/combatant.js',
+  './core/featurecards.js',
   './core/fight.js',
   // The balance measure of the Homebrew screen fights with it.
   './sim/encounter.js',
