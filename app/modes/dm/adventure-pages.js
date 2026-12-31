@@ -6,28 +6,31 @@
  */
 
 import { el, toast } from '../../core/store.js';
-import { compendiumWithCustom } from '../../core/db.js';
+import { compendiumWithCustom, db } from '../../core/db.js';
 import { changeCampaign } from '../../core/campaign.js';
-import { boxShown, canMove, foesOn, joinPages, joinSays, movePage, showBox } from '../../core/adventure.js';
+import { booksShared, boxShown, canMove, correctCampaign, foesOn, joinPages, joinSays, movePage, noteNames, showBox, textsOfCampaign } from '../../core/adventure.js';
 import { hideAgain } from '../../core/reveal.js';
 import { isShownPage } from '../../core/pages.js';
-import { prose } from '../../ui/prose.js';
 import { takeItBack } from './adventure.js';
+import { checked, namesBlock, rightWords } from './names-check.js';
+import { bookProse, turnTo, wayBack } from './crossrefs.js';
 import { openMonster } from './shared.js';
 import { go } from '../../app.js';
 
-export const partsDrawn = prose;
+/** The words of a page of the book, where what they say of other parts can be pressed. */
+export const partsDrawn = (page, host) => (text) => bookProse(text, page, host.pages(), turnTo(page, host.open, host.pane));
 const isBox = (p) => Boolean(p.boxOf);
 const button = (words, onClick, more = {}) => el('button', { type: 'button', class: 'act ghost small', onClick, ...more }, words);
 
 /** Where this part stands, and the way to its neighbours. */
 export function adventureTop(page, all, host) {
   if (!all.length) return el('p', { class: 'muted fine' }, 'The adventure this came with was taken out. This page stayed.');
-  if (page.id === all[0].id) return el('p', { class: 'muted fine' }, 'An adventure from a book. Its parts stand below, and only you can see them until you show them.');
+  if (page.id === all[0].id) return el('div', {}, wayBack(page, host.open), el('p', { class: 'muted fine' }, 'An adventure from a book. Its parts stand below, and only you can see them until you show them.'));
   const rows = all.filter((p) => !isBox(p));
   const at = rows.findIndex((p) => p.id === page.id);
   const to = (p, words) => (p ? button(words, () => host.open(p.id), { 'aria-label': `${words}: ${p.name}` }) : null);
-  return el('nav', { class: 'btnrow adv-way', 'aria-label': 'The adventure' }, button(all[0].name, () => host.open(all[0].id)),
+  const back = wayBack(page, host.open);
+  return el('nav', { class: `btnrow adv-way${back ? ' is-led' : ''}`, 'aria-label': 'The adventure' }, back, button(all[0].name, () => host.open(all[0].id)),
     at > 1 ? to(rows[at - 1], 'Before') : null, at >= 0 ? to(rows[at + 1], 'Next') : null,
     page.bookPage ? el('span', { class: 'muted fine' }, `Page ${page.bookPage} of the book`) : null);
 }
@@ -45,7 +48,60 @@ function contents(root, all, host) {
       isShownPage(p) ? el('span', { class: 'muted fine' }, ' Players can see this page') : null))) : el('p', { class: 'muted fine' }, 'None are left.'),
     el('div', { class: 'btnrow' }, button('Take it all back', () => host.press(async () => {
       if (await takeItBack(root, host.campaign) !== null) await host.again();
-    }, 'take-back'))));
+    }, 'take-back'))), namesIn(root, host));
+}
+
+/** Names in more than one way and words that look wrong, in all of the campaign: looked for when the fold is opened. */
+let looked = null;               // { root, at, names, undo, half, said }
+/** Two corrections undone as one, the later first. */
+const both = (last, first) => (!last || !first ? last || first || null : async (campaign) => {
+  const one = await last(campaign);
+  const two = await first(one.campaign);
+  return { changed: one.changed + two.changed, campaign: two.campaign };
+});
+function namesIn(root, host) {
+  const mine = () => (looked?.root === root.id ? looked : null);
+  const box = el('div', { 'data-names': root.id });
+  const draw = () => {
+    const now = mine();
+    box.replaceChildren(!now ? el('p', { class: 'muted fine', role: 'status' }, 'Looking through the campaign...')
+      : now.failed ? el('div', {}, el('p', { role: 'alert' }, now.failed), button('Look again', () => look()))
+        : namesBlock({ ...now.names, said: now.said, id: `names-${root.id}`, undo: now.undo ? () => work(now.undo, 'The old spelling is back', now.undo) : null,
+          onFix: (fixes) => work(() => correctCampaign(host.campaign, root, fixes), 'Put right'),
+          onApart: leave, onRight: leave }));
+  };
+  const leave = (keys) => host.press(async () => { host.put(await noteNames(root, { twoNames: keys })); await look(); }, 'names-apart');
+  // A correction can be undone until the next one, also when the list is made anew in between.
+  const kept = () => { const m = mine(); return m ? { undo: m.undo, half: m.half, said: m.half ? m.said : '' } : {}; };
+  const look = async (more = kept()) => {
+    try {
+      const [texts, right, fresh, shared] = await Promise.all([textsOfCampaign(host.campaign), rightWords(), db.get('pages', root.id), booksShared(host.campaign)]);
+      looked = { root: root.id, at: Date.now(), names: { ...checked(texts, right, fresh?.twoNames), shared }, ...more };
+    } catch (err) { looked = { root: root.id, failed: err.message || String(err), ...more }; }
+    draw();
+  };
+  const work = (fn, words, back = null) => host.press(async () => {
+    const half = mine()?.half ? mine().undo : null;       // one that broke off before this
+    let did = null;
+    try { did = await fn(host.campaign); } catch (err) {
+      // What was done of it can be undone, and so can an undoing be pressed again.
+      const undo = back || both(err.undo, half);
+      await look({ undo, half: Boolean(undo), said: undo ? 'Not everything was saved. Press it again to go on, or undo what was done.' : '' });
+      throw err;
+    }
+    host.campaign = did.campaign; // eslint-disable-line no-param-reassign
+    const said = `${words} in ${did.changed} ${did.changed === 1 ? 'place' : 'places'}.`;
+    await look({ undo: both(did.undo, back ? null : half), said });
+    toast(said, 'ok');
+    await host.fresh(did.campaign);
+  }, 'names-fix');
+  if (mine()) draw();
+  const fold = el('details', { class: 'desk-fold', 'data-keep': `adv-names:${root.id}`, 'data-opened': 'false' }, el('summary', {}, 'Check the spelling'), box);
+  fold.addEventListener('toggle', () => {
+    // Opened again after a while, there may be other words in it.
+    if (fold.open && !(mine() && Date.now() - mine().at < 60000)) { if (!mine()) draw(); look(); }
+  });
+  return fold;
 }
 
 /** The stat blocks of a scene: read one, or send them all into the fight. */

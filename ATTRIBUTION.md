@@ -9,9 +9,10 @@ the authoritative statement of what is covered by what:
 | Source code | everything except the rows below | Apache-2.0 |
 | Rules content | `app/data/compendium/` | CC-BY-4.0 (SRD 5.2.1) |
 | Typefaces | `app/data/fonts/` | SIL Open Font License 1.1 |
+| English words | `app/data/words.json` | SCOWL, its own permissive licence (`app/data/words-LICENSE.txt`) |
 | QR encoder | `app/ui/vendor/qrcodegen.js` | MIT (Project Nayuki) |
 | Sound effects | `app/assets/sfx/` | CC0-1.0 (Kenney.nl) - see "Sound effects" |
-| Pictures and icons | `app/assets/art/`, `app/assets/logo/`, `app/icons/`, `docs/icon-mark.png` | not Apache-2.0 - see "Pixel art" |
+| Pictures and icons | `app/assets/art/`, `app/assets/logo/`, `app/icons/`, `docs/icon-mark.png`, `docs/screenshots/` | not Apache-2.0 - see "Pixel art" |
 | Comparison index | `library/_vectors.json` | measurements only — see below |
 
 Homebrew you create or import remains yours. Toon Anvil stores it locally and
@@ -179,6 +180,15 @@ and the gym refuses a sting whose file is not in it. 17 files,
 | `clock-strike.mp3` | impact-sounds / `impactBell_heavy_002.ogg` | 0.70s | 6,103 B |
 | `spell-cast.mp3` | interface-sounds / `glass_004.ogg` | 0.69s | 6,103 B |
 | `rest-long.mp3` | rpg-audio / `doorClose_1.ogg` | 0.67s | 5,894 B |
+
+## The list of English words (`app/data/words.json`)
+
+About 65,000 words, American and British, out of **SCOWL** (Spell Checker
+Oriented Word Lists, <http://wordlist.sourceforge.net/>), copyright 2000-2011 by
+Kevin Atkinson, as Debian's `wamerican` and `wbritish` have it. Capitals, words
+with an apostrophe and most words of two letters were left out. It may be used,
+changed and passed on freely while its notices go with it: they are in
+`app/data/words-LICENSE.txt`. The spelling check of campaign books reads it.
 
 ## The logo (`app/assets/logo`, `app/icons`)
 

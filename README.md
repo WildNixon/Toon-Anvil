@@ -1,32 +1,42 @@
 # Toon Anvil
 
-**A workshop and a table. Drop in homebrew and get back a balanced subclass
-with the measurements to prove it — then sit down and play it, phones around
-the couch, from the same app.**
+**Run your whole 5e night from one computer, with every player on their own
+phone. And find out if your homebrew is broken before it reaches the table.**
 
-**The workshop.** You wrote a subclass. You don't know if it's broken. Toon
-Anvil runs it through dozens to hundreds of simulated campaigns from level 1 to 20,
-tells you which features actually do anything, proposes a fix for the ones
-that are too strong, and hands you a character sheet and a page you can send
-to your table.
+![A player rolls a critical hit on their phone, and the same roll stands on the DM's screen, ready to be put on the dragon](docs/screenshots/1-roll-reaches-the-dm.webp)
 
-**The table.** Host from the Lobby: set the campaign — resume one, begin from
-a book on your shelf, or drop a PDF and it files itself — then open the table,
-and everyone on your network joins with a short code. Character sheets, dice,
-a live fight, the DM's screens, all in a browser tab, with the server
-enforcing who may see and change what.
+- **Everyone plays on their phone.** Players scan a code on your wifi and pick a
+  hero. Sheet, dice, spells, pack and shops are all there, in a browser tab. No
+  app to install, no account.
+- **The DM gets one screen.** The fight, the scene to read aloud, checks, talks,
+  maps, factions and clocks. A roll on a phone lands on your screen, and one press
+  puts the damage on whoever it hit.
+- **Homebrew gets tested, not guessed at.** Drop in a subclass as a PDF, a web page
+  or plain text. Toon Anvil plays it through a test campaign from level 1 to 20,
+  shows what each feature is worth, and offers a fix if it is too strong.
+- **It is yours.** It runs on your own computer and works with no internet. Free
+  and open source.
 
-It runs entirely on your machine. No account, no upload, no network beyond
-your own wifi. Writing help, portraits and sound are optional connectors,
-priced and explained before you commit a key. What you write leaves the
-machine only when you choose a paid service for a job and say yes: a portrait,
-or the few words you type for a monster, an item, a map, a picture or a sound. A
-recap, and parts of your books and the text of your homebrew, can go too, but both are
-off until you turn them on in Settings, and each press names who gets it and for how much.
+AI writing, portraits and sounds are optional and off until you set them up. What
+you write leaves your computer only when you choose a paid service and say yes, and
+each press names who gets it and for how much. Recaps and parts of your books need
+a switch of their own in Settings before any of it can go.
 
 **On Windows:** [download the ZIP](https://github.com/WildNixon/Toon-Anvil/archive/refs/heads/main.zip),
 extract it, and double-click **1-INSTALL-Toon-Anvil**. On macOS and Linux:
 `python3 run.py`. Step by step in [Install](#install).
+
+## See it
+
+| | |
+|---|---|
+| ![Five phones in the same fight, each in the colours of its class](docs/screenshots/2-every-class-its-own-look.webp) | ![A subclass measured 18% too strong, and 4% after the proposed fix](docs/screenshots/3-is-your-homebrew-broken.webp) |
+| **Twelve classes, twelve looks.** Every phone has the whole fight on it. | **Is it broken?** Measured, with a fix you can keep or refuse. |
+| ![A phone saying that a fight begins, and the same phone on its turn](docs/screenshots/4-a-fight-begins.webp) | ![The campaign: a map with its factions, clocks, and what happens if nobody stops it](docs/screenshots/5-the-world-keeps-moving.webp) |
+| **A fight begins.** The DM starts it, and it opens on every phone. | **A world that moves.** Factions, clocks, weather and a calendar. |
+
+The screens are the app's own, with a made-up party and campaign. More, without the
+frames, in [docs/screenshots](docs/screenshots).
 
 ---
 
@@ -74,17 +84,14 @@ raw JSON, and a play guide — every line tagged with where it came from:
 
 ## Status: v3.29.0 (see [CHANGELOG.md](https://github.com/WildNixon/Toon-Anvil/blob/main/CHANGELOG.md))
 
-3.27 has 47 more places for a sound of your own: each kind of hit, each school of magic, and more.
-3.26 gives the DM spoken lines for talks and shops, and says what a choice in Build does before you make it.
-3.25 keeps track of sickness, poison, curses and other things that cling to a hero.
-3.24 builds a hero step by step, takes a character out of a PDF, and reads homebrew powers into rules the
-test fights can play; and your factions act between sessions. 3.23 gives rules tables to roll on, and lets you write your own. 3.22 lets you write rules in your own words and lists the ones your books bring. 3.19 makes a fight quicker to run, sells the last one of a thing once, and counts what your
-table counts. 3.18 takes the DM's screen from the first book to the last session and gives it a
-helper that writes like your book. 3.13 to 3.15 gave the DM one screen for the whole evening and the players an app
-with five places, made the fight open by itself on every phone, and let a table
-call for checks, use its own species and classes, and change some rules. It has
-been tried with simulated game nights. No table of people has played a night with
-it yet, and it has not been tried on real phones. **Make a backup before you
+The newest version makes buttons out of the features of your own books, in a fight and
+in a talk, and adds a whole book to the library in one press. The ones before it check
+the spelling of a campaign book and link its parts, have 47 more places for a sound of
+your own, keep track of sickness, poison, curses and other things that cling to a hero,
+build a hero one step at a time, and take a character out of a PDF sheet.
+
+It has been tried with simulated game nights. No table of people has played a night
+with it yet, and it has not been tried on real phones. **Make a backup before you
 update.**
 
 What is not finished, in one list, with the order and how far each thing is:

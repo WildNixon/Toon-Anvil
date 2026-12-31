@@ -15,6 +15,7 @@ import { CLASS_NAMES } from './reader.js';
 import { ownClassOf } from './balance.js';
 import { ORDER } from './addall.js';
 import { ORIGINS } from './origin.js';
+import { scanSteps } from '../ui/scan-steps.js';
 import { cap, classNamed } from '../core/store.js';
 
 const MOST = 200;        // files of one drop
@@ -395,9 +396,14 @@ export const kindWords = (counts) => inWords(Object.entries(counts || {}).filter
 
 function bookRows(r) {
   const { pdf } = r;
-  const out = [el('p', {}, r.say)];
+  // What to do about a book without letters is said by the card, and not twice.
+  const out = [el('p', {}, pdf.why === 'scan' && pdf.hash ? 'It is in your library, and nothing could be read from it yet.' : r.say)];
   // The sentence above says it already, but for a scan whose letters a program read, and an adventure with maps.
   if (pdf.scanned && !/only pictures|is a picture/.test(r.say || '')) out.push(el('p', { class: 'is-warn' }, `${howMany(pdf.scanned, 'page is', 'pages are')} only pictures, and could not be read.`));
+  // In a copy that the app made of pictures, what is left of them are drawings.
+  if (pdf.hash && !pdf.wordsOf && (pdf.why === 'scan' || pdf.scanned)) {
+    out.push(scanSteps({ hash: pdf.hash, scanned: pdf.scanned, whole: pdf.why === 'scan', byHand: pdf.why === 'scan', found: async (copy) => { await foundInPdf(r, { status: 200, ...copy }); app.draw(); } }));
+  }
   const subs = pdf.subclasses || [];
   if ((subs.length || (pdf.kinds || []).some((k) => k.count && ORDER.includes(k.kind))) && r.book && !SAY_ELSE[pdf.why]) out.push(el('div', { class: 'btnrow' }, app.addAllButton(r.book)), ...app.addedRows(r.book));
   for (const s of subs.slice(0, r.all ? 500 : 12)) {

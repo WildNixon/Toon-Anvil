@@ -15,6 +15,10 @@ and are left as they are.
 
 ## [Unreleased]
 
+### Changed
+- **The README opens with what the app is for, and with pictures of it.** Five pictures and nine plain
+  screenshots are in `docs/screenshots`. The app's own short description says the same as the README.
+
 ### Planned
 - **The arena, and a screen for talks.** A plan and its drawings: four places in a line with real
   feet underneath, people moved by the attacks they make, and a talk drawn around the one person
@@ -22,6 +26,8 @@ and are left as they are.
   pictures and sounds the players' screens will want. Nothing of it is built. See
   `docs/ACTION-PLAN-ARENA.md`, `docs/ARENA-DRAWINGS.html`, `docs/ARENA-WIRING.html`, part 6 of
   `docs/ART-HANDOFF.md` and set E of `docs/SFX-HANDOFF.md`.
+- **A shopping list for sounds.** `docs/SFX-SHOPPING-LIST.md`: 130 sounds with the words to paste, what
+  they cost, and which 58 the app can play today. None is made yet.
 
 ## [3.29.0] - 2026-12-31
 
@@ -50,6 +56,35 @@ Reload any page that is still open: what a book gives your heroes can be pressed
 - What lasts for minutes has no marker that runs out by itself. The button says how long.
 - A reminder does nothing by itself. A saving throw with no number in the words is for the DM to set.
 - A feature that changes another feature, and a companion with numbers of its own, stay words with a reminder.
+
+## [3.28.0] - 2026-12-31
+
+Reload any page that is still open: a campaign book has links from part to part, its spelling can be checked, and a
+PDF that is only pictures says what to do next.
+
+### Added
+- A PDF that is only pictures of pages is no dead end any more. Where it was refused there is now a card, "What to do
+  next": the first step is a button that lets your computer read the pages, with the page it is at and a way to stop it.
+  It uses Tesseract, a free program, if you have it, or else the text recognition that is in Windows and macOS. Nothing
+  leaves your computer. Your PDF stays as it is, and a copy with the words goes on the shelf and through the reader.
+- With none of these on the computer, the card says how to get one, and looks again when you press the button.
+- The library has a list, "These need a next step", with every PDF that gave nothing and what to do about it.
+- A character sheet that was scanned or photographed is read as soon as it is handed in. If no words can be made out,
+  the player sees three ways on, and one of them is to fill in the same questions by hand.
+- **Check the spelling** of a campaign book, before it is brought in and at any time after, on the adventure's page in
+  the World book. It finds names that are written in more than one way and words a reading program got wrong, like
+  "tbe" for "the", and shows where each stands. One press corrects all that are sure, in titles, texts, monsters,
+  people and places. It asks about the others, and the last correction can be undone.
+- "Change any name everywhere", for a name you want otherwise in the whole campaign.
+- Renaming a monster, a faction, a region or a quest in the review asks whether the rest of the book should follow.
+- **What a campaign book says of another part of itself can be pressed.** "See area 14", "chapter 3", "the Trinkets
+  table" or the name of a place that has its own part goes to that part, or straight to that table. In the World book
+  a button leads back to where you were. On the DM's Screen the scene stays, and the part is read beside it. It works
+  for every campaign brought in before, and follows when you rename a part. Where two parts could be meant, or the
+  words speak of another book, there is no link.
+
+### Fixed
+- A file of the app that came with its end missing, as on a slow line, stopped what needed it. It is asked for again.
 
 ## [3.27.0] - 2026-12-31
 

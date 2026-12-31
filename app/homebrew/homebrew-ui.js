@@ -35,7 +35,8 @@ import { begin, idleWords, kindPicker, ruleForm, ruleLine, whatItHas } from './r
 import { loadSheet } from '../ui/kit.js';
 import { parse as parseAdapter } from './adapters.js';
 import { downloadHtml } from './emit-html.js';
-import { noAnswer, nowReading, readAgain, readingWords, SAY_ELSE, stopReading } from '../core/shelf.js';
+import { noAnswer, nowReading, readAgain, readingWords, removeBook, SAY_ELSE, stopReading } from '../core/shelf.js';
+import { scanSteps } from '../ui/scan-steps.js';
 import { sheetJson, downloadSheet } from './sheet.js';
 import { addAll, countOf as thingsIn, NAMES, ORDER, saysOf } from './addall.js';
 import { balanceButton, balancePanel, bookRead, changedSince, keepable, listedBrews, classSaved, howGoodFold, libraryRead, measureOne, offerCard, oldNotice, pagesRead, useBalance } from './balance-ui.js';
@@ -378,6 +379,26 @@ function dropPanel() {
     for (const f of inbox) panel.append(fileRow(f));
   }
 
+  // --- the ones that gave nothing, with what to do about each ------------
+  const stuck = docs.filter((d) => d.why === 'scan' && !d.wordsCopy && !d.wordsOf);
+  const refused = dropListing.unread || [];
+  if (stuck.length || refused.length) {
+    panel.append(el('section', { class: 'scan-steps', 'aria-label': 'PDFs that need a next step' }, el('h3', {}, 'These need a next step'),
+      el('ul', { class: 'scan-list' },
+        stuck.map((d) => el('li', {}, el('strong', {}, d.source || d.document), ' Nothing could be read from it yet, because there is no text in it. ',
+          el('button', { type: 'button', class: 'act small', 'aria-label': `See what to do with ${d.source || d.document}`, onClick: () => {
+            // The list stands already, so nothing is asked anew.
+            openDocs.add(d.document);
+            draw();
+            const card = container.querySelector(`[data-scan="${d.hash}"]`);
+            card?.scrollIntoView({ block: 'center' });
+            card?.querySelector('button')?.focus({ preventScroll: true });
+          } }, 'See what to do')),
+        ),
+        refused.map((r) => el('li', {}, el('strong', {}, r.name), ` ${r.say} `,
+          r.origin === 'upload' ? el('button', { type: 'button', class: 'act ghost small', 'aria-label': `Take ${r.name} off this list`, onClick: async () => { const out = await removeBook(r.hash); if (out.status !== 200) { toast(out.error || 'It could not be removed.', 'bad'); return; } dropListing = null; draw(); } }, 'Take it off this list') : null)))));
+  }
+
   // --- 2. from your PDFs ------------------------------------------------
   if (docs.length) {
     panel.append(el('h3', { style: 'margin-top:20px' }, 'From your PDFs'));
@@ -393,7 +414,7 @@ function dropPanel() {
       head.append(el('span', { class: 'chip' }, open ? '−' : '+'));
       head.append(el('span', { style: 'flex:1;font-size:13px' }, doc.document));
       head.append(el('span', { class: 'muted', style: 'font-size:11px' },
-        doc.why === 'twin' ? 'Here already, under another name' : doc.why === 'game' ? 'For another game' : (kindWords(doc.contents) || 'Nothing found in it') + (doc.stale || doc.gone ? ', read by an older reader' : '')));
+        doc.why === 'twin' ? 'Here already, under another name' : doc.why === 'game' ? 'For another game' : doc.why === 'scan' ? (doc.wordsCopy ? 'Pictures of pages, read as another book' : 'Pictures of pages. Open it for the next step') : (kindWords(doc.contents) || 'Nothing found in it') + (doc.stale || doc.gone ? ', read by an older reader' : '')));
       const wrong = misfiledIn(doc.document, doc.other);
       if (wrong) head.append(el('span', { class: 'chip', title: 'Parts that read like something else than they are filed as' }, `${wrong} to look at`));
       if (doc.subclasses?.length) head.append(balanceButton(doc.document, () => itemsOfBook(doc.document)));
@@ -413,10 +434,13 @@ function dropPanel() {
           if (doc.hash) box.append(againButton('Read it again', doc.hash));
         }
         if (doc.gone) box.append(el('p', { style: 'font-size:13px' }, 'Read by an older reader. Its PDF is no longer here, so what it gave stays as it is. Drop the PDF again to have it read anew.'));
+        if (doc.hash && !doc.wordsOf && (doc.why === 'scan' || doc.scanned)) {
+          box.append(scanSteps({ hash: doc.hash, scanned: doc.scanned, whole: doc.why === 'scan', found: (copy) => openBook(copy.document) }));
+        }
         if (answer) {
           box.append(el('p', { style: 'font-size:13px' }, doc.say));
           if (doc.hash) box.append(againButton(answer, doc.hash, as));
-        } else if (!subs.length) {
+        } else if (!subs.length && doc.why !== 'scan') {
           box.append(el('p', { class: 'muted', style: 'font-size:12px' },
             'No subclasses listed for this document.'));
         }

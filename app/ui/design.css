@@ -1435,6 +1435,19 @@ html:not([data-seat='dm']) .left-one { min-height: 44px; }
 .handin-diff :is(th, td) { padding: 4px 14px 4px 0; text-align: left; }
 @media (max-width: 480px) { .handin :is(.handin-hero, .handin-notes) > div { grid-template-columns: 1fr; gap: 0; } }
 
+/* ---------- a PDF that is only pictures: what to do next ----------------- */
+.scan-steps { margin: 12px 0; padding: 12px 14px; border: 1px solid var(--line); border-left: 5px solid var(--accent); border-radius: 6px; font-family: var(--ui); }
+.scan-steps :is(h3, h4) { margin: 0 0 8px; font-size: 17px; }
+.scan-steps p { margin: 0 0 8px; }
+.scan-steps :is(p, li) { max-width: 74ch; overflow-wrap: anywhere; }
+.scan-steps ol { margin: 0; padding-left: 1.5em; }
+.scan-steps li + li { margin-top: 12px; }
+.scan-steps .act { min-height: 44px; }
+.scan-steps progress { display: block; width: 100%; max-width: 420px; height: 10px; margin: 0 0 8px; accent-color: var(--accent); }
+.scan-steps .is-warn { color: var(--warn); }
+.scan-list { margin: 0; padding: 0; list-style: none; }
+.scan-list .act { margin: 6px 0 0; display: block; }
+
 /* ---------- heroes trade ------------------------------------------------ */
 
 .trades { margin: 4px 0 10px; }
