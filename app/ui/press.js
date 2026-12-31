@@ -3,7 +3,8 @@
  * the table, the browser drops the tap: the save was never sent, and nobody was
  * told. Here the tap goes to the new button, but only when it is the same one
  * for certain, with the same hero in hand: the same words on it, and the same
- * place and words around it.
+ * place and words around it. The line that opens a fold is pressed like a button,
+ * so it counts as one.
  *
  * Where numbers beside a button change all the time, the button can say what it
  * does in full in data-press: the fight, the turn, the target. Then that counts
@@ -32,11 +33,14 @@ let down = null;        // { node, id, self, around } under the finger
 let timer = 0;          // a tap that waits to be given
 let given = false;      // it was, and a click of the browser's own is one too many
 
+/** The button or the line of a fold that was pressed. A link or a box to type in that stands in such a line is itself. */
+const pressed = (at) => { const n = at?.closest?.('button, summary, a, input, select, textarea, label'); return n?.matches('button, summary') ? n : null; };
+
 export function watchPresses() {
   const fresh = () => { clearTimeout(timer); timer = 0; given = false; };
   window.addEventListener('pointerdown', (e) => {
     fresh();
-    const node = e.isPrimary && e.button === 0 ? e.target.closest?.('button') : null;
+    const node = e.isPrimary && e.button === 0 ? pressed(e.target) : null;
     down = node ? { node, id: e.pointerId, ...about(node) } : null;
   }, true);
   window.addEventListener('pointercancel', () => { down = null; }, true);
@@ -47,7 +51,7 @@ export function watchPresses() {
     const { clientX: x, clientY: y } = e;
     timer = setTimeout(() => {
       timer = 0;
-      const now = document.elementFromPoint(x, y)?.closest('button');
+      const now = pressed(document.elementFromPoint(x, y));
       if (!now || now.disabled) return;
       const is = about(now);
       if (is.self !== was.self || is.around !== was.around) return;

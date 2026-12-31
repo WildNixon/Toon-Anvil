@@ -13,6 +13,7 @@ from __future__ import annotations
 import http.client
 import json
 import re
+import time
 import unittest
 from datetime import datetime, timedelta, timezone
 from unittest import mock
@@ -537,13 +538,18 @@ class WhichTotalStands(Checks):
 
     def test_a_table_opened_again_in_the_same_second(self):
         """The call and the new table share a second of the clock. The call is still of the table before."""
-        while datetime.now(timezone.utc).microsecond > 400_000:
-            pass
-        self.taken(called(call=NEXT, skill="perception"))
-        table.close_table()
-        self.open()
-        self.assertEqual(self.lines(self.dm)[-1]["ts"][:19], table.read()["createdAt"][:19], "not the same second: run it again")
-        self.refused(OVER, answered(call=NEXT), token=self.ann, status=409)
+        for again in range(20):     # a slow disk can need longer than what is left of the second
+            while datetime.now(timezone.utc).microsecond > 100_000:
+                time.sleep(0.005)
+            late = f"chk-1{again:011d}"
+            self.taken(called(call=late, skill="perception"))
+            table.close_table()
+            self.open()
+            if self.lines(self.dm)[-1]["ts"][:19] == table.read()["createdAt"][:19]:
+                break
+        else:
+            self.fail("never in the same second")
+        self.refused(OVER, answered(call=late), token=self.ann, status=409)
         self.refused(OVER, typed("dee"), status=409)
         self.taken(called(call="chk-000000000003"))
         self.taken(answered(call="chk-000000000003"), token=self.ann)

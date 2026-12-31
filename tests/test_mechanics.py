@@ -281,12 +281,16 @@ class ThePage(Desk):
     def test_what_the_book_has_and_this_table_never_used_is_offered_once(self):
         self.camp(seen=0)
         page = self.open()
-        self.shows(page, "In use at this table (1)", ".mech-tabs")
+        self.shows(page, "In use at this table (2)", ".mech-tabs")
+        offered = page.eval_on_selector_all(".mech-row[data-rule]", "(rows) => rows.map((r) => r.dataset.rule)")
+        self.assertEqual(sorted(offered), ["curses", "instant-death"], "what the book has on and came after this table")
         page.click(".mech-row[data-rule='instant-death']")
         self.foot(page, "Leave it off, and do not offer it again")
         self.until(page, "() => !document.querySelector('.mech-side').textContent.includes('do not offer')")
         self.assertIs(self.set_now()["instant-death"]["on"], False)
         self.shows(page, "Changed", ".mech-side")       # it is off, and the book has it on
+        self.assertNotIn("curses", self.set_now(), "the other one is still asked")
+        self.assertIn("New to your table", page.inner_text(".mech-row[data-rule='curses']"))
 
     def test_with_no_campaign_it_says_where_to_start(self):
         (self.sandbox.data / "campaigns" / "camp.json").unlink()
