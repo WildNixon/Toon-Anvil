@@ -463,15 +463,18 @@ ambience. **Clocks** on the Deck give the world a countdown — tie one to the
 calendar and every day fills a segment; the ones you mark public appear on
 the players' strip, and the secret ones never leave the server.
 
-**The factions play too.** Under "The world moves" on the Deck, each of your
+**The factions play too.** Under "The world moves" on Campaign, each of your
 factions wants something, has a strength from 0 to 5, and a plan with steps.
 Once a week it makes a d20 check, and you get a line, a rumour, a hook and a
 fight that fits your party. Nothing happens until you press **Keep**; then the
 numbers move and the line is on the timeline, hidden from players. What the
 party did counts: helping a faction gives it advantage, crossing it
 disadvantage. A quest says it for you when you choose whom it helps and whom it
-crosses. When a plan is done, its secret agenda comes true. It works with no
-network, and the rules are at the top of `app/core/moves.js`.
+crosses, and so does a talk that moved a standing. A strong win takes a region.
+Where the party is, what you kept stands beside the Screen: tell its rumour to
+every phone, or lay on the heroes what it does to them. The shops there charge
+the new price at once. When a plan is done, its secret agenda comes true. It
+works with no network, and the rules are at the top of `app/core/moves.js`.
 
 | | DM | Player |
 |---|---|---|

@@ -67,6 +67,7 @@ import { aThing, daysOf, isAside, isDone } from '../../core/crafting.js';
 import { tiesOf } from '../../core/ties.js';
 import { calendarPanel } from './calendar.js';
 import { movesPanel } from './moves.js';
+import { isOn as worldMoves, waitsOf } from '../../core/moves.js';
 import { deckDay, once, readEvents, repaintDays } from './days.js';
 import { dayNow, heldTo, landMade, makers } from './landing.js';
 import { clockSet, dayTurned, finishThem, strikePart } from './strikes.js';
@@ -286,7 +287,12 @@ function arrive() {
 
 const pair = (...sides) => el('div', { class: 'desk-pair' }, sides.map((inside) => el('div', {}, inside)));
 
-const roomKeys = (rooms) => el('div', { class: 'heights-rooms', role: 'group', 'aria-label': 'More of the world' }, rooms.map(([key, words]) => unfold(key, key === 'quests' && openQuests(campaign) ? `${words} (${openQuests(campaign)})` : words, draw)));
+const roomKeys = (rooms) => el('div', { class: 'heights-rooms', role: 'group', 'aria-label': 'More of the world' }, rooms.filter(([key]) => key !== 'moves').map(([key, words]) => unfold(key, key === 'quests' && openQuests(campaign) ? `${words} (${openQuests(campaign)})` : words, draw)));
+/** What the world waits for: an answer to its lines, or the turn whose days are over. */
+function movesWait() {
+  const { open, over } = waitsOf(campaign);
+  return open ? ` (${open})` : over ? ' (a turn is over)' : '';
+}
 
 function world(S) {
   // A review in progress is the current work, and takes the whole of it.
@@ -297,7 +303,7 @@ function world(S) {
   // The parts that are prepared between two nights, each behind its own button.
   const rooms = [
     ['quests', 'Quests', () => [questBoard({ campaign, events: () => events, onCampaign: adopt })]],
-    ['moves', 'The world moves', () => [movesPanel(desk)]],
+    ['moves', null, () => [movesPanel(desk)]],
     ['calendar', 'Calendar', () => [calendarPanel(desk)]],
     ['maps', 'Maps', () => [mapPanel()]],
     ['charts', 'Charts', () => [el('div', { 'data-board': '' }, theBoard()), pair(coinPanel(), standingsPanel())]],
@@ -320,6 +326,8 @@ function world(S) {
     regionsPanel(),
     pair([clocksPanel(), countsBox(S)], [comingBox(S), readyList(campaign, { always: true })]), factionsPanel()];
 }
+
+const movesKey = () => unfold('moves', `The world moves${movesWait()}`, draw, { small: true });
 
 /** What a region is changed with: the ways this file has already. */
 const regionDesk = () => ({ campaign, tables, change: amendAndDraw, moveParty,
@@ -744,6 +752,8 @@ function dialsPanel() {
     onClick: () => turnDay(),
   }, 'Advance the day'));
   row.append(unfold('today', 'The week, or another day', draw, { small: true }));
+  // It is the days that bring it. A world that stands still is set moving from its factions.
+  if (worldMoves(campaign)) row.append(movesKey());
   panel.append(row);
   if (!isOpen('today')) return panel;
   // The manual hand on the calendar: type a day, go there. Deterministic
@@ -1121,6 +1131,7 @@ function factionsPanel() {
       return null;
     },
   }, 'Add faction')));
+  if (!worldMoves(campaign)) panel.append(el('div', { class: 'btnrow' }, movesKey(), el('span', { class: 'muted fine' }, 'What the factions do while the heroes are elsewhere.')));
   return panel;
 }
 

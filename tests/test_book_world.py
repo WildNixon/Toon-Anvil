@@ -138,7 +138,8 @@ class FromTheBookToTheMovingWorld(Mill, LiveServer):
                 self.assertNotIn(name, told)
 
         # The world moves begins from what the book said, and hears of the quest.
-        page.get_by_role("button", name="Back to the Deck").click()
+        page.get_by_role("button", name="Back to the world").click()
+        page.locator("[data-keep='open:moves']").click()
         self.press(page, "Let them move")
         self.shows(page, "The Ash Cult", ".moves-panel")
         self.assertEqual(page.get_by_label("Who fights for The Ash Cult").input_value(), "undead")

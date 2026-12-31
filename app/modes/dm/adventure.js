@@ -268,7 +268,7 @@ export function reviewPanel({ campaign, after, redraw = draws, home = 'Back to t
       [done.factions, 'faction'], [done.regions, 'region'], [done.quests, 'quest']]
       .filter(([c]) => c).map((x) => n(...x)).join(', ');
     panel.append(el('p', { role: 'status' }, got ? `In ${done.campaign.name} now: ${got}.` : `All of it was in ${done.campaign.name} already.`,
-      ' Only you can see any of it until you show it.', done.factions ? ' What the factions do next is worked out on Campaign, under "The world moves".' : ''),
+      ' Only you can see any of it until you show it.', done.factions ? ' What the factions do next is worked out on Campaign, under Factions, "The world moves".' : ''),
     el('p', {}, 'Next, Main lists what the book leaves open, chapter by chapter, and can fill it for you.'),
     el('div', { class: 'btnrow' }, el('button', { type: 'button', class: 'act', 'data-keep': 'adv-open', onClick: () => seeOpen(done, after) }, 'See what is open'),
       el('button', { type: 'button', class: 'act ghost', onClick: () => { open = null; openInBook('pages', done.root.id); } }, 'Open it in the World book'),

@@ -14,13 +14,18 @@
  *     party:  { [factionId]: 'helped' | 'crossed' }   since the last turn, as the
  *             DM says it. Without a word of theirs the quests say it
  *     counted: { [questId]: state }   the ends of quests a turn has reckoned with
+ *     stood:  { [factionId]: standing }  as the last turn left it. What a talk, a
+ *             clock or the DM moved since is what the party did to them
  *     open:   [offer]                                 the last turn's
+ *     news:   [{ id, day, factionId, regionId, line, hook, rumour, lay?, told? }]
+ *             what was kept, for the table: core of modes/dm/news.js. Newest first
  *   }
  *   offer = { id, factionId, kind, day, line, why, roll?, rumour: { text, true },
- *             hook, regionId, fight?: { folk, difficulty }, effects: [],
+ *             hook, regionId, lay?: an effect as giving.js takes the DM's own, fight?: { folk, difficulty }, effects: [],
  *             state: 'open' | 'kept' | 'left', did?: [], questId?, fightId? }
  *   effect = { k: 'plan' | 'strength', id, by } | { k: 'standing', id, by }
- *          | { k: 'price', id, by } | { k: 'tie', id, to, words, feeling }
+ *          | { k: 'price', id, by } | { k: 'hold', id: region, to: faction }
+ *          | { k: 'tie', id, to, words, feeling }
  *
  * AN OFFER IS NOT WHAT HAPPENED. A turn changes nothing but this field. What
  * the DM keeps happens: its numbers move in the same save, and its line is an
@@ -78,6 +83,14 @@ export const everyOf = (c) => int(c.moves?.every, 1, 60, 7);
 export const sizeOf = (c) => int(c.moves?.size, 2, 12, 6);
 export const offersOf = (c) => list(c?.moves?.open).filter((o) => o && typeof o === 'object');
 
+export const NEWS_MOST = 20;
+export const newsOf = (c) => list(c?.moves?.news).filter((x) => x && typeof x === 'object' && typeof x.id === 'string');
+/** What goes on in a region: what was kept there in the last turns, or happened nowhere in particular. Nothing that is still to come. */
+export const newsIn = (c, regionId) => newsOf(c).filter((x) => (x.regionId || null) === (regionId || null)
+  && Number(x.day) <= todayOf(c) && Number(x.day) > todayOf(c) - 3 * everyOf(c));
+/** What waits for the DM: lines without an answer, and whether the days of the next turn are over. */
+export const waitsOf = (c) => (isOn(c) ? { open: offersOf(c).filter((o) => o.state === 'open').length, over: nextTurn(c).come } : { open: 0, over: false });
+
 /** What a faction is to the engine, whether or not the DM has said. */
 export function powerOf(c, id) {
   // What a book said of it stands until the DM or a turn says otherwise.
@@ -115,7 +128,8 @@ export function feelingsOf(c, id) {
 
 /**
  * What the party did to the factions since the last turn: Map(id -> { what:
- * 'helped' | 'crossed' | null, quests: [{ id, name, did }], said }). `said` is
+ * 'helped' | 'crossed' | null, quests: [{ id, name, did }], stood?: how far their
+ * standing moved, said }). `said` is
  * the DM's own word, which goes before the quests. One that was helped and
  * crossed by as many is as it was, like a roll with both.
  */
@@ -130,8 +144,14 @@ export function deedsOf(c, quests = []) {
       if (did && list(c.factions).some((f) => f?.id === id)) at(id).quests.push({ id: q.id, name, did, failed: state === 'failed' });
     }
   }
+  // A talk that went well, a clock that struck: whatever moved it, the party's name went up or down with them.
+  for (const f of list(c.factions)) {
+    const was = f?.id && has(c.moves?.stood || {}, f.id) ? c.moves.stood[f.id] : null;
+    const moved = Number.isFinite(was) ? (Number(f.standing) || 0) - was : 0;
+    if (moved) at(f.id).stood = moved;
+  }
   for (const d of out.values()) {
-    const sum = d.quests.reduce((n, q) => n + (q.did === 'helped' ? 1 : -1), 0);
+    const sum = d.quests.reduce((n, q) => n + (q.did === 'helped' ? 1 : -1), 0) + Math.sign(d.stood || 0);
     d.what = sum > 0 ? 'helped' : sum < 0 ? 'crossed' : null;
   }
   for (const [id, what] of Object.entries(c.moves?.party || {})) if (what) Object.assign(at(id), { what, said: true });
@@ -142,6 +162,7 @@ export function deedsOf(c, quests = []) {
 function count(c, quests) {
   const now = new Map(quests.filter((q) => questIsOver(q) && (q.helpsId || q.crossesId)).map((q) => [q.id, stateOf(q)]));
   c.moves.counted = Object.fromEntries(now);
+  c.moves.stood = Object.fromEntries(list(c.factions).filter((f) => f?.id).map((f) => [f.id, Number(f.standing) || 0]));
 }
 
 /* ------------------------------------------------------------------ */
@@ -160,9 +181,12 @@ function say(words, { f, o, region }) {
   return out.replace(/(^|[.?!] )(\p{Ll})/gu, (_, a, b) => a + b.toUpperCase());
 }
 
+/** Players may not have heard of a region out of a book. */
+const known = (names) => ({ ...names, region: names.region?.shown === false ? null : names.region });
+
 function rumourOf(rng, table, names) {
   const honest = rng.float() < 0.6;
-  return { text: say(rng.pick([].concat(table[honest])), names), true: honest };
+  return { text: say(rng.pick([].concat(table[honest])), known(names)), true: honest };
 }
 
 /** A d20 as at the table. `lean` 1 is advantage, -1 disadvantage. */
@@ -202,6 +226,9 @@ function moveOf(c, f, rng, deeds) {
   const here = currentRegion(c);
   // Half of what happens, happens where the heroes can hear of it.
   let region = regions.length ? (here && rng.float() < 0.5 ? here : rng.pick(regions)) : null;
+  // And what it does elsewhere, it does at home as often as not.
+  const own = regions.filter((r) => r.heldBy === f.id);
+  if (own.length && region !== here && rng.float() < 0.5) region = rng.pick(own);
 
   // Nobody sets a price that is as high, or as low, as people will bear.
   const price = Number(region?.priceMod) || 1;
@@ -226,8 +253,13 @@ function moveOf(c, f, rng, deeds) {
     const done = me.plan + by >= size;
     const names = { f, region };
     if (done) {
-      return made(null, { roll, done, line: say(W.DONE, names), rumour: rumourOf(rng, W.DONE_RUMOUR, names), hook: W.DONE_HOOK,
-        effects: [{ k: 'plan', id: f.id, by, done }, { k: 'strength', id: f.id, by: 1 }], fight: { folk: me.folk, difficulty: 'high' } });
+      // Whoever wants to rule has somewhere to rule now, if anywhere is free.
+      const free = ['power', 'order', 'faith', 'war'].includes(me.aim) ? regions.filter((r) => !byId(c.factions, r.heldBy)) : [];
+      const land = free.includes(here) ? here : free.length ? rng.pick(free) : null;
+      if (land) Object.assign(names, { region: land });
+      return made(null, { roll, done, ...(land ? { regionId: land.id } : {}), line: say(land ? `${W.DONE} ${W.HOLDS}` : W.DONE, names), rumour: rumourOf(rng, W.DONE_RUMOUR, names), hook: W.DONE_HOOK,
+        effects: [{ k: 'plan', id: f.id, by, done }, { k: 'strength', id: f.id, by: 1 },
+          ...(land ? [{ k: 'hold', id: land.id, to: f.id }] : [])], fight: { folk: me.folk, difficulty: 'high' } });
     }
     return made(null, { roll, line: say(rng.pick(W.PLAN[me.aim][roll.ok ? 'up' : 'no']), names),
       rumour: rumourOf(rng, roll.ok ? W.PLAN_RUMOUR : W.PLAN_FAILED_RUMOUR, names),
@@ -247,9 +279,14 @@ function moveOf(c, f, rng, deeds) {
     why.push(feels.get(o.id) < 0 ? 'there is bad blood between them' : 'they want the strongest rival broken');
     const effects = roll.ok ? [{ k: 'strength', id: o.id, by: -1 }, ...(foe.plan ? [{ k: 'plan', id: o.id, by: -1 }] : [])]
       : roll.against - roll.total >= 5 ? [{ k: 'strength', id: f.id, by: -1 }] : [];
+    // A blow falls on what they hold, and a hard one, or the last one, takes it.
+    const theirsToo = regions.filter((r) => r.heldBy === o.id);
+    if (theirsToo.length) region = theirsToo.includes(here) ? here : rng.pick(theirsToo);
+    const takes = Boolean(roll.ok && theirsToo.length && (roll.total - roll.against >= 5 || foe.strength <= 1));
+    if (takes) effects.push({ k: 'hold', id: region.id, to: f.id });
     if (!(feels.get(o.id) < 0)) effects.push({ k: 'tie', id: f.id, to: o.id, words: 'rival of', feeling: -1 });
     const names = { f, o, region };
-    return made(o, { roll, line: say(rng.pick(W.STRIKE[roll.ok ? 'up' : 'no']), names), rumour: rumourOf(rng, W.STRIKE_RUMOUR, names),
+    return made(o, { roll, regionId: region?.id || null, line: say(`${rng.pick(W.STRIKE[roll.ok ? 'up' : 'no'])}${takes ? ` ${W.HOLDS}` : ''}`, names), rumour: rumourOf(rng, W.STRIKE_RUMOUR, names),
       hook: W.STRIKE_HOOK, effects, fight: { folk: me.folk, difficulty: 'moderate' } });
   }
   if (kind === 'recruit') {
@@ -280,7 +317,7 @@ function moveOf(c, f, rng, deeds) {
   const roll = check(rng, me.strength, 12);
   const names = { f, region };
   return made(null, { roll, line: say(W.PARTY[side][roll.ok ? 'up' : 'no'], names), rumour: rumourOf(rng, W.PARTY_RUMOUR, names),
-    hook: W.PARTY_HOOK[side], effects: side === 'other' && standing > -10 && standing < 10 ? [{ k: 'standing', id: f.id, by: roll.ok ? 1 : -1 }] : [],
+    hook: W.PARTY_HOOK[side], ...(roll.ok && W.PARTY_LAY[side] ? { lay: W.PARTY_LAY[side] } : {}), effects: side === 'other' && standing > -10 && standing < 10 ? [{ k: 'standing', id: f.id, by: roll.ok ? 1 : -1 }] : [],
     fight: side === 'foe' && roll.ok ? { folk: me.folk, difficulty: roll.nat >= 18 ? 'high' : 'moderate' } : null });
 }
 
@@ -293,7 +330,7 @@ function landOf(c, rng) {
   const row = rng.pick(W.LAND.filter((x) => !x.price || (x.price > 0 ? was < 1.2 : was > 0.85)));
   const names = { region };
   return { factionId: null, kind: 'land', regionId: region.id, why: [], names, line: say(row.line, names),
-    rumour: { text: row.rumour[0], true: row.rumour[1] }, hook: row.hook,
+    rumour: { text: row.rumour[0], true: row.rumour[1] }, hook: row.hook, ...(row.lay ? { lay: row.lay } : {}),
     effects: row.price ? [{ k: 'price', id: region.id, by: row.price }] : [],
     fight: row.folk ? { folk: row.folk, difficulty: 'moderate' } : null };
 }
@@ -401,11 +438,20 @@ function doOne(c, e, tieId) {
     r.priceMod = cents(Math.max(0.5, Math.min(2, was + e.by)));
     return { ...e, by: cents(r.priceMod - was), value: r.priceMod };
   }
+  if (e.k === 'hold') {
+    const r = byId(c.regions, e.id);
+    if (!r || !byId(c.factions, e.to) || r.heldBy === e.to) return null;
+    const did = { ...e, ...(has(r, 'heldBy') ? { was: r.heldBy } : {}) };
+    r.heldBy = e.to;
+    return did;
+  }
   const f = byId(c.factions, e.id);
   if (!f) return null;
   if (e.k === 'standing') {
     const was = Number(f.standing) || 0;
     f.standing = held(was + e.by);
+    // The world's own doing is not the party's.
+    if (Number.isFinite(c.moves.stood?.[f.id])) c.moves.stood[f.id] += f.standing - was;
     return { ...e, by: f.standing - was, value: f.standing };
   }
   if (e.k === 'tie') {
@@ -426,6 +472,9 @@ export function keepIn(c, id) {
   if (!o || o.state === 'kept') return null;
   const did = o.effects.map((e, i) => doOne(c, e, `tie-${longHash(`${c.id}\n${o.id}\n${c.moves.seed}\n${i}`)}`)).filter(Boolean);
   Object.assign(o, { state: 'kept', did });
+  const { day, factionId, regionId, line, hook, rumour, lay } = o;
+  c.moves.news = [{ id: o.id, day, factionId, regionId, line, hook, rumour, ...(lay ? { lay } : {}) }, ...newsOf(c).filter((x) => x.id !== o.id)]
+    .sort((a, b) => b.day - a.day).slice(0, NEWS_MOST);
   return did;
 }
 
@@ -434,6 +483,13 @@ export function undoIn(c, id) {
   const o = offersOf(c).find((x) => x.id === id);
   if (!o || o.state !== 'kept') return null;
   const back = list(o.did).map((e) => {
+    if (e.k === 'hold') {
+      const r = byId(c.regions, e.id);
+      // Whoever took it since keeps it.
+      if (r?.heldBy !== e.to) return null;
+      if (has(e, 'was')) r.heldBy = e.was; else delete r.heldBy;
+      return null;
+    }
     if (e.k !== 'tie') return doOne(c, { k: e.k, id: e.id, by: -e.by });
     const f = byId(c.factions, e.id);
     if (f) f.ties = list(f.ties).filter((t) => t?.id !== e.tieId);
@@ -443,6 +499,7 @@ export function undoIn(c, id) {
   }).filter(Boolean);
   o.state = 'open';
   delete o.did;
+  c.moves.news = newsOf(c).filter((x) => x.id !== id);
   return back;
 }
 

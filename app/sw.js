@@ -263,7 +263,7 @@ const SHELL = [
   './modes/dm/timeline.js',
   './modes/dm/worldhistory.js',
   './modes/dm/strikes.js',
-  './modes/dm/moves.js',
+  './modes/dm/moves.js', './modes/dm/news.js',
   './modes/dm/lost-words.js',
   './modes/dm/notes-io.js',
   './modes/dm/notes-io.css',

@@ -259,7 +259,7 @@ class Heights(Screens):
     DECK = {"today": ".today", "the day": "text=Advance the day", "ready": "[data-ready='always']", "clocks": ".clock-row", "regions": "[data-region]", "standings": "[data-chart-of], .chart",
             "open:today": ".week, [data-keep='jump-day']", "open:regions": "[data-keep='region-name']", "open:clocks": "[data-keep='clock-name']", "open:factions": "[data-keep='faction-name']",
             "open:quests": ".quest-board", "open:calendar": ".calendar-panel", "open:maps": ".map-tools", "open:charts": "#chart-board", "open:house": "[data-keep='scr:house']",
-            "open:books": "[data-keep='setting-text']", "open:campaigns": "[data-room='campaigns']"}
+            "open:moves": ".moves-panel", "open:books": "[data-keep='setting-text']", "open:campaigns": "[data-room='campaigns']"}
 
     def test_every_part_of_the_deck_has_its_place(self):
         page = self.at("dm-deck")

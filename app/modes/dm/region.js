@@ -21,6 +21,7 @@ import { box, btn, fine, fold, line, pick } from './screen-parts.js';
 import { roadBox } from './screen-scene.js';
 import { openQuests, stageQuests } from './quests.js';
 import { bookLink, openMonster } from './shared.js';
+import { newsLines } from './news.js';
 import { personName } from './pointing.js';
 import { fits, listed, tuck, work } from './desk-fit.js';
 
@@ -203,6 +204,12 @@ function peopleBox(S, region) {
     people.length > 6 ? fold(`region-people:${region.id}`, `And ${people.length - 6} more`, people.slice(6, 60).map((p) => personRow(S, p))) : null);
 }
 
+/** What the DM kept of the world that moves, in this region. */
+function newsBox(S, region, desk) {
+  const lines = newsLines(desk.campaign, region.id, { keep: S.adopt, redraw: S.redraw });
+  return lines.length ? box('What goes on here', ...lines) : null;
+}
+
 export function regionTab(S, id, desk, redraw) {
   const region = regionsOf(desk.campaign).find((r) => r.id === id);
   if (!region) {
@@ -212,10 +219,10 @@ export function regionTab(S, id, desk, redraw) {
   const here = (q) => q.regionId === region.id;
   const quests = openQuests(desk.campaign, here) ? stageQuests(desk.campaign, here) : null;
   if (fits(S)) {
-    return work('region', { about: region.id, left: [headBox(S, region, desk), placesBox(S, region, redraw)], right: [peopleBox(S, region), quests, meetBox(S, region, desk)], folds: [
+    return work('region', { about: region.id, left: [headBox(S, region, desk), placesBox(S, region, redraw)], right: [newsBox(S, region, desk), peopleBox(S, region), quests, meetBox(S, region, desk)], folds: [
       tuck('region-roads', 'Roads from here', 'Which regions lie beside this one', roadsBox(S, region)),
       tuck('road', 'On the road', 'Miles, water and food, day by day', roadBox(S))] });
   }
   return el('div', { class: 'cockpit' }, el('div', { class: 'cockpit-main' }, headBox(S, region, desk), placesBox(S, region, redraw), roadBox(S)),
-    el('div', { class: 'cockpit-rail' }, roadsBox(S, region), meetBox(S, region, desk), peopleBox(S, region), quests));
+    el('div', { class: 'cockpit-rail' }, newsBox(S, region, desk), roadsBox(S, region), meetBox(S, region, desk), peopleBox(S, region), quests));
 }
