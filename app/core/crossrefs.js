@@ -162,11 +162,13 @@ export function crossrefs(pages) {
       const more = low(m[1]) === kind ? MORE_OF_ONE.exec(m[3])[0] : m[3];
       const first = m.index + m[0].length - m[3].length;
       const after = text.slice(first + more.length, first + more.length + 90);
+      const end = m.index + m[0].length;
+      const both = [after, text.slice(end, end + 90)];      // "chapter 1 and 2 of the Player's Handbook" says it after them all
       const isArea = AREAS.has(kind);
       // The head of a table of what is met: "d20 Encounter 1-2 ...".
       if (kind === 'encounter' && /d\d+\s*$/.test(text.slice(Math.max(0, m.index - 6), m.index))) continue;
-      if (MEASURE.test(after) || ELSEWHERE.test(after) || BEFORE.test(text.slice(Math.max(0, m.index - 40), m.index)) || (!isArea && OF_A_NAME.test(after))) continue;
-      const scope = isArea ? INSIDE.exec(after) : null;
+      if (MEASURE.test(after) || both.some((x) => ELSEWHERE.test(x)) || BEFORE.test(text.slice(Math.max(0, m.index - 40), m.index)) || (!isArea && both.some((x) => OF_A_NAME.test(x)))) continue;
+      const scope = isArea ? INSIDE.exec(after) || INSIDE.exec(both[1]) : null;
       const home = scope && same(byNumber.get(`${low(scope[1])} ${number(low(scope[1]), scope[2])}`) || []);
       if (scope && !home) continue;
       const ids = [{ id: m[2], start: m.index, end: first },

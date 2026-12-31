@@ -15,6 +15,19 @@ and are left as they are.
 
 ## [Unreleased]
 
+### Planned
+- **The arena, and a screen for talks.** A plan and its drawings: four places in a line with real
+  feet underneath, people moved by the attacks they make, and a talk drawn around the one person
+  to win over. One look for the players and one for the DM, the wiring and the flows, and the
+  pictures and sounds the players' screens will want. Nothing of it is built. See
+  `docs/ACTION-PLAN-ARENA.md`, `docs/ARENA-DRAWINGS.html`, `docs/ARENA-WIRING.html`, part 6 of
+  `docs/ART-HANDOFF.md` and set E of `docs/SFX-HANDOFF.md`.
+
+## [3.28.0] - 2026-12-31
+
+Reload any page that is still open: a campaign book has links from part to part, its spelling can be checked, and a
+PDF that is only pictures says what to do next.
+
 ### Added
 - A PDF that is only pictures of pages is no dead end any more. Where it was refused there is now a card, "What to do
   next": the first step is a button that lets your computer read the pages, with the page it is at and a way to stop it.
@@ -35,14 +48,6 @@ and are left as they are.
   a button leads back to where you were. On the DM's Screen the scene stays, and the part is read beside it. It works
   for every campaign brought in before, and follows when you rename a part. Where two parts could be meant, or the
   words speak of another book, there is no link.
-
-### Planned
-- **The arena, and a screen for talks.** A plan and its drawings: four places in a line with real
-  feet underneath, people moved by the attacks they make, and a talk drawn around the one person
-  to win over. One look for the players and one for the DM, the wiring and the flows, and the
-  pictures and sounds the players' screens will want. Nothing of it is built. See
-  `docs/ACTION-PLAN-ARENA.md`, `docs/ARENA-DRAWINGS.html`, `docs/ARENA-WIRING.html`, part 6 of
-  `docs/ART-HANDOFF.md` and set E of `docs/SFX-HANDOFF.md`.
 
 ## [3.26.0] - 2026-12-31
 

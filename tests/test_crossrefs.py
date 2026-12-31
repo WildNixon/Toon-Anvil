@@ -62,6 +62,8 @@ class TheFinder(unittest.TestCase):
         self.assertEqual(self.ask("From area 1 and 2 others came.", "wheel"), [("area 1", "yard", None)])
         self.assertEqual(self.ask("Go to area 1 or 2.", "poison"), [("area 1", "gate", None), ("2", "pool", None)])
         self.assertEqual(self.ask("For the most part one guard sleeps. They act one after another."), [])
+        self.assertEqual(self.ask("See chapter 1 and 2 of the Dungeon Master's Guide."), [])
+        self.assertEqual(self.ask("From area 1 and 2 in chapter 2 they come.", "wheel"), [("area 1", "gate", None), ("chapter 2", "c2", None)])
 
     def test_two_as_near_are_no_link(self):
         self.assertEqual(self.ask("They flee to area 2.", "a"), [])

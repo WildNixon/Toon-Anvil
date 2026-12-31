@@ -1,4 +1,4 @@
-For Toon Anvil 3.26, with the checks.
+For Toon Anvil 3.28, with the checks.
 
 # One evening to try it out
 
