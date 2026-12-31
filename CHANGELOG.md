@@ -15,6 +15,22 @@ and are left as they are.
 
 ## [Unreleased]
 
+### Added
+- **47 more places for a sound of your own.** The app has none of these files. They play when you put yours in
+  `data/sounds`, or make them in Settings, Ambience, "Your own sounds".
+  - A hit sounds like what it is: a blade, a point, a blow, fire, cold and seven more.
+  - A spell sounds like its school.
+  - Dice, hits, spells, coins and letters can have a second or a third sound, and take turns.
+  - New: a luck point spent, wild magic, a card from a pile, a lasting injury, an affliction that gets worse or better,
+    an effect that runs out, a chase, the party on the move, the world moving, a thing named at last, a thing worn out,
+    a promise made or broken, a new hero ready, and the end of the evening.
+  - Four more loops for the Ambience: storm, on a ship, temple and dungeon.
+- Without a file of yours everything sounds as before. A rule or a step that only the DM knows of gives nothing away by its sound.
+
+### Fixed
+- **Damage and healing on a hero no longer sound twice** on the DM's computer.
+- A sound of your own that cannot be played leaves the plain one in its place everywhere it has one.
+
 ### Planned
 - **The arena, and a screen for talks.** A plan and its drawings: four places in a line with real
   feet underneath, people moved by the attacks they make, and a talk drawn around the one person

@@ -5,6 +5,7 @@
  */
 
 import { el, toast } from '../../core/store.js';
+import * as sfx from '../../core/sfx.js';
 import * as session from '../../core/session.js';
 import { log } from '../../core/events.js';
 import { refreshChrome, runScreen } from '../../app.js';
@@ -42,6 +43,8 @@ export async function closeForTonight(campaign, via) {
   const out = await session.closeTable();
   if (!out.ok) { toast(out.error || 'The table is still open. Try again.', 'bad'); return false; }
   const left = started && campaign ? ending?.left ?? false : null;
+  // Without a recording this screen has its toast, as before.
+  if (started && sfx.own('session-end')) sfx.play('session-end');
   // A table closed without a session says nothing of the one before it.
   if (started) ended = campaign ? { campaign: campaign.id, left, file } : null;
   ending = null;

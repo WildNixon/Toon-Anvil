@@ -18,6 +18,7 @@
  */
 
 import { getState, setState, plainLinks, el, toast, keeping, captureFields, restoreFields, drafts, whenTyped, giveBack, bothWordings, savedField, sources, watch } from '../../core/store.js';
+import * as sfx from '../../core/sfx.js';
 import * as session from '../../core/session.js';
 import * as live from '../../core/live.js';
 import { forCampaign, logAfter, wholeLog } from '../../core/events.js';
@@ -518,6 +519,7 @@ async function moveParty(regionId) {
     // The players are there: from now on they know of it.
     if (region?.shown === false) delete region.shown;
   })) return;
+  sfx.play('travel');
   toast(`The party crossed into ${region?.name || 'a new region'}`, 'ok');
   await logAfter('region_moved', { regionId, regionName: region?.name, day: campaign.day },
     { campaignId: campaign.id });

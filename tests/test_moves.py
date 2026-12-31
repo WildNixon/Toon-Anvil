@@ -8,6 +8,7 @@ import re
 import unittest
 
 import tests.test_words as words
+from tests import _ear as ear
 from tests._harness import ROOT
 from tests.test_link import hero
 from tests.test_private import Seated
@@ -319,7 +320,9 @@ class TheDeck(Screens):
         return [json.loads(p.read_text(encoding="utf-8")) for p in folder.glob("*.json")] if folder.exists() else []
 
     def test_from_nothing_to_a_line_on_the_timeline_and_back(self):
+        ear.fill(self.sandbox, "world-turns", "travel")
         page = self.desk()
+        ear.listen(page)
         self.press(page, "Let them move")
         self.shows(page, "take power · a band · plan 0 of 6", ".moves-panel")
         page.get_by_label("What the party did to The Tide Court since the last turn").select_option("crossed")
@@ -328,6 +331,7 @@ class TheDeck(Screens):
         self.shows(page, "What came of", ".moves-panel")
         offers = self.now()["moves"]["open"]
         self.assertEqual((len(offers), self.now()["moves"]["party"]), (4, {}))
+        self.assertEqual(ear.heard(page), ["world-turns"])
         self.assertTrue(page.locator("[data-keep='moves:work']").is_disabled())
         self.assertEqual(self.events(), [])
         self.assertEqual(self.now()["factions"], FACTIONS)

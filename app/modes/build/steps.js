@@ -9,6 +9,7 @@
  */
 
 import { el, getState, sources } from '../../core/store.js';
+import * as sfx from '../../core/sfx.js';
 import { derive } from '../../core/derive.js';
 import { ABILITIES, ABILITY_NAMES, STANDARD_ARRAY, scoreOrder } from '../../core/rules2024.js';
 import { levelChanges, openQuestions } from '../../core/levelup.js';
@@ -32,6 +33,7 @@ const STEPS = [
 // On the screen only: which hero, which step, how it began, and the numbers before the last pick.
 let at = { id: null, step: 'class', way: null, was: null, now: null };
 let past = [];                 // [{ id, hero }], the hero before each pick, the newest last
+const fresh = new Set();         // heroes that had no name or no scores yet when they were here
 let ahead = null;              // { id, cls, more }
 
 const said = () => { try { return localStorage.getItem(KEY); } catch { return null; } };
@@ -261,6 +263,11 @@ export function stepsView(ch, t) {
   const { compendium, lists } = t;
   const all = derived?.choices || [];
   const open = openAt(ch, derived, compendium, t.scoresLeft(ch));
+  if (open.check.length || open.scores.length) fresh.add(ch.id);
+  const openSheet = () => {
+    if (!Object.values(open).some((x) => x.length) && fresh.delete(ch.id)) sfx.play('hero-ready');
+    t.openSheet();
+  };
   const spells = t.spells();
   const mine = (step) => all.filter((c) => homeOf(c, all) === step);
   const there = STEPS.filter(([id]) => (id === 'spells' ? Boolean(spells) : id === 'picks' ? mine('picks').length > 0 : true));
@@ -307,7 +314,7 @@ export function stepsView(ch, t) {
     el('button', { type: 'button', class: 'act ghost', 'data-keep': 'build:undo', disabled: !last, onClick: () => t.undo(last) }, 'Undo'),
     n < there.length - 1
       ? el('button', { type: 'button', class: 'act build-next', 'data-keep': 'build:next', onClick: () => to(there[n + 1][0]) }, `Next: ${there[n + 1][1]}`)
-      : el('button', { type: 'button', class: 'act build-next', 'data-keep': 'build:next', onClick: t.openSheet }, 'Open the sheet')));
+      : el('button', { type: 'button', class: 'act build-next', 'data-keep': 'build:next', onClick: openSheet }, 'Open the sheet')));
   return el('section', { class: 'build-by-steps', 'aria-label': 'Step by step' }, head, ...body.filter(Boolean), foot);
 }
 

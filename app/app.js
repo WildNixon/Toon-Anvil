@@ -997,7 +997,7 @@ async function watchTheTable() {
   const sayIfClosed = () => {
     if (!seat.open || !seat.seated || session.isOpen()) return;
     toast('The table was closed', 'warn');
-    sfx.play('table-closed');
+    sfx.play(seat.started ? 'session-end' : 'table-closed');
   };
 
   // What this browser did itself: joined, left, hosted, closed. The feed below

@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 
 import tests.test_words as words
+from tests import _ear as ear
 from tests.test_link import hero
 from tests.test_words import Screens
 
@@ -42,6 +43,7 @@ class Steps(Screens):
             page.wait_for_timeout(250)
 
     def test_from_nothing_to_ready(self):
+        ear.fill(self.sandbox)
         page = self.fresh()
         page.wait_for_selector(".build-by-steps")
         self.shoot(page, "1-class")
@@ -93,6 +95,13 @@ class Steps(Screens):
         self.shoot(page, "7-check")
         kim = self.kim()
         self.assertEqual((kim["name"], kim["species"], kim["background"], kim["classes"][0]["class"], len(kim["spells"]["known"])), ("Ilse Varrow", "elf", "sage", "wizard", 3))
+        ear.listen(page)
+        for want in (["hero-ready"], []):            # once: whoever comes back to look hears nothing
+            page.click(".build-next:text-is('Open the sheet')")
+            page.wait_for_selector("main [data-rendered='sheet'] button:visible")
+            self.assertEqual(ear.heard(page), want)
+            page.evaluate("() => { location.hash = '#build'; }")
+            page.wait_for_selector(".build-ready")
         self.assertEqual(page.crashed, [])
 
     def test_a_pick_is_taken_back_and_nothing_else(self):

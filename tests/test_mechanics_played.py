@@ -11,6 +11,7 @@ import json
 import unittest
 
 from tests._harness import hurt
+from tests import _ear as ear
 from tests import _phone_pack as pack
 from tests.doors import hero_page, hub
 from tests.test_items import data
@@ -370,6 +371,7 @@ class WhatIsCounted(Played):
             const w = d.attacks.find((a) => a.name === 'Longsword'); return [w?.attackBonus ?? null, w?.damageBonus ?? null, d.ac]; }""")
 
     def test_wear_and_repair(self):
+        ear.fill(self.sandbox, "breaks")
         self.keep("characters", {**hero("kim", "Kim Ironhand"), "inventory": [
             {"id": "ls", "name": "Longsword", "kind": "weapon", "category": "Martial Melee Weapons", "damage": "1d8 slashing", "equipped": True, "qty": 1},
             {"id": "cm", "name": "Chain Mail", "kind": "armor", "category": "Heavy Armor", "ac": "16", "equipped": True, "qty": 1}]})
@@ -395,9 +397,18 @@ class WhatIsCounted(Played):
         self.shows(kim, "2 of 2 marks, of no use until it is mended", ".p-thing.is-on")
         self.assertEqual(self.sheet(kim), [None, None, ac])
         pack.thing(kim, "Longsword")
+        ear.listen(kim)
         kim.click("button[aria-label='Longsword: mend one']")
         self.shows(kim, "1 of 2 marks, \u22121 to attack rolls, \u22121 to damage", ".p-thing.is-on")
         self.assertEqual(self.sheet(kim), [hit - 1, harm - 1, ac])
+        self.assertEqual(ear.heard(kim), [], "mended is not broken")
+        kim.evaluate("async () => (await import('/ui/taps.js')).newTap('wear:ls:1')")
+        kim.click("button[aria-label='Longsword: one mark more']")
+        self.shows(kim, "2 of 2 marks, of no use until it is mended", ".p-thing.is-on")
+        self.assertEqual(ear.heard(kim), ["breaks"])
+        kim.evaluate("async () => (await import('/ui/taps.js')).newTap('wear:ls:-1')")
+        kim.click("button[aria-label='Longsword: mend one']")
+        self.shows(kim, "1 of 2 marks, \u22121 to attack rolls, \u22121 to damage", ".p-thing.is-on")
         self.change("wear", "Gear and loads", "Turn it off")
         self.until(kim, "() => !document.querySelector('.item-marks') && !document.querySelector('.item-worn')")
         self.assertEqual(self.sheet(kim), [hit, harm, ac])
@@ -411,9 +422,13 @@ class WhatIsCounted(Played):
         self.shows(kim, f"{was + 2} of {was + 2} to spend", door)
         hero_page(kim, "features")
         self.shows(kim, "Action, luck and fate points", "main")
+        ear.fill(self.sandbox, "spend-point")
+        kim.evaluate("async () => (await import('/core/sfx.js')).packIs(await (await fetch('/api/sounds', { headers: (await import('/core/db.js')).authHeaders() })).json().then((r) => r.sounds))")
+        ear.listen(kim)
         kim.click("main .stone-line:has-text('Action, luck and fate points') button >> nth=0")
         self.came(lambda: self.disk("characters", "kim").get("resourceState"), {"rule:luck-points": 1})
         self.shows(kim, "roll once more, or have a foe roll once more", "body")
+        self.assertEqual(ear.heard(kim), ["spend-point"])
 
 class WhatPlayersSee(Played):
     def test_the_odds(self):

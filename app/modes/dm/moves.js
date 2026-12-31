@@ -5,6 +5,7 @@
  */
 
 import { el, getState, sources, toast } from '../../core/store.js';
+import * as sfx from '../../core/sfx.js';
 import { compendiumWithCustom } from '../../core/db.js';
 import { changeCampaign, logStanding } from '../../core/campaign.js';
 import { calendarOf, dayWords } from '../../core/calendar.js';
@@ -106,7 +107,7 @@ function running(campaign, desk) {
       let did = false;
       const saved = await changeCampaign(desk().campaign, (c) => { did = workOut(c, n, questsOf(c)) !== false; });
       desk().keep(saved);
-      if (!did) toast('Another screen has worked it out already', 'warn');
+      if (did) sfx.play('world-turns'); else toast('Another screen has worked it out already', 'warn');
     }) }, `Work out ${days}`);
   const note = early ? `The next turn is ${days}. It can be worked out from ${day(from - everyOf(campaign) + 1)} on.`
     : [come ? 'These days are over.' : 'These days are still to come: a line you keep reminds you on its day, and its numbers change at once.',

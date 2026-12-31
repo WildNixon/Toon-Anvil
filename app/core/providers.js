@@ -424,6 +424,7 @@ export const OWN_BEDS = {
   forest: { label: 'Forest' }, 'forest-night': { label: 'Forest at night' }, swamp: { label: 'Swamp' }, town: { label: 'Town' },
   underground: { label: 'Underground' }, desert: { label: 'Desert' }, snow: { label: 'Snow' }, graveyard: { label: 'Graveyard' },
   'other-plane': { label: 'Another plane' }, battle: { label: 'Battle' },
+  storm: { label: 'Storm' }, ship: { label: 'On a ship' }, temple: { label: 'Temple' }, dungeon: { label: 'Dungeon' },
 };
 /** The beds there are to choose from here, as { id: { label } }. */
 export const bedsHere = () => ({ ...BEDS, ...Object.fromEntries(Object.entries(OWN_BEDS).filter(([id]) => sfx.own(id))) });

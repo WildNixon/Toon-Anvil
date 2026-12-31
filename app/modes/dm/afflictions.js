@@ -9,6 +9,7 @@
  */
 
 import { el, getState, sources, toast } from '../../core/store.js';
+import * as sfx from '../../core/sfx.js';
 import { changeRecord, dataFile, db } from '../../core/db.js';
 import { derive } from '../../core/derive.js';
 import { logAfter, query } from '../../core/events.js';
@@ -103,15 +104,17 @@ async function settle(campaign, ill, over = false) {
 }
 
 const SAID = { made: 'holds out', failed: 'gets worse', ebb: 'gets better', better: 'gets better', worse: 'gets worse' };
+/** The room hears the DM's computer, so a step that only the DM knows makes no sound. */
+const loud = (step, id) => { if (step && !step.quiet) sfx.play(id); };
 const move = (campaign, ill, what, redraw) => once(redraw, async () => {
   const who = nameOf(heroOf(ill.hero));
   const rules = ill.thing.rule === 'too-much-remedy' ? remedy() : null;
   const got = await aff.moveThing(campaign, ill, what, await freshFor(campaign, ill.hero), rules ? { free: rules.doses } : {});
   if (got.late) { toast('Another screen of yours was first.', 'warn'); return; }
   const { was, now } = got;
-  if (!now) { await settle(campaign, was, true); toast(`${who}: ${was.thing.name} is over.`, 'ok'); return; }
+  if (!now) { await settle(campaign, was, true); loud(aff.stepOf(was), 'mends'); toast(`${who}: ${was.thing.name} is over.`, 'ok'); return; }
   if (what === 'right') await settle(campaign, now);
-  else if (now.step !== was.step) { await settle(campaign, now); toast(`${who} ${now.step > was.step ? SAID.worse : SAID.better}: ${aff.stepOf(now)?.says || ''}`, 'ok'); }
+  else if (now.step !== was.step) { await settle(campaign, now); if (now.step > was.step) loud(aff.stepOf(now), 'worsens'); else loud(aff.stepOf(was), 'mends'); toast(`${who} ${now.step > was.step ? SAID.worse : SAID.better}: ${aff.stepOf(now)?.says || ''}`, 'ok'); }
 });
 
 const mostOf = (hero) => derive({ ...hero, effects: (hero.effects || []).filter((e) => !e?.rules?.some?.((r) => r.type === 'hp_less')) }, sources()).hp.max;

@@ -47,10 +47,11 @@ export function momentFor(ev) {
   switch (type) {
     case 'roll':
       return { kind: 'roll', sting: p.crit ? 'crit' : p.fumble ? 'fumble' : 'dice' };
+    // `via` is the DM's own score: the button there has been heard, once for them all.
     case 'damage_taken':
-      return { kind: 'hit', sting: 'hit' };
+      return p.via ? null : { kind: 'hit', sting: sfx.hitOf(p.damageType) };
     case 'healed':
-      return { kind: 'heal', sting: 'heal' };
+      return p.via ? null : { kind: 'heal', sting: 'heal' };
     case 'downed':
       return { kind: 'downed', sting: 'downed', ms: 2600,
         art: 'down', title: 'Down.', line: 'Zero hit points. Death saves from here.' };
@@ -60,7 +61,7 @@ export function momentFor(ev) {
           art: 'back-up', title: 'Back on your feet', line: `${Number(p.roll) === 20 ? 'A natural twenty' : `A natural ${p.roll}, as good as a twenty`}. One hit point, and the slate wiped.` }
         : { kind: 'death-tick', sting: 'death-tick' };
     case 'spell_cast':
-      return { kind: 'cast', sting: 'spell-cast' };
+      return { kind: 'cast', sting: sfx.castOf(p.spell) };
     case 'level_up':
       return { kind: 'level', sting: 'level-up' };
     case 'rest_long':
@@ -92,6 +93,12 @@ export function momentFor(ev) {
     case 'secret_learned':
     case 'rumour_heard':
       return { kind: 'secret', sting: 'secret', on: 'player' };
+    case 'item_lost':
+      return { kind: 'lost', sting: 'breaks', on: 'player' };
+    case 'promise_made':
+      return { kind: 'promise', sting: 'promise', on: 'player' };
+    case 'promise_broken':
+      return { kind: 'promise', sting: 'promise-broken', on: 'player' };
     case 'turn_done':
       return { kind: 'done', sting: 'turn-done', on: 'player' };
     default:
@@ -103,7 +110,7 @@ export function momentFor(ev) {
 export const MOMENT_EVENTS = ['roll', 'damage_taken', 'healed', 'downed',
   'death_save', 'spell_cast', 'level_up', 'rest_long', 'kill', 'condition_gained', 'concentration_broken',
   'inspiration_gained', 'rest_short', 'purchase', 'sale', 'attuned', 'making_done', 'quest_complete',
-  'secret_learned', 'rumour_heard', 'turn_done'];
+  'secret_learned', 'rumour_heard', 'turn_done', 'item_lost', 'promise_made', 'promise_broken'];
 
 /**
  * Moments that are not events but edges - the table starting, a round

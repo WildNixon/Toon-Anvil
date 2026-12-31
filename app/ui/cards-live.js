@@ -160,14 +160,22 @@ async function words() {
 
 /** Somebody else changed the hero in hand. What came into the pack is said, and healing. */
 /** What the DM or another player did to this hero, for the ear. One sound, the weightiest. */
+let ending = null;
 function heard(was, now) {
+  const looks = new Map((was.inventory || []).filter((i) => i?.veil).map((i) => [i.id, i.veil]));
+  const on = (h) => (h.effects || []).filter((e) => e?.id && !e.over).map((e) => e.id);
   const more = (key, name) => { const had = new Set((was[key] || []).map(name)); return (now[key] || []).some((x) => !had.has(name(x))); };
   const id = (now.hp?.current ?? 1) <= 0 && (was.hp?.current ?? 1) > 0 ? null
     : was.concentration && !now.concentration ? 'focus-lost'
       : more('conditions', (c) => String(c)) ? 'condition'
         : !was.inspiration && now.inspiration ? 'inspired'
-          : more('effects', (e) => e?.id) ? 'blessing' : null;
-  if (id) sfx.play(id);
+          // It was a look only, and now it is itself. The pack shows that already.
+          : (now.inventory || []).some((i) => looks.has(i?.id) && !i.veil) ? 'known'
+            : more('effects', (e) => e?.id) ? 'blessing' : null;
+  if (id) { clearTimeout(ending); sfx.play(id); return; }
+  // What changes from one step to the next is taken off and laid anew: only what stays away has ended.
+  const left = new Set(on(now));
+  if (on(was).some((x) => !left.has(x))) { clearTimeout(ending); ending = setTimeout(() => sfx.play('effect-ends'), 900); }
 }
 
 export function heroMoved(was, now) {

@@ -480,6 +480,386 @@
    "influence": 0.4,
    "loop": true,
    "prompt": "Low steady war drums and distant clash of steel, tense, no melody"
+  },
+  "spend-point": {
+   "set": "F",
+   "when": "A luck, fate or action point is spent",
+   "seconds": 0.5,
+   "ask": 1.0,
+   "influence": 0.6,
+   "prompt": "One heavy coin flicked into the air with a thumb, bright ringing flick. Single sound effect, dry close recording, starts immediately, no music, no speech."
+  },
+  "storm": {
+   "set": "C",
+   "when": "A loop for the Ambience",
+   "seconds": 24.0,
+   "ask": 25.0,
+   "influence": 0.4,
+   "prompt": "Heavy thunderstorm, driving rain and gusting wind, thunder rolling far away, no sudden loud strikes. Seamless background ambience, even level, no music, no speech.",
+   "loop": true
+  },
+  "hit-fire": {
+   "set": "D",
+   "when": "Damage of that type is taken",
+   "seconds": 0.6,
+   "ask": 1.1,
+   "influence": 0.6,
+   "prompt": "Burst of flame igniting with a quick searing hiss. Single sound effect, dry close recording, starts immediately, no music, no speech."
+  },
+  "wild-magic": {
+   "set": "F",
+   "when": "A spell surges and the table is rolled",
+   "seconds": 1.2,
+   "ask": 1.7,
+   "influence": 0.6,
+   "prompt": "Magical energy crackling out of control, three quick unstable pops, then a wobbling glassy hum cut short. Single sound effect, dry close recording, starts immediately, no music, no speech."
+  },
+  "card-drawn": {
+   "set": "F",
+   "when": "A card is drawn from the deck of odd results",
+   "seconds": 0.7,
+   "ask": 1.2,
+   "influence": 0.6,
+   "prompt": "One stiff old card slid off a deck and turned face up on a wooden table. Single sound effect, dry close recording, starts immediately, no music, no speech."
+  },
+  "injury": {
+   "set": "F",
+   "when": "A lasting injury is given to a hero",
+   "seconds": 0.8,
+   "ask": 1.3,
+   "influence": 0.6,
+   "prompt": "Leather strap pulled tight, a dull crack of wood splitting, one short pained breath without words. Single sound effect, dry close recording, starts immediately, no music, no speech."
+  },
+  "worsens": {
+   "set": "F",
+   "when": "An affliction on the sheet gets worse by a step",
+   "seconds": 0.9,
+   "ask": 1.4,
+   "influence": 0.6,
+   "prompt": "Slow wet bubbling and a low sour creak sinking downward, unwell, close. Single sound effect, dry close recording, starts immediately, no music, no speech."
+  },
+  "mends": {
+   "set": "F",
+   "when": "An affliction gets better by a step, or is over",
+   "seconds": 1.0,
+   "ask": 1.5,
+   "influence": 0.6,
+   "prompt": "Clean water poured into a bowl, then one soft clear bell and a relaxed breath out. Single sound effect, dry close recording, starts immediately, no music, no speech."
+  },
+  "effect-ends": {
+   "set": "F",
+   "when": "An effect on a hero runs out",
+   "seconds": 0.6,
+   "ask": 1.1,
+   "influence": 0.6,
+   "prompt": "Small candle flame pinched out, a soft hiss, a thin wisp of air. Single sound effect, dry close recording, starts immediately, no music, no speech."
+  },
+  "chase": {
+   "set": "F",
+   "when": "A chase begins",
+   "seconds": 1.2,
+   "ask": 1.7,
+   "influence": 0.6,
+   "prompt": "Running boots on cobblestones, a wooden crate knocked over, quick and urgent. Single sound effect, dry close recording, starts immediately, no music, no speech."
+  },
+  "travel": {
+   "set": "F",
+   "when": "The party moves to another region",
+   "seconds": 1.5,
+   "ask": 2.0,
+   "influence": 0.6,
+   "prompt": "Cart wheels starting to roll on a gravel road, harness jingling, two horse steps. Single sound effect, dry close recording, starts immediately, no music, no speech."
+  },
+  "world-turns": {
+   "set": "F",
+   "when": "The world moves and has news",
+   "seconds": 1.2,
+   "ask": 1.7,
+   "influence": 0.6,
+   "prompt": "Large old globe turning on a brass stand, a slow wooden creak and one soft click. Single sound effect, dry close recording, starts immediately, no music, no speech."
+  },
+  "known": {
+   "set": "F",
+   "when": "A hero learns what a thing is",
+   "seconds": 1.0,
+   "ask": 1.5,
+   "influence": 0.6,
+   "prompt": "Dust blown off metal, then a clear thin ring as a blade is tapped with a fingernail. Single sound effect, dry close recording, starts immediately, no music, no speech."
+  },
+  "breaks": {
+   "set": "F",
+   "when": "A thing is worn out or lost",
+   "seconds": 0.7,
+   "ask": 1.2,
+   "influence": 0.6,
+   "prompt": "Metal blade snapping, one short bright crack, the piece dropping on stone. Single sound effect, dry close recording, starts immediately, no music, no speech."
+  },
+  "promise": {
+   "set": "F",
+   "when": "A promise is made",
+   "seconds": 0.63,
+   "ask": 1.3,
+   "influence": 0.6,
+   "prompt": "Two hands clasped firmly in leather gloves, then one light tap on wood. Single sound effect, dry close recording, starts immediately, no music, no speech."
+  },
+  "promise-broken": {
+   "set": "F",
+   "when": "A promise is broken",
+   "seconds": 0.8,
+   "ask": 1.3,
+   "influence": 0.6,
+   "prompt": "Thick parchment torn in half in one slow pull, close. Single sound effect, dry close recording, starts immediately, no music, no speech."
+  },
+  "hero-ready": {
+   "set": "F",
+   "when": "A new hero is finished in Build",
+   "seconds": 1.8,
+   "ask": 2.3,
+   "influence": 0.6,
+   "prompt": "Sword slid into its scabbard, cloak thrown over shoulders, one proud ringing anvil strike. Single sound effect, dry close recording, starts immediately, no music, no speech."
+  },
+  "session-end": {
+   "set": "F",
+   "when": "The evening is over",
+   "seconds": 2.0,
+   "ask": 2.5,
+   "influence": 0.6,
+   "prompt": "Chairs pushed back from a wooden table, candle blown out, a tavern door closing gently. Single sound effect, dry close recording, starts immediately, no music, no speech."
+  },
+  "ship": {
+   "set": "C",
+   "when": "A loop for the Ambience",
+   "seconds": 24.0,
+   "ask": 25.0,
+   "influence": 0.4,
+   "prompt": "Below deck on a wooden sailing ship, hull creaking slowly, water against the planks, ropes straining. Seamless background ambience, even level, no music, no speech.",
+   "loop": true
+  },
+  "temple": {
+   "set": "C",
+   "when": "A loop for the Ambience",
+   "seconds": 24.0,
+   "ask": 25.0,
+   "influence": 0.4,
+   "prompt": "Vast stone temple, quiet air, faint echoes, a distant low bell now and then, candles, no voices. Seamless background ambience, even level, no music, no speech.",
+   "loop": true
+  },
+  "dungeon": {
+   "set": "C",
+   "when": "A loop for the Ambience",
+   "seconds": 24.0,
+   "ask": 25.0,
+   "influence": 0.4,
+   "prompt": "Stone dungeon corridor, torches fluttering, a chain moving far off, faint draught. Seamless background ambience, even level, no music, no speech.",
+   "loop": true
+  },
+  "spell-abjuration": {
+   "set": "D",
+   "when": "A spell of that school is cast",
+   "seconds": 0.9,
+   "ask": 1.4,
+   "influence": 0.6,
+   "prompt": "Low protective hum swelling into a solid round thump, like a shield of air closing. Single sound effect, dry close recording, starts immediately, no music, no speech."
+  },
+  "spell-conjuration": {
+   "set": "D",
+   "when": "A spell of that school is cast",
+   "seconds": 0.9,
+   "ask": 1.4,
+   "influence": 0.6,
+   "prompt": "Air sucked inward quickly, then a soft pop as something appears, light dust settling. Single sound effect, dry close recording, starts immediately, no music, no speech."
+  },
+  "spell-divination": {
+   "set": "D",
+   "when": "A spell of that school is cast",
+   "seconds": 0.9,
+   "ask": 1.4,
+   "influence": 0.6,
+   "prompt": "Wet finger circling the rim of a crystal glass, one pure clear tone. Single sound effect, dry close recording, starts immediately, no music, no speech."
+  },
+  "spell-enchantment": {
+   "set": "D",
+   "when": "A spell of that school is cast",
+   "seconds": 0.9,
+   "ask": 1.4,
+   "influence": 0.6,
+   "prompt": "Tiny music box bell, two gentle notes with a sleepy shimmer. Single sound effect, dry close recording, starts immediately, no music, no speech."
+  },
+  "spell-evocation": {
+   "set": "D",
+   "when": "A spell of that school is cast",
+   "seconds": 0.9,
+   "ask": 1.4,
+   "influence": 0.6,
+   "prompt": "Burst of raw energy released forward, sharp crackle and a rush of hot air. Single sound effect, dry close recording, starts immediately, no music, no speech."
+  },
+  "spell-illusion": {
+   "set": "D",
+   "when": "A spell of that school is cast",
+   "seconds": 0.63,
+   "ask": 1.4,
+   "influence": 0.6,
+   "prompt": "Shimmering chimes played backwards, swelling and vanishing suddenly. Single sound effect, dry close recording, starts immediately, no music, no speech."
+  },
+  "spell-necromancy": {
+   "set": "D",
+   "when": "A spell of that school is cast",
+   "seconds": 0.9,
+   "ask": 1.4,
+   "influence": 0.6,
+   "prompt": "Long cold exhale over dry bones rattling faintly, hollow. Single sound effect, dry close recording, starts immediately, no music, no speech."
+  },
+  "spell-transmutation": {
+   "set": "D",
+   "when": "A spell of that school is cast",
+   "seconds": 0.9,
+   "ask": 1.4,
+   "influence": 0.6,
+   "prompt": "Stone grinding and turning into flowing liquid, one smooth shift. Single sound effect, dry close recording, starts immediately, no music, no speech."
+  },
+  "hit-slash": {
+   "set": "D",
+   "when": "Damage of that type is taken",
+   "seconds": 0.5,
+   "ask": 1.0,
+   "influence": 0.6,
+   "prompt": "Sharp blade slicing through leather, fast and thin. Single sound effect, dry close recording, starts immediately, no music, no speech."
+  },
+  "hit-pierce": {
+   "set": "D",
+   "when": "Damage of that type is taken",
+   "seconds": 0.5,
+   "ask": 1.0,
+   "influence": 0.6,
+   "prompt": "Sharp spear tip stabbing through stiff leather, crisp tearing puncture with a bright metal scrape, clear mid range. Single sound effect, dry close recording, starts immediately, no music, no speech."
+  },
+  "hit-bludgeon": {
+   "set": "D",
+   "when": "Damage of that type is taken",
+   "seconds": 0.5,
+   "ask": 1.0,
+   "influence": 0.6,
+   "prompt": "Heavy wooden club striking a padded shield, blunt deep knock. Single sound effect, dry close recording, starts immediately, no music, no speech."
+  },
+  "hit-cold": {
+   "set": "D",
+   "when": "Damage of that type is taken",
+   "seconds": 0.6,
+   "ask": 1.1,
+   "influence": 0.6,
+   "prompt": "Ice cracking fast across a surface, brittle and sharp. Single sound effect, dry close recording, starts immediately, no music, no speech."
+  },
+  "hit-lightning": {
+   "set": "D",
+   "when": "Damage of that type is taken",
+   "seconds": 0.6,
+   "ask": 1.1,
+   "influence": 0.6,
+   "prompt": "Single electric arc snapping, bright and dry. Single sound effect, dry close recording, starts immediately, no music, no speech."
+  },
+  "hit-thunder": {
+   "set": "D",
+   "when": "Damage of that type is taken",
+   "seconds": 0.7,
+   "ask": 1.2,
+   "influence": 0.6,
+   "prompt": "Short booming clap of air pressure, close, cut off quickly. Single sound effect, dry close recording, starts immediately, no music, no speech."
+  },
+  "hit-acid-poison": {
+   "set": "D",
+   "when": "Damage of that type is taken",
+   "seconds": 0.7,
+   "ask": 1.2,
+   "influence": 0.6,
+   "prompt": "Liquid splashing and sizzling on metal, bubbling. Single sound effect, dry close recording, starts immediately, no music, no speech."
+  },
+  "hit-necrotic": {
+   "set": "D",
+   "when": "Damage of that type is taken",
+   "seconds": 0.7,
+   "ask": 1.2,
+   "influence": 0.6,
+   "prompt": "Dry withering crackle like leaves crushed, with a cold low breath. Single sound effect, dry close recording, starts immediately, no music, no speech."
+  },
+  "hit-radiant": {
+   "set": "D",
+   "when": "Damage of that type is taken",
+   "seconds": 0.6,
+   "ask": 1.1,
+   "influence": 0.6,
+   "prompt": "Bright pure chime flaring with a hot sizzle on the end. Single sound effect, dry close recording, starts immediately, no music, no speech."
+  },
+  "hit-psychic": {
+   "set": "D",
+   "when": "Damage of that type is taken",
+   "seconds": 0.6,
+   "ask": 1.1,
+   "influence": 0.6,
+   "prompt": "High warped ringing bending downward inside the head, short. Single sound effect, dry close recording, starts immediately, no music, no speech."
+  },
+  "hit-force": {
+   "set": "D",
+   "when": "Damage of that type is taken",
+   "seconds": 0.5,
+   "ask": 1.0,
+   "influence": 0.6,
+   "prompt": "Dense invisible impact, tight whump with a glassy edge. Single sound effect, dry close recording, starts immediately, no music, no speech."
+  },
+  "dice-2": {
+   "set": "D",
+   "when": "A second version, picked at random",
+   "seconds": 0.6,
+   "ask": 1.1,
+   "influence": 0.6,
+   "prompt": "Two resin dice rolling across an oak table, light, quick stop. Single sound effect, dry close recording, starts immediately, no music, no speech."
+  },
+  "dice-3": {
+   "set": "D",
+   "when": "A third version, picked at random",
+   "seconds": 0.6,
+   "ask": 1.1,
+   "influence": 0.6,
+   "prompt": "One heavy metal die bouncing twice on an oak table and settling. Single sound effect, dry close recording, starts immediately, no music, no speech."
+  },
+  "hit-2": {
+   "set": "D",
+   "when": "A second version, picked at random",
+   "seconds": 0.5,
+   "ask": 1.0,
+   "influence": 0.6,
+   "prompt": "Fist in a leather glove striking chainmail, short jingling thud. Single sound effect, dry close recording, starts immediately, no music, no speech."
+  },
+  "hit-3": {
+   "set": "D",
+   "when": "A third version, picked at random",
+   "seconds": 0.5,
+   "ask": 1.0,
+   "influence": 0.6,
+   "prompt": "Wooden shield taking a hard knock, dull crack, dry. Single sound effect, dry close recording, starts immediately, no music, no speech."
+  },
+  "spell-cast-2": {
+   "set": "D",
+   "when": "A second version, picked at random",
+   "seconds": 0.9,
+   "ask": 1.4,
+   "influence": 0.6,
+   "prompt": "Soft rush of air spiralling upward, ending in a sparkle of tiny glass chimes. Single sound effect, dry close recording, starts immediately, no music, no speech."
+  },
+  "coins-2": {
+   "set": "D",
+   "when": "A second version, picked at random",
+   "seconds": 0.7,
+   "ask": 1.2,
+   "influence": 0.6,
+   "prompt": "Five gold coins counted quickly onto a wooden counter. Single sound effect, dry close recording, starts immediately, no music, no speech."
+  },
+  "letter-2": {
+   "set": "D",
+   "when": "A second version, picked at random",
+   "seconds": 0.7,
+   "ask": 1.2,
+   "influence": 0.6,
+   "prompt": "Wax seal cracked open and parchment unfolded, close. Single sound effect, dry close recording, starts immediately, no music, no speech."
   }
  }
 }
