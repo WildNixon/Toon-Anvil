@@ -3,7 +3,10 @@ from __future__ import annotations
 
 import contextlib
 import io
+import errno
+import tempfile
 import unittest
+from unittest import mock
 
 from tests._harness import ROOT   # noqa: F401  (puts tools/ on the path)
 import extras
@@ -115,6 +118,40 @@ class SelfTest(unittest.TestCase):
             code = shelf.run_selftest()
         self.assertEqual(code, 0, said.getvalue())
         self.assertGreaterEqual(said.getvalue().count("  ok "), 40)
+
+
+class TheLockOnWindows(unittest.TestCase):
+    """Two servers over one folder. The real thing is in tests/test_big_books.py; here the system's part is played."""
+
+    class System:
+        LK_NBLCK = 2
+
+        def __init__(self, *answers):
+            self.answers, self.asked = list(answers), 0
+
+        def locking(self, fd, mode, size):
+            self.asked += 1
+            code = self.answers.pop(0) if len(self.answers) > 1 else self.answers[0]
+            if code:
+                raise OSError(code, "no")
+
+    def wait(self, system, seconds=60.0):
+        with tempfile.TemporaryFile() as fh, mock.patch.object(shelf, "LOCK_WAIT", seconds):
+            shelf._wait_for(fh, system)
+        return system.asked
+
+    def test_it_waits_as_long_as_the_other_has_it(self):
+        self.assertEqual(self.wait(self.System(*[errno.EACCES] * 30, 0)), 31)
+
+    def test_a_server_that_hangs_does_not_hold_this_one_for_good(self):
+        with self.assertRaises(OSError):
+            self.wait(self.System(errno.EACCES), seconds=0.05)
+
+    def test_a_disk_that_knows_no_locks_says_so_at_once(self):
+        system = self.System(errno.EINVAL)
+        with self.assertRaises(OSError):
+            self.wait(system)
+        self.assertEqual(system.asked, 1)
 
 
 if __name__ == "__main__":

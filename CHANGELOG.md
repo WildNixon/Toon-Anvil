@@ -159,6 +159,8 @@ and are left as they are.
   level, healing with a use, and the one free cast of a spell.
 
 ### Fixed
+- On Windows, two servers over one folder that both filed books for more than ten seconds could give two books
+  one name, and one was lost. Each now waits for the other.
 - A species out of a book keeps its traits when each title stands on its own line.
 - A reaction no longer takes the save or the damage of another power, and a friend's spell no longer counts as
   one cast at you.
