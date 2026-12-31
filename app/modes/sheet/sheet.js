@@ -1442,7 +1442,7 @@ function remindPanel(d) {
     if (remind?.when) by.set(remind.when, [...(by.get(remind.when) || []), { name: f.name, words: remind.words }]);
   }
   if (!by.size) return null;
-  return el('div', { class: 'panel rivets' }, el('h3', {}, 'Keep in mind'),
+  return el('div', { class: 'panel rivets remind-panel' }, el('h3', {}, 'Keep in mind'),
     [...by].map(([when, list]) => [el('h4', {}, when), list.map((f) => el('div', { class: 'line' }, el('strong', {}, f.name), el('div', { class: 'muted' }, f.words)))]).flat(2));
 }
 

@@ -190,7 +190,7 @@ class AtTheTable(Table):
         kim.wait_for_selector(button)
         self.shows(kim, "CON save DC 13, half", ".deed")
         self.shows(kim, "2 of 2 left", ".deed")
-        self.shows(kim, "When you roll Initiative", ".panel")
+        self.shows(kim, "When you roll Initiative", ".remind-panel")
         shoot(kim, "feature-cards", ".deed")
         kim.locator(button).first.click()
         self.shows(kim, "1 of 2 left", ".deed")

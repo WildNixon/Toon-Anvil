@@ -272,7 +272,8 @@ function ontoNewest(now, brew, { done, keys, theirs, joined }) {
   const over = [];
   const write = (into, from, fields, called) => {
     for (const k of fields) {
-      if (!same(into[k], from._was[k]) && !same(into[k], from[k])) over.push(called);
+      const there = into[k] ?? null;       // what nobody set is not there
+      if (!same(there, from._was[k]) && !same(there, from[k] ?? null)) over.push(called);
     }
     return fields.length ? { ...into, ...pick(from, fields), byHand: { ...into.byHand, ...Object.fromEntries(fields.map((k) => [k, true])) } } : into;
   };

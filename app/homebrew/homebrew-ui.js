@@ -118,8 +118,8 @@ useDoor({
   },
   saved: async () => { dropListing = null; await readOwn(); },
   // The answer to an upload counts its classes and does not name them.
-  addAllButton,
-  addedRows,
+  addAllButton: (d) => addAllButton(d),
+  addedRows: (d) => addedRows(d),
   bookRead: async (book) => bookRead(book.found?.class && missingOf(book).length ? { ...book, classes: await classesOf(book.document) } : book),
   pagesRead,
   openBook,

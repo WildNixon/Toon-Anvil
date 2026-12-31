@@ -55,7 +55,7 @@ class OnTheScreen(Balance):
                  "subclasses": [{"name": x["name"], "class": x["class"], "features": len(x["features"]), "pages": x["pages"], "nameSource": "text"} for x in s]} for d, s in books.items()]})
         page.route("**/api/library*", listing)
         for kind, rows in other.items():
-            page.route(f"**/library/extracted/*/{kind}.json", lambda r, rows=rows: r.fulfill(json=rows))
+            page.route(f"**/library/extracted/*/{kind}.json", (lambda rows: lambda r: r.fulfill(json=rows))(rows))
 
     ADD = "button[data-add-all='Rime Almanac']"
 
@@ -99,7 +99,7 @@ class OnTheScreen(Balance):
         self.shows(page, "A button on the sheet, read from its words", ".hb-feature")
         self.shows(page, "DEX save", ".hb-made")
         page.uncheck(".hb-made input")
-        page.click(".hb-review button:text-matches('^Save')")
+        self.press(page, "Save changes", ".hb-review")
         self.came(lambda: self.disk("homebrew", "salt-one")["features"][0].get("cards"), False)
         self.shows(page, "0/1 features live", ".hb-row")
         self.assertEqual(page.crashed, [])
