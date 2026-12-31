@@ -1001,12 +1001,12 @@ const cutOff = new Set();      // files that came with their end missing: asked 
 async function readJson(url, what, headers = {}) {
   const res = await fetch(url, { headers, ...(cutOff.has(url) ? { cache: 'reload' } : {}) });
   if (!res.ok) throw Object.assign(new Error(`${what} -> ${res.status}`), { status: res.status });
-  const text = await res.text();
   try {
-    const read = JSON.parse(text);
+    const read = await res.json();
     cutOff.delete(url);
     return read;
-  } catch {
+  } catch (err) {
+    if (!(err instanceof SyntaxError)) throw err;
     // The line dropped in the middle of it. A TypeError is what fetch() has for that, and again() goes by it.
     cutOff.add(url);
     throw new TypeError(`${what} came incomplete`);
