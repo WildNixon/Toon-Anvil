@@ -31,7 +31,7 @@ import { fits, isLarge, listed, tuck, work } from './desk-fit.js';
 import { isRead } from './desk-read.js';
 import { nameOf } from './pointing.js';
 import { box, btn, fine, fold, gapList, keptLines, ownLine, chance, percent, pick } from './screen-parts.js';
-import { prose } from '../../ui/prose.js';
+import { bookProse } from './crossrefs.js';
 
 /* ------------------------------------------------------------------ */
 /* the fight in numbers                                                */
@@ -196,7 +196,7 @@ function playedNow(S) {
   // On a large screen they stand in the column of what is read.
   const aloud = isRead(S.scene.id) ? [] : S.found.aloud;
   const at = opensOn(S.scene);
-  return box('Playing now', el('h3', {}, S.scene.name || 'No name'), aloud.map((p) => el('div', { class: 'scr-aloud' }, ...prose(p.text))),
+  return box('Playing now', el('h3', {}, S.scene.name || 'No name'), aloud.map((p) => el('div', { class: 'scr-aloud' }, ...bookProse(p.text, S.scene, S.pages))),
     at === 'main' ? null : el('div', { class: 'btnrow' }, btn(`Go to ${TABS[at]}`, () => S.go(at), { kind: 'small', keep: 'scr:play' })));
 }
 

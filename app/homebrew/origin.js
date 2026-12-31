@@ -405,7 +405,7 @@ export function originLacks(record, lists, homebrew, subclasses) {
   if (!id) return { say: 'Give it a name.', at };
   const named = (x) => x.id === id || idFor(x.name || '') === id;
   const book = (lists[LISTS[record.kind]] || []).find((x) => !NEW_KINDS.includes(x.kind) && named(x));
-  if (book) return { say: `The rules have ${an(book.name)} ${book.name} already. Give yours another name.`, at };
+  if (book) return { say: `The rules have ${an(book.name)} ${book.name} already. Give yours another name.`, at, rules: true };
   const sub = subclasses.find(named);
   if (sub) return { say: `The rules have a subclass called ${sub.name}. Give yours another name.`, at };
   const other = (homebrew || []).find((h) => h.id !== record._saved?.id && named(h));

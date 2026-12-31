@@ -967,11 +967,13 @@ function castsOf(events, fight) {
   const early = new Set(Array.isArray(fight.early) ? fight.early : []);
   const now = fight.call?.from?.event;
   const back = takenBack(events);
-  return (events || []).filter((ev) => ev?.type === 'spell_cast' && !back(ev)
+  // One used in a talk is seen to there.
+  return (events || []).filter((ev) => ev?.type === 'spell_cast' && !back(ev) && !ev.payload?.talk
     && (ev.fightId ? ev.fightId === fight.fightId : early.has(ev.id))
     && typeof ev.id === 'string' && ev.id && ev.id !== now && isSound(ev.payload?.ask));
 }
-const spellOf = (ev) => ({ id: ev.id, characterId: ev.characterId || null, spell: String(ev.payload.spell || 'a spell').slice(0, 60) });
+const spellOf = (ev) => ({ id: ev.id, characterId: ev.characterId || null, spell: String(ev.payload.spell || 'a spell').slice(0, 60),
+  ...(ev.payload.feature === true ? { feature: true } : {}) });
 
 /**
  * The casts of this fight that ask for a save and that the DM has not seen

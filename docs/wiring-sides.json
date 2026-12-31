@@ -28,6 +28,7 @@
   "/api/shelf/retry",
   "/api/shelf/sections",
   "/api/shelf/stop",
+  "/api/shelf/words",
   "/api/sim",
   "/api/sounds/drop",
   "/api/sounds/keep",

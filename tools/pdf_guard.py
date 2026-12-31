@@ -9,6 +9,11 @@ has done, or holds too much memory.
     reading()            what is being read now
     stop(key)            end one of them
 
+Some jobs start a program of their own: the text recognition of this computer
+(tools/page_words.py). It ends with them, however they end. What it holds in
+memory is not counted here: it gets one picture of a page at a time, and
+page_words.WIDEST says how big that may be.
+
 Standard library only. Linux can hold a process to an amount of memory. macOS
 and Windows are asked how much it has, several times a second.
 """
@@ -16,6 +21,7 @@ from __future__ import annotations
 
 import json
 import os
+import signal
 import subprocess
 import sys
 import tempfile
@@ -28,12 +34,17 @@ SILENCE = 60.0          # seconds for one page
 START, PER_PAGE = 120.0, 3.0
 TOTAL = 1200.0
 MEGABYTES = 1500
+# Reading pictures of words is slower: (silence, start, for each page, in all).
+LIMITS = {"words": (180.0, 120.0, 15.0, 3600.0)}
+STARTS_OTHERS = ("words", "sheet")
 
 _now: dict[str, dict] = {}
 _lengths: dict[str, int] = {}      # how many pages a book has, once a job said it
 _lock = threading.Lock()
 # Two at a time, so that one bad file does not keep the others waiting.
 _seats = threading.BoundedSemaphore(2)
+# Reading the pictures of a whole book takes many minutes. One at a time, and it keeps nobody else waiting.
+_words_seat = threading.BoundedSemaphore(1)
 
 
 class Heavy(Exception):
@@ -108,27 +119,29 @@ def stop(key: str) -> bool:
 
 def run(job: str, ask: dict, key: str, name: str = ""):
     """The answer of a job of _do(). One file is one key."""
+    seats = _words_seat if job == "words" else _seats
     mine = {"name": name, "page": 0, "since": time.monotonic(), "stopped": False, "job": "waits", "key": key}
     with _lock:
         _now[key] = mine
     try:
-        while not _seats.acquire(timeout=0.2):
+        while not seats.acquire(timeout=0.2):
             if mine["stopped"]:
                 raise Stopped()
         mine["job"] = job
         try:
             return _watched(job, ask, mine)
         finally:
-            _seats.release()
+            seats.release()
     finally:
         with _lock:
             for k in [k for k, v in _now.items() if v is mine]:
                 del _now[k]
 
 
-def _start(args):
+def _start(args, apart=False):
     """Another Python like this one. In a private copy on Windows, python.exe
-    only starts the real one, and it is the real one that must be watched."""
+    only starts the real one, and it is the real one that must be watched.
+    `apart`: with a group of its own, so that what it starts can be ended with it."""
     exe, env = sys.executable, None
     base = getattr(sys, "_base_executable", exe)
     if sys.platform == "win32" and base and base != exe:
@@ -136,22 +149,38 @@ def _start(args):
     flags = [f for f, on in (("-S", sys.flags.no_site), ("-E", sys.flags.ignore_environment)) if on]
     return subprocess.Popen([exe, *flags, str(Path(__file__).resolve()), *args], env=env,
                             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                            start_new_session=apart and sys.platform != "win32", creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+
+
+def _end_all(pid: int) -> None:
+    """End a process of _start(apart=True) and every program it started."""
+    try:
+        if sys.platform == "win32":
+            subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                           timeout=20, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), check=False)
+        else:
+            os.killpg(pid, signal.SIGKILL)
+    except (OSError, subprocess.SubprocessError):
+        pass                               # it is gone already
 
 
 def _watched(job, ask, mine):
+    silence, start, per_page, total = LIMITS.get(job, (SILENCE, START, PER_PAGE, TOTAL))
+    apart = job in STARTS_OTHERS
     with tempfile.TemporaryDirectory(prefix="toon-pdf-") as td:
         put = Path(td) / "answer.json"
         (Path(td) / "ask.json").write_text(json.dumps(ask), encoding="utf-8")
-        proc = _start([job, td, str(MEGABYTES)])
+        proc = _start([job, td, str(MEGABYTES)], apart)
         began = time.monotonic()
-        heard = {"at": began, "saving": False}
+        heard = {"at": began, "saving": False, "looked": 0.0}
 
         def listen():
             for line in proc.stdout:
                 word, _, page = line.decode("ascii", "replace").strip().partition(" ")
                 heard["at"] = time.monotonic()
                 heard["saving"] = word == "saving"
+                if word == "looking":      # which pages there are to read is not found out yet
+                    heard["looked"] = heard["at"] - began
                 if word == "pages" and page.isdigit():
                     _lengths[mine["key"]] = int(page)
                 elif page.isdigit():
@@ -169,11 +198,13 @@ def _watched(job, ask, mine):
                 now = time.monotonic()
                 if mine["stopped"] and not heard["saving"]:
                     raise Stopped()
-                if now - heard["at"] > SILENCE or now - began > min(TOTAL, START + PER_PAGE * mine["page"]):
+                if now - heard["at"] > silence or now - began > min(total, start + heard["looked"] + per_page * mine["page"]):
                     raise Heavy("time")
                 if not heard["saving"] and (held(proc) or 0) > MEGABYTES * 1024 * 1024:
                     raise Heavy("memory")
         finally:
+            if apart and proc.poll() != 0:
+                _end_all(proc.pid)
             if proc.poll() is None:
                 proc.kill()
                 proc.wait()
@@ -211,6 +242,9 @@ def _do(job, ask, tick):
     if job == "sheet":
         import handin                                          # noqa: PLC0415
         return handin.read_pdf(path, tick)
+    if job == "words":
+        import page_words                                      # noqa: PLC0415
+        return page_words.add_words(path, Path(ask["copy"]), garbled=ask.get("garbled") or (), pictures=ask.get("pictures") or None, tick=tick)
     if job == "text":
         from extras import READ_PDF, require                   # noqa: PLC0415
         require(READ_PDF[:1], "Reading PDFs")
@@ -224,7 +258,7 @@ def _do(job, ask, tick):
     raise ValueError(job)
 
 
-def _leave_with(parent) -> None:
+def _leave_with(parent, apart) -> None:
     """End this process when the server that started it is gone."""
     if sys.platform == "win32":
         import ctypes                                          # noqa: PLC0415
@@ -238,13 +272,15 @@ def _leave_with(parent) -> None:
     else:
         while os.getppid() == parent:
             time.sleep(1)
+    if apart:
+        _end_all(os.getpid())              # and this one with them
     os._exit(3)
 
 
 def _child(job, folder, megabytes) -> None:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     ask = json.loads((Path(folder) / "ask.json").read_text(encoding="utf-8"))
-    threading.Thread(target=_leave_with, args=(os.getppid(),), daemon=True).start()
+    threading.Thread(target=_leave_with, args=(os.getppid(), job in STARTS_OTHERS), daemon=True).start()
     try:
         import resource                                        # noqa: PLC0415
         # Room for the program itself on top. For one great bite between two looks.
@@ -252,6 +288,8 @@ def _child(job, folder, megabytes) -> None:
         resource.setrlimit(resource.RLIMIT_AS, (most, most))
     except (ImportError, ValueError, OSError):
         pass
+    # What it lays down on the way goes with the folder of the job, also when it is ended in the middle.
+    tempfile.tempdir = folder
     out = sys.stdout.buffer
     sys.stdout = sys.stderr                # what a package prints is no news of ours
 

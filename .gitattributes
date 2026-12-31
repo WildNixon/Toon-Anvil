@@ -32,6 +32,7 @@
 /tools/leftovers.py  -export-ignore
 /tools/leftovers.json -export-ignore
 /tools/lots.py       -export-ignore
+/tools/page_words.py -export-ignore
 /tools/make_pdf.py   -export-ignore
 /tools/overnight.py  -export-ignore
 /tools/setup_app.py  -export-ignore
