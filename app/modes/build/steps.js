@@ -71,8 +71,8 @@ const picksOf = (ch) => JSON.stringify([...PICKS.map((k) => ch[k]), ...restPicks
 export function remember(ch) {
   past = [...past.filter((p) => p.id === ch.id), { id: ch.id, hero: structuredClone(ch) }].slice(-20);
 }
-/** The last one was taken back. */
-export const undone = () => { past = past.slice(0, -1); };
+/** `was`, which before() gave, was taken back. */
+export const undone = (was) => { past = past.slice(0, Math.max(0, past.findIndex((p) => p.hero === was))); };
 
 /** `now` with the picks of `was`. */
 export function takenBack(now, was) {
@@ -87,10 +87,11 @@ export function takenBack(now, was) {
   return next;
 }
 
-/** The hero before the last pick that changed anything, or null. */
+/** The hero before the last pick that changed anything, or null. A pick that is still being saved looks like none: it stays on the list. */
 function before(ch) {
-  while (past.length && (past.at(-1).id !== ch.id || picksOf(past.at(-1).hero) === picksOf(ch))) past.pop();
-  return past.at(-1)?.hero || null;
+  if (past.some((p) => p.id !== ch.id)) past = [];
+  const now = picksOf(ch);
+  return past.findLast((p) => picksOf(p.hero) !== now)?.hero || null;
 }
 
 /* ------------------------------------------------------------------ */
