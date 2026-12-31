@@ -14,6 +14,7 @@ import { gainTemp } from '../../core/engine.js';
 import { settingsOf } from '../../core/tablerules.js';
 import { howItWorks } from '../../core/spellwork.js';
 import { payFor, planSpell, pointChoices, pointsLack, pointsOf, pointWords, rollSpell, slotChoices } from '../../core/spellcast.js';
+import * as sfx from '../../core/sfx.js';
 import {
   askOf, askWords, canRitual, castEvent, castWords, loadMaterials, needsFocus, ritualMinutes, targetsAt,
 } from '../../core/casting.js';
@@ -183,6 +184,7 @@ async function castIt(spell, pay, mech, yes, { numbers, screen, how, alone, owes
   const plan = planSpell(spell, mech, was, { slotLevel: level });
   const res = plan && rollSpell(plan, was, castHow(plan, screen.rollMode));
   const ask = askOf(spell, mech, plan, res, { d: was, targets });
+  sfx.spellIs(spell);
   const line = castEvent(done.hero, spell, done, { res, ask });
   // Asked before the line is sent: the turn may move on while it travels.
   const fight = fightRuns();

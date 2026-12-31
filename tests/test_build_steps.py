@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 
 import tests.test_words as words
+from tests import _ear as ear
 from tests.test_link import hero
 from tests.test_words import Screens
 
@@ -42,6 +43,7 @@ class Steps(Screens):
             page.wait_for_timeout(250)
 
     def test_from_nothing_to_ready(self):
+        ear.fill(self.sandbox)
         page = self.fresh()
         page.wait_for_selector(".build-by-steps")
         self.shoot(page, "1-class")
@@ -93,6 +95,13 @@ class Steps(Screens):
         self.shoot(page, "7-check")
         kim = self.kim()
         self.assertEqual((kim["name"], kim["species"], kim["background"], kim["classes"][0]["class"], len(kim["spells"]["known"])), ("Ilse Varrow", "elf", "sage", "wizard", 3))
+        ear.listen(page)
+        for want in (["hero-ready"], []):            # once: whoever comes back to look hears nothing
+            page.click(".build-next:text-is('Open the sheet')")
+            page.wait_for_selector("main [data-rendered='sheet'] button:visible")
+            self.assertEqual(ear.heard(page), want)
+            page.evaluate("() => { location.hash = '#build'; }")
+            page.wait_for_selector(".build-ready")
         self.assertEqual(page.crashed, [])
 
     def test_an_ancestry_says_what_it_does_and_what_a_change_would_do(self):
@@ -148,6 +157,31 @@ class Steps(Screens):
         self.assertTrue(self.kim()["inventory"], "what was taken into the pack stays")
         page.click("[data-keep='build:undo']")
         self.came(lambda: self.kim()["classes"][0]["class"], "fighter")
+        page.wait_for_selector("[data-keep='build:undo']:disabled")
+        self.assertEqual(page.crashed, [])
+
+    def test_a_screen_drawn_while_a_pick_is_saved_keeps_the_way_back(self):
+        page = self.fresh()
+        page.wait_for_selector(".build-by-steps")
+        page.click(".gallery-card:has-text('Rogue')")
+        self.came(lambda: self.kim()["classes"][0]["class"], "rogue")
+        page.wait_for_selector("[data-keep='build:undo']:enabled")
+        held = []
+        page.route("**/api/characters/**", lambda r: r.fallback() if r.request.method == "GET" else held.append(r))
+        page.click(".gallery-card:has-text('Bard')")
+        for _ in range(400):
+            if held:
+                break
+            page.wait_for_timeout(20)
+        self.assertTrue(held, "nothing was saved")
+        page.click(".build-way button:has-text('Step by step')")          # draws it anew
+        for r in held:
+            r.continue_()
+        page.unroute("**/api/characters/**")
+        self.came(lambda: self.kim()["classes"][0]["class"], "bard")
+        for back in ("rogue", "fighter"):
+            page.click("[data-keep='build:undo']:enabled")
+            self.came(lambda: self.kim()["classes"][0]["class"], back)
         page.wait_for_selector("[data-keep='build:undo']:disabled")
         self.assertEqual(page.crashed, [])
 

@@ -9,7 +9,8 @@
  *
  * A DM may have sounds of their own, on their computer and never in this repo
  * (tools/soundpack.py). Where there is one, it plays; where it is missing or
- * broken, the free one does. OWN are places that are silent without.
+ * broken, the free one does. OWN are places that are silent without, or where
+ * a plainer one stands in: a hit by fire is a hit.
  *
  * play() answers in words, in this order, and touches Web Audio only past
  * the third gate:
@@ -77,7 +78,72 @@ export const OWN = {
   'turn-done': { label: 'You end your turn', gain: 0.28 },
   joined: { label: 'Somebody sits down', gain: 0.32 },
   page: { label: 'The DM shows something', gain: 0.32 },
+
+  'hit-slash': { label: 'Hit: slashing', gain: 0.34, instead: 'hit' },
+  'hit-pierce': { label: 'Hit: piercing', gain: 0.34, instead: 'hit' },
+  'hit-bludgeon': { label: 'Hit: bludgeoning', gain: 0.34, instead: 'hit' },
+  'hit-fire': { label: 'Hit: fire', gain: 0.34, instead: 'hit' },
+  'hit-cold': { label: 'Hit: cold', gain: 0.34, instead: 'hit' },
+  'hit-lightning': { label: 'Hit: lightning', gain: 0.34, instead: 'hit' },
+  'hit-thunder': { label: 'Hit: thunder', gain: 0.34, instead: 'hit' },
+  'hit-acid-poison': { label: 'Hit: acid or poison', gain: 0.34, instead: 'hit' },
+  'hit-necrotic': { label: 'Hit: necrotic', gain: 0.34, instead: 'hit' },
+  'hit-radiant': { label: 'Hit: radiant', gain: 0.34, instead: 'hit' },
+  'hit-psychic': { label: 'Hit: psychic', gain: 0.34, instead: 'hit' },
+  'hit-force': { label: 'Hit: force', gain: 0.34, instead: 'hit' },
+  'spell-abjuration': { label: 'Spell: abjuration', gain: 0.32, instead: 'spell-cast' },
+  'spell-conjuration': { label: 'Spell: conjuration', gain: 0.32, instead: 'spell-cast' },
+  'spell-divination': { label: 'Spell: divination', gain: 0.32, instead: 'spell-cast' },
+  'spell-enchantment': { label: 'Spell: enchantment', gain: 0.32, instead: 'spell-cast' },
+  'spell-evocation': { label: 'Spell: evocation', gain: 0.32, instead: 'spell-cast' },
+  'spell-illusion': { label: 'Spell: illusion', gain: 0.32, instead: 'spell-cast' },
+  'spell-necromancy': { label: 'Spell: necromancy', gain: 0.32, instead: 'spell-cast' },
+  'spell-transmutation': { label: 'Spell: transmutation', gain: 0.32, instead: 'spell-cast' },
+  'dice-2': { label: 'Dice, a second one', gain: 0.35, instead: 'dice' },
+  'dice-3': { label: 'Dice, a third one', gain: 0.35, instead: 'dice' },
+  'hit-2': { label: 'Took a hit, a second one', gain: 0.34, instead: 'hit' },
+  'hit-3': { label: 'Took a hit, a third one', gain: 0.34, instead: 'hit' },
+  'spell-cast-2': { label: 'Spell cast, a second one', gain: 0.3, instead: 'spell-cast' },
+  'coins-2': { label: 'Bought or sold, a second one', gain: 0.32, instead: 'coins' },
+  'letter-2': { label: 'A letter or a word, a second one', gain: 0.32, instead: 'letter' },
+
+  'spend-point': { label: 'A point of the table spent', gain: 0.32 },
+  'wild-magic': { label: 'Wild magic', gain: 0.38, instead: 'dice' },
+  'card-drawn': { label: 'A card from a pile', gain: 0.34, instead: 'dice' },
+  injury: { label: 'A lasting injury', gain: 0.34 },
+  worsens: { label: 'An affliction gets worse', gain: 0.32 },
+  mends: { label: 'An affliction gets better', gain: 0.32 },
+  'effect-ends': { label: 'An effect runs out', gain: 0.28 },
+  chase: { label: 'A chase begins', gain: 0.36, instead: 'dice' },
+  travel: { label: 'The party moves on', gain: 0.34 },
+  'world-turns': { label: 'The world moves', gain: 0.32 },
+  known: { label: 'What a thing really is', gain: 0.34 },
+  breaks: { label: 'Worn out or lost', gain: 0.34 },
+  promise: { label: 'A promise made', gain: 0.32 },
+  'promise-broken': { label: 'A promise broken', gain: 0.34 },
+  'hero-ready': { label: 'A new hero is ready', gain: 0.4 },
+  'session-end': { label: 'The evening is over', gain: 0.36, instead: 'table-closed' },
 };
+/** More of the same, so that one clip does not tire the ear: id -> the others the DM may have. */
+const MORE = {};
+for (const id of Object.keys(OWN)) if (/-[23]$/.test(id)) (MORE[id.slice(0, -2)] ||= []).push(id);
+
+const BY_DAMAGE = { slashing: 'slash', piercing: 'pierce', bludgeoning: 'bludgeon', acid: 'acid-poison', poison: 'acid-poison' };
+/** The sound of a blow: a kind of damage, or [{ amount, type }], where the most of them is heard. */
+export function hitOf(what) {
+  const type = Array.isArray(what) ? what.reduce((a, b) => (Number(b?.amount) > Number(a?.amount || 0) ? b : a), null)?.type : what;
+  const kind = String(type || '').toLowerCase();
+  const id = `hit-${BY_DAMAGE[kind] || kind}`;
+  return Object.hasOwn(OWN, id) && !MORE.hit.includes(id) ? id : 'hit';
+}
+const schools = new Map();
+/** Whoever casts says of what school it is: the line that everybody is sent has only the name. */
+export const spellIs = ({ name, school }) => { schools.set(name, String(school || '').toLowerCase()); };
+/** The sound of a spell that was cast here, by its name. The plain one where its school is not known. */
+export function castOf(name) {
+  const id = `spell-${schools.get(name)}`;
+  return Object.hasOwn(OWN, id) ? id : 'spell-cast';
+}
 const known = (id) => (Object.hasOwn(STINGS, id) ? STINGS[id] : Object.hasOwn(OWN, id) ? OWN[id] : null);
 
 /* ---- the DM's own pack ---- */
@@ -162,11 +228,15 @@ export function play(id, { gain = 1, rate = 1, pan = 0 } = {}) {
   if (!ctx || ctx.state !== 'running') {
     return { ok: false, reason: 'audio is not unlocked yet' };
   }
+  const others = (MORE[id] || []).filter((x) => own(x) && buffers.has(x));
+  const nth = others.length ? Math.floor(Math.random() * (others.length + 1)) : 0;
+  if (nth) return play(others[nth - 1], { gain, rate, pan });
   if (!sting.file && !own(id)) return sting.instead ? play(sting.instead, { gain, rate, pan }) : { ok: false, reason: 'no sound of your own for that' };
   const got = buffers.get(id);
   if (!got) {
     load(id).catch(() => {});
-    return { ok: false, reason: 'still loading' };
+    // Still on its way, or a file that nobody can play.
+    return sting.instead ? play(sting.instead, { gain, rate, pan }) : { ok: false, reason: 'still loading' };
   }
   try {
     const src = ctx.createBufferSource();

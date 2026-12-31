@@ -308,7 +308,7 @@ class TheSave(Table):
         self.came(lambda: self.disk("characters", "kim")["hp"]["current"], 0)
         self.came(lambda: self.disk("characters", "ann")["hp"]["current"], 14)
         self.came(lambda: "call" in self.shared() and self.shared()["call"] is not None, False)
-        self.assertEqual(dm.locator(".call-open").count(), 0)
+        self.came(lambda: dm.locator(".call-open").count(), 0)      # the disk has it before the screen does
         self.until(kim, "() => !document.querySelector('.save-ask, .save-said')")
         rolled = self.story("save_rolled")
         self.assertEqual(sorted((e["characterId"], e["payload"]["total"], e["payload"]["by"]) for e in rolled),
@@ -460,7 +460,7 @@ class TheDesk(Table):
         self.assertEqual(row.locator(".swing button:text-matches('^Apply')").count(), 0)   # once
         # The roll is this screen's until the turn moves on.
         self.press(dm, "Next turn")
-        self.assertEqual(dm.locator(".swing").count(), 0)
+        self.came(lambda: dm.locator(".swing").count(), 0)      # the disk has it before the screen does
         self.assertEqual(self.disk("characters", "kim")["hp"]["current"], hurt)
         self.assertEqual(dm.crashed, [])
 
@@ -608,14 +608,14 @@ class ThePhone(Table):
         self.shows(dm, "Ann Ashdown calls a reaction", ".react-call")
         shoot(dm, "react", ".react-call")
         self.press(dm, "They react", ".react-call")
-        self.assertEqual(dm.locator(".react-call").count(), 0)
+        self.came(lambda: dm.locator(".react-call").count(), 0)      # the disk has it before the screen does
         self.came(lambda: self.shared()["combatants"][1].get("reacted"), True)
         self.sees(self.line(dm, "Ann Ashdown"), "reaction used")
         # Said once: a reload does not ask the DM again.
         self.assertEqual(len(self.story("reaction_called")), 1)
         self.press(dm, "Next turn")
         self.came(lambda: self.shared()["combatants"][1].get("reacted"), None)
-        self.assertEqual(dm.locator(".react-call").count(), 0)
+        self.came(lambda: dm.locator(".react-call").count(), 0)      # the disk has it before the screen does
 
     def test_nothing_new_runs_off_a_small_phone(self):
         dm = self.desk()

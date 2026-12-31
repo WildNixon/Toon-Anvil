@@ -153,7 +153,7 @@ class Heights(Screens):
         return page.locator(".heights-way > :is(button, [aria-current])").all_inner_texts()
 
     def test_campaign_opened_before_the_first_choice_is_saved(self):
-        """It opens at the world, for no scene was chosen yet, and goes to the place once the choice is saved."""
+        """It stands at the place that was picked, while the choice is being saved and after."""
         camp = self.disk("campaigns", "c")
         camp.pop("screen", None)
         self.keep("campaigns", camp)
@@ -164,12 +164,13 @@ class Heights(Screens):
         page.route("**/api/campaigns/c*", lambda r: held.append(r) if r.request.method == "PUT" and not held else r.fallback())
         page.select_option("[data-keep='scr:scene']", "cellar")
         page.locator("#modes [data-place]", has_text="Campaign").first.click()
-        page.wait_for_selector("[data-keep='height:world'][aria-pressed='true']")
+        self.stands(page, "A place", "place/cellar")
         self.assertTrue(held)
+        self.assertNotEqual((self.disk("campaigns", "c").get("screen") or {}).get("scene"), "cellar")
         for r in held:
             r.continue_()
-        page.wait_for_selector("[data-keep='height:place'][aria-pressed='true']")
-        self.assertTrue(page.url.endswith("/place/cellar"), page.url)
+        self.came(lambda: (self.disk("campaigns", "c").get("screen") or {}).get("scene"), "cellar")
+        self.stands(page, "A place", "place/cellar")
 
     def test_down_to_a_place_and_up_again(self):
         page = self.at()
@@ -320,6 +321,22 @@ class Heights(Screens):
         page.click("[data-keep='height:place']")
         self.shows(page, "What the book says", ".heights-host")
         self.assertNotIn("Getting ready", page.inner_text(".heights-host"))
+        self.assertEqual(page.crashed, [])
+
+    def test_who_goes_on_while_the_pick_is_saved_is_not_called_back(self):
+        page = self.at("dm-screen/campaign/place/ch1")
+        held = []
+        page.route("**/api/campaigns/c*", lambda r: held.append(r) if r.request.method == "PUT" and not held else r.fallback())
+        page.click("[data-keep='place:stage']")
+        self.shows(page, "On the stage", ".heights-host")
+        page.click("[data-keep='height:world']")
+        self.stands(page, "The world", "world")
+        self.assertTrue(held)
+        with page.expect_response(lambda r: "/api/campaigns/c" in r.url and r.request.method == "PUT"):
+            held[0].continue_()
+        self.came(lambda: self.disk("campaigns", "c").get("screen", {}).get("scene"), "ch1")
+        page.evaluate("() => new Promise((ok) => setTimeout(ok, 2000))")       # the app's own pauses are a quarter here
+        self.stands(page, "The world", "world")
         self.assertEqual(page.crashed, [])
 
     def test_a_change_on_the_world_is_known_to_the_whole_screen(self):

@@ -98,7 +98,7 @@ Silent today, or borrowing the dice sound. Best first.
 | B24 | `page` | "Show it to them": the DM shows a handout or a place | Phone | 0.8 s | Old map unrolled on a table, thick paper, brief | `ui/handout.js` |
 | B25 | `deed` | The DM sends a deed (the free `level-up` plays without one) | Phone | 3.0 s | A medal struck on an anvil, then a bright brass flourish rising and ringing out | `showDeeds()` in `ui/moments.js` |
 
-### C. Loops for the DM's Ambience: 16 beds
+### C. Loops for the DM's Ambience: 20 beds
 
 They play only on the DM's computer, one at a time, from "Ambience". Today there are six, made by the browser itself: rain, wind, tavern, cave, fire, sea. Make each 25 s, with **loop on**, and load it only when it is pressed.
 
@@ -120,16 +120,22 @@ They play only on the DM's computer, one at a time, from "Ambience". Today there
 | `graveyard` | new | Night graveyard, thin wind, creaking iron gate, one crow far off |
 | `other-plane` | new | Strange shimmering drone, slow shifting tones, unearthly, no melody |
 | `battle` | new | Low steady war drums and distant clash of steel, tense, no melody |
+| `storm` | new | Heavy thunderstorm, driving rain and gusting wind, thunder rolling far away, no sudden loud strikes. Seamless background ambience, even level, no music, no speech |
+| `ship` | new | Below deck on a wooden sailing ship, hull creaking slowly, water against the planks, ropes straining. Seamless background ambience, even level, no music, no speech |
+| `temple` | new | Vast stone temple, quiet air, faint echoes, a distant low bell now and then, candles, no voices. Seamless background ambience, even level, no music, no speech |
+| `dungeon` | new | Stone dungeon corridor, torches fluttering, a chain moving far off, faint draught. Seamless background ambience, even level, no music, no speech |
 
-These match the ten kinds of land in `docs/ART-HANDOFF.md` (mountain uses `wind`, coast uses `sea`), so the picture and the sound of a place can go in together.
+The last four came with set F. These match the ten kinds of land in `docs/ART-HANDOFF.md` (mountain uses `wind`, coast uses `sea`), so the picture and the sound of a place can go in together.
 
-### D. Later, only if A and B are liked: 27 sounds
+### D. By damage, by school, and more of the same: 27 sounds
 
-| Set | Count | Why wait |
+**Built.** Without a file of yours the plain `hit`, `spell-cast`, `dice`, `coins` and `letter` play as before.
+
+| Set | Count | How the app chooses |
 |---|---|---|
-| Spells by school: abjuration (a shield hum), conjuration (a pop of air), divination (a clear glass tone), enchantment (a soft lullaby bell), evocation (a burst), illusion (a backwards shimmer), necromancy (a cold exhale), transmutation (a grinding shift) | 8 | The app must look up the school of the spell that was cast |
-| Hits by damage: slash, pierce, bludgeon, fire, cold, lightning, thunder, acid and poison, necrotic, radiant, psychic, force | 12 | The line in the log must carry the damage type first |
-| Second and third versions: `dice` x2, `hit` x2, `spell-cast` x1, `coins` x1, `letter` x1 | 7 | Stops the same clip from tiring the ear; the app would pick one at random |
+| Spells by school: abjuration (a shield hum), conjuration (a pop of air), divination (a clear glass tone), enchantment (a soft lullaby bell), evocation (a burst), illusion (a backwards shimmer), necromancy (a cold exhale), transmutation (a grinding shift) | 8 | The school of the spell that you cast on your own sheet. One without a school is the plain one |
+| Hits by damage: slash, pierce, bludgeon, fire, cold, lightning, thunder, acid and poison, necrotic, radiant, psychic, force | 12 | The kind of the blow, and the largest part where it has several. The Story does not carry it to the other players |
+| Second and third versions: `dice` x2, `hit` x2, `spell-cast` x1, `coins` x1, `letter` x1 | 7 | One of those you have is picked at random each time |
 
 ### E. The arena and the talk screen: 25 sounds
 
@@ -169,6 +175,33 @@ Added 2026-12-29, for `docs/ACTION-PLAN-ARENA.md`. **A list of places. No sound 
 - `fight-starts`, `reaction`, `hit`, `foe-falls`, `talk` and the loops of the lands are in the app and are used as they are.
 - Tapping a foe, a hero's place, and every button stay silent, as below.
 - Each name goes into `app/data/sound-prompts.json` in the same work that first plays it, because the app's test asks that every sound it can play has its prompt there.
+
+### F. For the world, the table rules and the evening: 16 sounds
+
+**Built**, with four more loops in set C.
+
+| Name | When | Who hears | Length | Words for the prompt |
+|---|---|---|---|---|
+| `spend-point` | One of the table's luck, fate or action points is spent on the sheet | Phone | 0.5 s | One heavy coin flicked into the air with a thumb, bright ringing flick |
+| `wild-magic` | The table for wild magic is rolled | DM | 1.2 s | Magical energy crackling out of control, three quick unstable pops, then a wobbling glassy hum cut short |
+| `card-drawn` | A card is drawn from any pile | DM | 0.7 s | One stiff old card slid off a deck and turned face up on a wooden table |
+| `injury` | A lasting injury is given to somebody | DM | 0.8 s | Leather strap pulled tight, a dull crack of wood splitting, one short pained breath without words |
+| `worsens` | An affliction gets worse by a step | DM | 0.9 s | Slow wet bubbling and a low sour creak sinking downward, unwell, close |
+| `mends` | An affliction gets better by a step, or is over | DM | 1 s | Clean water poured into a bowl, then one soft clear bell and a relaxed breath out |
+| `effect-ends` | Something that lay on your hero has run out | Phone | 0.6 s | Small candle flame pinched out, a soft hiss, a thin wisp of air |
+| `chase` | The first roll of a chase. The next ones are dice | DM | 1.2 s | Running boots on cobblestones, a wooden crate knocked over, quick and urgent |
+| `travel` | The party moves to another region | DM | 1.5 s | Cart wheels starting to roll on a gravel road, harness jingling, two horse steps |
+| `world-turns` | "The world moves" is worked out | DM | 1.2 s | Large old globe turning on a brass stand, a slow wooden creak and one soft click |
+| `known` | The DM says what a thing in your pack is | Phone | 1 s | Dust blown off metal, then a clear thin ring as a blade is tapped with a fingernail |
+| `breaks` | A thing has its last mark of wear, or is dropped | Phone | 0.7 s | Metal blade snapping, one short bright crack, the piece dropping on stone |
+| `promise` | A promise is written down | Phone | 0.63 s | Two hands clasped firmly in leather gloves, then one light tap on wood |
+| `promise-broken` | A promise is marked as broken | Phone | 0.8 s | Thick parchment torn in half in one slow pull, close |
+| `hero-ready` | "Open the sheet" at the end of Build, for a new hero with nothing left open | Phone | 1.8 s | Sword slid into its scabbard, cloak thrown over shoulders, one proud ringing anvil strike |
+| `session-end` | The DM closes the table after a session | Everybody | 2 s | Chairs pushed back from a wooden table, candle blown out, a tavern door closing gently |
+
+- **A sound may not tell a secret.** A rule that only the DM knows of rolls like any other dice, and a step of an affliction that only the DM
+  knows of makes no sound: the whole room hears the DM's computer. A phone plays `known` and `effect-ends` only for what its own sheet shows.
+- An effect that gives way to the next step of the same thing does not sound as ended.
 
 ### Leave silent
 
