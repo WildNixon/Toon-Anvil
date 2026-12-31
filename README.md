@@ -671,6 +671,9 @@ because an honest "couldn't tell" beats a confident wrong guess. Every
 verdict comes with its evidence, and every listing offers a one-click refile.
 Dropping the same book twice is a no-op: the shelf is keyed by content hash.
 
+Making a book of your own? [docs/PDF-HANDOFF.md](docs/PDF-HANDOFF.md) says how to lay it out so that
+all of it is read, with two sample books to copy.
+
 What each category is *for*: settings and adventures are Deck material — "On
 the shelf" in the Deck's ingest panel turns them into review rows (regions,
 factions, NPCs, quests, lore) without re-uploading. An adventure is looked over

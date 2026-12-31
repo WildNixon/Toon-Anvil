@@ -15,6 +15,10 @@ and are left as they are.
 
 ## [Unreleased]
 
+### Added
+- **How to lay out a book so that the app reads all of it**: `docs/PDF-HANDOFF.md`, for player options, a campaign,
+  people and talks, with two sample books to copy. It lists sentences that work and sentences that do not.
+
 ### Fixed
 - **A rest on a phone that is behind asks again.** A phone that had not heard of a hit took a short rest
   without asking about Hit Dice, and no hit points came back. A long rest left conditions it had not heard of.
