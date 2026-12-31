@@ -140,6 +140,21 @@ class AtTheTable(Evening):
         # The charm counts at the next roll, by the rules of a talk.
         self.assertEqual(dm.crashed + kim.crashed, [])
 
+    def test_a_charm_that_is_saved_against_changes_nothing(self):
+        dm = self.opened()
+        kim = self.phone()
+        kim.wait_for_selector(".frame.is-talk")
+        kim.click("[data-keep='talk:more']")
+        kim.click(".action-sheet summary:text-is('Your features here')")
+        kim.click(".action-sheet button[aria-label='Use Lantern Gaze']")
+        self.shows(dm, "Old Tom makes a WIS save, DC 14", ".talk-move")
+        self.press(dm, "They saved", ".talk-move")
+        self.came(lambda: [h["what"] for h in self.scene()["heard"]], ["passed"])
+        self.came(lambda: dm.locator("[data-talk-used]").count(), 0)
+        self.assertNotIn("Charmed", json.dumps(self.scene().get("leans") or {}))
+        self.assertEqual(self.disk("characters", "kim").get("resourceState"), {"Lantern Gaze": 0}, "it is spent all the same")
+        self.assertEqual(dm.crashed + kim.crashed, [])
+
     def test_somebody_at_the_table_has_them_too(self):
         dm = self.opened()
         dm.click(".talk-panel [data-keep='talk:way:bargain']")
