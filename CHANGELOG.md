@@ -47,6 +47,24 @@ Reload any page that is still open: hits, spells and more can have a sound of th
 - Nobody has listened to these at a table yet. What is too loud, too long or too often is for you to say.
 - The 25 sounds of set E wait for the arena and the screen for talks.
 
+## [3.26.0] - 2026-12-31
+
+Reload any page that is still open: the DM can play spoken lines in a talk and in a shop.
+
+### Added
+- Spoken lines for the DM: 927 lines for 41 speakers, from an innkeeper to a dragon, sorted by the moment (a greeting,
+  haggling, won over, losing patience, a warning). You pick them in a talk, in each open shop and beside the Screen,
+  and your computer plays them. A line that is not recorded is there to read out.
+- Settings, Ambience, "Spoken lines" gives each speaker one of your ElevenLabs voices and records the lines. It says
+  what credits are left and never uses more than that. `python tools/voicelines.py` does the same from a terminal.
+  The recordings stay in `data/lines` on your computer, and no player's phone can read them.
+
+### Changed
+- Build says what an ancestry, a lineage or a legacy does before you pick it, with all of them side by side: a goliath's
+  giants, a dragonborn's dragons, and those of elves, gnomes and tieflings. Once you have one, each of the others says
+  what you would lose and get by changing, and what it does to your Speed, hit points and Armor Class. Looking changes
+  nothing. The choices of a class with a few answers, such as a cleric's order, have the same under a fold.
+
 ## [3.25.0] - 2026-12-31
 
 Reload any page that is still open: ten more rules of the table can be played now.

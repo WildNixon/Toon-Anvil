@@ -269,3 +269,9 @@ Read on 26 December 2026.
 - [Sound effects terms (Exhibit 4), ElevenLabs](https://elevenlabs.io/sound-effects-terms)
 - [Terms of use, ElevenLabs](https://elevenlabs.io/terms-of-use)
 - [API prices, ElevenLabs](https://elevenlabs.io/pricing/api)
+
+## Spoken lines
+
+Sounds have no words in them; spoken lines are a set of their own. The words are in `app/data/dm-lines.json` and are ours. `tools/voicelines.py` records them in the DM's ElevenLabs voices, into `data/lines`. The same rule holds: the recordings are not put in this repo.
+
+A line's name is speaker, kind and number, so a new one goes at the end of its list. Words in square brackets tell the voice how to say it; the app does not show them.

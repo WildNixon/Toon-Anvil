@@ -3870,6 +3870,34 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._send_json({"error": wrong}, 400)
             return self._send_json({"ok": True, "sounds": soundpack.listing(DATA / "sounds", whole=True)})
 
+        if parsed.path in ("/api/lines/make", "/api/lines/cast"):
+            # Lines for the DM to play (tools/voicelines.py), out of the credits the DM's plan has.
+            payload = self._read_json()
+            if payload is None:
+                return self._send_json({"error": "bad json body"}, 400)
+            allowed, err = self._dm_or_solo("only the DM has lines made")
+            if not allowed:
+                return self._send_json(*err)
+            tools_on_path()
+            import voicelines                              # noqa: PLC0415
+            folder = DATA / "lines"
+            try:
+                if parsed.path.endswith("cast"):
+                    voicelines.choose(folder, payload.get("speaker"), payload.get("voice"))
+                    return self._send_json({"ok": True})
+                most, voice = payload.get("credits"), payload.get("voice")
+                if type(most) is not int or most < 1 or not isinstance(payload.get("model"), str):
+                    return self._send_json({"error": "The page did not say what it agreed to. Nothing was sent. Load it again."}, 400)
+                known = {v["id"]: v for v in voicelines.voices()}
+                if not isinstance(voice, str) or voice not in known:
+                    return self._send_json({"error": "That voice is not in your ElevenLabs account."}, 400)
+                out = voicelines.make(folder, payload.get("id"), voicelines.model(payload["model"]), known[voice], most=most)
+                return self._send_json({"ok": True, **out, "made": voicelines.listing(folder)})
+            except voicelines.Refused as why:
+                return self._send_json(voicelines.connectors.without_keys({"error": str(why)}), 502)
+            except OSError as err:
+                return self._send_json({"error": f"It was made and could not be saved: {err.strerror or err}."}, 507)
+
         if parsed.path == "/api/spoken":
             # The DM's own spoken note, for a program on this computer (tools/spoken.py).
             payload = self._read_json()          # drain before judging
@@ -5020,6 +5048,26 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._send_json({"sounds": soundpack.listing(
                     DATA / "sounds", whole=me is None or me.get("role") == "dm")})
             path = soundpack.find(DATA / "sounds", parts[2].removesuffix(".mp3")) if parts[2].endswith(".mp3") else None
+            if path is None:
+                return self._send_json({"error": "not found"}, 404)
+            return self._send_file(path, "audio/mpeg")
+
+        if parts[:2] == ["api", "lines"] and len(parts) in (2, 3):
+            # The DM's spoken lines. No player reads what a foe may say yet.
+            allowed, err = self._dm_or_solo("only the DM has the spoken lines")
+            if not allowed:
+                return self._send_json(*err)
+            tools_on_path()
+            import voicelines                              # noqa: PLC0415
+            folder = DATA / "lines"
+            if len(parts) == 2:
+                return self._send_json({"made": voicelines.listing(folder)})
+            if parts == ["api", "lines", "desk"]:
+                try:
+                    return self._send_json(voicelines.connectors.without_keys(voicelines.desk(folder)))
+                except voicelines.Refused as why:
+                    return self._send_json(voicelines.connectors.without_keys({"error": str(why)}), 502)
+            path = voicelines.find(folder, parts[2].removesuffix(".mp3")) if parts[2].endswith(".mp3") else None
             if path is None:
                 return self._send_json({"error": "not found"}, 404)
             return self._send_file(path, "audio/mpeg")

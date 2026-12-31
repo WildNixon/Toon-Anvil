@@ -104,6 +104,43 @@ class Steps(Screens):
             page.wait_for_selector(".build-ready")
         self.assertEqual(page.crashed, [])
 
+    def test_an_ancestry_says_what_it_does_and_what_a_change_would_do(self):
+        page = self.fresh(species="goliath", classes=[{"class": "fighter", "subclass": None, "level": 5}])
+        page.click(".build-steps button[aria-label*='Species']")
+        box = "[data-choice='giant-ancestry']"
+        # Before a pick: all six side by side, with what they do.
+        self.shows(page, "What each one does", box)
+        self.assertEqual(page.locator(f"{box} .told-one").count(), 6)
+        self.shows(page, "deal 1d10 Fire damage more", box)
+        self.assertNotIn("You would", page.inner_text(box))
+        page.click(f"{box} .told-one:has-text('Stone giant')")
+        self.came(lambda: self.kim()["choices"].get("giant-ancestry"), "stone")
+        page.wait_for_selector(f"{box} .told-mine:has-text('take 1d12 plus your Constitution modifier less')")
+        self.assertEqual(page.evaluate("document.activeElement.closest('[data-choice]')?.dataset.choice"), "giant-ancestry")
+        page.wait_for_selector(f"{box} .told-one:has-text('Fire giant') .told-swap:text-is(\"You would lose Stone's Endurance and get Fire's Burn.\")")
+        self.shoot(page, "ancestry")
+        page.set_viewport_size({"width": 1366, "height": 768})
+        self.shoot(page, "ancestry-wide")
+        self.assertEqual(self.kim()["choices"]["giant-ancestry"], "stone", "to look is not to change")
+        # An elf: spells and Speed come and go.
+        page.click(".pick-card:has-text('Elf')")
+        box = "[data-choice='elven-lineage']"
+        page.select_option(f"{box} select", "high-elf")
+        said = page.locator(f"{box} .told-one:has-text('Wood Elf') .told-swap")
+        self.until(page, "(s) => /Speed 30 to 35/.test(document.querySelector(s)?.textContent)", f"{box} .told-one:last-child .told-swap")
+        self.assertIn("lose Prestidigitation, Detect Magic, Misty Step and get Druidcraft, Longstrider, Pass without Trace", said.inner_text())
+        self.assertNotIn("Free ", said.inner_text())
+        self.assertEqual(page.crashed, [])
+
+    def test_every_answer_of_a_species_has_its_words(self):
+        import json
+        from tests._harness import ROOT
+        for name, traits in json.loads((ROOT / "app/data/srd-effects.json").read_text("utf-8"))["species"].items():
+            for effects in traits.values() if isinstance(traits, dict) else []:
+                for e in effects:
+                    if e["type"] == "choice" and "options" in e:
+                        self.assertEqual([o["label"] for o in e["options"] if not o.get("text")], [], name)
+
     def test_a_pick_is_taken_back_and_nothing_else(self):
         page = self.fresh()
         page.wait_for_selector(".build-by-steps")

@@ -151,7 +151,7 @@ async function readOnce() {
 }
 
 // The picture over the talk (talk-web.js) has whoever speaks in the middle.
-const paintTalks = () => { repaint('data-talk'); repaint('data-talk-web'); };
+const paintTalks = () => { repaint('data-talk'); repaint('data-talk-web'); repaint('data-lines'); };
 /** Who is on stage: the id of the one who speaks in the talk that is on, or null. */
 export const onStage = () => liveOnes()[0]?.speaker || null;
 
