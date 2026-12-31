@@ -8,7 +8,7 @@
  * screen runs only what was kept is there.
  */
 
-import { el, getState, toast } from '../../core/store.js';
+import { el, getState, sources, toast } from '../../core/store.js';
 import { HOLES, offerFor, keepLine, dropLine, skipGap, dropDraft, linesOf, askWords, oddsOf, oddsWords, noticedWaits, keepNoticed, dropNoticed } from '../../core/screen.js';
 import { newId } from '../../core/pages.js';
 import { asDraft, madeLine } from './draft-keys.js';
@@ -39,7 +39,7 @@ export const chance = (p, words = percent(p)) => el('span', { class: 'scr-chance
 /** What the party's chances are at one check, in a line. */
 export function oddsLine(S, ask, dc) {
   if (!S.heroes.length) return null;
-  const odds = oddsOf(S.heroes, ask, dc, getState().tableRules);
+  const odds = oddsOf(S.heroes, ask, dc, getState().tableRules, sources().equipment);
   const best = odds.best;
   return el('div', { class: 'scr-odds' }, chance(best.p), el('span', { class: 'muted fine' },
     ask.save ? `${best.name} is the likeliest to make it.${odds.each.length > 1 ? ` ${odds.worst.name}: ${percent(odds.worst.p)}.` : ''}` : `${best.name}. ${oddsWords(odds)}${odds.each.length > 1 ? `. One of them making it: ${percent(odds.any)}` : ''}.`));

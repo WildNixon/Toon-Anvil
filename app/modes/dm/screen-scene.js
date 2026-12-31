@@ -4,7 +4,7 @@
  * people of the scene beside it, and over it who is tied to whom (talk-web.js).
  */
 
-import { el, getState, keepsPlace, toast } from '../../core/store.js';
+import { el, getState, keepsPlace, sources, toast } from '../../core/store.js';
 import { PACE, dayOnRoad, milesIn, oddsOf, roadOf } from '../../core/screen.js';
 import { turnDay } from '../../core/strikes.js';
 import { lines } from '../../ui/charts/index.js';
@@ -40,7 +40,7 @@ const plainAsk = (ask) => ({ ...ask, ability: ask.skill && SKILLS[ask.skill] ===
 const checkRow = (S, c) => (isShort(S) ? shortCheck(S, c) : longCheck(S, c));
 /** At the table a check is two lines, so that all of them are in sight. All the words of it are behind its name (pointing.js). */
 const isShort = (S) => fits(S);
-const bestOf = (S, c) => { const odds = S.heroes.length ? oddsOf(S.heroes, c.ask, c.dc, getState().tableRules) : null; return odds && chance(odds.best.p, `${percent(odds.best.p)} ${odds.best.name.split(' ')[0]}`); };
+const bestOf = (S, c) => { const odds = S.heroes.length ? oddsOf(S.heroes, c.ask, c.dc, getState().tableRules, sources().equipment) : null; return odds && chance(odds.best.p, `${percent(odds.best.p)} ${odds.best.name.split(' ')[0]}`); };
 const shortCheck = (S, c) => el('div', { class: 'scr-check is-short' }, el('div', { class: 'scr-check-head' }, el('strong', {}, nameOf('check', S.found.checks.indexOf(c), checkName(c))), bestOf(S, c), ...checkKeys(S, c)),
   el('p', { class: 'fine' }, c.cost ? [el('span', { class: 'chip bad' }, 'Failed'), ` ${c.cost.replace(/^On a failed check, (?:the character )?/, '')} `] : null, c.text !== c.cost ? c.text : null));
 const checkKeys = (S, c) => [btn('Odds', () => showOdds(S, c.ask, c.dc), { name: `The odds of ${checkName(c)}` }),

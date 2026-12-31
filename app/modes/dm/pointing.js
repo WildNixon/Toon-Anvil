@@ -9,11 +9,11 @@
  * pointer, for both.
  */
 
-import { el, getState, plainLinks, selfPainting, sign } from '../../core/store.js';
+import { el, getState, plainLinks, selfPainting, sign, sources } from '../../core/store.js';
 import { compendium } from '../../core/db.js';
 import { ABILITIES, ABILITY_NAMES, CONDITIONS } from '../../core/rules2024.js';
 import { standingWords } from '../../core/regard.js';
-import { oddsOf, oddsWords } from '../../core/screen.js';
+import { needWords, oddsOf, oddsWords } from '../../core/screen.js';
 import { isWide, putBeside } from '../../ui/beside.js';
 import { showSheet } from '../../ui/kit.js';
 import { isDesk } from './desk-fit.js';
@@ -67,8 +67,8 @@ const ABOUT = {
     if (!c) return null;
     const words = [c.text, c.cost !== c.text && c.cost].filter(Boolean);
     if (!S.heroes.length) return lines(checkName(c), words);
-    const odds = oddsOf(S.heroes, c.ask, c.dc, getState().tableRules);
-    return lines(checkName(c), words, `${oddsWords(odds)}.`, odds.each.map((h) => `${h.name}: ${percent(h.p)} (${sign(h.mod)}, needs ${h.needs > 20 ? 'more than 20' : h.needs})`),
+    const odds = oddsOf(S.heroes, c.ask, c.dc, getState().tableRules, sources().equipment);
+    return lines(checkName(c), words, `${oddsWords(odds)}.`, odds.each.map((h) => `${h.name}: ${percent(h.p)} (${needWords(h)})`),
       odds.each.length > 1 ? `One of them making it: ${percent(odds.any)}` : null);
   },
 };
