@@ -72,6 +72,11 @@ class Screens(Browser):
         }).observe(document.querySelector('#toast'), { childList: true, subtree: true, attributes: true, characterData: true }); }""")
         return page
 
+    def knows_of_no_fight(self, page):
+        """It has asked for the fight and heard that there is none. One that is on when it asks is no news, and takes it nowhere."""
+        self.until(page, "() => performance.getEntriesByType('resource').some((r) => r.name.includes('/api/encounters/current') && r.responseEnd > 0)")
+        page.wait_for_timeout(150)
+
     def cut(self, page):
         """Reading works, nothing is saved."""
         page.route("**/api/**", lambda r: r.abort() if r.request.method != "GET" else r.fallback())

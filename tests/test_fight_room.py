@@ -22,7 +22,8 @@ class Room(AtTheTable):
         page = self.open(mode, token=token or self.kim)
         page.set_viewport_size({"width": size[0], "height": size[1]})
         page.wait_for_selector("#modes [data-place='now']")
-        page.wait_for_timeout(400)             # it has heard that there is no fight
+        page.wait_for_timeout(400)
+        self.knows_of_no_fight(page)
         return page
 
     def fight(self, who=("kim", "bo"), **more):

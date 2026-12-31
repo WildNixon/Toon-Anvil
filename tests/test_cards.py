@@ -89,6 +89,7 @@ class OnThePhone(AtTheTable):
     def test_nor_when_the_screen_is_slow_to_draw(self):
         """The card looked once, a quarter of a second after the screen opened. On a slow phone the save then stood there twice."""
         kim = self.open("pack", token=self.kim)
+        self.knows_of_no_fight(kim)
         self.fight(call=CALL)
         kim.wait_for_selector("main .save-ask")         # the room of the fight opened by itself
         kim.wait_for_timeout(600)                       # what the card looks for by itself is over
