@@ -36,6 +36,7 @@ import { go } from '../../app.js';
 import { countRows, press as pressCount } from './counting.js';
 import { draftOf as formOf, formPart, hasThing, recordFrom, wrongWith } from './rule-form.js';
 import { tablesPart } from './ruletables.js';
+import { clingPart } from './afflictions.js';
 import { alsoIn, anyBooks, booksPart, foundAt, foundPart, readBooks } from './rules-found.js';
 import { openAt, takeWanted } from './shared.js';
 
@@ -501,7 +502,7 @@ function rulePart(r) {
     still.length ? part('How the app does it', el('dl', { class: 'mech-still' }, ...still.flatMap((s) => [el('dt', {}, s.says), el('dd', {}, cap(valueSays(s, s.now)))])),
       says('Changing this is not built yet.', 'fine muted')) : null,
     !r.waits && r.switchWaits ? says('A switch for this is not built yet.', 'fine muted') : null,
-    canPress(r) ? tablesPart(page, r) : null,
+    canPress(r) ? tablesPart(page, r) || clingPart(page, r) : null,
     // What the DM comes back for stands first: the counts and their buttons.
     canPress(r) && r.state.on && (isCount(r) || isGrowth(r)) ? nowPart(r) : null,
     r.own && (heights(recordOf(desk, r.id)).length || r.rules?.length) ? heightsPart(r) : null,
@@ -769,14 +770,16 @@ function dryPart(r) {
 
 function footPart(r) {
   const press = pressOf(r);
-  const done = (to, name = r.name) => () => {
-    drafts.delete(r.id);
+  const done = (to, pressed) => () => {
+    const { name } = r;
+    // What was chosen while the press was on its way is still to be pressed.
+    if (drafts.get(r.id) === pressed) drafts.delete(r.id);
     const now = desk.rules.get(r.id);
     if (now?.waiting) return `${name} waits for the fight to end.`;
     const what = to.on === undefined || to.on === r.state.on ? `${name} is changed.` : `${name} is ${to.on ? 'on' : 'off'}.`;
     return now?.secret ? `${what} Nobody was told.` : what;
   };
-  const go_ = (to, after = false) => act((d) => changeRule(d, r.id, to, { fight, after }), done(to));
+  const go_ = (to, after = false) => act((d) => changeRule(d, r.id, to, { fight, after }), done(to, drafts.get(r.id)));
   const stuck = press && stateAfter(r, press.to).on && standsInTheWay(desk.rules, r.id);
   const shut = stuck && (stuck.clash.length || stuck.needs.length) ? { disabled: true } : {};
   const waits = press && fight && mayWait(r);

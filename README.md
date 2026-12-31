@@ -81,11 +81,12 @@ raw JSON, and a play guide — every line tagged with where it came from:
 
 ---
 
-## Status: v3.24.0 (see [CHANGELOG.md](https://github.com/WildNixon/Toon-Anvil/blob/main/CHANGELOG.md))
+## Status: v3.25.0 (see [CHANGELOG.md](https://github.com/WildNixon/Toon-Anvil/blob/main/CHANGELOG.md))
 
-The newest version builds a hero one step at a time, takes a character out of a PDF
-sheet, reads more homebrew powers into rules the test fights can play, and lets
-your factions act between sessions.
+The newest version keeps track of sickness, poison, curses and other things that
+cling to a hero. The one before it builds a hero one step at a time, takes a
+character out of a PDF sheet, reads more homebrew powers into rules the test fights
+can play, and lets your factions act between sessions.
 
 It has been tried with simulated game nights. No table of people has played a night
 with it yet, and it has not been tried on real phones. **Make a backup before you

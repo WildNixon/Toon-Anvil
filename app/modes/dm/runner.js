@@ -2492,6 +2492,13 @@ export async function layOwn(to, ask) {
   redrawFight();
 }
 
+/** Take an effect off a hero, by its id. Throws what the server said. */
+export async function endOwn(hero, effect) {
+  await hand({ do: 'end', on: { hero }, effect }, ownRows());
+  if (isShared()) await hearFight();
+  redrawFight();
+}
+
 /** A short line per combatant, for pasting into notes or the chronicle. */
 export function summary() {
   return state.combatants
