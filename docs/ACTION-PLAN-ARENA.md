@@ -1,15 +1,61 @@
 # Action plan: the arena, and a screen for talks
 
-Written 2026-12-29, against 3.15.2 (`d928533`). It starts from your arena notes of 28 December:
-four places in a line, real feet underneath, people moved by the attacks they make, and a screen
-of its own for talks. **Designed, not built.** The drawings of the screens, the flow and the wiring
-are in [ARENA-DRAWINGS.html](ARENA-DRAWINGS.html). What joins to what, and how each turn goes on the
-screens, is in [ARENA-WIRING.html](ARENA-WIRING.html).
+Written 2026-12-29, against 3.15.2 (`d928533`), and brought up to 3.29.0 on 2026-12-31. It starts
+from your arena notes of 28 December: four places in a line, real feet underneath, people moved by
+the attacks they make, and a screen of its own for talks. **The stage is built, in 3.30.0. The rest
+is a plan.** Section 0 says what is there and what comes next. The drawings of the screens, the flow
+and the wiring are in [ARENA-DRAWINGS.html](ARENA-DRAWINGS.html). What joins to what, and how each
+turn goes on the screens, is in [ARENA-WIRING.html](ARENA-WIRING.html).
 
 Your seven decisions stand and are not asked again: the app may know where people stand, with a
 switch that starts off; turns, not timer bars; friends in a blast are hit; no half damage for the
 back row; a front line gives half cover on both sides; a real board may come in by hand or by
 photo; the DM sets up fights, talks and roles, and a role never changes a number.
+
+## 0. Where it stands
+
+### Built in 3.30.0: the stage
+
+| Part | Where | What it does |
+|---|---|---|
+| The rules | `app/core/arena.js` | Feet between people, who is close to whom, a strike that walks, a shot that steps up, speed, blasts, the four places. Every case of your notes is a test |
+| The fight | `app/modes/dm/runner.js` | `arena` and `arenaDm` on the fight, `at`, `on` and `walked` on each row. A new turn gives the feet back, Back puts the places back, whoever falls is on nobody |
+| The DM's lanes | `app/modes/dm/lanes.js` | The switch, the four lanes, a foe that walks when it attacks, a hero that walks when their roll comes in, by hand, Undo, the gap |
+| The players' stage | `app/modes/fight/stage.js`, `phone.js`, `room.js` | The four places on a phone, four lists on a wide screen, how far a tapped foe is, and the aim that goes out with an attack |
+| The server | `tools/table.py` | A foe's place goes out after initiative. `arenaDm` and a foe's `walked` never do |
+| Tests | `tests/test_stage.py` | The rules, what a phone is sent, the phone at 360 pixels, and a round on the DM's screen |
+
+**Nothing counts yet.** No attack is refused or changed. When a foe walks more than it had, the
+desk says by how much.
+
+### What the versions since changed for this plan
+
+| Since the plan was written | What it means here |
+|---|---|
+| The phone got one fight screen with a scene, and a tap on a foe already aims at it | The stage is that scene in four places. The aim only had to be sent |
+| A talk has the whole screen of a phone, and features count in a talk (3.29) | Of section 4, the person in the middle is there. Left: whoever spoke last stepping forward, Take them aside, and setups and roles for talks |
+| Players see their chances against a foe | In the next step the attack buttons say "reaches" or "Disadvantage" in the same line |
+| Features from a book have buttons that send damage and saves to the fight desk (3.29) | They can carry the aim too. Not done yet |
+| The version numbers 3.16 to 3.20 were used for other work | Section 6 has no numbers any more, only the order |
+
+### Where the build left the plan, and why
+
+- **The switch is a button in the fight**, "Stage", beside what the players are shown. The plan made it the
+  rule "Near and far", but that row is a rule in words and belongs to the rules pages.
+- **Who stands in back is remembered on the DM's browser**, for a hero and for a kind of foe. The plan had
+  `homeLine` on the hero's sheet, which only the player writes.
+- **The aim is checked on the DM's page, not on the server.** It counts at a row of a fight that has started,
+  on the other side, for a hero in that fight. After initiative every row is sent to every player, so the
+  server would let through the same aims.
+- **"Behind you", a fifth place,** waits for the setups: nothing walks past a back line yet.
+
+### Next, in this order
+
+1. **Distance counts.** Speed, range, Disadvantage, strikes in passing, half cover, blasts. Measured in the
+   simulator first, against your written test campaign, within 5 points.
+2. **Setups, goals and roles for fights.**
+3. **What is left of the talk screen.**
+4. **A real board, copied by hand.** Then a photo.
 
 ## 1. What I checked, and what it changed
 
@@ -169,19 +215,19 @@ That line changes in the same work as step 2.
 
 ## 6. Steps
 
-Nothing starts before 3.15 is on main. Each step is a version that can be played by itself, and
-the switch stays off until you turn it on.
+Each step is a version that can be played by itself, and the switch stays off until you turn it
+on. The numbers this table had were used for other work: the order is in section 0.
 
-| Version | What | Done when |
+| Step | What | Done when |
 |---|---|---|
-| 3.16 | The talk screen, with setups and roles for talks. It needs nothing of the arena | The talk numbers come out the same. A hidden Interest cannot be read off the picture. A whole talk plays on a 360 pixel phone |
-| 3.17 | The rules, the filling in, and the stage. People stand and move, and nothing counts yet | All of today's tests pass with the switch off. No phone gets a foe's place before initiative. 4 heroes and 6 foes fit a 360 pixel phone. A whole round needs no drag |
-| 3.18 | Distance counts: speed, range, Disadvantage, strikes in passing, half cover, blasts, and the abilities that change them | The simulator shows fights within 5 points of today, or you have chosen a bigger change. Every ability is tested with a hero who has it and one who does not |
-| 3.19 | Setups, goals and roles for fights | Any prepared fight starts in any setup with two taps. The same fight with the same dice gives the same result with roles on or off |
-| 3.20 | A real board, copied by hand | 10 toons are set in 20 taps. Every distance matches the book's grid rule. A fight with no board plays as before |
+| Later | The talk screen, with setups and roles for talks. It needs nothing of the arena | The talk numbers come out the same. A hidden Interest cannot be read off the picture. A whole talk plays on a 360 pixel phone |
+| **Built, 3.30.0** | The rules, the filling in, and the stage. People stand and move, and nothing counts yet | All of today's tests pass with the switch off. No phone gets a foe's place before initiative. 4 heroes and 6 foes fit a 360 pixel phone. A whole round needs no drag |
+| Next | Distance counts: speed, range, Disadvantage, strikes in passing, half cover, blasts, and the abilities that change them | The simulator shows fights within 5 points of today, or you have chosen a bigger change. Every ability is tested with a hero who has it and one who does not |
+| Then | Setups, goals and roles for fights | Any prepared fight starts in any setup with two taps. The same fight with the same dice gives the same result with roles on or off |
+| Then | A real board, copied by hand | 10 toons are set in 20 taps. Every distance matches the book's grid rule. A fight with no board plays as before |
 | Later | A photo of the board, then a phone on a tripod | First 20 real photos at your table, before any code |
 
-Sprites and motion come after 3.17 and can wait for the art. The stage works with the portraits
+Sprites and motion come after the stage and can wait for the art. The stage works with the portraits
 and class emblems the app has. Foes start as plain shapes.
 
 ## 7. What could go wrong
@@ -189,12 +235,12 @@ and class emblems the app has. Foes start as plain shapes.
 - **The phone and the DM's page disagree for a moment.** A player rolls with the places they see,
   and a foe moved a second before. The roll stands, the DM's page shows what it would have been,
   and the DM can overrule it.
-- **More taps for the DM than promised.** Your count was one or two a round. Step 3.17 counts
+- **More taps for the DM than promised.** Your count was one or two a round. The stage step counts
   them in a played round with 4 heroes and 6 foes, and the step is not done above three.
 - **A secret leaks through a picture.** A foe drawn before initiative, a goal, a role. Each has a
   test that reads what a player's phone is sent, not what it draws.
 - **Fights get harder without anybody choosing it.** Your own test showed up to 4 wins fewer in
-  100. Step 3.18 measures it in the app's simulator before it goes out.
+  100. The next step measures it in the app's simulator before it goes out.
 - **Words from a read-in book mean something else here.** The rule from your notes holds: the
   book's feet, reach, range, area and cover, and no arena-only meaning for any of them.
 

@@ -46,8 +46,8 @@
       "from": "Fight room, and Screen: Combat",
       "to": "core/arena.js",
       "file": "app/core/arena.js",
-      "how": "Feet along one line on every row of a fight. The DM's page moves people by the attacks it hears and writes the fight. A phone draws four places from the feet and works out reach and cover for the foe its player aims at. The plan is docs/ACTION-PLAN-ARENA.md.",
-      "ready": "Places are in no list of what a phone gets before initiative, so they stay secret there by themselves. What only the DM may know goes under one name on the fight, and one line keeps it from the players."
+      "how": "Built in 3.30.0 as the stage. Feet along one line on every row of a fight. The DM's page (modes/dm/lanes.js) moves people by the attacks it rolls and hears, and writes the fight. A phone draws four places from the feet and says how far the foe is that its player tapped. Reach, range and cover do not change a roll yet. The plan is docs/ACTION-PLAN-ARENA.md.",
+      "ready": "Places are in no list of what a phone gets before initiative, so they stay secret there by themselves. What only the DM may know is `arenaDm` on the fight, and one line keeps it from the players: tests/test_stage.py."
     },
     {
       "name": "A screen for talks",

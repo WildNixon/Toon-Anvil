@@ -973,3 +973,27 @@ button.act.life-go { flex: none; min-height: 32px; padding: 4px 12px; margin: 0;
 .ref-spot { outline: 2px solid var(--accent-2); outline-offset: 4px; border-radius: 4px; }
 .ref-read h4 { margin: 0 0 6px; }
 .ref-read .ref-part + .ref-part, .ref-read .scr-aloud + .ref-part { margin-top: 10px; }
+
+/* The stage on the desk: four lanes, a circle for a hero and a square for a foe. No picture, and every number. */
+:where([data-seat='dm']) .lanes { margin: 10px 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; }
+:where([data-seat='dm']) .lanes-top { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
+:where([data-seat='dm']) .lanes-top h4 { margin: 0; }
+:where([data-seat='dm']) .lanes-gap { display: inline-flex; align-items: center; gap: 6px; }
+:where([data-seat='dm']) .lanes-gap select { min-height: 32px; }
+:where([data-seat='dm']) .lanes-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-top: 6px; }
+:where([data-seat='dm']) .lane { min-width: 0; padding: 4px 6px 6px; border-radius: 6px; background: var(--panel-2, rgba(127, 127, 127, .08)); }
+:where([data-seat='dm']) .lane:is(.is-their-front, .is-your-front) { background: var(--panel-3, rgba(127, 127, 127, .16)); }
+:where([data-seat='dm']) .lane.is-their-front { border-right: 2px dashed var(--line); }
+:where([data-seat='dm']) .lane-head { display: block; width: 100%; margin: 0 0 4px; padding: 2px 4px; font: inherit; font-size: .82rem; font-weight: 700; text-align: left; color: inherit; background: none; border: 0; }
+:where([data-seat='dm']) button.lane-head { min-height: 32px; border: 2px dashed var(--accent); border-radius: 6px; cursor: pointer; }
+:where([data-seat='dm']) .lane ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px; }
+:where([data-seat='dm']) .lane-one { display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; min-height: 32px; max-width: 100%; padding: 2px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel, transparent); color: inherit; font: inherit; text-align: left; cursor: pointer; }
+:where([data-seat='dm']) .lane-one strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:where([data-seat='dm']) .lane-one small { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+:where([data-seat='dm']) .lane-one small:empty { display: none; }
+:where([data-seat='dm']) .lane-mark { flex: none; width: 12px; height: 12px; border: 2px solid currentColor; border-radius: 50%; }
+:where([data-seat='dm']) .lane-one.is-enemy .lane-mark { border-radius: 1px; }
+:where([data-seat='dm']) .lane-one.is-up { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+:where([data-seat='dm']) .lane-one[aria-pressed='true'] { outline: 3px solid var(--accent); outline-offset: 1px; }
+:where([data-seat='dm']) .lane-one.is-down { opacity: .55; }
+:where([data-seat='dm']) .lanes-last { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 6px 0 0; }
