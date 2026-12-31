@@ -196,8 +196,7 @@ function drawing(at, find) {
  * lines they are: { key, name, it }. In a talk that changes with whoever is on stage.
  */
 export function linesBox(at, find) {
-  // Somebody else on stage is told to the picture of the talk, and so to this one.
-  return selfPainting(MARK, () => drawing(at, find), { class: 'lines-host', ...(at === 'talk' ? { 'data-talk-web': '' } : {}) });
+  return selfPainting(MARK, () => drawing(at, find), { class: 'lines-host' });
 }
 export const anyLines = () => linesBox('any', () => ({ key: 'any' }));
 export const shopLines = (shop) => linesBox('market', () => ({ key: `shop:${shop.id}`, name: shop.name, it: { shop: shop.type || 'general' } }));

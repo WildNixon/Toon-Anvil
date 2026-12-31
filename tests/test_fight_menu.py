@@ -532,8 +532,10 @@ class TheTalk(Fight):
         page.click("[data-keep='scr:fold:talkweb'] > summary")
         self.middle(page, "Old Marl")
         self.assertIn("On stage now", page.inner_text("[data-talk-web]"))
+        self.shows(page, "Old Marl sounds like", "[aria-label='What they say']")
         page.locator("[data-talk] .talk-who button").last.click()
         self.middle(page, "Orla Venn")
+        self.shows(page, "Orla Venn sounds like", "[aria-label='What they say']")
         self.assertEqual(page.crashed, [])
 
 
