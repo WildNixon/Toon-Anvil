@@ -1037,8 +1037,11 @@ function notes(p, say) {
     made.append(el('button', { class: 'act ghost small', 'aria-label': `Remove the note ${text.slice(0, 40)}`,
       onClick: () => {
         if (!window.confirm('Remove this note?')) return;
-        const was = made.savedText();
-        drafts.delete(keyOf(was));
+        // A change still on its way is saved first, so the note says that by then.
+        const old = made.savedText();
+        const going = drafts.get(keyOf(old));
+        const was = going?.sending ? going.text : old;
+        drafts.delete(keyOf(old));
         press(() => amendPerson(p.id, (x) => changeNote(x, i, was, '')));
       } }, 'Remove note'));
     return made;
