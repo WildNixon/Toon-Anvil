@@ -31,13 +31,18 @@ const who = new Map();          // a line -> whom it is for; '' is every hero
 const given = new Map();        // a line -> who has it, by this screen
 const asks = new Map();         // a line and a hero -> the act, the same when it is pressed again
 let busy = false;
+let next = null;                // what was chosen in a list while a press was being saved
 
 async function once(work, redraw) {
   if (busy) return;
   busy = true;
   try { await work(); } catch (err) { toast(err.message || String(err), 'bad'); } finally { busy = false; }
-  redraw();
+  const then = next;
+  next = null;
+  if (then) then(); else redraw();
 }
+/** A second press is no second gift, but a choice in a list is what the person sees there: it waits, and the last one counts. */
+const choose = (work, redraw) => { if (busy) next = () => once(work, redraw); else once(work, redraw); };
 
 /** Say it to every player. The line of the Story has one id, so two screens say it once. */
 async function tell(campaign, item, keep) {
@@ -96,7 +101,7 @@ function pressRow(campaign, item, { keep, redraw }) {
     item.told ? el('span', { class: 'muted fine' }, 'The players heard it') : btn('Tell the players', () => once(() => tell(campaign, item, keep), redraw),
       { kind: 'small', keep: `news:tell:${item.id}`, name: `Tell the players: ${plainLinks(item.rumour.text)}` }),
     sick ? el('label', { class: 'table-who' }, el('span', {}, 'What is it?'),
-      el('select', { 'data-keep': `news:sick:${item.id}`, onChange: (e) => once(() => chooseSick(campaign, item, e.target.value, keep), redraw) },
+      el('select', { 'data-keep': `news:sick:${item.id}`, onChange: (e) => { const sick = e.target.value; choose(() => chooseSick(campaign, item, sick, keep), redraw); } },
         sick.all.map((t) => el('option', { value: t.id, selected: t === ill || null }, t.name)),
         el('option', { value: '', selected: !ill || null }, `${SICKNESS}, until they have rested`))) : null,
     lay && left.length ? [left.length > 1 ? el('label', { class: 'table-who' }, el('span', {}, `"${lay.name}" for`),
