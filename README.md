@@ -21,8 +21,8 @@ your own wifi. Writing help, portraits and sound are optional connectors,
 priced and explained before you commit a key. What you write leaves the
 machine only when you choose a paid service for a job and say yes: a portrait,
 or the few words you type for a monster, an item, a map, a picture or a sound. A
-recap and parts of your books can go too, but both are off until you turn them on
-in Settings, and each press names who gets it and for how much.
+recap, and parts of your books and the text of your homebrew, can go too, but both are
+off until you turn them on in Settings, and each press names who gets it and for how much.
 
 **On Windows:** [download the ZIP](https://github.com/WildNixon/Toon-Anvil/archive/refs/heads/main.zip),
 extract it, and double-click **1-INSTALL-Toon-Anvil**. On macOS and Linux:
@@ -91,7 +91,7 @@ What is not finished, in one list, with the order and how far each thing is:
 | Area | What it does |
 |---|---|
 | **Characters from a PDF** | In the Lobby. A player sends their filled-in sheet, answers what could not be read, and the DM gets them fitted to the rules, adds notes, and approves or sends back. The player saves the approved sheet as a new PDF. Needs the packages of `requirements.txt` on the DM's computer. |
-| **Homebrew** | Ingests PDF / HTML / Markdown / JSON / text, by file, folder or paste, with everything correctable before it is saved. Balance verdict, auto-balance (one, or all of a book at once), play guide, and all four outputs (page, sheet HTML, sheet PDF, JSON). |
+| **Homebrew** | Ingests PDF / HTML / Markdown / JSON / text, by file, folder or paste, with everything correctable before it is saved. What the app cannot read in a power, a model can propose as rules, if you ask it to; none counts until you keep it. Balance verdict, auto-balance (one, or all of a book at once), play guide, and all four outputs (page, sheet HTML, sheet PDF, JSON). |
 | **Emulator** | Campaigns 1→20, seeded and reproducible. Per-feature ablation with bootstrap confidence intervals. "Plays most like" on measured behaviour, once you have measured the reference corpus again (see the limits below). |
 | **Build** | One step at a time or all on one page. Roster, identity, class / level / multiclass, four ability methods, proficiencies, and the skills a species gives. Species, backgrounds, feats and whole classes of your own, and spells you make. |
 | **The encounter room** | Opens by itself on each phone when the DM rolls initiative, in the place of Now: the turn order, everybody in one scene, your three commands with what each will do, your odds against the foe you aim at as far as the DM shows them, what you can spend, potions, checks and saves, your reaction, and what the DM asks. It says how the fight went and leads back. |
@@ -367,7 +367,7 @@ Three rules the server enforces rather than promises:
   book, what was said in a talk, homebrew, lore or the record of an evening are
   marked `contentClass: 'user'` in the catalogue and go to a model on this computer.
   With none running they *refuse with a reason*, and never quietly go to a service.
-  Settings has two switches, both off at the start: one for your books, one for the
+  Settings has two switches, both off at the start: one for your books and homebrew, one for the
   recaps and the record of the evenings. An Ollama on another computer counts as a
   service. One gap is known: an Ollama model on this computer that itself runs in the
   cloud, or a system-wide proxy, would still carry the words away.

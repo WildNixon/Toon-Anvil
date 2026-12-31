@@ -26,6 +26,25 @@ and are left as they are.
 ## [3.23.0] - 2026-12-30
 
 ### Added
+- **Ask a model about the rest of a homebrew power.** The app reads a
+  power by itself first. What it left as words, or read with a doubt, can go to a model, one question
+  for each power. What comes back is held against the words of the power: a number, a die, a name or a
+  sentence that is not there is refused. So is a gift that is a friend's and not the hero's, and a rule
+  that would count all day where the words limit it to a place, a weapon or a moment. A power that comes
+  at a later level counts from that level. Nothing counts before you keep it. The switch for your books
+  in Settings now covers the text of your homebrew too, and it stays off until you turn it on.
+- **A rule the app read only in part can be mended.** When the app took a button without its price or
+  its save, a model can propose it whole. You see which rule it takes the place of, and Keep switches
+  the old one off.
+- **Three places to ask from.** At one power, at a whole subclass or class ("Ask a model about the
+  rest"), and in "Balance all" for everything that could hardly be measured. Before anything is sent
+  you read how many questions it is, who answers, whether the text leaves this computer, the price, and
+  whether your limit stands in the way. What was asked before is not asked again unless you say so. You
+  can stop it at once, and what was answered stays, also after a reload. A proposal stands
+  above the rules of its power with the sentence it rests on: Keep, Not this, or Change it first. Where a
+  model doubts a rule the app took, it says so at that rule. After you save what you kept, "Balance
+  all" offers to measure it again. With no model set up, the button says what is missing and leads to
+  Settings. Players see none of it.
 - **Build, step by step.** A hero with something still to choose is now built one step at a time: class,
   background, species, scores, skills, what the class lets them choose, spells, gear, and a name. Every
   step says what is open there, and the row of steps shows what is done and goes to any of them.

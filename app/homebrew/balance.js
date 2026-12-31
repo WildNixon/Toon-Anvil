@@ -157,7 +157,7 @@ export function withoutMain(items) {
   return [...all].map(([id, its]) => ({ id, items: its }));
 }
 /** One of a list as it was asked for, without what became of it there. */
-export const askedFor = ({ status, why, whyCode, own, campaign, ...item }) => item;
+export const askedFor = ({ status, why, whyCode, isShort, own, campaign, ...item }) => item;
 /** The class of a page is only a guess from its words, and nobody has said yes to it. */
 export const isClassGuess = (brew) => brew._classSure === false && Boolean(brew.class) && (!brew._was || brew._was.class === brew.class);
 
@@ -460,12 +460,13 @@ export function makeRun({ openLanes, siblings, cache, changed = () => {}, each: 
       else if (twice) { twice.putOff = false; if (anew && twice.status === 'old') Object.assign(twice, item, { status: 'waits' }); continue; }
       const forClass = why && !item.why && why === whyNoClass(item.brew, siblings, item.own);
       const whyCode = !forClass ? null : item.own ? 'main' : item.brew._otherClass ? 'class' : null;
+      const isShort = Boolean(why) && !forClass && !item.why;       // it has too few rules to be measured
       // Its class was saved since, or it was opened and given one: what stood here for want of a class is over.
       const old = items.findIndex((x) => x.whyCode === 'class' && x.id === item.id && x.where === item.where && x.doc === item.doc && x.key !== item.key);
       if (old >= 0) items.splice(old, 1);
       const had = why ? null : cache.get(answerKey(item));
       const was = why || had ? null : before(item);
-      items.push({ ...item, ...(was ? { was } : {}), ...(why ? { status: 'cannot', why, ...(whyCode ? { whyCode } : {}) } : had ? { status: 'done', result: had } : { status: was && !anew ? 'old' : 'waits' }) });
+      items.push({ ...item, ...(was ? { was } : {}), ...(why ? { status: 'cannot', why, ...(whyCode ? { whyCode } : {}), ...(isShort ? { isShort } : {}) } : had ? { status: 'done', result: had } : { status: was && !anew ? 'old' : 'waits' }) });
     }
     wake();
   }
@@ -531,6 +532,14 @@ export function makeRun({ openLanes, siblings, cache, changed = () => {}, each: 
   const run = {
     items,
     add,
+    /** `now` takes the place of `item`, which has other rules since, and only that is measured. */
+    swap(item, now, chosen) {
+      if (!lanes) for (const x of items) if (x.status === 'waits') x.putOff = true;
+      const at = items.indexOf(item);
+      if (at >= 0) items.splice(at, 1);
+      add([now], chosen, true);
+      return go();
+    },
     get running() { return Boolean(lanes); },
     /** Those with an old answer alone are measured now, for somebody asked for just that: what was stopped before stays so. */
     again() {
