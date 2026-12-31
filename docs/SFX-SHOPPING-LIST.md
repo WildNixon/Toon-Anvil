@@ -13,11 +13,11 @@ Why each sound is as it is, and the rules they follow: [SFX-HANDOFF.md](SFX-HAND
 | **1a** | Short sounds (sets A and B) | 42 | **Yes** | 11,200 | $0.56 |
 | **1b** | Ambience loops (set C) | 16 | **Yes** | 48,000 | $2.40 |
 | 2 | Arena and talks (set E) | 25 | No, the arena is not built | 5,300 | $0.26 |
-| 3 | Newer features (set F, new here) | 16 short, 4 loops | No, needs code | 16,000 | $0.80 |
-| 4 | Variety (set D) | 27 | No, needs code | 5,200 | $0.26 |
+| 3 | Newer features (set F, new here) | 16 short, 4 loops | **Yes**, since 3.27 | 16,000 | $0.80 |
+| 4 | Variety (set D) | 27 | **Yes**, since 3.27 | 5,200 | $0.26 |
 | | **All** | **130** | | **85,600** | **$4.28** |
 
-Buy **cart 1a first**, then 1b. Leave 2, 3 and 4 until the app can play them: a file whose name the app does not
+Buy **cart 1a first**, then 1b, 4 and 3. Leave 2 until the app can play it: a file whose name the app does not
 know is ignored.
 
 The numbers count four tries for each short sound and three for each loop, at 40 credits a second or $0.12 a

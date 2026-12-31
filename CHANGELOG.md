@@ -27,7 +27,7 @@ and are left as they are.
   `docs/ACTION-PLAN-ARENA.md`, `docs/ARENA-DRAWINGS.html`, `docs/ARENA-WIRING.html`, part 6 of
   `docs/ART-HANDOFF.md` and set E of `docs/SFX-HANDOFF.md`.
 - **A shopping list for sounds.** `docs/SFX-SHOPPING-LIST.md`: 130 sounds with the words to paste, what
-  they cost, and which 58 the app can play today. None is made yet.
+  they cost, and which the app can play. Since 3.27 that is all but the 25 of set E.
 
 ## [3.29.0] - 2026-12-31
 
@@ -106,6 +106,8 @@ Reload any page that is still open: hits, spells and more can have a sound of th
 - **Damage and healing on a hero no longer sound twice** on the DM's computer.
 - A sound of your own that cannot be played leaves the plain one in its place everywhere it has one.
 - Undo in Build went back two picks at once when the screen was drawn again while the last pick was still being saved.
+- A scene picked on the DM's screen opens at once. While the pick was still being saved, a map or a monster made there
+  went into the scene before it.
 
 ### Not yet
 - Nobody has listened to these at a table yet. What is too loud, too long or too often is for you to say.

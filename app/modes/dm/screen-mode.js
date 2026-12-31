@@ -76,7 +76,9 @@ let campaign = null;
 let everybody = [];
 // Nothing is saved in a campaign that is put away, so which of its scenes is read is known here alone: { id, screen }.
 let looked = null;
-const standsIn = () => (isAway(campaign) && looked?.id === campaign.id ? looked.screen : screenOf(campaign));
+// A scene that was picked is open at once, while it is being saved: what is made next belongs to it, not to the one before.
+let picked = null;
+const standsIn = () => (isAway(campaign) && looked?.id === campaign.id ? looked.screen : { ...screenOf(campaign), ...(picked && picked.id === campaign?.id ? picked.change : null) });
 let campaigns = [];
 const kept = keepPages();
 const turn = inTurn();
@@ -221,7 +223,13 @@ async function act(work, key = null) {
 
 /** Which scene, or which adventure, is open. */
 async function openAs(change) {
-  if (!isAway(campaign)) return save((c) => { c.screen = { ...(c.screen || {}), ...change }; });
+  if (!isAway(campaign)) {
+    const to = picked = campaign ? { id: campaign.id, change: { ...(picked?.id === campaign.id ? picked.change : {}), ...change } } : null;
+    if (to) draw();
+    try { return await save((c) => { c.screen = { ...(c.screen || {}), ...change }; }); } finally {
+      if (picked === to) { picked = null; if (to && !left()) draw(); }        // not saved: it goes back
+    }
+  }
   looked = { id: campaign.id, screen: { ...standsIn(), ...change } };
   draw();
   return true;
