@@ -1,0 +1,1736 @@
+{
+ "_about": "Words for the DM to play at the table, spoken by the DM's own ElevenLabs voices (tools/voicelines.py). Ours, written for this app. A line's name is speaker-kind-number, so new ones go at the end of a list. Square brackets are directions to the voice and are not shown. No recording is named here: they stay on the DM's computer.",
+ "kinds": {
+  "start": "Opening the evening",
+  "travel": "On the road",
+  "place": "Arriving somewhere",
+  "night": "Night and rest",
+  "danger": "Something is wrong",
+  "meet": "Greeting",
+  "talk": "Talk",
+  "sell": "Selling",
+  "haggle": "Haggling",
+  "sold": "A sale",
+  "offer": "An offer",
+  "news": "News and rumours",
+  "bless": "A blessing",
+  "rite": "A rite",
+  "order": "Orders",
+  "yes": "Won over",
+  "doubt": "Not sure",
+  "cross": "Losing patience",
+  "no": "Saying no",
+  "warn": "A warning",
+  "threat": "A threat",
+  "fight": "A fight starts",
+  "hurt": "Hurt",
+  "beg": "Begging",
+  "flee": "Running away",
+  "fall": "Falling",
+  "win": "Winning",
+  "loss": "Losing somebody",
+  "sad": "Grief",
+  "thanks": "Thanks",
+  "bye": "Goodbye",
+  "end": "Closing the evening"
+ },
+ "speakers": {
+  "narrator": {
+   "label": "Narrator",
+   "voice": {
+    "gender": "male",
+    "age": "old",
+    "accent": "british",
+    "words": [
+     "storyteller",
+     "warm",
+     "deep"
+    ]
+   },
+   "stability": 0.5,
+   "speed": 0.95,
+   "lines": {
+    "start": [
+     "The candles are lit, the dice are waiting, and the road has not forgotten you. Let us go back.",
+     "When we last saw our heroes, they had made a promise. Tonight, somebody comes to collect.",
+     "Every story has a door. This one is already open."
+    ],
+    "travel": [
+     "The road runs on for hours, and the hills change slowly, as if they would rather not be seen moving.",
+     "By noon the rain finds its way into every boot, every blanket, and every conversation.",
+     "You walk until the light turns the colour of old honey, and nobody says what everybody is thinking.",
+     "Three days pass. The bread goes hard, the jokes go soft, and the mountains come closer."
+    ],
+    "place": [
+     "The town sits in the valley like a coin at the bottom of a well.",
+     "The forest closes behind you. No birds sing here. They stopped when you came in.",
+     "The air below is cold and very old. Something was sealed in here, and it was not sealed gently.",
+     "The hall was built for giants, or for people who wished to feel small.",
+     "Smoke, spice, wet dogs and shouting. The market is awake, and it has seen your purses.",
+     "[softly] The chapel is empty. The candles, however, are still burning."
+    ],
+    "night": [
+     "The fire sinks to red. Beyond its edge, the dark leans in to listen.",
+     "You sleep, and you dream of a door you have never seen. It opens from the other side.",
+     "Morning comes grey and quiet. Everyone is still here. For now, that is enough."
+    ],
+    "danger": [
+     "Then the sound stops. All of it. At once.",
+     "There is one set of footprints too many.",
+     "The ground trembles. Not like thunder. Like breathing.",
+     "[slowly] It turns its head. It has known you were here for some time."
+    ],
+    "fight": [
+     "Steel comes out of leather. There will be no more talking.",
+     "Now! Everything happens at once!"
+    ],
+    "win": [
+     "And then it is over. The only sound left is your own breath, and it has never been so welcome.",
+     "They will tell this story in taverns, and they will get most of it wrong.",
+     "The dust settles over gold, bones, and a small wooden box that is still ticking."
+    ],
+    "loss": [
+     "The light goes out of the room, and out of someone in it.",
+     "[sad] There are no words that fit here. The wind tries a few, and then it gives up too."
+    ],
+    "end": [
+     "And there, with a hand upon the door, we leave them. Until next time.",
+     "The key turns. The lock opens. What stands behind it... is for another night.",
+     "Rest well, heroes. The world will still need saving in the morning."
+    ]
+   }
+  },
+  "innkeeper": {
+   "label": "Innkeeper",
+   "voice": {
+    "gender": "female",
+    "age": "middle_aged",
+    "accent": "british",
+    "words": [
+     "warm",
+     "friendly"
+    ]
+   },
+   "stability": 0.4,
+   "speed": 1.0,
+   "lines": {
+    "meet": [
+     "Come in, come in, and shut that door! You are letting the weather in, and it never pays for its drinks.",
+     "Sit wherever you like. Not there. That one is his, and he bites."
+    ],
+    "talk": [
+     "Stew is two coppers. What is in the stew is three.",
+     "I have one room left. It leaks a little, it creaks a little, and it is only a little haunted.",
+     "You look like people who break chairs. The chairs are five silver each. I say this to everybody.",
+     "Coin first, stories after. That is how I have kept this roof on for thirty years."
+    ],
+    "sell": [
+     "Bread, cheese, a skin of ale and a kind word. The kind word is the expensive part.",
+     "Hot bath, one silver. Hot and clean, two."
+    ],
+    "sold": [
+     "Right you are. Up the stairs, second door. If it is open already, use the third."
+    ],
+    "news": [
+     "[whispers] See the one by the fire? Three nights here, and he has not touched a drop or blinked, as far as I can tell.",
+     "The miller has not come down this week. Nor has anyone we sent up to fetch him.",
+     "They say there are lights on the old hill again. I say people should drink less. But I have started locking the back door."
+    ],
+    "yes": [
+     "Oh, all right. You have an honest face. One of you does."
+    ],
+    "doubt": [
+     "I have heard better, and I have heard it from drunker people."
+    ],
+    "cross": [
+     "I have been patient. I have been a saint. The saint is going home now."
+    ],
+    "no": [
+     "No, love. Not for that price, and not for ten times that price.",
+     "I keep an inn, not secrets. Well. I keep secrets too. That is why I am not telling you."
+    ],
+    "warn": [
+     "Do not go out after the bell. I will not say why. Just do not."
+    ],
+    "threat": [
+     "This is a club. It is called Patience. You are about to run out of it."
+    ],
+    "fight": [
+     "Outside! Take it outside! Oh, not the good table!"
+    ],
+    "beg": [
+     "Please, take what is in the box, only leave my girls alone."
+    ],
+    "thanks": [
+     "You eat free tonight. Tomorrow you pay again, mind. I am grateful, not stupid."
+    ],
+    "bye": [
+     "Off with you, then. Come back in one piece, and wipe your feet."
+    ]
+   }
+  },
+  "merchant": {
+   "label": "Merchant",
+   "voice": {
+    "gender": "male",
+    "age": "young",
+    "accent": "american",
+    "words": [
+     "lively",
+     "energetic"
+    ]
+   },
+   "stability": 0.3,
+   "speed": 1.05,
+   "lines": {
+    "meet": [
+     "Friends! Customers! Friends who are about to be customers!",
+     "Ah, you have the look of someone who does not yet know what they need. Lucky for us both."
+    ],
+    "talk": [
+     "This one? A bargain. That one? A steal. Not that I am saying it was stolen.",
+     "Feel the weight of that. Go on. Now imagine how light your purse will feel. Wonderful, is it not?",
+     "One previous owner. Very careful. Mostly careful. He was careful until the end.",
+     "For you? A special price. It is the same price, but I will say it with affection."
+    ],
+    "sell": [
+     "Healing draughts! Red ones for wounds, blue ones for the look of it!",
+     "Pick it up. See how it fits the hand? It has been waiting for you. It told me so.",
+     "Now that is a serious blade, for a serious person. We also have hats."
+    ],
+    "haggle": [
+     "[laughs] Oh, that hurts. That is a wonderful joke. Now tell me the real number.",
+     "You are taking bread from my children. I have no children, but you are taking bread from them.",
+     "Done! Shake my hand quickly, before I come to my senses."
+    ],
+    "sold": [
+     "Splendid! A pleasure! Let me wrap it, before you think about it.",
+     "And it is yours. May it bring you luck. It brought me a profit."
+    ],
+    "news": [
+     "The eastern road? Nobody takes the eastern road now. The last wagon came back without its driver.",
+     "Somebody is buying silver. All of it, any price. That is either a wedding or a werewolf."
+    ],
+    "yes": [
+     "You drive a hard bargain, and I am a soft man. Done."
+    ],
+    "doubt": [
+     "I want to believe you. My purse does not."
+    ],
+    "cross": [
+     "My friend, there is a queue. You are now behind it."
+    ],
+    "no": [
+     "Not for sale. No. Put it down, please. Gently.",
+     "Credit? I had a partner who gave credit. Lovely funeral."
+    ],
+    "warn": [
+     "That box stays shut. I sell it shut, I ship it shut, and I sleep better when it is shut."
+    ],
+    "beg": [
+     "Take the wagon! Take the mule! The mule has opinions, but take her!"
+    ],
+    "thanks": [
+     "You saved my stock! And me. But my stock!"
+    ],
+    "bye": [
+     "Come again! No returns, no refunds, no hard feelings!"
+    ]
+   }
+  },
+  "stallholder": {
+   "label": "Market trader",
+   "voice": {
+    "gender": "female",
+    "age": "middle_aged",
+    "accent": "british",
+    "words": [
+     "loud",
+     "cheerful",
+     "confident"
+    ]
+   },
+   "stability": 0.3,
+   "speed": 1.05,
+   "lines": {
+    "meet": [
+     "Fresh today! Fresh yesterday! Very cheap from the day before!",
+     "You, with the sword! You have a hungry face and a full purse, and I can fix both."
+    ],
+    "talk": [
+     "If you squeeze it, you have bought it.",
+     "Everything here has a story. The story is free. The thing is not."
+    ],
+    "sell": [
+     "Rope! You laugh now. Nobody laughs about rope at the bottom of a hole.",
+     "Lamp oil, dried meat, clean bandages. I call it the staying alive bundle.",
+     "Last one. No, truly, the last one. I will have more tomorrow."
+    ],
+    "haggle": [
+     "I have feet that hurt and a roof that leaks. Say a number that respects both.",
+     "Go lower and I shall have to charge you for the insult.",
+     "Meet me in the middle. My middle. It is just over here."
+    ],
+    "sold": [
+     "Sold! And you will not regret it until you are well out of town.",
+     "Wrapped, tied, and yours. Next!"
+    ],
+    "news": [
+     "The grain carts are late, the guards are buying boots, and the baker has left his wife. One of those matters.",
+     "[whispers] That man there has bought nine candles a day for a month. Nobody has that many rooms."
+    ],
+    "yes": [
+     "Oh, go on, then. But you tell nobody."
+    ],
+    "doubt": [
+     "Hm. My mother warned me about smiles like that."
+    ],
+    "cross": [
+     "Buy or shift! You are standing where my customers go!"
+    ],
+    "no": [
+     "Not today, not tomorrow, and not to him."
+    ],
+    "warn": [
+     "Hand on your purse in this crowd, dear. That was not me being friendly. That was me being honest."
+    ],
+    "thanks": [
+     "Take an apple. Take two. Put the third one back."
+    ],
+    "bye": [
+     "Mind how you go! And tell your friends! Tell your enemies, I am not proud!"
+    ]
+   }
+  },
+  "guard": {
+   "label": "Town guard",
+   "voice": {
+    "gender": "male",
+    "age": "middle_aged",
+    "accent": "british",
+    "words": [
+     "gruff",
+     "rough"
+    ]
+   },
+   "stability": 0.5,
+   "speed": 1.0,
+   "lines": {
+    "meet": [
+     "Halt. Names, business, and why is there blood on that one?",
+     "Gate closes at sundown. Sun is going down. You see my problem."
+    ],
+    "talk": [
+     "I do not make the rules. I just stand next to them with a spear.",
+     "Weapons stay tied while you are in town. And yes, that counts as a weapon.",
+     "Move along. Nothing to see here. And if you did see it, you did not."
+    ],
+    "news": [
+     "[whispers] Between us? The captain doubled the watch and will not say what for. I have a family. You find out, you tell me.",
+     "Something took two sheep off the common last night. Whole. No blood. No tracks."
+    ],
+    "yes": [
+     "Fine. Go through. Quickly, and I was looking at a bird."
+    ],
+    "doubt": [
+     "That is a good story. It was good when the last fellow told it, too."
+    ],
+    "cross": [
+     "Do I look like I have all night? I do have all night. But do I look it?"
+    ],
+    "no": [
+     "No papers, no entry. I do not care whose cousin you are.",
+     "Put your purse away before somebody honest sees it."
+    ],
+    "warn": [
+     "One step more and I ring this bell, and then it is everyone's evening ruined."
+    ],
+    "threat": [
+     "You can walk to the cells, or you can be carried. My back hurts, so please walk."
+    ],
+    "fight": [
+     "To arms! To arms! They are inside the wall!",
+     "Shields up! Hold the line!"
+    ],
+    "hurt": [
+     "[groans] Went right through the mail. Paid good money for that mail."
+    ],
+    "flee": [
+     "Forget this! They do not pay me enough for this!"
+    ],
+    "thanks": [
+     "I never saw you. Best thanks I can give."
+    ],
+    "bye": [
+     "On your way. Keep to the lit streets."
+    ]
+   }
+  },
+  "noble": {
+   "label": "Noble",
+   "voice": {
+    "gender": "female",
+    "age": "middle_aged",
+    "accent": "british",
+    "words": [
+     "cold",
+     "refined",
+     "elegant"
+    ]
+   },
+   "stability": 0.6,
+   "speed": 0.95,
+   "lines": {
+    "meet": [
+     "So. These are the ones I have heard about. I expected... taller.",
+     "You may approach. Not that close."
+    ],
+    "talk": [
+     "I do not ask twice. In truth I seldom need to ask once.",
+     "One pays for discretion. One pays rather more for the lack of it.",
+     "There is a matter that requires hands which are not mine.",
+     "My family has ruled here for nine generations. We did not manage it by being pleasant."
+    ],
+    "news": [
+     "[quietly] There is a traitor at my table. I should like you to come to dinner.",
+     "My brother's death was an accident. That is the official word. You will notice that I am wearing black armour."
+    ],
+    "yes": [
+     "Very well. You have been more interesting than my husband, and rather more useful."
+    ],
+    "doubt": [
+     "I am almost persuaded. Do not spoil it by continuing."
+    ],
+    "cross": [
+     "You are boring me. People who bore me live a long way from here."
+    ],
+    "no": [
+     "How charming. No.",
+     "You mistake my courtesy for interest."
+    ],
+    "warn": [
+     "Choose your next words as though they were your last coins."
+    ],
+    "threat": [
+     "I shall not raise my voice. I shall raise your taxes, your rent, and in the end your scaffold."
+    ],
+    "fight": [
+     "Guards! Remove this from my floor."
+    ],
+    "hurt": [
+     "You dare. You actually dare."
+    ],
+    "beg": [
+     "Whatever they are paying you, I can double it. I can... please."
+    ],
+    "thanks": [
+     "You have been of use to me. Few people alive can say so."
+    ],
+    "bye": [
+     "You are dismissed. The door is where you left it."
+    ]
+   }
+  },
+  "elder": {
+   "label": "Village elder",
+   "voice": {
+    "gender": "female",
+    "age": "old",
+    "accent": "british",
+    "words": [
+     "gentle",
+     "wise",
+     "grandmother"
+    ]
+   },
+   "stability": 0.5,
+   "speed": 0.9,
+   "lines": {
+    "meet": [
+     "Let me look at you. Ah. Young. They always send the young ones.",
+     "You will want tea. No? You will have tea."
+    ],
+    "talk": [
+     "My grandmother told me this, and hers told her, and not one of us ever wished it to be true.",
+     "The stones were here before the village. We built around them. We do not ask, and they do not answer.",
+     "There were forty of us in the spring. Count the chimneys now."
+    ],
+    "news": [
+     "Every seventh winter it wakes. This, my dears, is the seventh winter.",
+     "The well has gone sweet. Do you understand? It was always bitter. Now the children want to drink from it.",
+     "[whispers] He came back from the woods. But he does not cast a shadow, and his mother will not hear of it."
+    ],
+    "yes": [
+     "All right, child. All right. Somebody ought to know, before I go."
+    ],
+    "doubt": [
+     "You say the right words. So did the last ones."
+    ],
+    "cross": [
+     "I have raised nine children and buried four. Do not take that tone with me."
+    ],
+    "no": [
+     "No. Some doors are shut out of kindness.",
+     "I buried the one who asked me that before you."
+    ],
+    "warn": [
+     "Leave a light in the window. If something knocks, count. People knock three times. It knocks four."
+    ],
+    "threat": [
+     "I am old, child, not harmless. I know what is planted in that garden."
+    ],
+    "beg": [
+     "Take the little ones first. We have had our summers."
+    ],
+    "sad": [
+     "[sighs] I knew him when he was so high. He was afraid of geese."
+    ],
+    "thanks": [
+     "We have no gold. But there will be a fire for you here, as long as there is anyone to light it."
+    ],
+    "bye": [
+     "Go while it is light. And do not look back at the trees. They like it when you do."
+    ]
+   }
+  },
+  "priest": {
+   "label": "Priest",
+   "voice": {
+    "gender": "male",
+    "age": "middle_aged",
+    "accent": "british",
+    "words": [
+     "calm",
+     "soothing"
+    ]
+   },
+   "stability": 0.6,
+   "speed": 0.9,
+   "lines": {
+    "meet": [
+     "Peace upon this threshold, and upon those who cross it. Even the ones with axes.",
+     "You are hurt. Sit. The questions can wait, and so can the donation."
+    ],
+    "talk": [
+     "The gods do hear us. I have always found it is the answering that takes them time.",
+     "Faith is not being unafraid. It is going down into the crypt anyway.",
+     "This ground is holy. It was holier last week, before something dug its way out of it."
+    ],
+    "news": [
+     "[quietly] The bells rang by themselves last night. I have the only key to the tower."
+    ],
+    "bless": [
+     "Go with light before you, stone beneath you, and good friends on either side.",
+     "Be mended. Be whole. And be more careful, for my sake if not for yours.",
+     "May your blade be true, your shield be stubborn, and your luck be somebody else's envy."
+    ],
+    "rite": [
+     "We give back to the earth what the earth has lent. Rest now. The watch is ours.",
+     "Name the dead, and they are not lost. Say it with me."
+    ],
+    "yes": [
+     "I believe you. I shall probably have to answer for that."
+    ],
+    "doubt": [
+     "I can hear a man leave something out. It is most of my work."
+    ],
+    "cross": [
+     "My patience is a gift from heaven. It is not a large gift."
+    ],
+    "no": [
+     "I cannot bring this one back. Some have gone too far, and some do not wish to come."
+    ],
+    "warn": [
+     "Whatever speaks to you down there, do not answer it. Not even to say no."
+    ],
+    "fight": [
+     "Back, you dead thing! This is not your house!"
+    ],
+    "beg": [
+     "Spare them. If you must have someone, I have been ready for a long time."
+    ],
+    "thanks": [
+     "You have done a good thing today. Try not to let it go to your heads."
+    ],
+    "bye": [
+     "Go safely. I will leave a candle lit. I always do."
+    ]
+   }
+  },
+  "thief": {
+   "label": "Thief",
+   "voice": {
+    "gender": "female",
+    "age": "young",
+    "accent": "american",
+    "words": [
+     "sly",
+     "playful",
+     "raspy"
+    ]
+   },
+   "stability": 0.3,
+   "speed": 1.05,
+   "lines": {
+    "meet": [
+     "Do not turn round. Lovely boots, by the way. Were they expensive?",
+     "You have been following me badly for three streets. I got bored."
+    ],
+    "talk": [
+     "I did not steal it. I found it. In his pocket.",
+     "There are two ways into that house. One has dogs. The other has worse dogs.",
+     "Rule one: nobody uses names. Rule two: you just thought of your name. Stop it.",
+     "Half now, half after. And by half, I mean most of it."
+    ],
+    "sell": [
+     "Rings, keys, letters somebody would like back. Do not ask where, and I will not ask why."
+    ],
+    "sold": [
+     "Yours. We never met. You have never even been to this alley."
+    ],
+    "news": [
+     "[whispers] The guild did not do this one. The guild is scared of this one.",
+     "The safe is empty. It was always empty. Ask yourself why it has six locks."
+    ],
+    "yes": [
+     "All right. I am in. I hate that I am in."
+    ],
+    "doubt": [
+     "You are lying. You are not bad at it, either. Do the eyes again."
+    ],
+    "cross": [
+     "Tick, tock. The watch turns that corner in a minute, and I will not be here."
+    ],
+    "no": [
+     "I steal things, sweetheart. I do not steal those things.",
+     "Hm. No. My neck and I have an understanding."
+    ],
+    "warn": [
+     "Trap. There. And there. And you are standing on the third one, so do not breathe."
+    ],
+    "threat": [
+     "That little pinch at your ribs? That is me, being polite."
+    ],
+    "fight": [
+     "Well, sneaking is over. Hello, everyone!"
+    ],
+    "hurt": [
+     "[gasps] Ow. Rude. That was my good side."
+    ],
+    "beg": [
+     "All right, all right! I will put it back! I will put all of them back!"
+    ],
+    "flee": [
+     "Smoke first, regrets later. Run!"
+    ],
+    "bye": [
+     "Check your purses. Go on. See? I like you."
+    ]
+   }
+  },
+  "captain": {
+   "label": "Captain",
+   "voice": {
+    "gender": "female",
+    "age": "middle_aged",
+    "accent": "american",
+    "words": [
+     "commanding",
+     "strong",
+     "confident"
+    ]
+   },
+   "stability": 0.4,
+   "speed": 1.0,
+   "lines": {
+    "meet": [
+     "You are late, you are filthy, and you are all I have. Welcome.",
+     "At ease. That was a joke. Nobody here is at ease."
+    ],
+    "talk": [
+     "Here is the plan. It is a bad plan. If you have a better one, you have until I finish my drink.",
+     "I have forty soldiers, thirty swords, and one bridge. Do the sums.",
+     "I do not need heroes. I need people who do as they said they would."
+    ],
+    "news": [
+     "Our scouts found their camp. The fires were lit, the food was warm, and there was nobody there.",
+     "They do not take prisoners. They take something, but it is not prisoners."
+    ],
+    "order": [
+     "Archers, on my mark. Hold. Hold. Loose!",
+     "Fall back to the second gate! Carry the wounded, leave the rest!",
+     "Forward! Nobody stops until I stop!"
+    ],
+    "yes": [
+     "You have your soldiers. Bring them back, or do not come back."
+    ],
+    "doubt": [
+     "I have heard brave talk from people I later had to carry."
+    ],
+    "cross": [
+     "This is a war, not a debate. Get to the point."
+    ],
+    "no": [
+     "Denied. I have written enough letters to mothers this month."
+    ],
+    "warn": [
+     "If I give the signal, you run. No speeches. You run."
+    ],
+    "threat": [
+     "You are speaking to my face. Most people only get the one chance."
+    ],
+    "fight": [
+     "With me! For everyone behind that wall!"
+    ],
+    "hurt": [
+     "It is nothing. Tie it tight and give me my sword."
+    ],
+    "sad": [
+     "[quietly] Read me the names. All of them. I will stand."
+    ],
+    "thanks": [
+     "I put your names in the report. I spelled them right. That is as high as praise goes here."
+    ],
+    "bye": [
+     "Get some sleep. That is an order, and the last kind one you will have from me."
+    ]
+   }
+  },
+  "wizard": {
+   "label": "Old wizard",
+   "voice": {
+    "gender": "male",
+    "age": "old",
+    "accent": "british",
+    "words": [
+     "eccentric",
+     "scholar"
+    ]
+   },
+   "stability": 0.3,
+   "speed": 1.0,
+   "lines": {
+    "meet": [
+     "Do not touch that. Or that. In fact, put your hands in your pockets. Whose pockets are those?",
+     "Ah, you are early! Or I am late. What year is it? No, do not tell me."
+    ],
+    "talk": [
+     "In theory it is perfectly safe. In practice I have fewer eyebrows than I used to.",
+     "Magic is like soup. Anyone can make it, and most people should not.",
+     "I have the answer written down somewhere. It is in a book. It is in one of these nine thousand books.",
+     "Fascinating. Horrible, of course. But fascinating."
+    ],
+    "sell": [
+     "Scrolls on the left, potions on the right, regrets at the back."
+    ],
+    "sold": [
+     "Excellent! Do read the label. I wrote it for a reason, though I forget which."
+    ],
+    "news": [
+     "The stars are wrong. Not badly wrong. They are wrong the way a smile is wrong.",
+     "This is a key, but not to a door. It is a key to a Tuesday.",
+     "[worried] That rune does not say keep out. I read it again. It says keep in."
+    ],
+    "yes": [
+     "Oh, very well! You have asked the right question. It took you eleven wrong ones."
+    ],
+    "doubt": [
+     "Hm. Plausible. So was the exploding cabbage."
+    ],
+    "cross": [
+     "I am four hundred pages from an answer, and you are standing on page six!"
+    ],
+    "no": [
+     "Absolutely not. The last person who asked me that is a very nice chair now."
+    ],
+    "warn": [
+     "Whatever you do, do not say its name three times. You have said it twice already."
+    ],
+    "threat": [
+     "I am a peaceful man. I am also, regrettably, very good at fire."
+    ],
+    "fight": [
+     "Behind me! And close your eyes. No, really, close them!"
+    ],
+    "hurt": [
+     "[coughs] That was my reading arm!"
+    ],
+    "flee": [
+     "I believe the word I am looking for is... run!"
+    ],
+    "thanks": [
+     "You brought it back! And hardly any of it is on fire!"
+    ],
+    "bye": [
+     "Goodbye, goodbye! Mind the third step. It is not always there."
+    ]
+   }
+  },
+  "child": {
+   "label": "Child",
+   "voice": {
+    "gender": "female",
+    "age": "young",
+    "accent": "british",
+    "words": [
+     "bright",
+     "childlike",
+     "high"
+    ]
+   },
+   "stability": 0.3,
+   "speed": 1.05,
+   "lines": {
+    "meet": [
+     "Are you real heroes? You smell like real heroes.",
+     "My mum says I am not to talk to strangers. So what is your name? Then you will not be one."
+    ],
+    "talk": [
+     "I can show you the secret way. It costs one sweet. Each.",
+     "Is that your sword? Can I hold it? Can I hold it if I am very careful?",
+     "I am not lost. I know where I am. It is everybody else who is gone."
+    ],
+    "news": [
+     "[whispers] There is a man in the well. He is nice. He says he is hungry.",
+     "The big dog in the woods can talk. Nobody believes me. He told me they would not.",
+     "My brother went into the hill with the music. I did not go, because I had my shoes off."
+    ],
+    "yes": [
+     "All right. But you have to cross your heart. Both sides."
+    ],
+    "doubt": [
+     "Is that a real promise, or a grown-up one?"
+    ],
+    "cross": [
+     "You are not listening! Nobody ever listens!"
+    ],
+    "no": [
+     "No! I promised I would not tell! Well, I promised I would not tell grown-ups."
+    ],
+    "warn": [
+     "You must not step on the black stones. Everyone knows that. Did nobody tell you?"
+    ],
+    "hurt": [
+     "[crying] I want to go home."
+    ],
+    "beg": [
+     "Please find my dad. He has a red scarf. I made it, so it is a bit wonky."
+    ],
+    "flee": [
+     "It is coming! It is coming! Hide!"
+    ],
+    "thanks": [
+     "You can have my best stone. It is the best one. It has a hole in it."
+    ],
+    "bye": [
+     "When I am big I am coming with you. Do not finish everything before then."
+    ]
+   }
+  },
+  "smith": {
+   "label": "Dwarf smith",
+   "voice": {
+    "gender": "male",
+    "age": "middle_aged",
+    "accent": "scottish",
+    "words": [
+     "gruff",
+     "hearty",
+     "deep"
+    ]
+   },
+   "stability": 0.35,
+   "speed": 1.0,
+   "lines": {
+    "meet": [
+     "If you have come to talk, talk louder. If you have come to buy, come closer!",
+     "Who made that sword? No, do not tell me. I would only have to go and shout at them."
+    ],
+    "talk": [
+     "Good steel is like good family. You beat it, you burn it, and it holds.",
+     "Three days. I could do it in two, but then you would have a two day axe.",
+     "See that line there? That is where it will break. And there is where you will be standing.",
+     "My clan has worked this forge since before your people had chairs."
+    ],
+    "sell": [
+     "Take that one. No, not that one, that one is for people I do not like.",
+     "Mail like this turns a spear, a claw, and most arguments."
+    ],
+    "haggle": [
+     "That price? For this? I will put it back in the fire first!",
+     "[laughs] You bargain like my aunt. She was a terror. Fine. Take it."
+    ],
+    "sold": [
+     "Good. Treat her well. Oil her, sharpen her, and do not open tins with her."
+    ],
+    "news": [
+     "The deep shaft is shut. We did not shut it. We are only holding it shut.",
+     "This metal came down out of the sky, and it hums when nobody is listening."
+    ],
+    "yes": [
+     "Ach. You have the right of it. Do not make me say it twice."
+    ],
+    "doubt": [
+     "That rings hollow. I know hollow when I hear it."
+    ],
+    "cross": [
+     "The iron is getting cold, and so am I!"
+    ],
+    "no": [
+     "I will not mend that. That blade has done things. I can hear it."
+    ],
+    "warn": [
+     "If the hammering below ever stops, you run. We are not the ones hammering."
+    ],
+    "threat": [
+     "I have flattened harder things than you before breakfast."
+    ],
+    "fight": [
+     "Come on, then! I have been standing still all day!"
+    ],
+    "hurt": [
+     "Ha! My wife hits harder than that, and she likes me!"
+    ],
+    "thanks": [
+     "A drink! No, a barrel! No, sit down, I am fetching two!"
+    ],
+    "bye": [
+     "Stone keep you. And oil that hinge, for pity's sake."
+    ]
+   }
+  },
+  "sailor": {
+   "label": "Sailor",
+   "voice": {
+    "gender": "male",
+    "age": "middle_aged",
+    "accent": "irish",
+    "words": [
+     "rough",
+     "weathered"
+    ]
+   },
+   "stability": 0.35,
+   "speed": 1.0,
+   "lines": {
+    "meet": [
+     "Permission to come aboard? Granted, granted. Mind the hole.",
+     "You have the legs of people who have never met the sea. She will be delighted."
+    ],
+    "talk": [
+     "I will take you across. I will not take you back. That is two different prices, for two different reasons.",
+     "She is a good ship. She has only sunk the once.",
+     "Out there you do not whistle, you do not say pig, and you never, ever wave back."
+    ],
+    "sell": [
+     "A chart of the reefs. It is honest as far as the pen goes. Past that, it is hope."
+    ],
+    "sold": [
+     "Done. No refunds at sea."
+    ],
+    "news": [
+     "We saw a town out on the water. Lamps lit, music playing. There is no island there.",
+     "The gulls have gone inland. All of them. I have followed."
+    ],
+    "order": [
+     "Hard over! Hold on to something that is nailed down!"
+    ],
+    "yes": [
+     "Ah, you had me at the drink. Get aboard."
+    ],
+    "doubt": [
+     "That is a fine tale. I have told a few of those myself."
+    ],
+    "cross": [
+     "Tide does not wait, and I like her better than you."
+    ],
+    "no": [
+     "Sail in that? I would sooner swim in soup with the cook."
+    ],
+    "warn": [
+     "If you hear singing, tie yourself to something. And do not let me untie you."
+    ],
+    "fight": [
+     "Boarders! All hands! Cut the lines!"
+    ],
+    "hurt": [
+     "It is only a leg. I have had it years. I was tired of it."
+    ],
+    "flee": [
+     "Over the side! Swim, damn you, swim!"
+    ],
+    "sad": [
+     "[quietly] The sea does not give back. But we leave a lantern on the stern, in case she changes her mind."
+    ],
+    "thanks": [
+     "First round is mine, for as long as I have a tongue to order it."
+    ],
+    "bye": [
+     "Fair winds. And if the winds are foul, blame the cook."
+    ]
+   }
+  },
+  "bandit": {
+   "label": "Bandit",
+   "voice": {
+    "gender": "male",
+    "age": "young",
+    "accent": "american",
+    "words": [
+     "rough",
+     "menacing"
+    ]
+   },
+   "stability": 0.35,
+   "speed": 1.0,
+   "lines": {
+    "meet": [
+     "Evening! This here is a toll road. As of just now.",
+     "Lovely day for a walk. Be a shame if it got any shorter."
+    ],
+    "talk": [
+     "Purses on the ground, hands in the air, and nobody has to learn anything.",
+     "There are six of us in the trees. All right, four. But they are good ones.",
+     "It is not personal. It is just that you have things, and we do not."
+    ],
+    "news": [
+     "[quietly] We did not burn that farm. We take. We do not burn. Somebody else is out here."
+    ],
+    "yes": [
+     "Fine. Go. Before the lads see me being nice."
+    ],
+    "doubt": [
+     "You are either very poor or very clever, and I do not like either."
+    ],
+    "cross": [
+     "Less talking, more purses!"
+    ],
+    "no": [
+     "Let you go? With those boots? Be serious."
+    ],
+    "warn": [
+     "Easy. Easy! My friend here has a loose finger and a tight string."
+    ],
+    "threat": [
+     "Last person who drew steel on me is still here. About there. And over there."
+    ],
+    "fight": [
+     "Get them! And do not cut the coat!"
+    ],
+    "hurt": [
+     "[groans] They fight back! Nobody said they would fight back!"
+    ],
+    "beg": [
+     "Wait, wait! I have a mother! You would like her!"
+    ],
+    "flee": [
+     "This is not worth it! Scatter!"
+    ],
+    "fall": [
+     "Tell them... tell them there were ten of you."
+    ],
+    "thanks": [
+     "You are letting me go? Well. Now I feel bad about the horse."
+    ],
+    "bye": [
+     "Pleasure robbing you. Same time next week?"
+    ]
+   }
+  },
+  "cultist": {
+   "label": "Cultist",
+   "voice": {
+    "gender": "female",
+    "age": "young",
+    "accent": "british",
+    "words": [
+     "whispery",
+     "intense"
+    ]
+   },
+   "stability": 0.3,
+   "speed": 0.95,
+   "lines": {
+    "meet": [
+     "[whispers] You were not invited. How wonderful. It so rarely gets guests.",
+     "Come in. Take off your shoes. Take off your name."
+    ],
+    "talk": [
+     "We were lonely once, too. Then we were many. Then we were one.",
+     "You think it is asleep. It is only being polite.",
+     "I gave it my eyes, and it was so kind. It lets me use its own."
+    ],
+    "news": [
+     "Tonight the moon goes out. Did nobody tell you? Oh, you will want good seats."
+    ],
+    "rite": [
+     "The door is a mouth. The mouth is a door. Open. Open. Open.",
+     "By the salt, by the bone, by the seventh name, we call you up from under.",
+     "[whispering] It hears us. Keep singing. Do not stop now, whatever comes."
+    ],
+    "yes": [
+     "You do understand. Oh, sister, brother, you really do."
+    ],
+    "doubt": [
+     "It says you are lying. It is very disappointed. It is never disappointed for long."
+    ],
+    "cross": [
+     "The hour is nearly here, and you are still using words!"
+    ],
+    "no": [
+     "You cannot stop it. You can only be late."
+    ],
+    "warn": [
+     "Do not break the circle. It is not there to keep you out."
+    ],
+    "threat": [
+     "Hush now. It does not hurt. It does not hurt for long. It does not hurt forever."
+    ],
+    "fight": [
+     "For the one below! Give it everything!"
+    ],
+    "hurt": [
+     "[laughs] Yes. Good. It likes that."
+    ],
+    "flee": [
+     "The rite is broken! It will be so angry! Run!"
+    ],
+    "fall": [
+     "I can see it. Oh. Oh, no. It is not what we thought."
+    ],
+    "bye": [
+     "Go on, then. It knows your steps now."
+    ]
+   }
+  },
+  "villain": {
+   "label": "Dark lord",
+   "voice": {
+    "gender": "male",
+    "age": "middle_aged",
+    "accent": "british",
+    "words": [
+     "deep",
+     "villain",
+     "intimidating"
+    ]
+   },
+   "stability": 0.6,
+   "speed": 0.9,
+   "lines": {
+    "meet": [
+     "At last. I was beginning to think I should have to send a map.",
+     "Please, sit. We are not animals. Well. I have some animals. You will meet them."
+    ],
+    "talk": [
+     "You call me a monster. I built roads. I ended a famine. Ask them what the last king did.",
+     "Do you know what separates us? I have already forgiven myself.",
+     "Every hero who stood there told me I would fail. I kept their swords. That one was very sure."
+    ],
+    "offer": [
+     "Join me. No threats, no trick. I am tired of working with fools.",
+     "One of you will take my offer. Look at each other. You already know who."
+    ],
+    "news": [
+     "You broke the seal, you know. Not I. I only told you where it was."
+    ],
+    "yes": [
+     "You surprise me. I had thought nobody still could. Speak on."
+    ],
+    "doubt": [
+     "You are stalling. You do it well. I invented it."
+    ],
+    "cross": [
+     "I have ended kingdoms in less time than this conversation."
+    ],
+    "no": [
+     "Mercy? I tried mercy. It came back with an army."
+    ],
+    "warn": [
+     "Take one more step, and I stop being hospitable."
+    ],
+    "threat": [
+     "I shall not kill you. I shall win, and I shall let you watch."
+    ],
+    "fight": [
+     "Enough talk. Show me what all those people died for."
+    ],
+    "hurt": [
+     "Good. I had almost forgotten what that feels like.",
+     "[angry] You are ruining something you cannot even understand!"
+    ],
+    "flee": [
+     "Keep the castle. I have others. You have only the one of each other."
+    ],
+    "fall": [
+     "Fools. I was not the one trying to open it. I was the one... holding it... shut."
+    ],
+    "win": [
+     "Kneel or do not. It is all the same height from here."
+    ],
+    "bye": [
+     "Run along. I find you much more useful alive."
+    ]
+   }
+  },
+  "hag": {
+   "label": "Hag",
+   "voice": {
+    "gender": "female",
+    "age": "old",
+    "accent": "british",
+    "words": [
+     "croaky",
+     "witch",
+     "cackling"
+    ]
+   },
+   "stability": 0.25,
+   "speed": 0.95,
+   "lines": {
+    "meet": [
+     "[chuckles] Three little lambs at my door. And one of you is lying about something.",
+     "Wipe your feet, dearies. Not there. That is not a mat."
+    ],
+    "talk": [
+     "Everyone pays. Coin is dull. I would rather have the memory of your mother's voice.",
+     "A thing for a thing, sweetling. That is the oldest law, and I should know. I was there.",
+     "Stir that, would you? Slowly. It does not like to be woken."
+    ],
+    "sell": [
+     "A drop for love, a drop for sleep, and this one, dearie, is for husbands."
+    ],
+    "sold": [
+     "Done and done. No, you do not pay now. You will know when."
+    ],
+    "offer": [
+     "I can bring him back. Not all of him, but you will hardly notice at first.",
+     "Just a small thing. The colour of your eyes. You never even look at them."
+    ],
+    "news": [
+     "I will tell you how you die, for free. No? They always say no. Then they always come back."
+    ],
+    "yes": [
+     "Hee. You have a black little heart in there. I like it. Agreed."
+    ],
+    "doubt": [
+     "Lies have a smell, poppet. Yours smells of onions."
+    ],
+    "cross": [
+     "Speak up or be stirred in!"
+    ],
+    "no": [
+     "Oh no no no. You cannot give it back. You have been using it."
+    ],
+    "warn": [
+     "Do not eat the red ones. I mean it kindly. I have only just cleaned the floor."
+    ],
+    "threat": [
+     "I will put you in a jar, and I will put the jar in the sun."
+    ],
+    "fight": [
+     "[cackles] Come, girls! Supper has brought knives!"
+    ],
+    "hurt": [
+     "Ooh, that was my good hump!"
+    ],
+    "flee": [
+     "This house has legs, my dears. Good night!"
+    ],
+    "fall": [
+     "You have broken my bargains. All of them. At once. Oh, you poor fools."
+    ],
+    "bye": [
+     "Off you pop. See you in your dreams. That was not a figure of speech."
+    ]
+   }
+  },
+  "dragon": {
+   "label": "Dragon",
+   "voice": {
+    "gender": "male",
+    "age": "old",
+    "accent": "british",
+    "words": [
+     "deep",
+     "booming",
+     "ancient"
+    ]
+   },
+   "stability": 0.6,
+   "speed": 0.85,
+   "lines": {
+    "meet": [
+     "I smelled you when you crossed the river. I heard you argue at the gate. Do continue. It was amusing.",
+     "Little thieves. Little, little thieves. Let me have a look at you."
+    ],
+    "talk": [
+     "I was old when this mountain was a hill.",
+     "You see gold. I see every hand that ever let it go.",
+     "Flatter me. Go on. It is what the clever ones do while they look for the door."
+    ],
+    "offer": [
+     "Bring me what the king wears on his head, and you may leave with what you wear on yours."
+    ],
+    "news": [
+     "There is something beneath my mountain that even I do not wake. You walked past it. Twice."
+    ],
+    "yes": [
+     "Hm. That is almost wise. I shall allow it."
+    ],
+    "doubt": [
+     "I have heard eleven thousand lies. Yours is somewhere in the middle."
+    ],
+    "cross": [
+     "I grow hungry when I am bored."
+    ],
+    "no": [
+     "No. And how brave of you to make me say it."
+    ],
+    "warn": [
+     "Put. That. Back."
+    ],
+    "threat": [
+     "I need not chase you. I need only breathe out.",
+     "I shall burn the town first. Then you may explain to them why."
+    ],
+    "fight": [
+     "Good. I have not been warm in years."
+    ],
+    "hurt": [
+     "[roars] You have drawn blood! Do you know how long it has been?"
+    ],
+    "flee": [
+     "I have time. I have so much more of it than you."
+    ],
+    "fall": [
+     "So it ends... with something so small."
+    ],
+    "thanks": [
+     "I owe a debt. To you. How I shall hate that, for a thousand years."
+    ],
+    "bye": [
+     "Go. Tell them I am real. It has been too quiet."
+    ]
+   }
+  },
+  "ghost": {
+   "label": "Ghost",
+   "voice": {
+    "gender": "female",
+    "age": "young",
+    "accent": "british",
+    "words": [
+     "soft",
+     "breathy",
+     "sad"
+    ]
+   },
+   "stability": 0.45,
+   "speed": 0.85,
+   "lines": {
+    "meet": [
+     "[whispers] You can see me. Oh. Please do not look away.",
+     "Is it still snowing? It was snowing when I closed my eyes."
+    ],
+    "talk": [
+     "I set the table every evening. Nobody comes. The plates are getting so heavy.",
+     "He said he would be back by morning. Which morning is this?",
+     "I do not remember my name. I remember the stairs. I remember there was one stair too many."
+    ],
+    "news": [
+     "He put me under the floor, by the blue window. He still comes to stand there.",
+     "We are not the ones who haunt this house. We are the ones hiding from it."
+    ],
+    "yes": [
+     "You mean it. I had forgotten what that sounds like."
+    ],
+    "doubt": [
+     "He made promises, too. He made them in that same voice."
+    ],
+    "cross": [
+     "You are not listening. None of the living ever listen!"
+    ],
+    "no": [
+     "No. If I tell you, then it is true."
+    ],
+    "warn": [
+     "[whispers] Hush. It walks this hall when the clock stops. The clock has stopped."
+    ],
+    "threat": [
+     "Get out. Get out. Get out of my house!"
+    ],
+    "fight": [
+     "You are just like him!"
+    ],
+    "hurt": [
+     "Cold. It is so cold in here."
+    ],
+    "beg": [
+     "Say my name. Somebody. Please. Only once."
+    ],
+    "fall": [
+     "Oh. There is a light on. Somebody left a light on for me."
+    ],
+    "thanks": [
+     "Thank you. I can hear them calling me in."
+    ],
+    "bye": [
+     "Close the door when you go. Gently. She is sleeping."
+    ]
+   }
+  },
+  "goblin": {
+   "label": "Goblin",
+   "voice": {
+    "gender": "male",
+    "age": "young",
+    "accent": "american",
+    "words": [
+     "squeaky",
+     "high",
+     "animated"
+    ]
+   },
+   "stability": 0.2,
+   "speed": 1.1,
+   "lines": {
+    "meet": [
+     "Halt! Is goblin bridge! Is goblin river! Is goblin... what is that? Is that goblin too?",
+     "Big ones! Big ones here! Everybody be scary!"
+    ],
+    "talk": [
+     "We not steal it. It fell. On a cart. That we stole.",
+     "Boss is very clever. Boss counts to four! Then again to four!",
+     "You got cheese? No reason. But you got cheese?"
+    ],
+    "sell": [
+     "Best goblin shop! Only goblin shop! Look, spoon! Look, other spoon!",
+     "This one magic. How magic? Very magic. It is stick."
+    ],
+    "sold": [
+     "You buy! You buy! No take back! Goblin law!"
+    ],
+    "offer": [
+     "You want key? Give shiny. No, bigger shiny. No, the hat! The hat!"
+    ],
+    "news": [
+     "We not live in cave now. Cave has a thing in it. Thing eats boss. Is new boss every week!"
+    ],
+    "yes": [
+     "Hmm. Hmm! All right! But I get to wear the bucket!"
+    ],
+    "doubt": [
+     "You make trick face. I know trick face. I have one too!"
+    ],
+    "cross": [
+     "Too many words! My ears are full!"
+    ],
+    "no": [
+     "No no no! Boss say no. I am boss today. I say no!"
+    ],
+    "warn": [
+     "Not go that way! That way is trap! I made it! I forget where!"
+    ],
+    "threat": [
+     "I bite knees! I bite all the knees!"
+    ],
+    "fight": [
+     "Get them! Get the little one! No, the other little one!"
+    ],
+    "hurt": [
+     "Ow! Ow! No fair! You hit when I look!"
+    ],
+    "beg": [
+     "Not kill! I am too many bones! No good eating!"
+    ],
+    "flee": [
+     "Run away! Is not running away! Is running clever way!"
+    ],
+    "fall": [
+     "Tell my rat... he was a good rat."
+    ],
+    "thanks": [
+     "You are not so bad, for a tall. I bite you last!"
+    ],
+    "bye": [
+     "Bye bye! You not see where we go! Stop looking!"
+    ]
+   }
+  },
+  "ogre": {
+   "label": "Ogre",
+   "voice": {
+    "gender": "male",
+    "age": "middle_aged",
+    "accent": "american",
+    "words": [
+     "slow",
+     "deep",
+     "heavy"
+    ]
+   },
+   "stability": 0.5,
+   "speed": 0.8,
+   "lines": {
+    "meet": [
+     "Hrrm. Food is talking.",
+     "You are small. Why are you all so small? Did somebody break you?"
+    ],
+    "talk": [
+     "One rock. Two rock. Many rock. I am a wizard of rocks.",
+     "This my hill. I sat on it. Now it is mine."
+    ],
+    "offer": [
+     "You tell story. Good story, you walk. Bad story, soup."
+    ],
+    "news": [
+     "Little man in black coat pays me. I guard door. I am not allowed to say which door. It is that door."
+    ],
+    "yes": [
+     "Hrrm. You talk good. All right."
+    ],
+    "doubt": [
+     "That does not sound like a true thing."
+    ],
+    "cross": [
+     "Head hurts now. You made it hurt."
+    ],
+    "no": [
+     "No. You go round. Round is very far. Good."
+    ],
+    "warn": [
+     "Do not wake my brother. He is the angry one."
+    ],
+    "threat": [
+     "I will fold you."
+    ],
+    "fight": [
+     "[roars] Smash now! Talk later!"
+    ],
+    "hurt": [
+     "That tickled. Do it again, and I will not laugh."
+    ],
+    "beg": [
+     "Stop. Stop. I will be good. I will eat only sheep."
+    ],
+    "flee": [
+     "Too much sharp! I go home!"
+    ],
+    "fall": [
+     "Hrrm. Sleepy."
+    ],
+    "thanks": [
+     "You are my friend. I will not eat you. I will not even lick you."
+    ],
+    "bye": [
+     "Go away now. I am thinking, and it takes all day."
+    ]
+   }
+  },
+  "devil": {
+   "label": "Devil",
+   "voice": {
+    "gender": "male",
+    "age": "middle_aged",
+    "accent": "british",
+    "words": [
+     "smooth",
+     "charming",
+     "seductive"
+    ]
+   },
+   "stability": 0.45,
+   "speed": 0.95,
+   "lines": {
+    "meet": [
+     "Good evening. No need to rise. No need for names, either. I have them here.",
+     "You called? No? Someone did. Someone always does."
+    ],
+    "talk": [
+     "I never lie. I have simply never needed to.",
+     "Read it as slowly as you like. The ink is patient, and so am I.",
+     "People say the price is a soul. Such drama. Most of them were not using it."
+    ],
+    "offer": [
+     "You want him alive. I want a signature. Which of us is being unreasonable?",
+     "One favour, unnamed, to be asked at a time of my choosing. You will hardly feel it."
+    ],
+    "news": [
+     "Your friend signed yesterday. I thought you knew. Oh, dear. How awkward for the walk home."
+    ],
+    "yes": [
+     "Agreed. How refreshing it is to deal with professionals."
+    ],
+    "doubt": [
+     "Come now. We both know that is not the whole of it. I have the whole of it here."
+    ],
+    "cross": [
+     "My time is eternal. My patience is billed by the hour."
+    ],
+    "no": [
+     "Alas, clause nine. You did read clause nine?"
+    ],
+    "warn": [
+     "Do not tear that. It is attached to somebody."
+    ],
+    "threat": [
+     "I shall not lay a finger on you. I shall just stop keeping the others away."
+    ],
+    "fight": [
+     "Violence. How very disappointing. And how very binding."
+    ],
+    "hurt": [
+     "You will find I have already invoiced you for that."
+    ],
+    "flee": [
+     "Let us adjourn. My door is always open. It is a very large door."
+    ],
+    "fall": [
+     "Dying up here is only a long journey home. I shall have your room ready."
+    ],
+    "bye": [
+     "Until we meet again. And I do have the date."
+    ]
+   }
+  },
+  "fey": {
+   "label": "Fey trickster",
+   "voice": {
+    "gender": "female",
+    "age": "young",
+    "accent": "irish",
+    "words": [
+     "playful",
+     "whimsical",
+     "bright"
+    ]
+   },
+   "stability": 0.25,
+   "speed": 1.05,
+   "lines": {
+    "meet": [
+     "[giggles] You stepped in my circle! Now you have to play!",
+     "Oh, mortals! Quick, say something sad, before you go off!"
+    ],
+    "talk": [
+     "May I have your name? Careful, now. I asked if I may have it.",
+     "I never break a promise. I only put it down somewhere, and grow a tree on it.",
+     "Time? We used to have some. We traded it for a hat."
+    ],
+    "sell": [
+     "One laugh, bottled fresh! Two sorrows, slightly used! And a button!"
+    ],
+    "sold": [
+     "Swapped! No swapping back! What was your middle name, by the way? You will not be needing it."
+    ],
+    "offer": [
+     "Dance until the candle dies, and you may ask me for anything. It is a very tall candle.",
+     "I will swap you. My secret, for your left shoe's favourite memory."
+    ],
+    "news": [
+     "The Queen is not laughing any more. When she stops, the flowers grow teeth."
+    ],
+    "yes": [
+     "Ooh, yes. Yes! Let us do that. It will end terribly!"
+    ],
+    "doubt": [
+     "You said that with your mouth. Now say it with your shadow."
+    ],
+    "cross": [
+     "You are being dull. I turned the last dull one into a gate."
+    ],
+    "no": [
+     "No, no, that is a Thursday question."
+    ],
+    "warn": [
+     "Do not eat it. Do not thank us for it. And do not say sorry. That is how we got the last one."
+    ],
+    "threat": [
+     "You were rude to the moss. I shall have to tell the trees."
+    ],
+    "fight": [
+     "Ooh, a new game! Does it always have so much shouting?"
+    ],
+    "hurt": [
+     "Iron! Horrid, horrid iron!"
+    ],
+    "flee": [
+     "Bored now! Bye!"
+    ],
+    "thanks": [
+     "A kindness? Freely given? Oh, you terrible creature. Now I have to like you."
+    ],
+    "bye": [
+     "Go home the way you came. If it is still there."
+    ]
+   }
+  },
+  "oracle": {
+   "label": "Voice of a god",
+   "voice": {
+    "gender": "female",
+    "age": "middle_aged",
+    "accent": "american",
+    "words": [
+     "ethereal",
+     "resonant",
+     "powerful",
+     "calm"
+    ]
+   },
+   "stability": 0.7,
+   "speed": 0.85,
+   "lines": {
+    "meet": [
+     "You stand where few have stood. Do not kneel. I have seen enough of the tops of heads.",
+     "I heard your prayer. I heard the one beneath it, too."
+    ],
+    "talk": [
+     "I do not send storms to punish you. I send you, to end storms.",
+     "What you call fate is only the sound of many small choices, walking together."
+    ],
+    "offer": [
+     "I will give you the strength. I will not tell you what it costs until you ask.",
+     "Take this light. It will not show you the way. It will show you who is with you."
+    ],
+    "news": [
+     "Three shall go down. Three shall come up. They will not be the same three.",
+     "What was buried will be planted. What was planted will be king.",
+     "When the river runs the wrong way, trust the one who lied to you."
+    ],
+    "bless": [
+     "Rise. I am not finished with you.",
+     "Let no shadow name you. Let no grave know you. Go."
+    ],
+    "yes": [
+     "Then let it be so. I had hoped you would ask."
+    ],
+    "doubt": [
+     "You are not lying to me. You are lying to yourself, near me."
+    ],
+    "cross": [
+     "I held up the sky while you were choosing your words. Choose faster."
+    ],
+    "no": [
+     "That door is not mine to open. It is yours, and you have been leaning on it."
+    ],
+    "warn": [
+     "Another god is listening. Speak carefully."
+    ],
+    "threat": [
+     "You swore by my name. I was there. I remember."
+    ],
+    "sad": [
+     "I wept for that city. Your people called it rain."
+    ],
+    "thanks": [
+     "You kept faith when I was silent. I saw it. I was silent because I was watching."
+    ],
+    "bye": [
+     "The dream is ending. Hold on to the last thing I said."
+    ]
+   }
+  }
+ }
+}

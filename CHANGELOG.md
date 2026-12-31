@@ -15,6 +15,14 @@ and are left as they are.
 
 ## [Unreleased]
 
+### Added
+- Spoken lines for the DM: 527 lines for 25 speakers, from an innkeeper to a dragon, sorted by the moment (a greeting,
+  haggling, won over, losing patience, a warning). You pick them in a talk, in each open shop and beside the Screen,
+  and your computer plays them. A line that is not recorded is there to read out.
+- Settings, Ambience, "Spoken lines" gives each speaker one of your ElevenLabs voices and records the lines. It says
+  what credits are left and never uses more than that. `python tools/voicelines.py` does the same from a terminal.
+  The recordings stay in `data/lines` on your computer, and no player's phone can read them.
+
 ### Planned
 - **The arena, and a screen for talks.** A plan and its drawings: four places in a line with real
   feet underneath, people moved by the attacks they make, and a talk drawn around the one person

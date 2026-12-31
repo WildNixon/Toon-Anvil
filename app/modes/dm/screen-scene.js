@@ -12,9 +12,10 @@ import { prose } from '../../ui/prose.js';
 import { partsOf } from '../../core/pages.js';
 import { readyList } from './reveal.js';
 import { bookLink } from './shared.js';
-import { readyTalkWith, socialPanel } from './social.js';
+import { onStage, readyTalkWith, socialPanel } from './social.js';
 import { soundboard } from './soundboard.js';
 import { talkWeb } from './talk-web.js';
+import { linesBox } from './lines.js';
 import { thingsBox } from './screen-things.js';
 import { thingsOf } from '../../core/scene-things.js';
 import { fits, isLarge, listed, sideBySide, tuck, work } from './desk-fit.js';
@@ -169,7 +170,11 @@ export function talkTab(S) {
   const more = kept.length || (S.scene && !S.run) ? box('If they ask for more', kept, ownLine(S, 'talk')) : null;
   const who = box('People here', here.length ? here.map(row) : fine(S.scene ? 'The scene names nobody the World book knows.' : 'With a scene, the people it names stand here.'),
     rest.length ? fold('everybody', `Everybody else (${rest.length})`, rest.slice(0, 60).map(row)) : null);
+  const says = box('What they say', linesBox('talk', () => {
+    const p = S.people.find((x) => x.id === onStage()) || here[0];
+    return p ? { key: `npc:${p.id}`, name: p.name, it: { name: p.name, role: p.role, about: (p.notes || []).slice(0, 4).join(' ') } } : { key: 'talk' };
+  }));
   const book = asks.length ? box('What the book asks for', asks.map((c) => checkRow(S, c))) : null;
-  if (fits(S)) return work('talk', { about: S.scene?.id, left: [talkWeb(S), talk, isLarge() ? null : more], right: isLarge() ? [who, sideBySide(more, book)] : [who, book] });
-  return el('div', { class: 'cockpit' }, el('div', { class: 'cockpit-main' }, talkWeb(S), talk, more), el('div', { class: 'cockpit-rail' }, who, book));
+  if (fits(S)) return work('talk', { about: S.scene?.id, left: [talkWeb(S), talk, isLarge() ? null : more], right: isLarge() ? [says, who, sideBySide(more, book)] : [says, who, book] });
+  return el('div', { class: 'cockpit' }, el('div', { class: 'cockpit-main' }, talkWeb(S), talk, more), el('div', { class: 'cockpit-rail' }, says, who, book));
 }

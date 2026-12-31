@@ -585,6 +585,21 @@ function ownSounds() {
   return box;
 }
 
+let lineList = null;
+function spokenLines() {
+  const box = el('details', { class: 'own-sounds', style: 'margin-top:16px', open: Boolean(lineList?.open) }, el('summary', {}, 'Spoken lines'));
+  const fill = async () => {
+    lineList ||= { open: false, node: null };
+    lineList.open = box.open;
+    if (!box.open || box.children.length > 1) return;
+    try { lineList.node ||= (await import('./lines.js')).spokenLines(); } catch { toast('The list could not be read. Try again.', 'bad'); return; }
+    box.append(lineList.node);
+  };
+  box.addEventListener('toggle', fill);
+  if (box.open) fill();
+  return box;
+}
+
 function ambiencePanel() {
   const panel = el('div', { class: 'panel rivets' });
   panel.append(el('span', { class: 'lvl' }, 'Ambience'));
@@ -626,6 +641,6 @@ function ambiencePanel() {
     }, 'Stop'));
   }
   // Each costs the DM money and goes to every phone, so it is the DM's.
-  if (refs.seat() === 'dm') panel.append(ownSounds());
+  if (refs.seat() === 'dm') panel.append(ownSounds(), spokenLines());
   return panel;
 }
