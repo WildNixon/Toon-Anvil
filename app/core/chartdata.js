@@ -401,6 +401,7 @@ export const METRICS = {
       for (const ev of events) {
         const p = ev.payload || {};
         const spell = ev.type === 'spell_cast';
+        if (p.feature && spell) continue;
         if ((!spell && ev.type !== 'resource_spent') || !people.wants(ev)) continue;
         const label = String((spell ? p.spell || 'A slot, spell not named' : p.resource) || 'Not named');
         const id = `${ev.type}:${label}`;

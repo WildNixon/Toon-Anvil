@@ -100,6 +100,7 @@ function note() {
 /** How a line of the Story ends hiding, in words, or null. SRD: "you make an attack roll, or you cast a spell with a Verbal component". */
 async function endsBy(ev) {
   if (ev.type === 'attack') return 'an attack roll';
+  if (ev.payload?.feature) return null;
   const spell = spellCalled(ev.payload?.spell, await compendiumWithCustom('spells'));
   if (/\bV\b/.test(String(spell?.components || ''))) return `${spell.name} has a Verbal component`;
   const numbers = spell && await dataFile('spell-mechanics.json', null);

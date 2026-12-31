@@ -671,7 +671,7 @@ function quickPanel(d) {
     for (const a of d.actions) {
       const label = `${a.name}${a.cost ? ` (${a.cost.amount} ${a.cost.resource})` : ''}`;
       row.append(el('button', {
-        class: 'act ghost small', title: acts.actionSays(a) || a.text || '',
+        class: 'act ghost small', title: (a.card ? acts.cardSays(a, d).join(' \u00b7 ') : acts.actionSays(a)) || a.text || '',
         onClick: () => useAction(a),
       }, label));
     }
@@ -735,7 +735,7 @@ async function useAction(a) {
     res = acts.useAction(a, c, d);
     if (res.error) throw new Error(res.error);
     Object.assign(c, res.patch);
-  }, a.mends ? { sure: ['hp'] } : undefined);
+  }, a.mends || a.card?.rolls.some((r) => r.mine && ['heal', 'temp'].includes(r.to)) ? { sure: ['hp'] } : undefined);
   if (!saved) return;
   await tell(res);
   draw();

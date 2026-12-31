@@ -26,7 +26,7 @@
 //
 // History: this used to be a hand-bumped counter (it reached nine, when the
 // compendium went IMMUTABLE and spell-mechanics.json joined the shell).
-const VERSION = 'toon-anvil-v3.28.0';
+const VERSION = 'toon-anvil-v3.29.0';
 
 /** Immutable between releases: safe to serve from cache without asking. */
 const IMMUTABLE = new RegExp('/(data/fonts|data/compendium|icons|assets/sfx|assets/art|assets/logo)/');
@@ -121,6 +121,7 @@ const SHELL = [
   './core/trade.js',
   './core/social.js',
   './core/scenes.js',
+  './core/talkhelp.js',
   './modes/dm/social.js',
   './ui/components/sceneside.js',
   './data/social.json',
@@ -227,6 +228,7 @@ const SHELL = [
   './homebrew/rules.js',
   './homebrew/rule-form.js',
   './homebrew/balance.js',
+  './homebrew/addall.js',
   './homebrew/balance-ui.js',
   './homebrew/balance-lanes.js',
   './homebrew/balance-worker.js',
@@ -363,6 +365,7 @@ const SHELL = [
   './ui/joingate.js',
   './ui/noserver.js',
   './core/combatant.js',
+  './core/featurecards.js',
   './core/fight.js',
   // The balance measure of the Homebrew screen fights with it.
   './sim/encounter.js',

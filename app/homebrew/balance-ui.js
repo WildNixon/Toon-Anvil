@@ -181,6 +181,9 @@ const toPanel = () => { const p = document.querySelector('.hb-balance'); p?.scro
 export const balanceButton = (title, get) => el('button', { type: 'button', class: 'act small', 'aria-label': `Balance all in ${title}`, disabled: wanted > 0,
   onClick: async (e) => { e.stopPropagation(); await begin(title, get); toPanel(); } }, 'Balance all');
 
+/** Those of the list that "Keep all" would save with changed numbers. */
+export const keepable = () => (run?.items || []).filter(inKeepAll);
+
 /* ------------------------------------------------------------------ */
 /* the measure has changed                                             */
 /* ------------------------------------------------------------------ */

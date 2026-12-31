@@ -50,7 +50,8 @@ template. Subclasses, monsters, magic items and spells are all extracted;
 monsters and items you parse are saved alongside the SRD and badged **custom**
 everywhere they appear, so you always know what came from the book. Species, backgrounds,
 feats and whole classes are read too and can be used in Build. Goods, a book's own
-rules and class options can only be read.
+rules and class options can only be read. "Add all to the library" keeps a whole book in one press. A feature the app has
+no rule for gets a button made from its words, or a reminder, on the sheet and in a talk.
 
 **Map.** Prose becomes mechanics. "you deal an extra 1d6 Fire damage" becomes a
 damage rider the engine can execute. Everything it *can't* map is listed rather
@@ -81,15 +82,13 @@ raw JSON, and a play guide — every line tagged with where it came from:
 
 ---
 
-## Status: v3.28.0 (see [CHANGELOG.md](https://github.com/WildNixon/Toon-Anvil/blob/main/CHANGELOG.md))
+## Status: v3.29.0 (see [CHANGELOG.md](https://github.com/WildNixon/Toon-Anvil/blob/main/CHANGELOG.md))
 
-The newest version checks the spelling of a campaign book, links its parts to each
-other, and shows a way on for a scanned PDF. The one before it has 47 more places for
-a sound of your own: each kind of hit, each school of magic, and more. Before those
-came spoken lines for talks and shops, sickness, poison, curses and other things that
-cling to a hero, a hero built one step at a time, a character taken out of a PDF
-sheet, more homebrew powers read into rules the test fights can play, and factions
-that act between sessions.
+The newest version makes buttons out of the features of your own books, in a fight and
+in a talk, and adds a whole book to the library in one press. The ones before it check
+the spelling of a campaign book and link its parts, have 47 more places for a sound of
+your own, keep track of sickness, poison, curses and other things that cling to a hero,
+build a hero one step at a time, and take a character out of a PDF sheet.
 
 It has been tried with simulated game nights. No table of people has played a night
 with it yet, and it has not been tried on real phones. **Make a backup before you

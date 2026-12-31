@@ -13,6 +13,7 @@ import { ACCEPT, READS, insteadOf, readBrought } from './read-file.js';
 import { contentRow } from './correct.js';
 import { CLASS_NAMES } from './reader.js';
 import { ownClassOf } from './balance.js';
+import { ORDER } from './addall.js';
 import { ORIGINS } from './origin.js';
 import { scanSteps } from '../ui/scan-steps.js';
 import { cap, classNamed } from '../core/store.js';
@@ -404,6 +405,7 @@ function bookRows(r) {
     out.push(scanSteps({ hash: pdf.hash, scanned: pdf.scanned, whole: pdf.why === 'scan', byHand: pdf.why === 'scan', found: async (copy) => { await foundInPdf(r, { status: 200, ...copy }); app.draw(); } }));
   }
   const subs = pdf.subclasses || [];
+  if ((subs.length || (pdf.kinds || []).some((k) => k.count && ORDER.includes(k.kind))) && r.book && !SAY_ELSE[pdf.why]) out.push(el('div', { class: 'btnrow' }, app.addAllButton(r.book)), ...app.addedRows(r.book));
   for (const s of subs.slice(0, r.all ? 500 : 12)) {
     const n = Array.isArray(s.features) ? s.features.length : s.features;
     out.push(el('div', { class: 'hb-found' }, el('span', { class: 'chip' }, 'Subclass'),

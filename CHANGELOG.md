@@ -15,6 +15,41 @@ and are left as they are.
 
 ## [Unreleased]
 
+### Planned
+- **The arena, and a screen for talks.** A plan and its drawings: four places in a line with real
+  feet underneath, people moved by the attacks they make, and a talk drawn around the one person
+  to win over. One look for the players and one for the DM, the wiring and the flows, and the
+  pictures and sounds the players' screens will want. Nothing of it is built. See
+  `docs/ACTION-PLAN-ARENA.md`, `docs/ARENA-DRAWINGS.html`, `docs/ARENA-WIRING.html`, part 6 of
+  `docs/ART-HANDOFF.md` and set E of `docs/SFX-HANDOFF.md`.
+- **A shopping list for sounds.** `docs/SFX-SHOPPING-LIST.md`: 130 sounds with the words to paste, what
+  they cost, and which the app can play. Since 3.27 that is all but the 25 of set E.
+
+## [3.29.0] - 2026-12-31
+
+Reload any page that is still open: what a book gives your heroes can be pressed and played now, and not only read.
+
+### Added
+- **Features with a button.** The app reads the words of each feature of your homebrew and makes a button of them on the
+  sheet: when it is used, what it costs, how often, what is rolled and what must be saved against. One press spends it,
+  rolls it, heals or shields the hero, and sends the damage or the saving throw to the DM's fight desk. This works for
+  what is in your library already, with nothing to do.
+- **"Keep in mind" on the sheet.** What cannot be pressed stands there by the moment it matters: when you roll Initiative,
+  when you are hurt, when you rest, when you talk to somebody.
+- **Features in a talk.** A roll in a talk shows "What your features add": Advantage, a bonus, an extra die, a low die
+  that counts as more. What always holds is ticked. What holds only sometimes says when, and you tick it. "Your features here"
+  uses a charm or a read thought on the one you talk to: the DM sees the saving throw and says whether it works, and a charm
+  then counts in the talk.
+- **"Add all to the library"** at each book: its classes, species, backgrounds, feats, subclasses, spells, monsters and
+  magic items in one press. A subclass you balanced comes with the balanced numbers. Nothing you have is written over, and
+  what needs you is listed with the reason.
+- The review of a feature says what the sheet makes of it, with a tick to leave the button off when it was read wrong.
+
+### Changed
+- **The README opens with what the app is for, and with pictures of it.** Five pictures and nine plain
+  screenshots are in `docs/screenshots`. The app's own short description says the same as the README.
+- The library counts a feature as live when it has a rule or a button, and says how many have a reminder.
+
 ### Fixed
 - **A rest on a phone that is behind asks again.** A phone that had not heard of a hit took a short rest
   without asking about Hit Dice, and no hit points came back. A long rest left conditions it had not heard of.
@@ -25,23 +60,13 @@ and are left as they are.
 - **The chances on the DM's screen count advantage, disadvantage, added dice and saves that fail by the rules**,
   as the players' phones do. They say so beside the bonus. So does the forecast of a fight, for the heroes' saves.
 - **A talk that was put off with "Later" stays put off.** The card came back, with its sound, at each turn of the talk.
-
 - **A press on Setup is not lost when the table changes.** A player who joined while the DM held a button down
   had the page drawn anew under the finger, and nothing happened. It waits now until the button is let go.
 
-### Changed
-- **The README opens with what the app is for, and with pictures of it.** Five pictures and nine plain
-  screenshots are in `docs/screenshots`. The app's own short description says the same as the README.
-
-### Planned
-- **The arena, and a screen for talks.** A plan and its drawings: four places in a line with real
-  feet underneath, people moved by the attacks they make, and a talk drawn around the one person
-  to win over. One look for the players and one for the DM, the wiring and the flows, and the
-  pictures and sounds the players' screens will want. Nothing of it is built. See
-  `docs/ACTION-PLAN-ARENA.md`, `docs/ARENA-DRAWINGS.html`, `docs/ARENA-WIRING.html`, part 6 of
-  `docs/ART-HANDOFF.md` and set E of `docs/SFX-HANDOFF.md`.
-- **A shopping list for sounds.** `docs/SFX-SHOPPING-LIST.md`: 130 sounds with the words to paste, what
-  they cost, and which the app can play. Since 3.27 that is all but the 25 of set E.
+### Not yet
+- What lasts for minutes has no marker that runs out by itself. The button says how long.
+- A reminder does nothing by itself. A saving throw with no number in the words is for the DM to set.
+- A feature that changes another feature, and a companion with numbers of its own, stay words with a reminder.
 
 ## [3.28.0] - 2026-12-31
 
