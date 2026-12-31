@@ -303,13 +303,15 @@ async function pickScene(id) {
   // A page that is not of the open adventure: the one it is of opens with it, or else it would be no scene at all.
   const { scenes } = scenesIn(pagesOf(kept.all(), campaign), standsIn().root);
   const root = scenes.some((p) => p.id === id) ? {} : { root: page.within || 'own' };
-  if (!await openAs({ ...root, scene: id })) return;
+  // It opens now, and so does what goes along with it. The save comes later, when the DM may be somewhere else.
+  const saved = openAs({ ...root, scene: id });
   // Campaign was at the place of the last one, so it goes along.
   // So it does when Campaign was opened before the very first choice was saved: it began at the world.
   const deep = getState().deep;
   if (mine.tab === 'campaign' && ((was !== id && deep === heightPath({ h: 'place', id: was })) || (!onStage && deep === 'world'))) goHeight('place', id);
   // While it runs, a scene opens on the tab it is played on. A fight that is on stays in sight.
   if (getState().run && !fight.started) go(opensOn(page));
+  await saved;
 }
 
 watch('run', () => {
