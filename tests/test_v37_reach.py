@@ -249,6 +249,32 @@ class OnTheDesk(Fight):
             self.press(dm, "Next turn")
         self.came(lambda: self.on("kim"), [])
 
+    def test_next_turn_while_a_save_is_on_its_way_to_the_sheets(self):
+        """The end of what it gives is counted before the hero's row shows it. It is no leftover then."""
+        dm = self.dm_page
+        self.fight(dm, ("Ogre", 1))
+        dm.evaluate(LOW)
+        self.press(dm, "Call for a save")
+        self.press(dm, "Everyone", ".call-form")
+        dm.select_option("[data-keep^='call:cond']", "Poisoned")
+        dm.select_option("[data-keep^='call:ends']", label="end of their next turn")
+        dm.click(".call-form button:text-matches('^Ask')")
+        dm.click(".call-open li:has-text('Kim Ironhand') button:text-is('Failed')")
+        dm.click(".call-open li:has-text('Ann Ashdown') button:text-is('Made it')")
+        # The answers come, and are held back until the test lets them go.
+        dm.evaluate("""() => { const own = window.fetch; const held = new Promise((r) => { window.letGo = r; });
+          window.fetch = async (...a) => { const answer = await own(...a); await held; return answer; }; }""")
+        dm.click(APPLY)
+        self.came(lambda: self.on("kim"), ["Poisoned"])
+        dm.click("[data-keep='fight:next']")
+        dm.evaluate("() => window.letGo()")
+        self.came(lambda: "Poisoned" in [t["name"] for t in self.shared()["timers"]], True)
+        turns = len(self.shared()["combatants"])
+        for _ in range(2 * turns):
+            dm.click("[data-keep='fight:next']")
+        self.came(lambda: self.on("kim"), [])
+        self.assertEqual(dm.crashed, [])
+
     def test_a_monsters_own_text_fills_the_condition_in(self):
         dm = self.dm_page
         self.fight(dm, ("Dretch", 1))

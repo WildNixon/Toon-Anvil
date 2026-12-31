@@ -1300,9 +1300,12 @@ const timedOn = (timers) => timers.filter((t) => t.cond)
  */
 let telling = Promise.resolve();
 let tellings = 0;
+/** What a failed save puts on heroes, while their sheets are being saved: `row|condition`. Its end is counted already. */
+const coming = new Set();
+let landed = Promise.resolve();
 function tellSheets(pairs, on) {
   tellings += 1;
-  telling = telling.then(async () => {
+  telling = telling.then(() => pairs.length && landed).then(async () => {
     for (const [t, c] of pairs) {
       // eslint-disable-next-line no-await-in-loop
       try { await heroCondition(c, t.name, on); } catch (err) {
@@ -1334,7 +1337,7 @@ export function nextTurn() {
 /** Does this count the end of a condition their sheet does not have any more? */
 export function isLeftover(t) {
   const c = t.cond && find(t.on);
-  return Boolean(c && isLinked(c) && !c.conditions.includes(t.name));
+  return Boolean(c && isLinked(c) && !c.conditions.includes(t.name) && !coming.has(`${t.on}|${t.name}`));
 }
 
 /**
@@ -1874,7 +1877,8 @@ async function landTogether(call, ids, statOf) {
     }
     if (state.call?.id !== call.id) throw new Error(ELSEWHERE);
   }
-  const work = landNow(call, ids, statOf, table);
+  const work = landNow(call, ids, statOf, table).finally(() => coming.clear());
+  landed = work.then(() => {}, () => {});
   if (!table) return work;
   // Whoever waits for the fight to be sent hears how it went, and no error.
   sending = work.then(() => ({ ok: true }), (err) => ({ ok: false, moved: Boolean(err.moved), lost: false, error: String(err.message) }));
@@ -1908,7 +1912,7 @@ async function landNow(call, ids, statOf, table) {
     for (const t of todo) {
       if (t.d.pass) continue;
       t.d.puts = barred(t.c, names, statOf);
-      if (ends || again) for (const name of t.d.puts.got) timed(t.c.id, name, true, over(t.c), again);
+      if (ends || again) for (const name of t.d.puts.got) { coming.add(`${t.c.id}|${name}`); timed(t.c.id, name, true, over(t.c), again); }
     }
     if (call.from?.event) state.casts = rules3.putBy(state.casts, call.from.event, names, [...foes, ...todo.map((t) => t.d)]);
   }

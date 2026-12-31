@@ -77,6 +77,8 @@ and are left as they are.
 ### Fixed
 - **A rumour reaches the phones.** One that came out of a talk was in the Story and nowhere else until somebody
   looked. Now every player gets a card with its words, on whatever screen they are.
+- **A condition ends when its time is up, also on a slow network.** Next turn, pressed while a failed save was still
+  being saved on the heroes' sheets, threw away the end of what it gave them. They stayed Poisoned.
 - **Mechanics: no press is lost.** While one rule was being saved, the button of the next looked ready and did
   nothing. It is grey until the first is saved. And a rule you made no longer takes you away from what you opened
   while it was being saved.
