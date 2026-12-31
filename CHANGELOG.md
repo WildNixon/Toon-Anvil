@@ -15,6 +15,18 @@ and are left as they are.
 
 ## [Unreleased]
 
+### Planned
+- **The arena, and a screen for talks.** A plan and its drawings: four places in a line with real
+  feet underneath, people moved by the attacks they make, and a talk drawn around the one person
+  to win over. One look for the players and one for the DM, the wiring and the flows, and the
+  pictures and sounds the players' screens will want. Nothing of it is built. See
+  `docs/ACTION-PLAN-ARENA.md`, `docs/ARENA-DRAWINGS.html`, `docs/ARENA-WIRING.html`, part 6 of
+  `docs/ART-HANDOFF.md` and set E of `docs/SFX-HANDOFF.md`.
+
+## [3.27.0] - 2026-12-31
+
+Reload any page that is still open: hits, spells and more can have a sound of their own now.
+
 ### Added
 - **47 more places for a sound of your own.** The app has none of these files. They play when you put yours in
   `data/sounds`, or make them in Settings, Ambience, "Your own sounds".
@@ -31,13 +43,9 @@ and are left as they are.
 - **Damage and healing on a hero no longer sound twice** on the DM's computer.
 - A sound of your own that cannot be played leaves the plain one in its place everywhere it has one.
 
-### Planned
-- **The arena, and a screen for talks.** A plan and its drawings: four places in a line with real
-  feet underneath, people moved by the attacks they make, and a talk drawn around the one person
-  to win over. One look for the players and one for the DM, the wiring and the flows, and the
-  pictures and sounds the players' screens will want. Nothing of it is built. See
-  `docs/ACTION-PLAN-ARENA.md`, `docs/ARENA-DRAWINGS.html`, `docs/ARENA-WIRING.html`, part 6 of
-  `docs/ART-HANDOFF.md` and set E of `docs/SFX-HANDOFF.md`.
+### Not yet
+- Nobody has listened to these at a table yet. What is too loud, too long or too often is for you to say.
+- The 25 sounds of set E wait for the arena and the screen for talks.
 
 ## [3.25.0] - 2026-12-31
 
