@@ -455,7 +455,7 @@ function spellTable(sections) {
         const list = (r[col] || '').split(/\s*[,;]\s*/).map((x) => x.replace(/\*/g, '').trim()).filter(Boolean);
         if (n && list.length) byLevel[n] = list;
       }
-      if (Object.keys(byLevel).length) return { table: { byLevel, source: 'table' }, section: s };
+      if (Object.keys(byLevel).length) return { table: { byLevel, source: 'table', ...(s.name ? { heading: s.name } : {}) }, section: s };
     }
   }
   return null;
