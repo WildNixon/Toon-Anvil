@@ -81,14 +81,15 @@ raw JSON, and a play guide — every line tagged with where it came from:
 
 ---
 
-## Status: v3.27.0 (see [CHANGELOG.md](https://github.com/WildNixon/Toon-Anvil/blob/main/CHANGELOG.md))
+## Status: v3.28.0 (see [CHANGELOG.md](https://github.com/WildNixon/Toon-Anvil/blob/main/CHANGELOG.md))
 
-The newest version has 47 more places for a sound of your own: each kind of hit,
-each school of magic, and more. The ones before it give the DM spoken lines for talks
-and shops, and keep track of sickness, poison, curses and other things that cling to a
-hero. Before those came the version that builds a hero one step at a time, takes a
-character out of a PDF sheet, reads more homebrew powers into rules the test fights
-can play, and lets your factions act between sessions.
+The newest version checks the spelling of a campaign book, links its parts to each
+other, and shows a way on for a scanned PDF. The one before it has 47 more places for
+a sound of your own: each kind of hit, each school of magic, and more. Before those
+came spoken lines for talks and shops, sickness, poison, curses and other things that
+cling to a hero, a hero built one step at a time, a character taken out of a PDF
+sheet, more homebrew powers read into rules the test fights can play, and factions
+that act between sessions.
 
 It has been tried with simulated game nights. No table of people has played a night
 with it yet, and it has not been tried on real phones. **Make a backup before you

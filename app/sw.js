@@ -26,7 +26,7 @@
 //
 // History: this used to be a hand-bumped counter (it reached nine, when the
 // compendium went IMMUTABLE and spell-mechanics.json joined the shell).
-const VERSION = 'toon-anvil-v3.27.0';
+const VERSION = 'toon-anvil-v3.28.0';
 
 /** Immutable between releases: safe to serve from cache without asking. */
 const IMMUTABLE = new RegExp('/(data/fonts|data/compendium|icons|assets/sfx|assets/art|assets/logo)/');
@@ -128,12 +128,14 @@ const SHELL = [
   './data/social-dm.json',
   './core/veil.js',
   './ui/handin.js',
+  './ui/scan-steps.js',
   './ui/trade.js',
   './modes/dm/trades.js',
   './core/giving.js',
   './core/hand.js',
   './core/owed.js',
   './data/effects.json',
+  './data/words.json',
   './data/made-items.json',
   './core/feats.js',
   './core/levelup.js',
@@ -187,6 +189,9 @@ const SHELL = [
   './core/timeline.js',
   './core/strikes.js',
   './core/book-world.js',
+  './core/crossrefs.js',
+  './core/spellings.js',
+  './core/misread.js',
   './core/moves.js',
   './core/moves-words.js',
   './core/reveal.js',
@@ -339,6 +344,8 @@ const SHELL = [
   './modes/dm/screen-model.js',
   './modes/dm/adventure.js',
   './modes/dm/adventure-pages.js',
+  './modes/dm/crossrefs.js',
+  './modes/dm/names-check.js',
   './modes/table/known.js',
   './modes/dm/suggested.js',
   './modes/dm/prep.js',

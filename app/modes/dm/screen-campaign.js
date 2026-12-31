@@ -13,7 +13,7 @@ import { isFull, strikesOf } from '../../core/strikes.js';
 import { newId, partsOf } from '../../core/pages.js';
 import { peopleOf, regionOf, regionsOf } from '../../core/heights.js';
 import { DRAFT_MOST, adventuresIn, chapterOf, draftAsk, keepLine, noticedWaits, numbersOf, oddNumber, offerFor, openGaps, putDrafts, wordsOf, readDraft, readiness, sceneOf, screenOf, setOpens, TABS, isTab, unskipAll } from '../../core/screen.js';
-import { prose } from '../../ui/prose.js';
+import { bookProse } from './crossrefs.js';
 import { statTile } from '../../ui/kit.js';
 import { THINGS, ideasOf, thingsOf } from '../../core/scene-things.js';
 import { FILL, canWrite, lastTrouble, priceWords, staysHere, whoDoes, writeAll, writingNow } from './screen-model.js';
@@ -275,7 +275,7 @@ export function placeTab(S, desk) {
   const of = (q) => q.placeId === S.scene.id;
   const parts = partsOf(S.scene);
   // On a large screen the words of the scene stand in the column of what is read.
-  const book = isRead(S.scene.id) ? null : box('What the book says', parts.length ? keepsPlace(`says:${S.scene.id}`, el('div', { class: 'scr-text' }, parts.flatMap((p) => (p.as === 'read' ? [el('div', { class: 'scr-aloud' }, ...prose(p.text))] : prose(p.text))))) : fine('No text on this page.'),
+  const book = isRead(S.scene.id) ? null : box('What the book says', parts.length ? keepsPlace(`says:${S.scene.id}`, el('div', { class: 'scr-text' }, parts.flatMap((p) => (p.as === 'read' ? [el('div', { class: 'scr-aloud' }, ...bookProse(p.text, S.scene, S.pages))] : bookProse(p.text, S.scene, S.pages))))) : fine('No text on this page.'),
     S.scene.bookPage ? fine(`Page ${S.scene.bookPage} of the book`) : null);
   const its = box('Its people', people.length ? people.slice(0, 8).map((p) => personRow(S, p)) : fine('Nobody is named here.'),
     others.length ? fold('place-others', `Everybody else (${others.length})`, [...others.slice(0, MANY).map((p) => personRow(S, p)), others.length > MANY ? fine(`And ${others.length - MANY} more in the World book.`) : null]) : null);

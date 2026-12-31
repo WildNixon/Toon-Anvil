@@ -891,8 +891,10 @@ function pagePane(p, text, say) {
       el('label', { for: box.id }, label), readers(mine, ...said)), box);
   };
   const book_ = p.adventure ? pagesIn(pagesOf(pages.all(), campaign), p.within || p.id) : [];
-  const host = { ...revealHost(), press, open: (id) => openEntry({ kind: 'pages', id }), pages: () => pagesOf(pages.all(), campaign),
-    put: (page) => { pages.put(page); tellLinks('pages'); }, drop: (id) => { pages.drop(id); tellLinks('pages'); }, again: async () => { view.open = null; await refresh(); draw(); step(); } };
+  const host = { ...revealHost(), press, open: (id) => openEntry({ kind: 'pages', id }), pages: () => pagesOf(pages.all(), campaign), pane: () => container.querySelector('.book-pane'),
+    put: (page) => { pages.put(page); tellLinks('pages'); }, drop: (id) => { pages.drop(id); tellLinks('pages'); }, again: async () => { view.open = null; await refresh(); draw(); step(); },
+    // Names were put right in all of it: what is on the screen is read anew.
+    fresh: async (c) => { keepCampaign(c); await refresh(); draw(); } };
   return [
     book_.length > 1 || p.adventure ? adventureTop(p, book_, host) : null,
     // For some heroes only: neither of the two is so, and both can be chosen.
@@ -943,7 +945,7 @@ const heroNames = (ids, part = null) => inWords(ids.map((id) => heroName(id, par
 function partField(page, part, label, more, say, host_) {
   const [open, ...said] = partReaders(page, part);
   const key = `pages:${page.id}:part:${part.id}`;
-  const box = textField({ key, label: part.as === 'read' ? 'Read aloud' : part.as === 'side' ? 'Aside' : label, value: part.text, open, said, long: true, drawn: page.adventure ? partsDrawn : null, mayRead: () => part.who === 'party' || (Array.isArray(part.who) && part.who.length > 0),
+  const box = textField({ key, label: part.as === 'read' ? 'Read aloud' : part.as === 'side' ? 'Aside' : label, value: part.text, open, said, long: true, drawn: page.adventure ? partsDrawn(page, host_) : null, mayRead: () => part.who === 'party' || (Array.isArray(part.who) && part.who.length > 0),
     placeholder: 'What is true, and what is only said',
     save: async (typed, was) => {
       let stored = typed;
@@ -1035,8 +1037,11 @@ function notes(p, say) {
     made.append(el('button', { class: 'act ghost small', 'aria-label': `Remove the note ${text.slice(0, 40)}`,
       onClick: () => {
         if (!window.confirm('Remove this note?')) return;
-        const was = made.savedText();
-        drafts.delete(keyOf(was));
+        // A change still on its way is saved first, so the note says that by then.
+        const old = made.savedText();
+        const going = drafts.get(keyOf(old));
+        const was = going?.sending ? going.text : old;
+        drafts.delete(keyOf(old));
         press(() => amendPerson(p.id, (x) => changeNote(x, i, was, '')));
       } }, 'Remove note'));
     return made;

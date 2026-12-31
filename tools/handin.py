@@ -16,6 +16,8 @@ from __future__ import annotations
 
 import json
 import re
+import tempfile
+import threading
 import time
 from collections import Counter
 from pathlib import Path
@@ -337,11 +339,45 @@ def places(path: Path, reader, pages: int, tick) -> list:
     return out
 
 
-def read_pdf(path: Path, tick) -> dict:
+SHEET_PICTURES, ONE_PICTURE = 60.0, 35.0    # seconds for the pictures of one sheet, and for one of them: a player stands and waits
+
+
+def _off_the_pages(path: Path, tick) -> dict | None:
+    """A sheet whose pages are pictures, read with the text recognition this
+    computer has (tools/page_words.py). None when it has none, or it found nothing."""
+    import page_words                                          # noqa: PLC0415
+    at, end, over = [0], time.monotonic() + SHEET_PICTURES, threading.Event()
+
+    def still_here():
+        # A page of small print takes a slow computer long, and it is no reason to refuse the sheet.
+        while not over.wait(10) and time.monotonic() < end + ONE_PICTURE:
+            tick(at[0])
+
+    def heard(n):
+        if time.monotonic() > end:
+            raise page_words.NoWords("It took too long.")
+        if isinstance(n, int):
+            at[0] = n
+        tick(at[0])
+    threading.Thread(target=still_here, daemon=True).start()
+    try:
+        with tempfile.TemporaryDirectory(prefix="toon-sheet-") as td:
+            copy = Path(td) / "words.pdf"
+            if not page_words.engine() or page_words.add_words(path, copy, most=12, wait=ONE_PICTURE, at_once=4 if page_words.engine() == "tesseract" else 1, tick=heard)["words"] < 5:
+                return None
+            return read_pdf(copy, tick, again=True)
+    except Exception:                                          # noqa: BLE001
+        return None                        # whatever went wrong, the sheet can still be filled in by hand
+    finally:
+        over.set()
+
+
+def read_pdf(path: Path, tick, again: bool = False) -> dict:
     """What a character sheet says: its boxes, its words, and in `laid` the
     words again as they stand on the page. `places` has them with where they
     stand (cells()), for the pages of a printed form. In the process of tools/pdf_guard.py,
-    never in the server's own."""
+    never in the server's own. `pictures` is there when its pages are pictures:
+    "read" or "unread". `again`: this is the copy with the words."""
     from extras import READ_PDF, require                       # noqa: PLC0415
     require(READ_PDF[:1], "Reading a character PDF")
     from pypdf import PdfReader                                # noqa: PLC0415
@@ -380,4 +416,11 @@ def read_pdf(path: Path, tick) -> dict:
                 text[-1] = columns_apart(laid[-1]) or text[-1]
                 tick(n + 1)
         placed = places(path, reader, min(count, 12), tick) if len(boxes) <= 5 else []
+    import page_words                                          # noqa: PLC0415
+    # A sheet that was scanned, or photographed: its words are read off the pages.
+    if not boxes and count and not again and len("".join("".join(text).split())) < 25 * min(count, 12):
+        read = _off_the_pages(path, tick)
+        if read:
+            return {**read, "pictures": "read", "pages": count}
+        return {"boxes": {}, "text": "\n".join(text)[:120_000], "laid": "", "places": [], "pages": count, "pictures": "unread" if page_words.engine() else "none"}
     return {"boxes": boxes, "text": "\n".join(text)[:120_000], "laid": "\n\n".join(laid)[:120_000], "places": placed, "pages": count}
