@@ -52,5 +52,5 @@ export function saysOf({ kept, balanced, here, rules, left, lost, untried }) {
     here ? `${here} ${here === 1 ? 'was' : 'were'} here already and stayed as ${here === 1 ? 'it is' : 'they are'}.` : '',
     rules ? `${rules} ${rules === 1 ? 'has the name of something' : 'have the names of things'} in the rules, and the app keeps its own.` : '',
     lost ? `Then the server stopped answering, and ${untried} ${untried === 1 ? 'was' : 'were'} not tried. Press it again: nothing is taken twice.` : '',
-    left.length ? `${left.length} ${left.length === 1 ? 'needs' : 'need'} you:` : ''].filter(Boolean).join(' ');
+    left.length ? `${left.length} ${left.length === 1 ? 'needs' : 'need'} you.` : ''].filter(Boolean).join(' ');
 }

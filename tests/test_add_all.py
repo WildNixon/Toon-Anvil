@@ -34,7 +34,7 @@ console.log(JSON.stringify([seen, out, saysOf(out)]));""")
         self.assertEqual(got[1], {"kept": {"class": 1, "subclass": 2}, "balanced": 2, "here": 0, "rules": 1, "lost": False, "untried": 0,
                                   "left": [{"name": "D", "kind": "spell", "why": "Not found in its words: range."}]})
         self.assertEqual(got[2], "Added: 1 class and 2 subclasses. 2 subclasses have the balanced numbers. "
-                                 "1 has the name of something in the rules, and the app keeps its own. 1 needs you:")
+                                 "1 has the name of something in the rules, and the app keeps its own. 1 needs you.")
 
     def test_a_server_that_is_gone_ends_it_there(self):
         got = self.run_of("""
