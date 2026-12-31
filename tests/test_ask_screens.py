@@ -221,6 +221,39 @@ class AtThePowers(Asking):
         self.came(lambda: self.rules()["Slow Wick"], ["initiative_bonus"])
         self.assertEqual(self.disk("homebrew", "cold-lamp")["features"][1]["effects"][0]["value"], 3)
 
+    def test_what_was_taken_over_is_counted_as_it_stands(self):
+        self.pretend()
+        page = self.workshop()
+        self.rest(page)
+        self.shows(page, "A model proposes 3 rules.", ".hb-review")
+        wick = self.unfold(page, "Slow Wick")
+        wick.locator("[aria-label='Keep: +2 to Initiative']").click()
+        self.shows(page, "You took over 1 answer of a model here.", ".hb-review")
+        wick.locator("button:text-is('Remove')").click()
+        self.until(page, "() => !document.querySelector('.hb-review').innerText.includes('You took over')")
+        self.shows(page, "A model proposes 3 rules.", ".hb-review")
+        self.assertEqual(page.crashed, [])
+
+    def test_a_mended_rule_says_whose_place_it_takes(self):
+        self.pretend()
+        bell = "As a bonus action, you ring the bell, and a creature within 30 feet makes a Wisdom saving throw against DC 14 or is frightened."
+        brew = lamp("Bell Lamp", (("Bell", bell),))
+        brew["features"][0].update(mappingStatus="edited", effects=[{"type": "action_option", "name": "Ring", "action": "bonus"}])
+        self.box.says = lambda _n, body: json.dumps({"rules": [rule("action_option", bell, name="Ring", action="bonus", save="wis, 14", conditions="frightened", range="30 feet")], "doubts": [], "words_only": False})
+        page = self.workshop(brew)
+        fold = self.unfold(page, "Bell")
+        fold.locator("button:has-text('Ask a model')").first.click()
+        page.wait_for_selector("[data-keep='ask:send']:enabled")
+        page.click("[data-keep='ask:send']")
+        self.shows(page, "It takes the place of:", ".is-proposed")
+        self.shows(page, "Wisdom save against DC 14; the foe is frightened; range 30 feet", ".is-proposed")
+        self.picture(page, "mended")
+        self.fits(page)
+        fold.locator("[aria-label^='Keep: ']").click()
+        self.told(page, "Kept. It counts once you save.")
+        self.press(page, "Save changes")
+        self.came(lambda: [(e["name"], e.get("save", {}).get("dc")) for e in self.disk("homebrew", "bell-lamp")["features"][0]["effects"]], [("Ring", 14)])
+
     def test_a_doubt_stands_at_its_rule(self):
         self.pretend()
         self.doubt = True
@@ -309,12 +342,62 @@ class HowItGoes(Asking):
             self.assertIn(part, said)
         self.picture(page, "terms-away")
         self.assertEqual(self.streamed(), [])
-        # The limit is reached before the press.
+        # The limit is reached between the terms and the press.
         self.spent_before(99.99)
         page.click("[data-keep='ask:send']")
         self.until(page, "() => document.querySelector('.hb-askbox [role=alert]')")
         self.assertEqual(self.streamed(), [])
         self.assertEqual(page.locator("[data-keep='ask:settings']").count(), 1)
+
+    def test_the_limit_is_said_before_the_press(self):
+        self.give("anthropic")
+        self.switch()
+        self.spent_before(99.99)
+        page = self.workshop()
+        page.click(".hb-review button:text-is('Ask a model about the rest')")
+        self.until(page, "() => document.querySelector('.hb-askbox [role=alert]')")
+        self.assertEqual(page.locator("[data-keep='ask:send']").count(), 0)
+        self.assertEqual(page.locator("[data-keep='ask:settings']").count(), 1)
+        self.assertEqual(self.streamed(), [])
+
+    def test_what_another_page_asked_is_not_asked_again(self):
+        self.pretend()
+        page = self.workshop()
+        self.rest(page, send=False)
+        self.assertIn("Ask 3 questions", page.inner_text(".hb-askbox"))
+        key = page.evaluate("""async () => (await (await import('/homebrew/ask-rules.js')).keysOf((await import('/core/store.js')).getState().homebrew[0]))[1]""")
+        asked.keep(key, {"rules": [], "doubts": [], "words_only": True}, {"service": "ollama", "model": "small:1b"})
+        page.click("[data-keep='ask:send']")
+        self.shows(page, "1 of these was answered meanwhile", ".hb-askbox")
+        self.shows(page, "Ask 2 questions", ".hb-askbox")
+        self.assertEqual(self.box.asked, [])
+        # The focus stands in the box, also after the workshop was drawn anew.
+        self.assertTrue(page.evaluate("() => Boolean(document.activeElement.closest('.hb-askbox'))"))
+        page.click("[data-keep='ask:send']")
+        self.shows(page, "A model proposes 2 rules.", ".hb-review")
+        self.assertEqual(len(self.box.asked), 2)
+        # Opened again at a power that was asked: that is said.
+        self.unfold(page, "Lamp Calls").locator("button:text-is('Ask a model again')").click()
+        self.shows(page, "A model was asked about it before.", ".hb-askbox:not(.is-over)")
+        self.assertEqual(page.crashed, [])
+
+    def test_the_same_words_twice_are_one_question(self):
+        self.pretend()
+        page = self.workshop(lamp("Twin Lamp", (("Slow Wick", WICK), ("Slow Wick", WICK), ("Tide Sense", TIDE))))
+        self.rest(page, send=False)
+        self.shows(page, "Of these 3 powers some have the very same words. Those are asked about once.", ".hb-askbox")
+        self.shows(page, "Ask 2 questions", ".hb-askbox")
+
+    def test_what_was_said_goes_with_the_subclass(self):
+        self.pretend()
+        page = self.workshop(lamp(), lamp("Other Lamp", (("Slow Wick", WICK),)))
+        self.rest(page)
+        self.shows(page, "A model proposes 3 rules.", ".hb-review")
+        self.assertEqual(len(asked._here["answers"]), 3)
+        self.press(page, "Discard")
+        page.evaluate("() => { window.confirm = () => true; }")
+        page.locator(".hb-row", has_text="Cold Lamp").locator("button:text-is('Remove')").first.click()
+        self.came(lambda: len(asked._here["answers"]), 1)      # the other one has the same power still
 
     def test_it_is_stopped_at_once_and_goes_on_without_the_page(self):
         self.pretend()
@@ -376,7 +459,7 @@ class HowItGoes(Asking):
         got = page.evaluate("""async (brew) => { const u = await import('/homebrew/ask-ui.js'); const { suggestAll } = await import('/homebrew/mapping.js');
           const b = { ...suggestAll(brew), _uid: 'x' }; b.features.forEach((f) => { f._asked = { proposals: [{ id: 'aaaaaaa' }], doubts: [{ at: 0 }], refused: [], key: 'aaaaaaa' }; });
           const f = b.features[1];
-          return [u.askRest(b, () => 'x'), u.askFeature(b, f, 1, 'x'), u.askList([b]), u.atWork(), u.saysOf(b), u.chipOf(f), u.proposals(b, f, 'x', {}).length, u.doubts(f, 0, 'x', '').length]; }""", lamp())
+          return [u.askRest(b, () => 'x'), u.askFeature(b, f, 1, 'x'), u.askList([b]), u.atWork(), u.saysOf(b), u.chipOf(f), u.proposals(b, f, 'x', {}).length, u.doubts(b, f, 0, 'x', '').length]; }""", lamp())
         self.assertEqual(got, [None] * 6 + [0, 0])
         self.assertEqual(self.box.asked, [])
 

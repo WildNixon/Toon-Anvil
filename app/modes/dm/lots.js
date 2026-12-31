@@ -244,7 +244,7 @@ export const lotTerms = (work, rung = null) => askLot({ ...work, do: 'terms', ru
 
 /** Off it goes, on the terms that were shown. A dear one is asked about a second time. `night`: for less, and nobody waits for it. */
 export async function startLot(work, rung, deal, night = false) {
-  const agreed = { service: deal.service, model: deal.model, cents: night ? deal.overnight.cents : deal.cents, samples: deal.samples === true };
+  const agreed = { service: deal.service, model: deal.model, cents: night ? deal.overnight.cents : deal.cents, samples: deal.samples === true, away: Boolean(deal.away), ...(deal.answered ? { answered: deal.answered } : {}) };
   const send = (more = {}) => askLot({ ...work, do: night ? 'overnight' : 'start', rung: rung || undefined, agreed: { ...agreed, ...more } });
   let got = await send();
   if (got.waits) {                     // the last one is over, and this page may only have to lay it down

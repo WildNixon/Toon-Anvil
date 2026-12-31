@@ -38,7 +38,7 @@ import { noAnswer, nowReading, readAgain, readingWords, SAY_ELSE, stopReading } 
 import { sheetJson, downloadSheet } from './sheet.js';
 import { balanceButton, balancePanel, bookRead, changedSince, listedBrews, classSaved, howGoodFold, libraryRead, measureOne, offerCard, oldNotice, pagesRead, useBalance } from './balance-ui.js';
 import { cautionsOf, classTitle, doubtsOf, isClassGuess, isConfirmed, isThatClass, keyOf, leftWords, notJudgedWords, offWords, ownClassOf, thinWords, tunedOf, useSpells, whyNoClass, whyNot, withOwn } from './balance.js';
-import { askFeature, askRest, atWork, beginAsk, changing, chipOf, doubts, hasKept, keptIsSaved, layAsked, proposals, toFirst, useAsk } from './ask-ui.js';
+import { askFeature, askRest, atWork, beginAsk, changing, chipOf, doubts, forgetAsked, hasKept, keptIsSaved, layAsked, proposals, toFirst, useAsk } from './ask-ui.js';
 import { columnsOn } from './class.js';
 import { byOf, inPoints, nameOf, namedBy, STANDARD } from '../sim/measured.js';
 import { recompute, go } from '../app.js';
@@ -929,6 +929,7 @@ useAsk({
   redrawAt,
   benches: () => [...onBench().filter((b) => b.features && !b._other), ...origins.filter((o) => o.kind === 'class').map(asClass)],
   listed: listedBrews,
+  saved: () => getState().homebrew || [],
   measure(brew) {
     const press = [...container.querySelectorAll('[data-at]')].find((n) => n.dataset.at === `measure:${brew._uid}`);
     press?.scrollIntoView({ block: 'center' });
@@ -1531,7 +1532,7 @@ function rulesPart(f, id, have, of = null) {
         redrawAt(`rule:${id}:${i}:change`);
       },
       cancel: () => { s.form = null; redrawAt(`rule:${id}:${i}:change`); } })
-    : ruleRow(s, `rule:${id}:${i}`, have, f), ...(of ? doubts(f, i, id, ruleLine(s.effect, have)) : [])));
+    : ruleRow(s, `rule:${id}:${i}`, have, f), ...(of ? doubts(of.brew, f, i, id, ruleLine(s.effect, have)) : [])));
 
   if (f.adding?.effect) {
     body.push(ruleForm(f.adding, { id: `${id}:new`, have, isNew: true,
@@ -1738,7 +1739,7 @@ async function save(brew, word = null, from = brew) {
     return false;
   }
   put(record);
-  if (hasKept(from)) { keptIsSaved(from.features); changedSince(record.id, brew._uid, asSaved(record, 'your homebrew')); }
+  if (hasKept(from)) { keptIsSaved(from); changedSince(record.id, brew._uid, asSaved(record, 'your homebrew')); }
   const stats = mappingStats(record);
   toast((word || `Saved ${record.name}: ${stats.live}/${stats.features} features live.`)
     + (hasMore(record, brew) ? ` What another screen changed is in it too.${word ? ' Measure it again.' : ''}` : '') + followWords(record.id), 'ok');
@@ -1850,6 +1851,7 @@ function libraryPanel() {
         try { await db.del('homebrew', b.id); } catch (err) { toast(err.message, 'bad'); return; }
         if (staged?._saved && staged.id === b.id) staged = null;
         setState({ homebrew: getState().homebrew.filter((h) => h.id !== b.id) });
+        forgetAsked(b);
         recompute();
         draw();
       },
@@ -1981,7 +1983,7 @@ async function saveOrigin(o) {
     return;
   }
   put(kept);
-  keptIsSaved(o.features);
+  if (o.features) keptIsSaved(o);
   if (kept.kind === 'class') {
     toItsClass(kept);
   }
@@ -2006,6 +2008,7 @@ function leaveBox(b) {
         try { await db.del('homebrew', b.id); } catch (err) { toast(err.message, 'bad'); return; }
         origins = origins.filter((o) => o._from !== b.id);
         setState({ homebrew: getState().homebrew.filter((h) => h.id !== b.id) });
+        forgetAsked(b);
         recompute();
         done();
       } }, 'Remove'),

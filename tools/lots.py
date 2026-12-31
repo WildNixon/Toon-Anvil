@@ -70,7 +70,7 @@ FORMS = {
     "fates": _form(fates=_LIST(_form(id=_TEXT, text=_TEXT))),
     # Rules that a power of the DM's homebrew may have, and what is doubted of those it has. A value is
     # always text, for the kinds of rules have different fields: app/homebrew/ask-rules.js reads and checks them.
-    "rules": _form(rules=_LIST(_form(kind=_TEXT, fields=_LIST(_form(name=_TEXT, value=_TEXT)), quote=_TEXT)),
+    "rules": _form(rules=_LIST(_form(kind=_TEXT, fields=_LIST(_form(name=_TEXT, value=_TEXT)), quote=_TEXT, better_than={"type": "integer"})),
                    doubts=_LIST(_form(rule={"type": "integer"}, why=_TEXT, quote=_TEXT)), words_only={"type": "boolean"}),
 }
 # The works that are a lot: the form of their answers, and how many tokens one may have.
@@ -266,13 +266,23 @@ class Plan:
         out = self.work.answer + connectors.ROOM_BY_EFFORT[connectors._effort(self.cap)]      # noqa: SLF001
         return sum(spend.tokens_cents(self.price, (_size(q["prompt"]) + _size(self.system)) / 2, out) + self.price.get("perCall", 0) for q in self.questions)
 
+    def over(self) -> dict:
+        """What the spending cap or this evening's limit has against it, said before the press."""
+        if not self.now["paid"]:
+            return {}
+        hold, no = spend.reserve(self.cents, self.cents)
+        spend.settle(hold)
+        return {"over": no["error"]} if no and not no.get("busy") else {}
+
     def terms(self) -> dict:
         now = self.now
+        there = asked.these([a["about"] for a in self.work.asks]) if self.work.alone else {}
         return {**{k: now.get(k) for k in ("service", "label", "model", "name", "rung", "paid", "automatic")},
                 **{k: now[k] for k in ("away", "keptDays") if now.get(k)},
                 **({"samples": True} if self.samples else {}),
                 "cents": self.cents, "againCents": self.again, "questions": len(self.questions), "parts": len(self.parts),
-                **({"mostCents": self.most()} if self.work.alone else {}),
+                # Those of them that a model has answered before: to ask again is a choice, and is paid again.
+                **({"mostCents": self.most(), "answered": sorted(there), **self.over()} if self.work.alone else {}),
                 **({"overnight": {"cents": self.night.cents, "questions": len(self.night.asks)}} if self.night and self.night.is_cheaper else {})}
 
 
@@ -406,6 +416,13 @@ def start(payload: dict) -> dict:
     # Free or not: passages that the page did not say would go are a change of terms too.
     if not connectors.agreed(said, {**now, "cents": plan.cents}) or (plan.samples and (now["paid"] or now.get("away")) and said.get("samples") is not True):
         raise Refused("Who does this, or its price, has changed since this page asked. Nothing was sent.", 409, askAgain=True, terms=plan.terms())
+    if now.get("away") and said.get("away") is not True:
+        raise Refused("This page said that nothing leaves this computer, and now the model is on another one. Nothing was sent.", 409, askAgain=True, terms=plan.terms())
+    if plan.work.alone:
+        before = said.get("answered") if isinstance(said.get("answered"), list) else []
+        new = [k for k in asked.these([a["about"] for a in plan.work.asks]) if k not in before]
+        if new:
+            raise Refused(f"{len(new)} of these {'was' if len(new) == 1 else 'were'} answered meanwhile, perhaps on another page of yours. Nothing was sent.", 409, askAgain=True, terms=plan.terms())
     with _lock:
         if _now and _now.how == "works":
             raise Refused("The helper is at work on something long already. Wait for it, or stop it first.", 409)
@@ -478,7 +495,7 @@ def _one(lot: Lot, q: dict) -> tuple[bool, bool]:
             return False, True
     # The switch, the key and the choice, as they are at this moment: it may have waited.
     today = connectors.plan(work.job, "text", rung=work.rung)
-    if today.get("refusal") or (today["service"], today["model"]) != (now["service"], now["model"]):
+    if today.get("refusal") or (today["service"], today["model"], bool(today.get("away"))) != (now["service"], now["model"], bool(now.get("away"))):
         spend.settle(hold)
         lot.trouble = f"{today.get('refusal') or 'Who does this was changed in Settings.'} The rest was not sent."
         return False, True
@@ -559,6 +576,9 @@ def trimmed(value, form: dict):
     kind = form["type"]
     if kind == "object" and isinstance(value, dict):
         empty = {"array": [], "boolean": False}
+        # Which rule it mends: 0 for none, and a small model leaves it out.
+        if "better_than" in form["properties"] and type(value.get("better_than")) is not int:
+            value = {**value, "better_than": 0}
         return {k: trimmed(value[k], f) if k in value else empty[f["type"]] for k, f in form["properties"].items() if k in value or f["type"] in empty}
     if kind == "array" and isinstance(value, list):
         return [v for v in (trimmed(v, form["items"]) for v in value[:MOST_ROWS]) if fits(v, form["items"])]

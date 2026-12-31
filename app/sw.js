@@ -196,6 +196,7 @@ const SHELL = [
   './homebrew/mapping.js',
   './homebrew/live.js',
   './homebrew/ask-check.js',
+  './homebrew/ask-place.js',
   './homebrew/ask-rules.js',
   './homebrew/ask-ui.js',
   './homebrew/scraper.js',

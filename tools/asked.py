@@ -24,8 +24,8 @@ import time
 import spend
 from table import patiently, set_aside, write_whole
 
-MOST = 600                           # answers. The oldest goes when another comes
-MOST_MARKS = 200                     # to one of them
+MOST = 4000                          # answers: ten of the longest lots. After that the oldest goes, first those with nothing to look over
+MOST_MARKS = 2000                    # to one of them, of all subclasses that have the power. The oldest goes
 KEY = re.compile(r"[a-z0-9-]{6,60}")
 HOW = ("kept", "no", "right")
 
@@ -71,7 +71,7 @@ def keep(key: str, said: dict, by: dict) -> None:
         was = all_.pop(key, None) or {}
         all_[key] = {"said": said, "at": int(time.time()), "by": by, "marks": was.get("marks") or {}}
         while len(all_) > MOST:
-            all_.pop(next(iter(all_)))
+            all_.pop(next((k for k, v in all_.items() if k != key and (v["marks"] or not (v["said"].get("rules") or v["said"].get("doubts")))), next(iter(all_))))
         _save()
 
 
@@ -88,7 +88,9 @@ def mark(key, part, how) -> bool:
             return False
         if how is None:
             one["marks"].pop(part, None)
-        elif len(one["marks"]) < MOST_MARKS:
+        else:
+            while len(one["marks"]) >= MOST_MARKS and part not in one["marks"]:
+                one["marks"].pop(next(iter(one["marks"])))
             one["marks"][part] = how
         _save()
         return True

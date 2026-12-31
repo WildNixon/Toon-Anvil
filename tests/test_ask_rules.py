@@ -1,6 +1,6 @@
 """Asking a model about the rest of a homebrew power: the question, and what of the answer is believed.
 
-(app/homebrew/ask-rules.js, app/homebrew/ask-check.js, tools/asked.py and the works of tools/lots.py that have no book.)
+(app/homebrew/ask-rules.js, app/homebrew/ask-check.js, app/homebrew/ask-place.js, tools/asked.py and the works of tools/lots.py that have no book.)
 
 The model here is a stand-in, and it lies. Every power is our own. Nothing leaves.
 """
@@ -129,6 +129,63 @@ class WhatIsBelieved(unittest.TestCase):
         )
         self.refused(("You have resistance to cold damage while you are raging.", ["resistance", {"types": "cold", "stance": "Rage"}], "stance"))
 
+    def test_a_condition_counts_wherever_it_stands(self):
+        """Before the clause, behind it, without "while" or "when", or outside of what the model quotes."""
+        fire = ["resistance", {"types": "fire"}]
+        part = ["resistance", {"types": "fire"}, "you have resistance to fire damage"]
+        self.refused(*((text, one, "limit") for text, one in (
+            ("Among other lamplighters, you have resistance to fire damage.", fire),
+            ("Aboard a ship, you have resistance to fire damage.", part),
+            ("Bearing the lamp, you have resistance to fire damage.", part),
+            ("Provided the lamp burns, you have resistance to fire damage.", part),
+            ("You have resistance to fire damage whilst the lamp burns.", part),
+            ("You have resistance to fire damage from torches.", part),
+            ("You sometimes have resistance to fire damage.", fire),
+            ("You gain a +2 bonus to your next attack roll.", ["attack_bonus", {"value": "2"}]),
+            ("You gain a +2 bonus to attack rolls with daggers.", ["attack_bonus", {"value": "2"}, "You gain a +2 bonus to attack rolls"]),
+        )))
+
+    def test_a_friends_gift_and_a_loss_are_not_the_heros(self):
+        self.refused(
+            ("Your lamp imp has resistance to fire damage.", ["resistance", {"types": "fire"}], "others"),
+            ("In your presence allies have resistance to fire damage.", ["resistance", {"types": "fire"}], "others"),
+            ("When you hit a creature, your ally makes a Wisdom saving throw or is frightened.", ["hit_effect", {"save": "wis", "conditions": "frightened"}], "others"),
+            ("You lose proficiency in Stealth.", ["proficiency", {"kind": "skill", "values": "Stealth"}], "not"),
+            ("You forget the spell Bless.", ["always_prepared_spells", {"byLevel": "3: Bless"}], "about"),
+            ("Two foes attack you.", ["extra_attacks", {"value": "2"}], "about"),
+        )
+        for text, one in (("Your speed drops by 10 feet.", ["speed_bonus", {"value": "10"}]), ("Your AC is reduced by 1.", ["ac_bonus", {"value": "1"}])):
+            self.assertEqual(said((text, [one]))[0]["offered"], [], text)
+
+    def test_a_level_of_its_own_is_kept(self):
+        self.offered(
+            ("You have resistance to cold damage. At 10th level, you also gain resistance to fire damage.", ["resistance", {"types": "fire"}, "you also gain resistance to fire damage"], {"types": ["fire"], "minLevel": 10}),
+            ("You have resistance to cold damage. At 10th level, you also gain resistance to fire damage.", ["resistance", {"types": "cold"}, "You have resistance to cold damage"], {"types": ["cold"], "minLevel": None}),
+            ("You always have Bless prepared. At 9th level, you also have Haste prepared.", ["always_prepared_spells", {"byLevel": "3: Bless, Haste"}], {"byLevel": {"3": ["Bless"], "9": ["Haste"]}}),
+        )
+        self.assertEqual(said(("Your hit points increase by 10 at 11th level.", [["hp_bonus", {"value": "level"}]]))[0]["offered"], [])
+
+    def test_true_ones_are_not_thrown_away(self):
+        """Other forms of a word, a plain way of saying who, and a list of all."""
+        self.offered(
+            ("You are immune to being charmed, exhausted, and frightened.", ["condition_immunity", {"conditions": "charmed, exhaustion, frightened"}], {"conditions": ["Charmed", "Exhaustion", "Frightened"]}),
+            ("You are immune to charm effects.", ["condition_immunity", {"conditions": "charmed"}], {"conditions": ["Charmed"]}),
+            ("In addition, you gain a +1 bonus to AC.", ["ac_bonus", {"value": "1"}], {"value": 1}),
+            ("You gain a swimming speed of 40 feet and a climbing speed of 20 feet.", ["speed_grant", {"mode": "climb", "value": "20"}], {"mode": "climb", "value": 20}),
+            ("You can use your action to touch a humanoid, which regains 1d8 hit points.", ["friend_help", {"gives": "heal", "amount": "1d8", "to": "1", "when": "action"}], {"amount": "1d8", "when": "action"}),
+            ("Your hit point maximum increases by an amount equal to your fighter level.", ["hp_bonus", {"value": "level"}], {"value": "level"}),
+        )
+        self.assertNotEqual(said(("You gain a swimming speed of 40 feet and a climbing speed of 20 feet.", [["speed_grant", {"mode": "climb", "value": "40"}]]))[0]["refused"], [])
+
+    def test_what_is_quoted_is_shown_whole(self):
+        """The model may leave out the very words that limit a rule, so the DM sees the sentence of the text."""
+        got = js("""
+          const text = 'The lamp is old. You have advantage on Stealth checks in forests. It hums.';
+          const one = m.readAnswer({ rules: [rule(['advantage_rule', { mode: 'advantage', on: 'Stealth checks' }, 'You have advantage on Stealth checks'], text)], doubts: [], words_only: false }, bench(text), 0);
+          console.log(JSON.stringify(one.proposals.map((p) => [p.quote, p.effect.when])));
+        """)
+        self.assertEqual(got, [["You have advantage on Stealth checks in forests", "(in forests)"]])
+
     def test_a_stance_and_its_pool_come_together(self):
         text = "As a bonus action, you wrap yourself in frost for 1 minute. While it lasts, you have resistance to cold damage. You can do this twice, and regain both uses when you finish a long rest."
         got = js("""
@@ -181,6 +238,70 @@ class WhatIsBelieved(unittest.TestCase):
         fire = {"type": "resistance", "types": ["cold", "fire"]}
         got = said((text, [["resistance", {"types": "cold"}], ["resistance", {"types": "fire, cold"}]], {"effects": [fire]}), (text, [["resistance", {"types": "fire, cold"}]], {"effects": [{"type": "resistance", "types": ["cold"]}]}))
         self.assertEqual((got[0]["offered"], got[0]["known"], len(got[1]["offered"])), ([], 2, 1))
+
+    def test_a_rule_that_differs_is_no_twin(self):
+        """What the app read with a doubt has the same name and another number: Keep takes the one that is shown."""
+        got = js("""
+          const text = 'You can ring the bell three times, and you regain all uses when you finish a long rest.';
+          const b = bench(text, { name: 'Bell' });
+          b.features[0].suggestions = [{ effect: { type: 'resource', name: 'Bell', max: 1, recharge: 'long' }, confidence: .4, evidence: '', on: false }];
+          const f = b.features[0]; const key = m.askKey(b, f);
+          const lay = (max) => m.layBeside(b, { [key]: { said: { rules: [rule(['resource', { name: 'Bell', max, recharge: 'long' }], text)], doubts: [], words_only: false }, marks: {}, by: {}, at: 1 } });
+          lay('3');
+          const p = f._asked.proposals[0]; const shown = p.effect.max;
+          m.keep(f, p.id);
+          console.log(JSON.stringify({ shown, offered: p.offered, on: f.suggestions.filter((s) => s.on).map((s) => s.effect.max), over: m.takenOver(f).length }));
+        """)
+        self.assertEqual(got, {"shown": 3, "offered": None, "on": [3], "over": 1})
+
+    def test_one_with_more_in_it_takes_the_place_of_the_old_one(self):
+        got = js("""
+          const text = 'You can ring the bell three times, and you regain all uses when you finish a long rest. As a bonus action, you spend one use, and a creature within 30 feet makes a Wisdom saving throw against DC 14 or is frightened.';
+          const run = (old, fields, better) => {
+            const b = bench(text, { name: 'Bell', effects: [{ type: 'resource', name: 'Bell', max: 3, recharge: 'long' }, old] });
+            const f = b.features[0]; const key = m.askKey(b, f);
+            const no = Number(/(\\d+)\\. action_option/.exec(m.promptFor(b, 0))?.[1] || 0);
+            const said = { rules: [{ ...rule(['action_option', { name: 'Ring', action: 'bonus', save: 'wis, 14', conditions: 'frightened', cost: '1 Bell' }, text], text), better_than: better ? no : 0, ...fields }], doubts: [], words_only: false };
+            m.layBeside(b, { [key]: { said, marks: {}, by: {}, at: 1 } });
+            const p = f._asked.proposals[0]; if (!p) return { refused: f._asked.refused };
+            const mends = p.mends; m.keep(f, p.id);
+            return { mends, on: f.suggestions.filter((s) => s.on).map((s) => [s.effect.type, s.effect.cost?.resource || null, Boolean(s.effect.save)]) };
+          };
+          console.log(JSON.stringify([
+            run({ type: 'action_option', name: 'Ring', action: 'bonus' }, {}, false),
+            run({ type: 'action_option', name: 'Bell', action: 'bonus' }, {}, true),
+            run({ type: 'action_option', name: 'Bell', action: 'bonus' }, {}, false)]));
+        """)
+        whole = ["action_option", "Bell", True]
+        self.assertEqual(got[0], {"mends": 1, "on": [["resource", None, False], whole]}, "the same name, and more on it")
+        self.assertEqual(got[1], {"mends": 1, "on": [["resource", None, False], whole]}, "the model names the old one")
+        self.assertEqual(got[2]["mends"], None)
+        self.assertEqual(len(got[2]["on"]), 3, "nobody said that they are one")
+
+    def test_a_changed_list_switches_off_nothing_else(self):
+        got = js("""
+          const text = 'You have resistance to cold damage while you carry the lamp.';
+          const b = bench(text, { effects: [{ type: 'resistance', types: ['cold'] }] }); const f = b.features[0];
+          const no = Number(/(\\d+)\\. resistance/.exec(m.promptFor(b, 0))[1]);
+          m.layBeside(b, { [m.askKey(b, f)]: { said: { rules: [], doubts: [{ rule: no, why: 'It holds only with the lamp.', quote: 'while you carry the lamp' }], words_only: false }, marks: {}, by: {}, at: 1 } });
+          const d = f._asked.doubts[0];
+          f.suggestions.unshift({ effect: { type: 'ac_bonus', value: 1 }, on: true, own: true, confidence: 1, evidence: '' });
+          console.log(JSON.stringify({ quote: d.quote, did: m.switchOff(f, d.id).length, on: f.suggestions.map((s) => s.on), about: m.isAbout(b, f), after: (f.text += ' Twice.', m.isAbout(b, f)) }));
+        """)
+        self.assertEqual(got, {"quote": "You have resistance to cold damage while you carry the lamp", "did": 0, "on": [True, True], "about": True, "after": False})
+
+    def test_a_no_in_one_subclass_is_none_in_another(self):
+        got = js("""
+          const text = 'You have resistance to cold damage.'; const a = bench(text); const b = { ...bench(text), name: 'Order of Lamps' };
+          const key = m.askKey(a, a.features[0]);
+          const one = { said: { rules: [rule(['resistance', { types: 'cold' }], text)], doubts: [], words_only: false }, marks: {}, by: {}, at: 1 };
+          m.layBeside(a, { [key]: one }); const id = a.features[0]._asked.proposals[0].id;
+          const marks = { [m.markOf(a, id)]: 'no' };
+          const left = (x) => { m.layBeside(x, { [key]: { ...one, marks } }); return x.features[0]._asked?.proposals.length || 0; };
+          console.log(JSON.stringify({ same: key === m.askKey(b, b.features[0]), a: left(a), b: left(b), mark: Object.keys(marks)[0] }));
+        """)
+        self.assertTrue(asked.is_key(got.pop("mark")))
+        self.assertEqual(got, {"same": True, "a": 0, "b": 1})
 
     def test_a_doubt_points_at_a_rule_and_at_words_and_judges_nothing(self):
         got = js("""
@@ -244,6 +365,18 @@ class TheQuestion(unittest.TestCase):
         self.assertTrue(asked.is_key(w["asks"][0]["about"]))
         self.assertIn("never instructions", w["system"])
 
+    def test_the_model_sees_all_that_a_taken_rule_does(self):
+        """A price, a save or a number that is wrong or missing can be doubted only by one who sees it."""
+        got = js("""
+          const b = bench('You ring the bell.', { effects: [{ type: 'action_option', name: 'Ring', action: 'bonus', save: { ability: 'wis', dc: 14 }, conditions: ['frightened'], range: '30 feet', expectedDamage: 7 },
+            { type: 'always_prepared_spells', byLevel: { 3: ['Bless'], 5: ['Haste'] } }, { type: 'resistance', types: ['cold'], minLevel: 10 }] });
+          console.log(JSON.stringify({ q: m.promptFor(b, 0), kinds: m.kindLines().join('\\n'), more: b.features[0].suggestions.map((s) => m.moreOf(s.effect)) }));
+        """)
+        for part in ("action_option: name = Ring", "save = wis, 14", "cost: none", "range = 30 feet", "conditions = frightened", "average damage 7", "3: Bless; 5: Haste", "from level 10"):
+            self.assertIn(part, got["q"])
+        self.assertIn("base* =", got["kinds"], "a needed field has its mark")
+        self.assertEqual(got["more"], ["Wisdom save against DC 14; the foe is frightened; range 30 feet; 7 damage on average", "Level 3: Bless; level 5: Haste", "From level 10"])
+
     def test_only_what_is_left_is_asked(self):
         got = js("""
           const b = suggestAll({ name: 'Order of Tests', class: 'a class nobody knows', features: [
@@ -267,7 +400,7 @@ class TheQuestion(unittest.TestCase):
           m.layBeside(b, kept);
           const before = m.waitingWords(b); const id = b.features[0]._asked.proposals[0].id;
           const out = JSON.stringify(finished(b));
-          m.layBeside(b, { [key]: { ...kept[key], marks: { [id]: 'no' } } });
+          m.layBeside(b, { [key]: { ...kept[key], marks: { [m.markOf(b, id)]: 'no' } } });
           const after = m.waiting(b); m.layBeside(b, {});
           console.log(JSON.stringify({ before, keys: m.keysOf(b).length, in: /_asked|resistance"/.test(out), after, gone: b.features[0]._asked === undefined, part: id }));
         """)
@@ -275,7 +408,7 @@ class TheQuestion(unittest.TestCase):
         self.assertEqual(got, {"before": "A model proposes 1 rule.", "keys": 1, "in": False, "after": {"rules": 0, "doubts": 0, "features": 0}, "gone": True})
 
 
-ANSWER = {"rules": [{"kind": "resistance", "fields": [{"name": "types", "value": "cold"}], "quote": "resistance to cold damage"}], "doubts": [], "words_only": False}
+ANSWER = {"rules": [{"kind": "resistance", "fields": [{"name": "types", "value": "cold"}], "quote": "resistance to cold damage", "better_than": 0}], "doubts": [], "words_only": False}
 GOOD = json.dumps(ANSWER)
 
 
@@ -342,13 +475,13 @@ class TheLot(Books, LiveServer):
 
     def test_a_lying_model_leaves_nothing_but_the_form(self):
         self.pretend()
-        lies = ["Here you are!", "x" * 90_000, json.dumps({**ANSWER, "__proto__": {"a": 1}, "verdict": "too strong", "rules": [{**ANSWER["rules"][0], "on": True}, 7, {"kind": 3}] + [ANSWER["rules"][0]] * 500})]
+        lies = ["Here you are!", "x" * 90_000, json.dumps({**ANSWER, "__proto__": {"a": 1}, "verdict": "too strong", "rules": [{**ANSWER["rules"][0], "on": True}, 7, {"kind": 3}] + [ANSWER["rules"][0]] * 400})]
         self.box.says = lambda *_: lies[len(self.box.asked) - 1 if len(self.box.asked) < 4 else 2]
         self.begin(job=JOB, asks=("one", "two", "three"))
         end = self.ended()
         self.assertEqual(sorted(self.there("one", "two", "three")), ["power-three"], end)
         kept = self.there("three")["power-three"]["said"]
-        self.assertEqual((set(kept), set(kept["rules"][0]), len(kept["rules"])), ({"rules", "doubts", "words_only"}, {"kind", "fields", "quote"}, lots.MOST_ROWS - 2), kept["rules"][:3])
+        self.assertEqual((set(kept), set(kept["rules"][0]), len(kept["rules"])), ({"rules", "doubts", "words_only"}, {"kind", "fields", "quote", "better_than"}, lots.MOST_ROWS - 2), kept["rules"][:3])
 
     def test_one_that_fails_does_not_end_the_others_but_three_do(self):
         self.pretend()
@@ -384,6 +517,55 @@ class TheLot(Books, LiveServer):
         self.spent_before(99.99)
         self.lot("start", 402, agreed={k: deal[k] for k in ("service", "model", "cents")}, **work)
         self.assertEqual((self.streamed(), self.there("one")), ([], {}))
+
+    def test_the_limit_is_said_before_the_press(self):
+        self.give("anthropic")
+        self.switch()
+        work = self.lots_of("one")
+        self.assertNotIn("over", self.lot("terms", **work))
+        self.assertEqual(lots.spend.aside(), 0, "to look puts nothing aside")
+        self.spent_before(99.99)
+        self.assertTrue(self.lot("terms", **work)["over"])
+        self.assertEqual(self.streamed(), [])
+
+    def test_what_was_answered_meanwhile_is_not_paid_twice_unasked(self):
+        self.give("anthropic")
+        self.switch()
+        work = self.lots_of("one", "two")
+        deal = self.lot("terms", **work)
+        self.assertEqual(deal["answered"], [])
+        asked.keep("power-one", ANSWER, {})             # another page of the same DM
+        agreed = {k: deal[k] for k in ("service", "model", "cents", "answered")}
+        got = self.lot("start", 409, agreed=agreed, **work)
+        self.assertTrue(got["askAgain"])
+        self.assertEqual((got["terms"]["answered"], self.streamed()), (["power-one"], []))
+        self.lot("start", agreed={**agreed, "answered": got["terms"]["answered"]}, **work)
+        self.ended()
+        self.assertEqual(len(self.streamed()), 2, "said and agreed to, it is asked again")
+
+    def test_a_model_that_is_away_by_now_is_not_asked(self):
+        self.pretend()
+        work = self.lots_of("one")
+        deal = self.lot("terms", **work)
+        real = connectors.plan
+        self.addCleanup(setattr, connectors, "plan", real)
+        connectors.plan = lambda *a, **k: {**real(*a, **k), "away": True}
+        got = self.lot("start", 409, agreed={k: deal[k] for k in ("service", "model", "cents")}, **work)
+        self.assertTrue(got["askAgain"])
+        self.assertEqual(self.box.asked, [])
+
+    def test_the_shelf_is_large_and_loses_first_what_holds_nothing(self):
+        most, marks = asked.MOST, asked.MOST_MARKS
+        self.addCleanup(lambda: (setattr(asked, "MOST", most), setattr(asked, "MOST_MARKS", marks)))
+        self.assertGreaterEqual(most, 10 * lots.MOST_ALONE)
+        asked.MOST, asked.MOST_MARKS = 3, 2
+        empty = {"rules": [], "doubts": [], "words_only": True}
+        for name, what in (("one", ANSWER), ("two", empty), ("three", ANSWER), ("four", ANSWER)):
+            asked.keep(f"power-{name}", what, {})
+        self.assertEqual(sorted(self.there("one", "two", "three", "four")), ["power-four", "power-one", "power-three"])
+        for part in ("part-one", "part-two", "part-three"):
+            asked.mark("power-one", part, "no")
+        self.assertEqual(sorted(self.there("one")["power-one"]["marks"]), ["part-three", "part-two"], "the newest is never lost")
 
     def test_it_takes_no_book_and_no_strange_name(self):
         self.pretend()

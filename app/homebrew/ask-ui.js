@@ -24,7 +24,7 @@ import { go } from '../app.js';
 import { afterPress } from './correct.js';
 import { describeEffect, effectProblems } from './effects.js';
 import { idleWords, ruleForm, ruleLine } from './rule-form.js';
-import { askKey, JOB, keep, keysOf, layBeside, letGo, MOST_TEXT, readAnswer, refusedWords, restOf, switchOff, waiting, waitingWords, workOf } from './ask-rules.js';
+import { askKey, isAbout, JOB, keep, keysOf, layBeside, letGo, markOf, MOST_TEXT, moreOf, readAnswer, refusedWords, restOf, switchOff, takenOver, waiting, waitingWords, workOf } from './ask-rules.js';
 
 const HOST = 'data-ask';
 const MOST = 400;                 // questions in one go, as tools/lots.py has it
@@ -35,7 +35,11 @@ let app = null;
 export function useAsk(hooks) {
   app = hooks;
   onLot(moved);
+  // Another window, or another device, may have asked or decided meanwhile.
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && isDm() && document.querySelector(`[${HOST}]`)) lookAgain(); });
 }
+/** What the server keeps by now, and whether a lot is at work. */
+const lookAgain = () => Promise.all([read([...new Set(all().flatMap(keysOf))]), lookAtLot()]);
 
 /* ------------------------------------------------------------------ */
 /* what the server keeps                                               */
@@ -44,7 +48,7 @@ export function useAsk(hooks) {
 const kept = new Map();           // key -> the answer, or null when there is none
 let version = 0;                  // goes up with each answer and each mark
 const wanted = new Set();         // the keys that are being asked for
-let reading = false;
+let reading = null;
 const laid = new WeakMap();       // one of the list -> the version that was laid beside it: its words never change
 
 const some = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -71,16 +75,18 @@ function answersFor(brew) {
   for (const f of brew.features || []) {
     const key = askKey(brew, f);
     const answer = kept.get(key);
-    const mine = (f._kept || []).filter((x) => x.key === key);
-    if (answer) out[key] = mine.length ? { ...answer, marks: { ...answer.marks, ...Object.fromEntries(mine.map((x) => [x.id, 'kept'])) } } : answer;
+    const mine = takenOver(f);
+    if (answer) out[key] = mine.length ? { ...answer, marks: { ...answer.marks, ...Object.fromEntries(mine.map((id) => [markOf(brew, id), 'kept'])) } } : answer;
   }
   return out;
 }
 
-async function read(keys) {
+function read(keys) {
   for (const k of keys) { wanted.add(k); if (!kept.has(k)) kept.set(k, null); }       // what is on its way is not asked for twice
-  if (reading) return;
-  reading = true;
+  reading ||= readAll().finally(() => { reading = null; });
+  return reading;
+}
+async function readAll() {
   let news = false;
   while (wanted.size) {
     const now = [...wanted];
@@ -97,12 +103,12 @@ async function read(keys) {
     }
     if (news) version += 1;
   }
-  reading = false;
   if (news) afterPress(app.draw);
 }
 
-/** What the DM decided about parts of an answer: here at once, and on the server. */
-async function mark(key, ids, how) {
+/** What the DM decided about parts of an answer for this subclass: here at once, and on the server. */
+async function mark(brew, key, parts, how) {
+  const ids = parts.map((id) => markOf(brew, id));
   const answer = kept.get(key);
   if (!answer) return;
   const marks = { ...answer.marks };
@@ -114,13 +120,25 @@ async function mark(key, ids, how) {
 }
 
 /** The bench was saved: the rules that were kept there are not proposed again. */
-export function keptIsSaved(features) {
-  for (const f of features) {
-    for (const key of new Set((f._kept || []).map((x) => x.key))) mark(key, f._kept.filter((x) => x.key === key).map((x) => x.id), 'kept');
+export function keptIsSaved(brew) {
+  for (const f of brew.features) {
+    const ids = takenOver(f);
+    if (ids.length) mark(brew, askKey(brew, f), ids, 'kept');
   }
 }
 /** Did the DM keep rules of a model on this bench? */
-export const hasKept = (brew) => (brew.features || []).some((f) => f._kept?.length);
+export const hasKept = (brew) => (brew.features || []).some((f) => takenOver(f).length);
+
+/** A record was removed: what models said of its words goes too, unless another one has the same power. */
+export function forgetAsked(record) {
+  if (!isDm() || !record?.features) return;
+  const others = new Set(all().filter((b) => b.id !== record.id).flatMap(keysOf));
+  const keys = keysOf(record).filter((k) => !others.has(k) && !(app.saved?.() || []).some((b) => b.id !== record.id && b.features && keysOf(b).includes(k)));
+  if (!keys.length) return;
+  askLot({ do: 'forget', keys });
+  for (const k of keys) kept.delete(k);
+  version += 1;
+}
 
 /* ------------------------------------------------------------------ */
 /* what is left                                                        */
@@ -170,20 +188,23 @@ function paintAsk() {
 
 const focusOn = (place) => [...document.querySelectorAll(`[${HOST}]`)].find((n) => n.getAttribute(HOST) === place)?.querySelector('[data-ask-head]')?.focus();
 
-async function look(place, list, title) {
-  const now = { place, list: list.slice(0, MOST), over: Math.max(0, list.length - MOST), title, work: null, deal: null, trouble: '', setup: false, busy: false, at: 0 };
+/** `find()` says what is left at this moment: it is asked again once the server has said what was answered meanwhile. */
+async function look(place, find) {
+  const now = { place, find, list: [], over: 0, title: '', work: null, deal: null, trouble: '', setup: false, busy: false, at: 0 };
   open = now;
-  now.work = { ...workOf(now.list, here(), title), about: { place } };
-  if (!now.work.asks.length) now.trouble = 'There are no words in it to ask about.';
   paintAsk();
   focusOn(place);
-  if (!now.trouble) await terms(now);
+  await lookAgain();
+  if (open === now) await terms(now);
 }
 
-async function terms(now) {
-  Object.assign(now, { deal: null, trouble: '', setup: false });
+async function terms(now, deal = null) {
+  const { list, title } = now.find();
+  Object.assign(now, { list: list.slice(0, MOST), over: Math.max(0, list.length - MOST), title, deal: null, trouble: '', setup: false, at: 0 });
+  now.work = { ...workOf(now.list, here(), title), about: { place: now.place } };
+  if (!now.work.asks.length) { now.trouble = list.length ? 'There are no words in it to ask about.' : 'All of it was asked about meanwhile. The answers stand at the powers.'; paintAsk(); return; }
   paintAsk();
-  const got = await lotTerms(now.work);
+  const got = deal || await lotTerms(now.work);
   if (open !== now) return;
   if (got.ok) now.deal = got; else Object.assign(now, { trouble: got.reason, setup: Boolean(got.setup) });
   paintAsk();
@@ -196,9 +217,10 @@ async function send(now) {
   const got = await startLot(now.work, null, now.deal);
   now.busy = false;
   if (got.ok) { if (open === now) open = null; shut = ''; } else {
-    now.trouble = got.reason;
-    now.setup = Boolean(got.setup) || got.status === 402;
-    if (got.terms) now.deal = got.terms;
+    // Something is another way than it said here: the list and the terms are made anew, and the DM presses again.
+    if (got.askAgain && open === now) { await lookAgain(); if (open === now) await terms(now); }
+    now.trouble = [got.reason, now.trouble].filter(Boolean).join(' ');
+    now.setup = now.setup || Boolean(got.setup) || got.status === 402;
   }
   paintAsk();
   focusOn(now.place);
@@ -206,10 +228,11 @@ async function send(now) {
 
 const button = (name, onClick, more = {}) => el('button', { type: 'button', class: 'act ghost small', onClick, ...more }, name);
 const line = (...words) => el('p', { class: 'fine' }, ...words);
-const head = (words) => el('h4', { tabindex: '-1', 'data-ask-head': '' }, words);
+// With a key, so that a redraw of the workshop finds the focus again.
+const head = (words) => el('h4', { tabindex: '-1', 'data-ask-head': '', 'data-keep': 'ask:head' }, words);
 
 /** Who reads it, what leaves, and for how much. */
-function termLines({ deal, work, over }) {
+function termLines({ deal, work, over, list }) {
   const n = deal.questions;
   const out = goesOut(deal);
   const cost = !deal.paid ? 'It costs nothing.' : deal.cents === null || deal.cents === undefined ? 'It gives no price, so nobody can say what it costs.'
@@ -218,6 +241,9 @@ function termLines({ deal, work, over }) {
     line(el('strong', {}, some(n, 'question')), n > 1 ? ', one for each power, to ' : ' to ', el('strong', {}, deal.service === 'ollama' ? deal.name || deal.model : dealName(deal)),
       deal.service !== 'ollama' ? '.' : deal.away ? ' on another computer of yours.' : ' on this computer.', ` ${cost}`),
     line(out ? el('strong', {}, `The text of ${n > 1 ? 'these powers' : 'this power'} leaves this computer.`) : 'Nothing leaves this computer. It can take a while.', out && dealNotes(deal) ? ` ${dealNotes(deal)}` : ''),
+    list.length > n ? line(`Of these ${list.length} powers some have the very same words. Those are asked about once.`) : null,
+    deal.answered?.length ? line(n === 1 ? 'A model was asked about it before. A new answer takes the place of the old one.' : `${some(deal.answered.length, 'of them was', 'of them were')} asked before. A new answer takes the place of the old one.`) : null,
+    deal.over ? el('p', { class: 'fine is-warn', role: 'alert' }, deal.over) : null,
     over ? line(`That is as many as go at a time. ${some(over, 'more power waits', 'more powers wait')} for the next press.`)
       : n > LONG ? line('That is a long job. You can go on meanwhile, and stop it at any time. What was answered is kept.') : null,
     exactly(work)];
@@ -238,7 +264,7 @@ function box(place) {
   const now = open;
   const other = lotAtWork();
   const n = now.deal?.questions;
-  const sends = n && !other ? button(now.busy ? 'Sending...' : goesOut(now.deal) ? `Send ${some(n, 'question')} to ${now.deal.away ? 'the other computer' : now.deal.label}` : `Ask ${some(n, 'question')}`, () => send(now),
+  const sends = n && !other && !now.deal.over ? button(now.busy ? 'Sending...' : goesOut(now.deal) ? `Send ${some(n, 'question')} to ${now.deal.away ? 'the other computer' : now.deal.label}` : `Ask ${some(n, 'question')}`, () => send(now),
     { class: 'act small', disabled: now.busy, 'data-keep': 'ask:send' }) : null;
   return el('div', { class: 'hb-askbox', role: 'group', 'aria-label': 'Ask a model' }, head('Ask a model'),
     line('A model reads the words and proposes rules. The app checks each against the words, and nothing counts until you keep it.'),
@@ -246,7 +272,7 @@ function box(place) {
     now.trouble ? el('p', { class: 'fine is-warn', role: 'alert' }, now.trouble) : null,
     now.deal && other ? line(`Another long work is under way: ${lotWords(other)}. Wait for it, or stop it first.`) : null,
     el('div', { class: 'btnrow' }, sends,
-      now.setup ? button('Open Settings', () => go('settings'), { class: 'act small', 'data-keep': 'ask:settings' }) : null,
+      now.setup || now.deal?.over ? button('Open Settings', () => go('settings'), { class: 'act small', 'data-keep': 'ask:settings' }) : null,
       now.trouble && !now.deal && now.work?.asks.length ? button('Check again', () => terms(now), { 'data-keep': 'ask:again' }) : null,
       button('Not now', () => { open = null; paintAsk(); document.querySelector(`[data-keep="${CSS.escape(`ask:open:${place}`)}"]`)?.focus(); }, { 'data-keep': 'ask:no' })));
 }
@@ -281,7 +307,7 @@ function askHost(place, words) {
     if (works() && isAt(place)) return [progress(x)];
     const { say, press, name, list, title } = words();
     return [ended ? endOf(x) : null, ...[].concat(say || []),
-      open?.place === place ? box(place) : press && list.length ? el('div', { class: 'btnrow' }, button(press, () => look(place, list, title), { 'data-keep': `ask:open:${place}`, 'aria-label': name })) : null];
+      open?.place === place ? box(place) : press && list.length ? el('div', { class: 'btnrow' }, button(press, () => look(place, words), { 'data-keep': `ask:open:${place}`, 'aria-label': name })) : null];
   };
   const host = el('div', { class: 'hb-model', [HOST]: place });
   const fill = () => host.replaceChildren(...paint().filter(Boolean));
@@ -317,12 +343,12 @@ function cameOf(brew, f, at) {
   if (!a) return [];
   const waits = a.proposals.length + a.doubts.length;
   const answer = kept.get(a.key);
-  const aside = Object.entries(answer?.marks || {}).filter(([, how]) => how === 'no').map(([id]) => id);
-  const back = aside.length ? readAnswer(answer.said, brew, at, here()).proposals.filter((p) => aside.includes(p.id)).map((p) => p.id) : [];
+  const aside = answer?.marks || {};
+  const back = Object.values(aside).includes('no') ? readAnswer(answer.said, brew, at, here()).proposals.filter((p) => aside[markOf(brew, p.id)] === 'no').map((p) => p.id) : [];
   const nothing = a.broken ? 'What it said could not be read.' : waits || a.refused.length || back.length ? '' : a.known ? 'What it proposed is there already.'
-    : f._kept?.length ? '' : 'It found no more rule that the app can hold. The words stay on the sheet.';
+    : takenOver(f).length ? '' : 'It found no more rule that the app can hold. The words stay on the sheet.';
   return [el('p', { class: 'muted fine' }, [`Asked: ${who(a.by)}${when(a.when)}.`, nothing, refusedWords(a.refused)].filter(Boolean).join(' '), ' ',
-    back.length ? button(`Show ${back.length === 1 ? 'the one' : `the ${back.length}`} you put aside`, () => { mark(a.key, back, null); app.draw(); }, { 'data-keep': `ask:aside:${a.key}` }) : null)];
+    back.length ? button(`Show ${back.length === 1 ? 'the one' : `the ${back.length}`} you put aside`, () => { mark(brew, a.key, back, null); app.draw(); }, { 'data-keep': `ask:aside:${a.key}` }) : null)];
 }
 
 /** The press under the rules of one power, and what came of the last one. `id` is that of its rules. */
@@ -343,14 +369,22 @@ function goOn(f, id, before, to = null) {
   app.redrawAt(next ? `${proposalAt(id, next)}:keep` : to ?? `rule:${id}:add`);
 }
 
+/** The words may have been changed since, and the press came before the screen was drawn anew. Then nothing is done, and that is said. */
+function isOld(brew, f) {
+  if (isAbout(brew, f)) return false;
+  f._change = null;
+  toast('The words of this power have changed, so what a model said of the old ones is put away. Nothing was kept or switched off.', 'warn');
+  afterPress(app.draw);
+  return true;
+}
+
 function keepIt(brew, f, id, p, effect = null) {
+  if (isOld(brew, f)) return;
   const at = f._asked.proposals.indexOf(p);
-  const { key } = f._asked;
   const ids = keep(f, p.id, effect);
-  f._kept = [...(f._kept || []), ...ids.map((x) => ({ key, id: x }))];
   f._change = null;
   toast(`Kept${ids.length > 1 ? `, with ${some(ids.length - 1, 'rule')} it needs` : ''}. It counts once you save.`, 'ok');
-  goOn(f, id, at, `rule:${id}:${p.offered !== null && !effect ? p.offered : f.suggestions.length - 1}:change`);
+  goOn(f, id, at, `rule:${id}:${f.suggestions.findIndex((s) => s.asked === p.id)}:change`);
 }
 
 /** What a model proposes for one power, above its rules: each with the words it rests on. */
@@ -370,10 +404,13 @@ export function proposals(brew, f, id, have) {
     const words = ruleLine(p.effect, wide);
     const press = (label, key, onClick, cls = 'act ghost small') => button(label, onClick, { class: cls, 'data-at': `${at}:${key}`, 'aria-label': `${label}: ${words}` });
     const needs = p.needs.map((n) => list.find((x) => x.id === n)).filter(Boolean).map((x) => describeEffect(x.effect));
+    const old = p.mends === null ? null : f.suggestions?.[p.mends];
     const beside = p.beside.map((i) => f.suggestions?.[i]).filter(Boolean).map((s) => ruleLine(s.effect, have));
     return el('div', { class: 'rule-line is-proposed' }, el('div', { class: 'rule-say' },
       el('span', { class: 'chip accent' }, 'Proposed by a model'),
       el('div', { class: 'rule-what' }, words),
+      small(moreOf(p.effect)),
+      old ? small(`It takes the place of: ${ruleLine(old.effect, have)}${moreOf(old.effect) ? `. ${moreOf(old.effect)}` : ''}`) : null,
       small(`It rests on: "${p.quote}"`),
       ...p.notes.map((n) => small(n, 'is-idle')),
       needs.length ? small(`Keep takes along what it needs: ${needs.join('; ')}`) : null,
@@ -384,10 +421,10 @@ export function proposals(brew, f, id, have) {
     el('div', { class: 'btnrow' },
       press('Keep', 'keep', () => keepIt(brew, f, id, p), 'act small'),
       press('Not this', 'no', () => {
+        if (isOld(brew, f)) return;
         const was = list.indexOf(p);
         const { key } = f._asked;
-        const ids = letGo(f, p.id);
-        mark(key, ids, 'no');
+        mark(brew, key, letGo(f, p.id), 'no');
         goOn(f, id, was);
       }),
       press('Change it first', 'change', () => {
@@ -399,18 +436,17 @@ export function proposals(brew, f, id, have) {
 }
 
 /** A doubt about the rule at this place among those of a power, to stand under it. */
-export function doubts(f, i, id, words) {
+export function doubts(brew, f, i, id, words) {
   return (isDm() && f._asked?.doubts.filter((d) => d.at === i) || []).map((d) => el('div', { class: 'rule-clash hb-doubt', role: 'group', 'aria-label': `A doubt about: ${words}` },
     el('p', {}, el('strong', {}, 'A model doubts this: '), d.why, el('small', {}, ` It rests on: "${d.quote}"`)),
     el('div', { class: 'btnrow' },
       button('Switch it off', () => {
-        const { key } = f._asked;
-        f._kept = [...(f._kept || []), ...switchOff(f, d.id).map((x) => ({ key, id: x }))];
+        if (isOld(brew, f) || !switchOff(f, d.id).length) return;
         app.redrawAt(`rule:${id}:${i}:${f.suggestions[i].own ? 'own' : 'on'}`);
       }, { 'data-at': `ask:${id}:${d.id}:off`, 'aria-label': `Switch it off: ${words}` }),
       button('It is right', () => {
-        const { key } = f._asked;
-        mark(key, letGo(f, d.id), 'right');
+        if (isOld(brew, f)) return;
+        mark(brew, f._asked.key, letGo(f, d.id), 'right');
         app.redrawAt(`rule:${id}:${i}:change`);
       }, { 'data-at': `ask:${id}:${d.id}:right`, 'aria-label': `It is right: ${words}` }))));
 }
@@ -446,7 +482,7 @@ export function askRest(brew, idOf, measures = true) {
   return askHost(`all:${brew._uid}`, () => {
     const list = left([brew]);
     const waits = waitingWords(brew);
-    const n = (brew.features || []).reduce((sum, f) => sum + (f._kept?.length || 0), 0);
+    const n = (brew.features || []).reduce((sum, f) => sum + takenOver(f).length, 0);
     const say = [
       waits ? el('div', { class: 'hb-found' }, el('span', { class: 'hb-info' }, el('strong', {}, waits), waiting(brew).rules ? ' What it proposes counts only once you keep it.' : ' A rule it doubts counts until you switch it off.'),
         button('Look at the first', () => toFirst(brew, idOf), { class: 'act small', 'data-keep': `ask:first:${brew._uid}` })) : null,
