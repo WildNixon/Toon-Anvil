@@ -8,6 +8,7 @@ reaches it, and that the page says what then happens.
 from __future__ import annotations
 
 import json
+import time
 import unittest
 
 from tests._harness import hurt
@@ -517,11 +518,10 @@ class WhileItIsSaved(Played):
         page.route("**/api/campaigns/c*", lambda r: held.append(r) if r.request.method != "GET" and not held else r.continue_())
         page.click(box("checks"))
         self.foot(page, "Change")
-        for _ in range(100):
-            if held:
-                break
+        end = time.monotonic() + 15       # as long as every other wait here has
+        while not held and time.monotonic() < end:
             page.wait_for_timeout(50)
-        self.assertEqual(len(held), 1, "the first change is on its way")
+        self.assertEqual(len(held), 1, "the first change is on its way. Under the rule stands: " + page.inner_text(".mech-foot"))
         page.click(box("saves"))
         held[0].continue_()
         self.came(lambda: self.laid("natural-rolls")["settings"].get("checks"), False)

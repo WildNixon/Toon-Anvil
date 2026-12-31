@@ -830,6 +830,15 @@ async function saveMap(map) {
   } catch (err) { toast(err.message || String(err), 'bad'); }
   mapSaves -= 1;
   if (!saved) return false;
+  // The field these words were typed in says what is stored. It holds a pin of the map as that was when it was
+  // opened, and the map on the screen may have been read again since.
+  for (const { pin: sent, keys } of touched) {
+    const [there, mine, known] = [saved, map, mapSaved.get(map)].map((m) => (m?.pins || []).find((p) => p.id === sent.id));
+    for (const k of ['note', 'tell'].filter((x) => there && mine && keys.includes(x))) {
+      if (mine[k] === sent[k]) mine[k] = there[k];      // not typed in again meanwhile
+      if (known) known[k] = there[k];
+    }
+  }
   if (touched.some((t) => t.pin.kind === 'party' && (t.fresh || t.keys.includes('kind')))) await flagIsHere(map);
   const held = mapRecord;
   if (held?.id !== map.id || String(held.updatedAt || '') > String(saved.updatedAt || '')) return true;

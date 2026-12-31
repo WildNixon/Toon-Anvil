@@ -464,15 +464,15 @@ class Heights(Screens):
         self.keep("campaigns", {**WORLD, "clocks": clocks})
         page = self.at()
         fold = "summary:has-text('And 2 more')"
-        page.locator(fold).scroll_into_view_if_needed()
-        page.wait_for_load_state("networkidle")
         row = "[data-keep='scr:fold:clocks']"
+        # The page draws itself a few times while it opens. This begins when it has rested for half a second.
+        self.until(page, """async (s) => { const one = document.querySelector(s); if (!one) return false;
+          one.scrollIntoView({ block: 'center' }); await new Promise((ok) => setTimeout(ok, 500)); return one.isConnected; }""", row)
         for opened in (True, False):
             at = link.place(page, fold)
             page.mouse.move(at["x"] + 20, at["y"] + at["height"] / 2)
-            page.evaluate("(s) => { window.held = document.querySelector(s); }", row)
             page.mouse.down()
-            page.evaluate("""() => { const held = window.held; const news = held.cloneNode(true); news.open = held.open; held.replaceWith(news); }""")
+            page.evaluate("""(s) => { const held = document.querySelector(s); const news = held.cloneNode(true); news.open = held.open; held.replaceWith(news); }""", row)
             page.mouse.up()
             self.until(page, "([s, o]) => document.querySelector(s).open === o", [row, opened])
             page.wait_for_timeout(200)      # and it is one press, not two
