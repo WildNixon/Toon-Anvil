@@ -1125,6 +1125,23 @@ def _only_names_subclass(now, was) -> bool:
     return True
 
 
+def _one_class_only(hero_id: str) -> bool:
+    """Has the DM turned a second class off, for everybody or for this hero? Whatever
+    cannot be read is as the 2024 rules have it: a hero may take one."""
+    laid = (_read_by_id("campaigns", campaign_marked()) or {}).get("tableRules")
+    laid = laid.get("set") if isinstance(laid, dict) else None
+    rule = laid.get("second-class") if isinstance(laid, dict) else None
+    if not isinstance(rule, dict):
+        return False
+    only, but = rule.get("only"), rule.get("not")
+    return rule.get("on") is False or (isinstance(only, list) and hero_id not in only) or (isinstance(but, list) and hero_id in but)
+
+
+def _classes_in(record: dict | None) -> int:
+    classes = record.get("classes") if isinstance(record, dict) else None
+    return len(classes) if isinstance(classes, list) else 0
+
+
 def without_effects(hero: dict) -> None:
     """Take off a hero what others laid on them, and the hit points with it."""
     import giving      # it needs this file first                # noqa: PLC0415
@@ -1174,6 +1191,10 @@ def may_write(profile: dict | None, kind: str, record_id: str,
         data = read()
         forge = bool(data.get("forgeOpen"))
         grants = data.get("grants", {}) or {}
+
+        # One more than they have, the first one aside. Who has two keeps both.
+        if incoming and _classes_in(incoming) > max(1, _classes_in(existing)) and _one_class_only(record_id):
+            return False, "heroes at this table have one class each. Ask the DM."
 
         if not exists:
             # Creation is a forge act. With the forge open (session zero, or

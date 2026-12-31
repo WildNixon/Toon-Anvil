@@ -30,6 +30,9 @@
 :where([data-seat='player']) .clash { border-left: 3px solid var(--accent); padding: 4px 0 4px 14px; margin-bottom: 14px; }
 :where([data-seat='player']) .clash p { margin: 0 0 6px; }
 
+/* second-class.js, in a sheet */
+.second-class > :is(.pick-cards, .rises) { margin: 10px 0; }
+
 /* ---------- the twelve ---------- */
 
 :where([data-seat='player']) .gallery { border: 0; scroll-margin-top: 170px; }

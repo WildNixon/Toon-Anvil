@@ -237,6 +237,7 @@ const SHELL = [
   './homebrew/homebrew.css',
   './modes/build/build.js',
   './modes/build/steps.js',
+  './modes/build/second-class.js',
   './modes/now/now.js',
   './modes/fight/fight.js',
   './modes/fight/room.js',

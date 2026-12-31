@@ -23,6 +23,8 @@ and are left as they are.
 - **Pictures for your homebrew.** Each subclass, class, species and background in your library has "Picture". You
   say what to show, see it first, and keep it or throw it away. Players see it on the cards in Build. Only its name,
   its kind and your words are sent, never its rules or text. It is drawn on your computer, or by a service you choose.
+- **A table with one class each.** "A second class" on Mechanics has its switch. Turned off, Build offers none and the
+  table refuses one that a phone sends anyway. Who has two classes keeps both.
 
 ### Planned
 - **The arena, and a screen for talks.** A plan and its drawings: four places in a line with real
@@ -60,6 +62,9 @@ Reload any page that is still open: what a book gives your heroes can be pressed
 - The library counts a feature as live when it has a rule or a button, and says how many have a reminder.
 
 ### Fixed
+- **"+ Multiclass" asks which class.** It took Fighter, or the next one on the list, and at a table that spent the
+  level the DM had granted, with no way back. Now it shows the classes, says why one is closed (13 in the main ability
+  of each class, as the rules have it), and shows what the first level brings. Only "Take" saves it.
 - **A rest on a phone that is behind asks again.** A phone that had not heard of a hit took a short rest
   without asking about Hit Dice, and no hit points came back. A long rest left conditions it had not heard of.
   Now it says that something happened, shows the hero as they are, and asks.
