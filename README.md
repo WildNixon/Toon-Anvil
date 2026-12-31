@@ -282,7 +282,7 @@ screen, and **See it as a player** shows what one player has on their phone.
 | Screen | What it shows |
 |---|---|
 | **Stage** | The cockpit: the fight holds the middle (one initiative list, party and monsters together, resistances applied by the engine, **ally/foe sides**, concentration that actually asks for the save), and one foldable rail beside it carries the **battle board** (tokens on the campaign map, dragged by the DM and watched by the players), party vitals, the **dice rail**, the **prepared-encounter drawer**, one-tap ambience, and a **voice changer** - hold to speak through a pitch shifter, saved per monster and NPC, all on the DM's own machine. Plus the DM's levers: the forge, per-character and party-wide level-up grants, assigning characters. |
-| **Deck** | The campaign as a control panel. The in-game **day** and its **weather** (computed from the campaign's seed — deterministic, so every screen derives the same sky and any day is recomputable), **clocks** (pressure that fills a segment at a time — tie one to the calendar and every day advances it; public ones show on the players' strip, secret ones are stripped by the server), the **interactive map** (drop the setting's image; pan, zoom, pin locations, factions, quests and the party; reveal pins one by one), **factions** with standings set on the chart, public toggles and SECRET agendas plus a standing-over-days chart, and the **economy**: a price per region, set on its chart, that the players' Market actually charges — change it and their open screens re-price, live. The **chart board** holds the charts of the campaign: the DM chooses what each one asks, and which the players can see. Also ingests a setting document: split by headings, file each section as a region, faction, NPC or lore with one click. |
+| **Deck** | The campaign as a control panel. The in-game **day** and its **weather** (computed from the campaign's seed — deterministic, so every screen derives the same sky and any day is recomputable), **clocks** (pressure that fills a segment at a time — tie one to the calendar and every day advances it; public ones show on the players' strip, secret ones are stripped by the server), the **interactive map** (drop the setting's image; pan, zoom, pin locations, factions, quests and the party; reveal pins one by one), **factions** with standings set on the chart, public toggles and SECRET agendas plus a standing-over-days chart, **the world moves** (each faction takes a turn a week, and you keep or leave what came of it), and the **economy**: a price per region, set on its chart, that the players' Market actually charges — change it and their open screens re-price, live. The **chart board** holds the charts of the campaign: the DM chooses what each one asks, and which the players can see. Also ingests a setting document: split by headings, file each section as a region, faction, NPC or lore with one click. |
 | **World** | The prep: bestiary, encounter builder, treasure hoards, shops for the party, improv generators, rules reference — behind sub-tabs, each with its own search. Nothing here redraws off the live feed, so a half-typed search survives a player's die roll. |
 | **Prep** | The next session: a sheet of eight short steps that opens beside the fight on the Stage, a recap drafted from what players may know, and the date, with who is coming. |
 | **World book** | Everybody and everything written down: people, factions, places, lore, quests, handouts and events, linked to each other. Each text says who can read it, and **Reveal** shows it to everybody or to chosen heroes. New things start hidden. Also here: who knows whom, and the whole world out as Markdown notes and back in. |
@@ -439,6 +439,15 @@ when the party opens the wrong door), party vitals, the dice rail and
 ambience. **Clocks** on the Deck give the world a countdown — tie one to the
 calendar and every day fills a segment; the ones you mark public appear on
 the players' strip, and the secret ones never leave the server.
+
+**The factions play too.** Under "The world moves" on the Deck, each of your
+factions wants something, has a strength from 0 to 5, and a plan with steps.
+Once a week it makes a d20 check, and you get a line, a rumour, a hook and a
+fight that fits your party. Nothing happens until you press **Keep**; then the
+numbers move and the line is on the timeline, hidden from players. What the
+party did counts: helping a faction gives it advantage, crossing it
+disadvantage. When a plan is done, its secret agenda comes true. It works with
+no network, and the rules are at the top of `app/core/moves.js`.
 
 | | DM | Player |
 |---|---|---|

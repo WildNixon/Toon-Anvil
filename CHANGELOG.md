@@ -16,6 +16,20 @@ and are left as they are.
 ## [Unreleased]
 
 ### Added
+- **The world moves.** On the Deck, your own factions act while the heroes are
+  busy elsewhere. Say what each one wants, how strong it is and who fights for
+  it. Once a week, or every 3 to 30 days, each takes a turn: a d20 plus its
+  strength. Having helped them gives advantage, having crossed them
+  disadvantage, and enemies come from the ties in the World book.
+- **What comes of it is an offer.** Each line has a rumour with whether it is
+  true, a hook, and often a fight. **Keep** makes it happen: strengths, plans,
+  prices, standings and ties move, and the line goes on the timeline, hidden
+  from players. **Take it back** undoes exactly that. What you leave never was,
+  and the next turn follows from what you kept. A week can be worked out ahead,
+  and then its lines remind you on their day.
+- **A hook becomes a quest and a fight is prepared** in one press. The fight is
+  of the faction's own kind of creature, inside the 2024 XP budget for your
+  party's levels. Players are sent nothing of any of this.
 - **A history for the world.** On the DM's Story page, under the timeline: eight
   made-up realms worked year by year, with their harvests, sickness, towns,
   houses and wars. You say how many years, which year it ends in, and your own

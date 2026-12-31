@@ -48,6 +48,7 @@ import { readSuggested, suggestedPanel } from './suggested.js';
 import { state as fight, pull, tokensStayOn } from './runner.js';
 import { fillClock, turnDay as passDay } from '../../core/strikes.js';
 import { calendarPanel } from './calendar.js';
+import { movesPanel } from './moves.js';
 import { deckDay, dueStrip, readEvents, repaintDays } from './days.js';
 import { finishThem, strikePart, strikesSaved } from './strikes.js';
 import { lookAtReady, readyList } from './reveal.js';
@@ -197,6 +198,7 @@ function paint() {
   container.append(el('div', { class: 'desk-pair' }, el('div', {}, clocksPanel()),
     el('div', {}, questBoard({ campaign, events: () => events, onCampaign: adopt }))));
   container.append(el('div', { class: 'desk-pair' }, el('div', {}, regionsPanel()), el('div', {}, factionsPanel(), coinPanel())));
+  container.append(movesPanel(desk));
   container.append(calendarPanel(desk));
   container.append(el('div', { 'data-board': '' }, theBoard()));
   container.append(mapPanel());
