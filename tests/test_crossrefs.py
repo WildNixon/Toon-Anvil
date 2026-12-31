@@ -57,6 +57,12 @@ class TheFinder(unittest.TestCase):
         self.assertEqual(self.ask("It leads to areas 2 and 2B."), [("areas 2", "pool", None), ("2B", "deep", None)])
         self.assertEqual(self.ask("See Chapter Two and appendix A."), [("Chapter Two", "c2", None), ("appendix A", "a", None)])
 
+    def test_a_number_after_one_area_is_a_count(self):
+        self.assertEqual(self.ask("In area 1, 2 guards wait.", "wheel"), [("area 1", "yard", None)])
+        self.assertEqual(self.ask("From area 1 and 2 others came.", "wheel"), [("area 1", "yard", None)])
+        self.assertEqual(self.ask("Go to area 1 or 2.", "poison"), [("area 1", "gate", None), ("2", "pool", None)])
+        self.assertEqual(self.ask("For the most part one guard sleeps. They act one after another."), [])
+
     def test_two_as_near_are_no_link(self):
         self.assertEqual(self.ask("They flee to area 2.", "a"), [])
 

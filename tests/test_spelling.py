@@ -59,8 +59,8 @@ class Finding(unittest.TestCase):
     def test_one_that_is_only_close_is_asked_about(self):
         self.assertEqual(self.names("Then Ellison left. We met Ellison. He is Ellison.", "Later Elison fled."), {"Ellison": {"Elison": False}})
 
-    def test_a_long_name_met_far_more_often_is_sure(self):
-        self.assertEqual(self.names(*["We saw Vizeron again."] * 12, "Then Vixeron spoke."), {"Vizeron": {"Vixeron": True}})
+    def test_only_a_known_misreading_is_sure_however_often_the_other_is_met(self):
+        self.assertEqual(self.names(*["We saw Vizeron again."] * 12, "Then Vixeron spoke."), {"Vizeron": {"Vixeron": False}})
         # With another first letter it may be a brother.
         self.assertEqual(self.names(*["We saw Sarithel again."] * 12, "Then Zarithel spoke."), {"Sarithel": {"Zarithel": False}})
 
@@ -100,7 +100,8 @@ class Finding(unittest.TestCase):
 
     def test_a_sister_is_not_her_brother(self):
         for often, once in (("Dara", "Clara"), ("Ella", "Elia"), ("Marlan", "Marian"), ("Amos", "Arnos"), ("Alexandra", "Alexander"), ("Christina", "Christian"),
-                            ("Frederica", "Frederick"), ("Marlene", "Marlena"), ("Vespera", "Vesper"), ("Coldfield", "Goldfield")):
+                            ("Frederica", "Frederick"), ("Marlene", "Marlena"), ("Vespera", "Vesper"), ("Coldfield", "Goldfield"),
+                            ("Marcella", "Mariella"), ("Roland", "Rowland"), ("Karina", "Katrina"), ("Redbrook", "Reedbrook"), ("Clarissa", "Darissa")):
             got = self.names(*[f"We saw {often} again."] * 12, f"Then we saw {once} there.")
             self.assertFalse(any(sure for forms in got.values() for sure in forms.values()), got)
 
@@ -249,6 +250,37 @@ class OnTheScreen(Mill):
             self.fix_by_hand(page, a, b)
         root = next(p for p in self.all("pages") if p.get("adventure") and not p.get("within"))
         self.assertEqual([(f["from"], f["to"]) for f in root["spellings"]], [("Weir", "Mill"), ("Mill", "Weir")])
+
+    def test_a_pin_on_a_map_is_corrected_too(self):
+        page = self.brought()
+        page.evaluate("""async () => { const { db } = await import('/core/db.js'); const [p] = (await db.list('pages')).filter((x) => x.adventure);
+          await db.put('maps', { id: 'map-x', name: 'The Vale', campaignId: p.campaignId, shown: false, w: 10, h: 10, image: '', pins: [{ id: 'pin1', label: 'Thomwick', note: 'Thomwick lies here', x: 1, y: 1 }] }); }""")
+        page.get_by_text("Check the spelling", exact=True).first.click()
+        box = page.locator(".names-check")
+        pin = lambda: [(p["label"], p["note"]) for p in self.all("maps")[0]["pins"]]      # noqa: E731
+        box.get_by_role("button", name="sure one").click()
+        box.get_by_text("Put right in").wait_for()
+        self.assertEqual(pin(), [("Thornwick", "Thornwick lies here")])
+        box.get_by_role("button", name="Undo the last correction").click()
+        box.get_by_text("The old spelling is back in").wait_for()
+        self.assertEqual(pin(), [("Thomwick", "Thomwick lies here")])
+
+    def test_the_undo_is_there_when_the_app_comes_back(self):
+        page = self.brought()
+        page.get_by_text("Check the spelling", exact=True).first.click()
+        box = page.locator("[data-names]")
+        box.get_by_role("button", name="sure one").wait_for()
+        page.evaluate("""() => { const real = window.fetch.bind(window); window.gone = false; window.fetch = async (u, o = {}) => {
+          if (o.method === 'PUT' && String(u).includes('custom-monsters')) window.gone = true;
+          if (window.gone) throw new TypeError('gone'); return real(u, o); }; window.back = () => { window.fetch = real; }; }""")
+        box.get_by_role("button", name="sure one").click()
+        box.get_by_role("button", name="Look again").wait_for(timeout=40000)
+        page.evaluate("() => window.back()")
+        box.get_by_role("button", name="Look again").click()
+        box.get_by_text("Not everything was saved").wait_for()
+        box.get_by_role("button", name="Undo the last correction").click()
+        box.get_by_text("The old spelling is back in").wait_for()
+        self.assertIn("Tbe lamp", self.says("3. Thomwick Keep"))
 
     def test_one_that_broke_off_can_be_undone_whole(self):
         page = self.brought()

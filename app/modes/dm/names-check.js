@@ -82,7 +82,7 @@ export function namesBlock({ groups, words = [], busy = false, id, onFix, onApar
       every.length ? button(every.length === 1 ? 'Correct the sure one' : `Correct the ${every.length} sure ones`, () => onFix(every), { class: 'act' }) : null,
       undo ? button('Undo the last correction', undo) : null) : null,
     every.length ? el('details', { class: 'desk-fold', 'data-keep': `${id}-names-sure`, 'data-opened': 'false' }, el('summary', {}, 'Which ones are sure'),
-      el('p', { class: 'muted fine' }, 'Only a sign, a space or a letter that is often misread is different, or the right one is met far more often.'),
+      el('p', { class: 'muted fine' }, 'Only a sign, a space or a letter that is often misread is different.'),
       sure.length ? el('p', { class: 'fine' }, `Names: ${fixed(sure, 400)}.`) : null, wrong.length ? el('p', { class: 'fine' }, `Words: ${fixed(wrong, 400)}.`) : null) : null,
     open.length ? el('h5', {}, 'Is this one name?') : null,
     open.length ? el('ul', { class: 'adv-rows' }, open.slice(0, ROWS).map(row)) : null, more(open),

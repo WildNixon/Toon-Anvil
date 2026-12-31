@@ -65,17 +65,19 @@ function namesIn(root, host) {
   const draw = () => {
     const now = mine();
     box.replaceChildren(!now ? el('p', { class: 'muted fine', role: 'status' }, 'Looking through the campaign...')
-      : now.failed ? el('p', { role: 'alert' }, now.failed)
+      : now.failed ? el('div', {}, el('p', { role: 'alert' }, now.failed), button('Look again', () => look()))
         : namesBlock({ ...now.names, said: now.said, id: `names-${root.id}`, undo: now.undo ? () => work(now.undo, 'The old spelling is back', now.undo) : null,
           onFix: (fixes) => work(() => correctCampaign(host.campaign, root, fixes), 'Put right'),
           onApart: leave, onRight: leave }));
   };
   const leave = (keys) => host.press(async () => { host.put(await noteNames(root, { twoNames: keys })); await look(); }, 'names-apart');
-  const look = async (more = {}) => {
+  // A correction can be undone until the next one, also when the list is made anew in between.
+  const kept = () => { const m = mine(); return m ? { undo: m.undo, half: m.half, said: m.half ? m.said : '' } : {}; };
+  const look = async (more = kept()) => {
     try {
       const [texts, right, fresh, shared] = await Promise.all([textsOfCampaign(host.campaign), rightWords(), db.get('pages', root.id), booksShared(host.campaign)]);
       looked = { root: root.id, at: Date.now(), names: { ...checked(texts, right, fresh?.twoNames), shared }, ...more };
-    } catch (err) { looked = { root: root.id, failed: err.message || String(err) }; }
+    } catch (err) { looked = { root: root.id, failed: err.message || String(err), ...more }; }
     draw();
   };
   const work = (fn, words, back = null) => host.press(async () => {

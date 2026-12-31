@@ -469,7 +469,9 @@ async function namedIn(campaign) {
   const mine = castOf(pages, campaign).filter((p) => !p._error);
   const books = new Set(mine.map((p) => p.book).filter(Boolean));
   const ofBook = (rows) => rows.filter((r) => r.book && books.has(r.book));
-  return { pages: mine, npcs: castOf(people, campaign).filter((p) => !p._error), 'custom-monsters': ofBook(monsters), 'custom-items': ofBook(items), maps };
+  // As they are listed, maps have no pins.
+  const whole = (await Promise.all(maps.map((m) => db.get('maps', m.id)))).filter(Boolean);
+  return { pages: mine, npcs: castOf(people, campaign).filter((p) => !p._error), 'custom-monsters': ofBook(monsters), 'custom-items': ofBook(items), maps: whole };
 }
 
 /** Everything of a campaign for alike() in core/spellings.js. */
@@ -555,7 +557,7 @@ async function through(campaign, to, did) {
     if (to(kind, rec) === rec) return null;
     // Somebody may have written since the list was read. What counts is the record this was worked out on.
     let was = rec;
-    const after = await change((now) => { was = structuredClone(now); return marked(kind, now, to(kind, now)); });
+    const after = await change((now) => { was = structuredClone(now); delete was.image; return marked(kind, now, to(kind, now)); });
     did.set(`${kind}/${rec.id}`, { was, after });
     return after;
   };

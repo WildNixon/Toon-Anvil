@@ -79,6 +79,7 @@ function titledIn(part) {
 const ID = `(?:[A-Za-z]{0,2}\\d{1,3}[A-Za-z]?|[A-Z]|[IVX]{1,5}|${WORDS.map((w) => `[${w[0]}${w[0].toUpperCase()}]${w.slice(1)}`).join('|')})(?![\\p{L}\\p{N}])`;
 const KINDS = '[Cc]hapters?|CHAPTERS?|[Pp]arts?|PARTS?|[Aa]ppendix|[Aa]ppendices|APPENDIX|[Ee]pisodes?|[Aa]cts?|[Aa]reas?|AREAS?|[Rr]ooms?|[Ll]ocations?|[Ss]ections?|Encounters?';
 const NUMBERS = new RegExp(`(?<![\\p{L}\\p{N}])(${KINDS})\\s+(${ID})((?:(?:\\s*,\\s*(?:and\\s+|or\\s+)?|\\s*[&\\u2013\\u2014-]\\s*|\\s+(?:and|or|through|to)\\s+)${ID})*)`, 'gu');
+const MORE_OF_ONE = new RegExp(`^(?:(?:\\s*[\\u2013\\u2014-]\\s*|\\s+(?:or|through|to)\\s+)${ID})*`, 'u');
 const MEASURE = /^[\s-]*(?:feet|foot|ft\b|miles?\b|yards?\b|inch|squares?\b|percent|%|by\b|d\d|\+|x\b|\u00d7|gp\b|sp\b|cp\b|hours?\b|minutes?\b|days?\b|rounds?\b|times\b)/i;
 const OTHER = "(?:dungeon\\s*master|player\\s*['\u2019]?s|monster\\s*manual|basic\\s+rules|system\\s+reference|core\\s+rule)";
 // "in chapter 5 of the Dungeon Master's Guide" is a page of another book.
@@ -157,7 +158,10 @@ export function crossrefs(pages) {
   function numbered(text, at, put) {
     for (const m of text.matchAll(NUMBERS)) {
       const kind = one(low(m[1]));
-      const after = text.slice(m.index + m[0].length, m.index + m[0].length + 90);
+      // "In area 5, 2 guards wait": after one area, only "4-6" and "4 or 5" go on.
+      const more = low(m[1]) === kind ? MORE_OF_ONE.exec(m[3])[0] : m[3];
+      const first = m.index + m[0].length - m[3].length;
+      const after = text.slice(first + more.length, first + more.length + 90);
       const isArea = AREAS.has(kind);
       // The head of a table of what is met: "d20 Encounter 1-2 ...".
       if (kind === 'encounter' && /d\d+\s*$/.test(text.slice(Math.max(0, m.index - 6), m.index))) continue;
@@ -165,12 +169,13 @@ export function crossrefs(pages) {
       const scope = isArea ? INSIDE.exec(after) : null;
       const home = scope && same(byNumber.get(`${low(scope[1])} ${number(low(scope[1]), scope[2])}`) || []);
       if (scope && !home) continue;
-      const first = m.index + m[0].length - m[3].length;
       const ids = [{ id: m[2], start: m.index, end: first },
-        ...[...m[3].matchAll(new RegExp(`(?<![\\p{L}\\p{N}])${ID}`, 'gu'))].map((x) => ({ id: x[0], start: first + x.index, end: first + x.index + x[0].length }))];
+        ...[...more.matchAll(new RegExp(`(?<![\\p{L}\\p{N}])${ID}`, 'gu'))].map((x) => ({ id: x[0], start: first + x.index, end: first + x.index + x[0].length }))];
       for (const x of ids) {
         // "area I" and "part a" are words. An appendix has a letter, everything else a number.
         if (kind === 'appendix' ? !/^(?:[A-Z]|\d+)$/.test(x.id) : isArea ? !/\d/.test(x.id) : !/^(?:\d+|[IVX]+|[a-z]{3,}|[A-Z][a-z]{2,})$/.test(x.id)) continue;
+        // "For the most part one guard sleeps."
+        if ((m[1] === 'part' || m[1] === 'act') && /^[a-z]{3,}$/.test(x.id)) continue;
         const all = byNumber.get(`${isArea ? 'area' : kind} ${number(kind, x.id)}`) || [];
         const t = home ? same(all.filter((y) => y.it.i >= home.it.i && y.it.i < home.it.end)) : isArea ? nearest(all, at) : same(all);
         if (t) put(x.start, x.end, t);

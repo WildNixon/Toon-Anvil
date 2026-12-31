@@ -177,6 +177,43 @@ class WithAStandIn(LiveServer):
         self.assertEqual(list(serve.read_manifest()["processed"]), [first["hash"]])
         self.assertEqual(self.read(first["hash"])["state"], "done", "and it can be done again")
 
+    def test_a_copy_from_before_stays_when_it_is_made_again_and_stopped(self):
+        first = self.bring(_scans.scan())
+        copy = self.read(first["hash"])["copy"]["hash"]
+        self.assertEqual(self.post("/api/shelf/remove", {"hash": first["hash"]}).status, 200)
+        self.bring(_scans.scan())
+        begun, go, real = threading.Event(), threading.Event(), serve.Handler._shelve
+
+        def late(*args, **kw):
+            begun.set()
+            go.wait(30)
+            return real(*args, **kw)
+        with mock.patch.object(serve.Handler, "_shelve", staticmethod(late)):
+            self.post("/api/shelf/words", {"hash": first["hash"]})
+            self.assertTrue(begun.wait(30))
+            self.post("/api/shelf/stop", {"hash": first["hash"]})
+            go.set()
+            self.until(first["hash"], lambda n: n["state"] != "reading")
+        entry = serve.read_manifest()["processed"][copy]
+        self.assertTrue(os.path.exists(entry["shelfPath"]) and os.path.exists(entry["outputDir"]))
+
+    def test_a_stop_as_the_reading_ends_is_not_lost(self):
+        first = self.bring(_scans.scan())
+        begun, go, real = threading.Event(), threading.Event(), pdf_guard._watched
+
+        def late(job, ask, mine):
+            answer = real(job, ask, mine)
+            if job == "words":
+                begun.set()                # it is done, and still among those that run
+                go.wait(30)
+            return answer
+        with mock.patch.object(pdf_guard, "_watched", late):
+            self.post("/api/shelf/words", {"hash": first["hash"]})
+            self.assertTrue(begun.wait(30))
+            self.assertTrue(self.post("/api/shelf/stop", {"hash": first["hash"]}).body["stopped"])
+            go.set()
+            self.assertEqual(self.until(first["hash"], lambda n: n["state"] != "reading")["state"], "stopped")
+
     def test_stop_counts_between_two_jobs_too(self):
         first = self.bring(_scans.scan())
         begun, go, real = threading.Event(), threading.Event(), pdf_guard.run

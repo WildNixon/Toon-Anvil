@@ -439,6 +439,8 @@ def pictures_now(digest: str, look: bool = False) -> tuple[dict, int]:
         now = dict(_pictures.get(digest) or {})
     how = page_words.engine()
     own = now.get("copy")
+    if own and now.get("halted") and now.get("state") == "reading":
+        pdf_guard.stop(own)                # its own job may have begun only after the Stop
     row = next((r for r in pdf_guard.reading() if r["hash"] == (own or digest) and now.get("state") == "reading"), None)
     copy = done.get(entry.get("wordsCopy") or "")
     return {"engine": how, "with": page_words.NAMES.get(how), "system": sys.platform, "state": now.get("state"), "error": now.get("error"),
@@ -520,6 +522,8 @@ def _copy_with_words(digest: str, source: Path, entry: dict, report: dict) -> No
             now["error"] = "No words were found on these pages. They may be drawings or maps, or the scan is too faint."
         else:
             copy = shelf_mod.file_hash(tmp)
+            # The same scan gives the same copy. One that is on the shelf from before is not ours to take off.
+            had = copy in read_manifest().get("processed", {})
             with _pictures_lock:
                 _pictures[digest]["copy"] = copy
             # It says nearly the same as the book it was made of, and is wanted all the same.
@@ -532,7 +536,7 @@ def _copy_with_words(digest: str, source: Path, entry: dict, report: dict) -> No
                 with shelf_mod.manifest_lock(_shelf_paths()):
                     man = read_manifest()
                     half = man.get("processed", {}).get(copy)
-                    if half and half.get("shelfPath"):
+                    if not had and half and half.get("shelfPath"):
                         take_off(half)
                         del man["processed"][copy]
                         write_manifest(man)
@@ -3674,7 +3678,7 @@ class Handler(SimpleHTTPRequestHandler):
             import shelf as shelf_mod                          # noqa: PLC0415
             digest = str(payload.get("hash") or "")
             if parsed.path.endswith("stop"):
-                return self._send_json({"ok": True, "stopped": pdf_guard.stop(digest) or stop_pictures(digest)})
+                return self._send_json({"ok": True, "stopped": any([pdf_guard.stop(digest), stop_pictures(digest)])})
             if any(r["hash"] == digest for r in pdf_guard.reading()):
                 return self._send_json({"busy": True, "error": "that book is being read already"}, 409)
             _no_text.pop(digest, None)

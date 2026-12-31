@@ -12,11 +12,11 @@
  *   { key, keep, forms: [{ text, n, pages, says, sure }] }
  *
  * `forms` has the one met most in front, which is `keep`. `sure` is true of
- * another one where the letters say so by themselves: a sign, a space or a capital is all the
- * difference, or a rare one is a known misreading of a common one, or a long
- * name is met ten times as often as one that is a letter away. Two short names
- * that are close may be two people, and so may two that differ only in how they
- * begin or end ("Alexandra" and "Alexander"), so those are never called sure.
+ * another one where the letters say so by themselves: a sign, a space or a
+ * capital is all the difference, or a rare one is a known misreading of a
+ * common one. Names that are only close may be two people, and so may short
+ * ones, and two that differ in how they begin or end ("Alexandra" and
+ * "Alexander"), so those are never called sure.
  *
  * It looks at words and not at whole names: "Elison" beside "Ellison Marsh" is
  * the first name written wrong, wherever it stands.
@@ -188,7 +188,7 @@ export function alike(texts, { known = [], not = [], real = null } = {}) {
       if (madeOf(a.k, b.k, a.ks, b.ks)) continue;       // "Thomwicks" goes with "Thomwick", see finds()
       if (alone) {
         // "Marlan" and "Marian" look alike and are two people. A sign or a figure in a name is in none.
-        const odd = /[\d|!]/.test(w.text) || (len >= 7 && !endsApart(a.l, b.l));
+        const odd = /[\d|!]/.test(w.text) || (len >= 7 && a.l[0] === b.l[0] && !endsApart(a.l, b.l));
         joins(b, odd && w.n * 3 <= main.n && !together(main, w));
         continue;
       }
@@ -196,7 +196,7 @@ export function alike(texts, { known = [], not = [], real = null } = {}) {
       if (real?.has(b.l) || together(main, w)) continue;
       const far = apart(a.l, b.l, most);
       if (far > most || (far === 2 && a.l[0] !== b.l[0])) continue;
-      joins(b, len >= 6 && main.n >= 8 && main.n >= w.n * 10 && a.l[0] === b.l[0] && !endsApart(a.l, b.l));
+      joins(b, false);                     // "Rowland" may well be another than "Roland", however often he is met
     }
   });
   // A name with a space in it where it has none elsewhere. Both halves may be words, so the DM is asked.
