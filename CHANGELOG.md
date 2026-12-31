@@ -15,6 +15,10 @@ and are left as they are.
 
 ## [Unreleased]
 
+### Changed
+- **The README opens with what the app is for, and with pictures of it.** Five pictures and nine plain
+  screenshots are in `docs/screenshots`. The app's own short description says the same as the README.
+
 ### Planned
 - **The arena, and a screen for talks.** A plan and its drawings: four places in a line with real
   feet underneath, people moved by the attacks they make, and a talk drawn around the one person
