@@ -188,9 +188,9 @@ function startForm(id = null, change = false, name = '', words = false, found = 
   view.at = 'form';
 }
 /** It is saved, or the DM does not want it. */
-function dropForm() {
-  for (const [from, x] of halfDone) if (x.form === form) halfDone.delete(from);
-  form = null;
+function dropForm(d = form) {
+  for (const [from, x] of halfDone) if (x.form === d) halfDone.delete(from);
+  if (form === d) form = null;
 }
 /** Is the rule that this form changes another by now, on some other screen of the DM's? */
 const changedSince = (d) => Boolean(d.id) && JSON.stringify(d.record) !== JSON.stringify(recordOf(desk, d.id));
@@ -623,8 +623,9 @@ function formFoot(d) {
     // What the DM said of the book's rule comes second: a rule that was made stays made when this fails.
     const { key, ...at } = d.found || {};
     const told = key && !d.id ? await sayOfBook(next, key, { ...at, did: 'own', rule: record.id }).catch(() => next) : next;
-    dropForm();
-    view.at = record.id;
+    // The DM may have opened something else while it was saved, and stays there.
+    if (form === d) view.at = record.id;
+    dropForm(d);
     return told;
   }, words);
   const leave = button(d.id ? 'Leave it as it was' : 'Never mind', () => { dropForm(); open(d.id || (d.found ? `book:${d.found.key}` : null)); });

@@ -273,6 +273,23 @@ class FromYourBooks(Played):
         self.book()
         self.shows(page, "1 to look at", ".mech-book")
 
+    def test_what_was_opened_while_a_rule_is_made_stays_open(self):
+        page = self.book("Mudluck")
+        self.foot(page, "Make it a count")
+        # The answers come, and are held back until the test lets them go.
+        page.evaluate("""() => { const own = window.fetch; const held = new Promise((r) => { window.letGo = r; });
+          window.fetch = async (...a) => { const answer = await own(...a); await held; return answer; }; }""")
+        self.foot(page, "Make it and turn it on")
+        self.came(lambda: [r["kind"] for r in self.own()], ["tracker"])
+        self.book("Variant: Flanking")
+        page.evaluate("() => window.letGo()")
+        self.came(lambda: [did for did, _ in self.said().values()], ["own"])
+        page.wait_for_selector(".mech-foot button:text-is('Not a rule'):enabled")
+        self.foot(page, "Not a rule")
+        self.came(lambda: sorted(did for did, _ in self.said().values()), ["not", "own"])
+        # Nothing of the form is left over: the count that was made is there, and no second one half done.
+        self.assertEqual((len(self.own()), page.crashed), (1, []))
+
     def test_a_player_reads_nothing_of_a_book(self):
         self.assertIn(self.get("/library/extracted/Reed%20Almanac/rule.json", token=self.kim).status, (401, 403))
 
