@@ -1056,7 +1056,9 @@ def redact_encounter(record: dict, profile: dict | None) -> dict | None:
         # Where a token stands on a map the players cannot see is not theirs.
         no = ("x", "y", "mapId") if hidden_map(c.get("mapId"), profile) else ()
         if c.get("kind") == "pc":
-            return {k: v for k, v in c.items() if k not in ("xp", "ruleCounts", "dmNote", *no, *(() if armour(c) else ("ac",)))}
+            # The feet somebody walked this turn (the stage) are their own to know: for a foe they say its speed.
+            feet = () if c.get("characterId") in own else ("walked",)
+            return {k: v for k, v in c.items() if k not in ("xp", "ruleCounts", "dmNote", *no, *feet, *(() if armour(c) else ("ac",)))}
         return {k: c[k] for k in (*_FOE_SEEN, *(("ac",) if armour(c) else ())) if k in c and k not in no}
 
     if "odds" in record:
@@ -3097,6 +3099,17 @@ def not_theirs(ev: dict, profile: dict) -> bool:
     if ev.get("type") in ("effect_given", "effect_gained", "effect_back"):
         return True
     return ev.get("type") in ("effect_ended", "rest_long") and ev.get("characterId") not in (profile.get("characterIds") or [])
+
+
+def own_aims(events: list, profile: dict) -> None:
+    """On the stage an attack says which foe it is for, and the DM's page walks its
+    hero there (app/modes/dm/lanes.js). A player says that of their own hero only:
+    from a line about anybody else the aim is taken off, and the line is kept."""
+    own = profile.get("characterIds") or []
+    for ev in events:
+        payload = ev.get("payload")
+        if isinstance(payload, dict) and "aim" in payload and (ev.get("characterId") not in own or not isinstance(payload["aim"], str) or len(payload["aim"]) > 64):
+            ev["payload"] = {k: v for k, v in payload.items() if k != "aim"}
 
 
 def _campaign_subject_is_public(campaign_id, kind, payload, cache) -> bool:

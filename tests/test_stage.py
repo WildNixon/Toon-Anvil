@@ -160,9 +160,24 @@ class Sent(room.Room):
             self.assertNotIn("walked", rows[fid], "how far a foe walked says its speed")
             self.assertEqual(rows[fid]["on"], [])
         self.assertEqual(rows["p0"]["walked"], 0)
+        # A foe that is somebody's sheet is a foe: Bo sees how far Kim walked no more than how far the ogre did.
+        bo = {c["id"]: c for c in self.request("GET", "/api/encounters/current", token=self.bo).body["combatants"]}
+        self.assertNotIn("walked", bo["p0"])
+        self.assertEqual((bo["p1"]["walked"], bo["p0"]["at"]), (0, 30))
         dm = self.request("GET", "/api/encounters/current", token=self.dm).body
         self.assertEqual(dm["arenaDm"]["moves"][0]["words"], "Ogre walks 25 feet to Kim Ironhand.")
         self.assertEqual(dm["combatants"][2]["walked"], 15)
+
+
+    def test_an_aim_is_said_of_ones_own_hero_only(self):
+        self.put()
+        line = {"type": "attack", "payload": {"weapon": "Unarmed Strike", "total": 9, "hit": False, "damage": 0, "aim": "a1"}}
+        for n, (cid, aim, kept) in enumerate((("kim", "a1", "a1"), ("bo", "a1", None), ("kim", ["a1"], None), ("kim", "a" * 65, None))):
+            sent = {**line, "id": f"ev-aim-{n}", "characterId": cid, "payload": {**line["payload"], "aim": aim}}
+            self.assertEqual(self.request("POST", "/api/events", sent, token=self.kim).status, 200)
+            got = self.request("GET", "/api/events?type=attack&limit=20", token=self.dm).body
+            got = [e for e in (got if isinstance(got, list) else got.get("events", [])) if e.get("id") == f"ev-aim-{n}"]
+            self.assertEqual([(e["characterId"], e["payload"].get("aim"), e["payload"]["weapon"]) for e in got], [(cid, kept, "Unarmed Strike")], "the line is kept, with or without its aim")
 
 
 class Phone(Sent):
@@ -292,11 +307,19 @@ class Desk(menu.Fight):
         # Farther apart: their lines move, and nobody else.
         page.select_option("[data-keep='stage:gap']", "60")
         self.came(lambda: sorted({c.get("at") for c in self.rows().values()}), [30, 90])
+        # Whoever trades blows across the middle moves with them, and Undo has nothing from the old lines.
+        self.attack(page, "Ogre", "f3", "Bo Reed", "Greatclub")
+        self.came(lambda: (self.rows()["f3"]["at"], self.rows()["p1"]["on"]), (35, ["f3"]))
+        self.assertEqual(self.request("POST", "/api/events", {"id": "ev-ada-1", "type": "attack", "fightId": "x1", "characterId": "ada", "payload": {"weapon": "Unarmed Strike", "total": 9, "hit": False, "damage": 0, "aim": "f4"}}, token=self.dm).status, 200)
+        self.came(lambda: (self.rows()["p2"]["at"], self.rows()["p2"]["on"]), (85, ["f4"]))
+        page.select_option("[data-keep='stage:gap']", "30")
+        self.came(lambda: [self.rows()[k]["at"] for k in ("p0", "p1", "p2", "f3", "f4", "f0")], [30, 30, 55, 35, 60, 60])
+        self.until(page, "() => !document.querySelector('.lanes-last')")
         # And off again: the places stay in the fight, and the desk is as it was.
         page.evaluate(PRESS, "[data-keep='stage:switch']")
         self.until(page, "() => !document.querySelector('.lanes')")
         self.came(lambda: self.disk("encounters", "current")["arena"]["on"], False)
-        self.assertEqual(self.rows()["f3"]["at"], 90)
+        self.assertEqual(self.rows()["f0"]["at"], 60)
         self.assertEqual(page.crashed, [])
 
     def test_a_foe_walks_up_to_whom_it_attacks_and_undo_takes_it_back(self):
@@ -357,6 +380,12 @@ class Desk(menu.Fight):
             self.assertEqual(self.request("POST", "/api/events", {**line, **more, "id": f"ev-no-{len(json.dumps(more))}"}, token=self.dm).status, 200)
         page.wait_for_timeout(1500)
         self.assertEqual((self.rows()["p0"]["at"], self.rows()["p0"]["on"]), (30, []))
+        # The same line twice in one post, and one with a time that is still to come, walk nobody twice.
+        twice = {**line, "id": "ev-kim-2", "characterId": "kim", "payload": {**line["payload"], "aim": "f0"}}
+        self.assertEqual(self.request("POST", "/api/events", [twice, twice, {**twice, "id": "ev-kim-3", "ts": "2999-01-01T00:00:00.000Z", "characterId": "ada"}], token=self.dm).status, 200)
+        self.came(lambda: (self.rows()["p0"]["at"], self.rows()["p0"]["walked"]), (55, 25))
+        page.wait_for_timeout(1200)
+        self.assertEqual((self.rows()["p0"]["walked"], self.rows()["p2"]["at"]), (25, 30))
         # Another window of the DM's that opens now does not walk him again.
         other = self.second()
         other.wait_for_selector(".lanes")

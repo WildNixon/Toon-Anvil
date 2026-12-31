@@ -1385,7 +1385,11 @@ export function prevTurn() {
   const last = steps.pop();
   if (last?.at === placeKey()) {
     const back = rules3.stepBack(state, last.undo);
-    if (last.places && arena.isOn(state)) placeRows(arena.putBack(state.combatants, last.places));
+    if (last.places && arena.isOn(state)) {
+      placeRows(arena.putBack(state.combatants, last.places));
+      // The moves of the turn that is taken back are gone with it: there is nothing of them left to undo.
+      if (state.arenaDm) state.arenaDm = { ...state.arenaDm, moves: [] };
+    }
     noted([], last.kept, waits, last.again);
     return { back };
   }

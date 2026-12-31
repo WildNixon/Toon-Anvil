@@ -53,6 +53,8 @@ Reload any page that is still open. The stage is off until the DM turns it on, a
 ### Kept from the players
 - No phone is sent a place before initiative, of a hero or of a foe. After it everybody's place goes out, and
   not how far a foe walked (that says its speed) nor the list of moves on the DM's desk.
+- A player says whom an attack is for of their own hero only. From a line about anybody else the server takes
+  the aim off and keeps the line, so nobody walks another player's hero.
 
 ### Not yet
 - Distance changes no roll: no Disadvantage at long range, no cover, no strike in passing. That is the next step.

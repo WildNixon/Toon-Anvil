@@ -22,7 +22,8 @@ import * as runner from './runner.js';
 const fight = runner.state;
 const KEY = 'toon-anvil:stage';
 const MOVES_KEPT = 6;
-const HEARD_KEPT = 80;
+// More than one read can hold (60 attacks and 200 casts: hearCasts() in runner.js), so none comes round again.
+const HEARD_KEPT = 400;
 const OLD_MS = 10 * 60 * 1000;
 
 /** What this DM chose last: the switch, the gap, and who stands in back. On this browser only. */
@@ -158,10 +159,16 @@ function heroReach(c, ev) {
 function heard(events) {
   if (!isOn() || !fight.started || !fight.fightId || !fight.arenaDm) return false;
   const done = new Set(fight.arenaDm.heard || []);
-  const since = Math.max(fight.arenaDm.since || 0, Date.now() - OLD_MS);
-  const fresh = (events || []).filter((ev) => ev && typeof ev.id === 'string' && ev.fightId === fight.fightId && ['attack', 'spell_cast'].includes(ev.type)
-    && typeof ev.payload?.aim === 'string' && !done.has(ev.id) && Date.parse(ev.ts) >= since)
-    .sort((a, b) => (a.ts < b.ts ? -1 : a.ts > b.ts ? 1 : 0));
+  const now = Date.now();
+  const since = Math.max(fight.arenaDm.since || 0, now - OLD_MS);
+  // Once each: a line that comes twice in one read, or with a time that is still to come, is no second walk.
+  const fresh = (events || []).filter((ev) => {
+    if (!ev || typeof ev.id !== 'string' || ev.fightId !== fight.fightId || !['attack', 'spell_cast'].includes(ev.type) || typeof ev.payload?.aim !== 'string') return false;
+    const at = Date.parse(ev.ts);
+    if (done.has(ev.id) || !(at >= since) || at > now + 60000) return false;
+    done.add(ev.id);
+    return true;
+  }).sort((a, b) => (a.ts < b.ts ? -1 : a.ts > b.ts ? 1 : 0));
   if (!fresh.length) return false;
   let moved = false;
   for (const ev of fresh) {
@@ -207,9 +214,19 @@ function setGap(next) {
   const by = next - gap();
   if (!by || !arena.GAPS.includes(next)) return;
   remember({ gap: next });
+  // Their half of the line moves: whoever stands past the middle, and whoever trades blows with one of those.
+  const middle = arena.LINE + gap() / 2;
+  const moving = new Set(fight.combatants.filter((c) => arena.isPlaced(c) && (c.at > middle || (c.at === middle && sideOf(c) === 'enemy'))).map((c) => c.id));
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const c of fight.combatants) {
+      if (arena.isPlaced(c) && !moving.has(c.id) && (c.on || []).some((id) => moving.has(id))) { moving.add(c.id); grew = true; }
+    }
+  }
   fight.arena = { on: isOn(), gap: next };
-  // Their lines move, and whoever stands on them.
-  runner.placeRows(fight.combatants.map((c) => (arena.isPlaced(c) && sideOf(c) === 'enemy' ? { ...c, at: c.at + by } : c)));
+  runner.placeRows(fight.combatants.map((c) => (moving.has(c.id) ? { ...c, at: c.at + by } : c)));
+  // What stood under Undo was measured with the lines as they were.
+  if (fight.arenaDm) fight.arenaDm = { ...fight.arenaDm, moves: [] };
   save();
 }
 
