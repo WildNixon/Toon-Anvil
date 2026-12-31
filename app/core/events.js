@@ -347,7 +347,8 @@ function endedWords({ spell = 'a spell', why, dc, roll, condition, to }) {
  * A casting. With no `spell` it is a slot somebody tapped away: "Cast
  * undefined" once reached the Chronicle verbatim.
  */
-function castLine({ spell, level, ritual, minutes, used, without }) {
+function castLine({ spell, level, ritual, minutes, used, without, feature, result }) {
+  if (feature) return `Used ${spell || 'a feature'}${result ? `: ${result}` : ''}`;
   const said = (list, words) => (Array.isArray(list) && list.length ? list.map(words).join(' and ') : '');
   const gone = said(used, (u) => (u?.qty > 1 ? `${u.qty} x ${u.name}` : u?.name || 'a material'));
   const lacked = said(without, (what) => what);
@@ -766,7 +767,7 @@ export function summarise(whole) {
     fights: byType.encounter_end || 0,
     kills: byType.kill || 0,
     crits: byType.crit || 0,
-    spellsCast: byType.spell_cast || 0,
+    spellsCast: events.filter((e) => e.type === 'spell_cast' && !e.payload?.feature).length,
     damageDealt,
     damageTaken,
     copperSpent: spent,

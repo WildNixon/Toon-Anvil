@@ -23,6 +23,34 @@ and are left as they are.
   `docs/ACTION-PLAN-ARENA.md`, `docs/ARENA-DRAWINGS.html`, `docs/ARENA-WIRING.html`, part 6 of
   `docs/ART-HANDOFF.md` and set E of `docs/SFX-HANDOFF.md`.
 
+## [3.29.0] - 2026-12-31
+
+Reload any page that is still open: what a book gives your heroes can be pressed and played now, and not only read.
+
+### Added
+- **Features with a button.** The app reads the words of each feature of your homebrew and makes a button of them on the
+  sheet: when it is used, what it costs, how often, what is rolled and what must be saved against. One press spends it,
+  rolls it, heals or shields the hero, and sends the damage or the saving throw to the DM's fight desk. This works for
+  what is in your library already, with nothing to do.
+- **"Keep in mind" on the sheet.** What cannot be pressed stands there by the moment it matters: when you roll Initiative,
+  when you are hurt, when you rest, when you talk to somebody.
+- **Features in a talk.** A roll in a talk shows "What your features add": Advantage, a bonus, an extra die, a low die
+  that counts as more. What always holds is ticked. What holds only sometimes says when, and you tick it. "Your features here"
+  uses a charm or a read thought on the one you talk to: the DM sees the saving throw and says whether it works, and a charm
+  then counts in the talk.
+- **"Add all to the library"** at each book: its classes, species, backgrounds, feats, subclasses, spells, monsters and
+  magic items in one press. A subclass you balanced comes with the balanced numbers. Nothing you have is written over, and
+  what needs you is listed with the reason.
+- The review of a feature says what the sheet makes of it, with a tick to leave the button off when it was read wrong.
+
+### Changed
+- The library counts a feature as live when it has a rule or a button, and says how many have a reminder.
+
+### Not yet
+- What lasts for minutes has no marker that runs out by itself. The button says how long.
+- A reminder does nothing by itself. A saving throw with no number in the words is for the DM to set.
+- A feature that changes another feature, and a companion with numbers of its own, stay words with a reminder.
+
 ## [3.27.0] - 2026-12-31
 
 Reload any page that is still open: hits, spells and more can have a sound of their own now.

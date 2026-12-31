@@ -61,7 +61,7 @@ export function momentFor(ev) {
           art: 'back-up', title: 'Back on your feet', line: `${Number(p.roll) === 20 ? 'A natural twenty' : `A natural ${p.roll}, as good as a twenty`}. One hit point, and the slate wiped.` }
         : { kind: 'death-tick', sting: 'death-tick' };
     case 'spell_cast':
-      return { kind: 'cast', sting: sfx.castOf(p.spell) };
+      return p.feature ? null : { kind: 'cast', sting: sfx.castOf(p.spell) };
     case 'level_up':
       return { kind: 'level', sting: 'level-up' };
     case 'rest_long':

@@ -13,6 +13,7 @@ import { ACCEPT, READS, insteadOf, readBrought } from './read-file.js';
 import { contentRow } from './correct.js';
 import { CLASS_NAMES } from './reader.js';
 import { ownClassOf } from './balance.js';
+import { ORDER } from './addall.js';
 import { ORIGINS } from './origin.js';
 import { cap, classNamed } from '../core/store.js';
 
@@ -398,6 +399,7 @@ function bookRows(r) {
   // The sentence above says it already, but for a scan whose letters a program read, and an adventure with maps.
   if (pdf.scanned && !/only pictures|is a picture/.test(r.say || '')) out.push(el('p', { class: 'is-warn' }, `${howMany(pdf.scanned, 'page is', 'pages are')} only pictures, and could not be read.`));
   const subs = pdf.subclasses || [];
+  if ((subs.length || (pdf.kinds || []).some((k) => k.count && ORDER.includes(k.kind))) && r.book && !SAY_ELSE[pdf.why]) out.push(el('div', { class: 'btnrow' }, app.addAllButton(r.book)), ...app.addedRows(r.book));
   for (const s of subs.slice(0, r.all ? 500 : 12)) {
     const n = Array.isArray(s.features) ? s.features.length : s.features;
     out.push(el('div', { class: 'hb-found' }, el('span', { class: 'chip' }, 'Subclass'),

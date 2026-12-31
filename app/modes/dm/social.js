@@ -33,6 +33,7 @@ import {
 import {
   changeScene, finish, goLive, handOf, lift, mayPrepare, moveFor, newScene, noWordsWhy, ownRoll, passMove, soundScene, talkWords, useMove, waiting,
 } from '../../core/scenes.js';
+import { talkHelps, withHelps } from '../../core/talkhelp.js';
 import { oneAtATime, secondTap } from '../../ui/taps.js';
 import { homeOf } from './trades.js';
 import { along, textsOfBook } from './voice.js';
@@ -71,6 +72,7 @@ let rules = null;
 let noWords = false;
 let rows = [];                // every talk as the store last gave it, damaged ones too
 let moves = [];               // the lines the phones sent
+let used = [];                // the features they used on somebody in a talk
 let people = [];              // everybody of `npcs`
 let home = null;              // whose talks: a campaign's id, or null
 let camp = null;              // that campaign's record
@@ -126,7 +128,7 @@ export function readTalks(campaign, everybody = null) {
   return reading;
 }
 
-const said = () => JSON.stringify([rows, moves, home, noWords, Boolean(rules), people.map((p) => [p.id, p.name, p.shown, p.updatedAt])]);
+const said = () => JSON.stringify([rows, moves, used, home, noWords, Boolean(rules), people.map((p) => [p.id, p.name, p.shown, p.updatedAt])]);
 
 async function readOnce() {
   const before = saves;
@@ -139,6 +141,7 @@ async function readOnce() {
       settleMarks();
     }, () => {}),
     logOf(['social_move']).then((all) => { moves = all; }, () => {}),
+    logOf(['spell_cast', 'homebrew_trigger']).then((all) => { used = all.filter((e) => e.payload?.talk); }, () => {}),
     people.length ? null : db.list('npcs').then((all) => { people = all; }, () => {}),
     home && !camp ? db.get('campaigns', home).then((c) => { camp = c || null; }, () => {}) : null,
     bag?.list ? fillBag() : null,
@@ -609,6 +612,7 @@ function onNow(scene) {
     ...gateNotes(scene),
     head(scene), whatNow(scene), theySay(scene),
     ...wait.map((m) => (m.move.approach === 'prepare' ? preparedCard(scene, m) : moveCard(scene, m))),
+    ...usedOn(scene),
     fold(`${scene.id}:table`, 'Somebody at the table', atTable(scene), true),
     byTheHand(scene),
     fold(`${scene.id}:who`, 'Who they are', whoTheyAre(scene)),
@@ -841,6 +845,34 @@ function waitingFor(scene) {
   return waiting(moves, scene).map((x) => ({ line: x, move: { ...(x.payload || x), id: x.id, heroId: x.payload ? x.characterId : x.heroId } }));
 }
 
+/**
+ * The features used in this talk that the DM has not answered: what it is, the saving throw it asks for, and what
+ * comes of it. "It works" lays the charm on the one they talk to; the phone is told nothing by it.
+ */
+function usedOn(scene) {
+  const heard = new Set(scene.heard.map((h) => h.id));
+  return used.filter((e) => e.payload.talk === scene.id && e.id && !heard.has(e.id)).map((e) => {
+    const { spell, result, ask, asks, puts = [] } = e.payload;
+    const who = heroName(e.characterId);
+    const name = String(spell || 'a feature').slice(0, 60);
+    const charms = Array.isArray(puts) && puts.includes('charmed');
+    const seen = (now) => ({ ...now, heard: [...now.heard, { id: e.id, heroId: e.characterId, what: 'passed', throw: null }] });
+    const done = (works) => lay(scene.id, `used:${e.id}:${works}`, (now) => {
+      const own = now.leans?.[e.characterId];
+      return seen(works && charms ? { ...now, leans: { ...now.leans, [e.characterId]: { down: [], off: [], attitude: null, ...own, up: [...new Set([...(own?.up || []), `Charmed by ${who}`])] } } } : now);
+    }, { tap: `talk:${e.id}` });
+    const saving = busy.has(scene.id);
+    return el('div', { class: 'talk-move', 'data-talk-used': e.id, role: 'status' },
+      el('p', { class: 'talk-from' }, el('strong', {}, who), ` used ${name}.`),
+      ask?.save ? el('p', {}, `${nameOf(scene, scene.speaker)} makes a ${ask.save.toUpperCase()} save, DC ${ask.dc}.`)
+        : asks ? el('p', {}, `${nameOf(scene, scene.speaker)} makes a ${String(asks).slice(0, 3).toUpperCase()} save. Its words give no number: 8, the hero's Proficiency Bonus and the ability they cast with is usual.`) : null,
+      result && result !== 'used' ? fine(`Rolled: ${result}.`) : null,
+      charms ? fine('When it works they are Charmed: the hero has Advantage to talk to them. When a charm ends, they know.') : null,
+      el('div', { class: 'btnrow' }, btn(ask?.save || asks ? 'The save failed: it works' : 'It works', () => done(true), { kind: 'small', keep: `talk:used:${e.id}`, name: `It works: ${name}, used by ${who}`, off: saving }),
+        btn(ask?.save || asks ? 'They saved' : 'It does nothing', () => done(false), { name: `It does nothing: ${name}, used by ${who}`, off: saving })));
+  });
+}
+
 function moveCard(scene, { line: sent, move: raw }) {
   const { id } = raw;
   const edit = view.edits.get(id) || {};
@@ -955,7 +987,9 @@ const ownOf = (d) => {
   const sheet = derive(hero, sources());
   const all = rules.approaches[d.approach].skills;
   const skill = all.includes(d.skill) ? d.skill : [...all].sort((a, b) => ownRoll(sheet, b).mod - ownRoll(sheet, a).mod)[0];
-  return { skill, all: all.map((s) => ({ skill: s, ...ownRoll(sheet, s) })), ...ownRoll(sheet, skill) };
+  // What costs something is spent by the hero's own player, on their screen or their sheet.
+  const helps = talkHelps(sheet, skill, ownRoll(sheet, skill)).filter((h) => !h.pays).map((h) => ({ ...h, picked: d.helps?.[h.id] ?? h.on }));
+  return { skill, all: all.map((s) => ({ skill: s, ...ownRoll(sheet, s) })), helps, ...withHelps(ownRoll(sheet, skill), helps.filter((h) => h.picked)) };
 };
 
 function moveOf(scene, d, own = null) {
@@ -993,6 +1027,7 @@ function atTable(scene) {
     seen.refused ? el('p', { class: 'talk-no' }, REFUSED[seen.refused]) : free ? el('p', {}, 'No roll needed. ', onWords(scene, free))
       : el('p', { class: 'fine' }, dcWords(seen), ' ', leanWords(scene, move, seen)),
     seen.refused || free || !own ? null : own.all.length > 1 ? pick(`${key}:skill`, 'Skill', own.all.map((s) => [s.skill, `${cap(s.skill)} ${sign(s.mod)}`]), own.skill, (v) => set({ skill: v })) : fine(`${cap(own.skill)} ${sign(own.mod)}`),
+    seen.refused || free ? null : (own?.helps || []).map((h) => tick(`${key}:helps:${h.id}`, `${h.name}: ${h.says}`, h.picked, (on) => set({ helps: { ...d.helps, [h.id]: on } }), h.only || '')),
     seen.refused ? null : free ? el('div', { class: 'btnrow' }, btn(saving ? 'Saving' : 'Play it', () => tableTurn(scene, {}), { kind: 'small', off: saving }))
       : el('div', { class: 'btnrow talk-go' }, own ? btn(saving ? 'Saving' : 'Roll', () => tableTurn(scene, null), { kind: 'small', off: saving, keep: `talk:roll:${key}` }) : null,
         line(`${key}:total`, 'Or a total', d.total, (v) => { d.total = v; }, { numeric: true, long: 4, enter: () => typedTurn(scene) }),
@@ -1018,10 +1053,10 @@ async function tableTurn(scene, dice, patch = {}) {
   const d = { ...draftFor(scene), ...patch };
   const own = ownOf(d);
   const move = moveOf(scene, d, own);
-  const what = `turn:${JSON.stringify([d.hero, d.approach, d.stance, d.find, d.skill, d.help, d.claim, d.token?.id, d.fits, dice])}`;
+  const what = `turn:${JSON.stringify([d.hero, d.approach, d.stance, d.find, d.skill, d.help, d.claim, d.token?.id, d.fits, d.helps, dice])}`;
   const rng = cryptoRng('talk');
   const fell = marks.get(`${scene.id}|${what}`)?.fell || dice || { dice: lift([rng.die(20), rng.die(20)], own), skill: own?.mod || 0,
-    added: (own?.dice || []).reduce((sum, x) => sum + (x.less ? -1 : 1) * roll(x.dice, { rng }).total, 0) };
+    added: (own?.dice || []).reduce((sum, x) => sum + (x.less ? -1 : 1) * roll(x.dice, { rng }).total, 0) + (own?.extra || []).reduce((sum, x) => sum + x.n, 0) };
   const good = await press(scene.id, what, turnOn(scene.id, move, fell, d.hero ? heroName(d.hero) : 'That'), { tap, first: { fell } });
   if (!good) return;
   emptyDraft(scene.id);

@@ -35,6 +35,8 @@ const face = (e, n, said) => D20.has(e.type) && (Number.isFinite(e.payload?.nat 
 const APP_WROTE = /^(?:Created |Starting equipment|The death save is a success|.{1,60} (?:check|save): |.{1,60} save fails: |.{1,60}: .*d20)/;
 const wrote = (e) => e.type === 'journal' && !e.payload?.back && !APP_WROTE.test(String(e.payload?.text || ''));
 
+/** A feature that asks the DM for a save is written like a spell, and is none. */
+const isSpell = (e) => e.type === 'spell_cast' && !e.payload?.feature;
 const LIVED = new Set(['roll', 'attack', 'initiative', 'spell_cast', 'damage_taken', 'damage_dealt', 'healed', 'downed',
   'kill', 'rest_short', 'rest_long', 'npc_met', 'promise_made', 'quest_complete', 'purchase', 'encounter_end']);
 /**
@@ -138,11 +140,11 @@ export const DEEDS = [
   { id: 'quick_draw', tier: 'hard', title: 'Quick draw', line: 'A natural twenty on Initiative.',
     earn: (ev) => first(ev, (e) => (e.type === 'initiative' || e.payload?.kind === 'initiative') && face(e, 20, 'crit')) },
   { id: 'first_spell', tier: 'easy', title: 'First spell', line: 'The first spell cast.',
-    earn: (ev) => first(ev, (e) => e.type === 'spell_cast') },
+    earn: (ev) => first(ev, isSpell) },
   { id: 'spellslinger', tier: 'hard', title: 'Spellslinger', line: 'Twenty-five spells cast.',
-    earn: (ev) => nth(25)(ev, (e) => e.type === 'spell_cast') },
+    earn: (ev) => nth(25)(ev, isSpell) },
   { id: 'storm_of_spells', tier: 'heroic', title: 'Storm of spells', line: 'Two hundred spells cast.',
-    earn: (ev) => nth(200)(ev, (e) => e.type === 'spell_cast') },
+    earn: (ev) => nth(200)(ev, isSpell) },
   { id: 'a_new_chapter', tier: 'fair', title: 'A new chapter', line: 'The first level gained in play.', earn: level(2) },
   { id: 'seasoned', tier: 'hard', title: 'Seasoned', line: 'Played on to the fifth level.', earn: level(5) },
   { id: 'legend_in_the_making', tier: 'heroic', title: 'Legend in the making', line: 'Played on to the tenth level.', earn: level(10) },

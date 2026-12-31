@@ -65,7 +65,7 @@ function withSaved(f, effects) {
   return { ...f, suggestions: [...saved, ...guesses.map((g) => ({ ...g, on: false }))] };
 }
 
-const WORDS = ['name', 'level', 'text'];
+const WORDS = ['name', 'level', 'text', 'cards'];   // `cards` false: no button is made of its words (core/featurecards.js)
 const HEAD = ['name', 'class', 'ruleset', 'casting'];
 const pick = (o, keys) => Object.fromEntries(keys.map((k) => [k, o[k] ?? null]));
 

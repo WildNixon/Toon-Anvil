@@ -26,7 +26,7 @@ import { readQuests } from './quests.js';
 import { readPrep } from './tonight.js';
 import { readEvents } from './days.js';
 import { lookAtReady } from './reveal.js';
-import { readTalks } from './social.js';
+import { onStage, readTalks } from './social.js';
 import { DM_CUSTOM, dmData, makeCtx } from './shared.js';
 import * as life from '../../ui/life-row.js';
 
@@ -101,6 +101,7 @@ export async function render(root) {
     // which emptied the monster search and put the board back to zoom 1.
     // Unless it is a player's initiative for the fight being set up.
     if (live.onlyEvents(news)) {
+      if (onStage()) readTalks(campaign);        // a feature used in the talk is such a line
       if (await hearTable() && !left()) { await mapIdle(); if (!left()) draw(); }
       else if (!left()) refreshFeeds(container);
       return;

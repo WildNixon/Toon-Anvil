@@ -12,6 +12,7 @@ import {
   resolveAttack, fireTriggers, gainTemp, rollOnTable, spendResource, deathSave, keeps, pickSlot, upAgain, useSlot,
 } from './engine.js';
 import { roll } from './dice.js';
+import { resolveFormula } from './formula.js';
 
 /**
  * What one attack roll is made of: [the attack, how it is rolled], as resolveAttack
@@ -182,7 +183,8 @@ export function rollTable(table, rng) {
  * price cannot be paid. A price in something this hero has no pool of is not
  * charged: homebrew may name one the app never learned to count.
  */
-export function useAction(a, hero, d, rng) {
+export function useAction(a, hero, d, rng, how = {}) {
+  if (a.card) return useCard(a, hero, d, rng, how);
   let paid = { events: [] };
   if (a.cost?.resource && d.resources.some((r) => r.name === a.cost.resource)) {
     paid = spendResource(hero, d, a.cost.resource, a.cost.amount);
@@ -324,4 +326,85 @@ export function restWords(rest, kind) {
   const lasts = LASTS[rest?.length]?.[kind];
   return [...(lasts ? [`A ${kind} rest takes ${lasts} at this table.`] : []),
     ...(kind === 'long' && rest?.safe ? ['A long rest needs a safe place here. Ask the DM if this is one.'] : [])];
+}
+
+/* ------------------------------------------------------------------ */
+/* a card: a feature read from its own words (featurecards.js)         */
+/* ------------------------------------------------------------------ */
+
+const levelOf = (a, d) => a._from?.classLevel ?? d.level;
+const flatOf = (a, d, flat) => (flat ? flat.split('+').reduce((n, part) => n + resolveFormula(part,
+  { abilities: d.abilities, proficiencyBonus: d.proficiencyBonus, level: part.includes('classlevel') ? levelOf(a, d) : d.level }), 0) : 0);
+
+/** The dice of one amount of a card at this hero's level, "3d6+4". */
+export function cardDice(a, r, d) {
+  const step = (r.steps || []).filter(([level]) => level <= levelOf(a, d)).at(-1);
+  const dice = step ? [step[1]] : r.dice;
+  const flat = flatOf(a, d, r.flat);
+  return dice.length ? `${dice.join('+')}${flat > 0 ? `+${flat}` : flat || ''}` : String(Math.max(r.least || 0, flat));
+}
+const GIVES = { damage: 'damage', heal: 'Hit Points back', temp: 'temporary Hit Points', less: 'off the damage', add: 'to add', roll: '' };
+const rolled = (words, r, type = null) => [words, r.to === 'damage' ? type || r.type || (r.types || []).join(' or ') : '', GIVES[r.to]].filter(Boolean).join(' ');
+const lastWords = (l) => (l.until ? `until the ${l.until} of ${l.whose === 'yours' ? 'your' : 'its'} next turn` : `${l.n} ${l.unit}${l.n === 1 ? '' : 's'}`);
+const TIMES = { action: 'Action', bonus: 'Bonus Action', reaction: 'Reaction', hit: 'On a hit' };
+
+/** What a card says of itself in short: ["Bonus Action", "3d6 fire damage", "DEX save DC 15, half"]. */
+export function cardSays(a, d) {
+  const c = a.card;
+  return [TIMES[c.when], ...c.pays.filter((p) => !d.resources.some((r) => r.name === p.resource && r.source === a.from)).map((p) => `${p.amount} ${p.resource}`), c.slot ? 'a spell slot' : null,
+    ...c.rolls.map((r) => rolled(cardDice(a, r, d), r)),
+    a.save ? `${a.save.ability.toUpperCase()} save${a.saveDc ? ` DC ${a.saveDc}` : ''}${c.half ? ', half' : ''}` : null,
+    c.conditions?.length ? c.conditions.join(', ') : null, c.area ? `${c.area.size}-foot ${c.area.shape}` : c.range ? `${c.range} feet` : null,
+    c.targets ? `${c.targets} targets` : null, c.lasts ? lastWords(c.lasts) : null].filter(Boolean);
+}
+
+/** The first thing it takes that is used up, or null. */
+export const cardLacks = (a, d) => a.card.pays.find((p) => { const pool = d.resources.find((r) => r.name === p.resource); return pool && pool.current < p.amount; }) || null;
+
+/**
+ * Press it. `again` pays the price of one more where the uses are gone, and `type`
+ * is the kind of damage somebody chose. What the hero gets is theirs at once. What
+ * a foe gets goes to the DM as a spell's does: with a saving throw as `ask`, and
+ * without one as `hits`.
+ */
+function useCard(a, hero, d, rng, { again = false, type = null } = {}) {
+  const { card } = a;
+  const lacks = cardLacks(a, d);
+  if (lacks && !(again && card.again)) return { error: `No ${lacks.resource} left` };
+  const events = [];
+  let now = hero;
+  // What it names and the sheet does not count is for the table to keep.
+  for (const p of lacks ? [...card.pays.filter((x) => x !== lacks), card.again] : card.pays) {
+    if (!d.resources.some((r) => r.name === p.resource)) { if (p === card.again) return { error: `${p.resource} are not on this sheet` }; continue; }
+    const paid = spendResource(now, d, p.resource, p.amount);
+    if (paid.error) return { error: `Not enough ${p.resource}` };
+    now = { ...now, resourceState: paid.resourceState };
+    events.push(...paid.events);
+  }
+  const patch = now === hero ? {} : { resourceState: now.resourceState };
+  const parts = [];
+  const said = [];
+  const back = [];
+  for (const r of card.rolls) {
+    const words = cardDice(a, r, d);
+    const n = Math.max(r.least || 0, roll(words, { rng }).total);
+    const kind = r.types ? (r.types.includes(type) ? type : null) : r.type || null;
+    if (r.to === 'damage' && !r.mine) parts.push({ amount: n, type: kind });
+    else if (r.to === 'heal' && r.mine) {
+      const at = patch.hp?.current ?? d.hp.current;
+      const got = Math.max(0, Math.min(n, d.hp.max - at));
+      patch.hp = { ...(patch.hp || hero.hp), current: at + got };
+      if (!at && got) patch.deathSaves = { successes: 0, failures: 0 };
+      if (got) back.push({ type: 'healed', payload: { target: d.name, amount: got } });
+    } else if (r.to === 'temp' && r.mine) patch.hp = gainTemp({ ...hero, hp: patch.hp || hero.hp }, n).hp;
+    said.push(`${rolled(n, r, kind)}${/d/.test(words) ? ` (${words})` : ''}`);
+  }
+  const line = said.join(', ');
+  const ask = a.save && Number.isInteger(a.saveDc) ? { save: a.save.ability, dc: a.saveDc, half: card.half, damage: parts.slice(0, 3), ...(card.targets ? { targets: card.targets } : {}) } : null;
+  const hits = !a.save && parts.length ? [{ total: null, nat: null, crit: false, parts }] : null;
+  events.push(ask || hits
+    ? { type: 'spell_cast', payload: { spell: a.name, feature: true, ...(line ? { result: line } : {}), ...(ask ? { ask } : {}), ...(hits ? { hits } : {}) } }
+    : { type: 'homebrew_trigger', payload: { feature: a.name, result: line || 'used' } }, ...back);
+  const foe = a.save ? `${a.save.ability.toUpperCase()} save, DC ${a.saveDc ?? 'from the DM'}${card.half ? ', half on a success' : ''}` : '';
+  return { patch, events, ask, told: [{ text: `${a.name}: ${[line, foe, card.conditions?.join(' and ')].filter(Boolean).join('. ') || 'used'}`, tone: 'info' }] };
 }

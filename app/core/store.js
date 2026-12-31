@@ -7,6 +7,8 @@
  * bundler and a dependency tree.
  */
 
+import { enlivened } from './featurecards.js';
+
 const listeners = new Set();
 const keyListeners = new Map();
 
@@ -114,13 +116,13 @@ function soundClass(h) {
 export function sources({ compendium: c, homebrew, tableRules, ruleCounts } = getState()) {
   const and = (list, kind) => {
     const own = ownOf(homebrew, kind, c);
-    return own.length ? [...(list || []), ...own] : list || [];
+    return own.length ? [...(list || []), ...(kind === 'class' ? own.map(enlivened) : own)] : list || [];
   };
   return {
     classes: and(c.classes, 'class'), species: and(c.species, 'species'),
     backgrounds: and(c.backgrounds, 'background'), feats: and(c.feats, 'feat'),
     srdEffects: c.srdEffects || {}, equipment: c.equipment,
-    homebrew: homebrew || [], tableRules, ruleCounts,
+    homebrew: (homebrew || []).map((h) => (h?.features && !h._error && (!h.kind || h.kind === 'subclass') ? enlivened(h) : h)), tableRules, ruleCounts,
   };
 }
 

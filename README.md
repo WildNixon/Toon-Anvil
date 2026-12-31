@@ -40,7 +40,8 @@ template. Subclasses, monsters, magic items and spells are all extracted;
 monsters and items you parse are saved alongside the SRD and badged **custom**
 everywhere they appear, so you always know what came from the book. Species, backgrounds,
 feats and whole classes are read too and can be used in Build. Goods, a book's own
-rules and class options can only be read.
+rules and class options can only be read. "Add all to the library" keeps a whole book in one press. A feature the app has
+no rule for gets a button made from its words, or a reminder, on the sheet and in a talk.
 
 **Map.** Prose becomes mechanics. "you deal an extra 1d6 Fire damage" becomes a
 damage rider the engine can execute. Everything it *can't* map is listed rather
@@ -71,7 +72,7 @@ raw JSON, and a play guide — every line tagged with where it came from:
 
 ---
 
-## Status: v3.27.0 (see [CHANGELOG.md](https://github.com/WildNixon/Toon-Anvil/blob/main/CHANGELOG.md))
+## Status: v3.29.0 (see [CHANGELOG.md](https://github.com/WildNixon/Toon-Anvil/blob/main/CHANGELOG.md))
 
 3.27 has 47 more places for a sound of your own: each kind of hit, each school of magic, and more.
 3.26 gives the DM spoken lines for talks and shops, and says what a choice in Build does before you make it.

@@ -187,17 +187,18 @@ function castLines({ characters, sources, redraw }) {
     gives(open.ask.spellId, redraw);
     const who = heroCalled(open.characterId, characters);
     const { save, dc, targets } = open.ask;
+    const did = open.feature ? 'used' : 'cast';
     const other = sheetDc(open, characters, sources, redraw);
-    return el('div', { class: 'react-call cast-call', role: 'group', 'aria-label': `${open.spell}, cast by ${who}`, 'data-press': `cast|${open.id}` },
-      el('span', { class: 'cast-said' }, el('strong', {}, `${who} cast ${open.spell}`),
+    return el('div', { class: 'react-call cast-call', role: 'group', 'aria-label': `${open.spell}, ${did} by ${who}`, 'data-press': `cast|${open.id}` },
+      el('span', { class: 'cast-said' }, el('strong', {}, `${who} ${did} ${open.spell}`),
         `${open.early ? ' before the fight' : ''}: ${save.toUpperCase()} save DC ${dc}${targets ? `, ${plural(targets, 'target')}` : ''}`,
         other ? el('small', {}, ` ${who}'s sheet says DC ${other} now.`) : null,
         busy ? el('small', {}, ` ${busy}`) : null),
       el('span', { class: 'btnrow' },
         el('button', { class: 'act small', type: 'button', disabled: Boolean(busy), title: busy,
-          'aria-label': `Ask for the save against ${open.spell}, cast by ${who}`,
+          'aria-label': `Ask for the save against ${open.spell}, ${did} by ${who}`,
           onClick: () => askFor(open, redraw) }, 'Ask for the save'),
-        el('button', { class: 'act ghost small', type: 'button', 'aria-label': `Nothing to ask for ${open.spell}, cast by ${who}`,
+        el('button', { class: 'act ghost small', type: 'button', 'aria-label': `Nothing to ask for ${open.spell}, ${did} by ${who}`,
           onClick: () => { runner.answerCast(open.id); redraw(); } }, 'Nothing to ask')));
   });
 }

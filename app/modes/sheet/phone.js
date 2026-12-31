@@ -128,7 +128,7 @@ const PAGES = {
   checks: ['Checks', ({ d, does, redraw }) => checksBoard('sheet:checks', d, does, redraw)],
   attacks: ['Attacks', attacks],
   spells: ['Spells', spells],
-  features: ['Features', (p) => [p.d.resources.length || p.d.tablePools || p.d.toggles.length ? p.powers(p.d) : null, p.kitPanel(p.d), p.readinessPanel(p.d), p.madeChoicesPanel(p.d), p.featuresPanel(p.d)]],
+  features: ['Features', (p) => [p.d.resources.length || p.d.tablePools || p.d.toggles.length ? p.powers(p.d) : null, p.kitPanel(p.d), p.readinessPanel(p.d), p.remindPanel(p.d), p.madeChoicesPanel(p.d), p.featuresPanel(p.d)]],
   defences: ['Defences', (p) => [p.effectsPanel(), p.keptFailures(p.d), p.d.concentration || p.character.concentrationLast ? p.focusLine(p.d) : null, ...p.heroNotes(p.d), p.conditionsFold(p.d),
     el('p', { class: 'fine f-lead' }, `Armor Class ${p.d.ac}${p.d.acSource ? `, from ${p.d.acSource}` : ''}.`), p.defencesPanel(p.d)]],
   choices: ['To choose', (p) => [p.choices(p.character, p.d), ...p.subclassPanels()]],
