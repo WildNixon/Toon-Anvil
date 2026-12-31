@@ -1,7 +1,7 @@
 {
   "name": "Toon Anvil",
   "short_name": "Toon Anvil",
-  "description": "Drop in homebrew. Get back a balanced subclass, a character sheet, and a plan for playing it.",
+  "description": "Run your whole 5e night: the DM on one screen, every player on their phone, and homebrew tested before it reaches the table.",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
