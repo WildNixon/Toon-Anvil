@@ -8,7 +8,7 @@
  *   gives   strike   a friend strikes now, with a Reaction (`amount`: damage on top)
  *           hit      added to attack rolls         edge   Advantage on them
  *           damage   added to a hit                ac     added to armour class
- *           save     added to saves                sure   Advantage on them
+ *           save     added to saves                sure   Advantage on them, or on those of the `abilities` alone
  *           roll     a die for one roll that failed
  *           again    a save that failed is rolled once more
  *           temp     temporary Hit Points          heal   Hit Points back
@@ -33,6 +33,7 @@
 
 import { atSteps, classFormula } from '../core/rules2024.js';
 import { resolveFormula } from '../core/formula.js';
+import { sumWords } from '../core/dice.js';
 import { economyOf, forFriend, helpPlays } from './executable.js';
 import { dice, reachOf } from './foes.js';
 
@@ -52,7 +53,7 @@ export function amountOf(said, { level, sheet, columns = null, min = null }) {
   const words = String(v).replace(/[a-z_]+/gi, (w) => (/^d$/i.test(w) ? w : String(classFormula(w, level, columns) ?? w)));
   const thrown = words.match(DICE) || [];
   const flat = resolveFormula(words.replace(DICE, '0'), { level, proficiencyBonus: sheet.proficiencyBonus, abilities: sheet.abilities, columns });
-  const out = dice([...thrown, String(Math.max(0, flat))].join(' + '));
+  const out = dice(sumWords(thrown, flat));
   return min !== null && out.mean < min ? dice(String(min)) : out;
 }
 
@@ -63,7 +64,7 @@ export function lendOf(h, at) {
   const slots = h.when === 'slot' && h.amount ? Array.from({ length: 9 }, (_, i) => amountOf(String(h.amount ?? '').replace(/\bslot\b/g, i + 1), here)) : null;
   const amount = slots ? slots[0] : amountOf(h.amount || undefined, here);
   if (!amount && !PLAIN.has(h.gives)) return null;
-  if (amount && !amount.mean && h.gives !== 'strike') return null;
+  if (amount && !(amount.mean > 0) && h.gives !== 'strike') return null;
   const feet = Array.isArray(h.feet) ? atSteps(h.feet, at.level) : h.feet;
   // How many an area reaches is the same rule of thumb as for a spell. There is no map.
   const to = h.to === 'all' ? (feet ? reachOf({ size: feet, shape: 'emanation' }) : 3) : amountOf(h.to ?? 1, at).mean;

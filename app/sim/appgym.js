@@ -2864,18 +2864,21 @@ export const SUITES = [
           const feature = { id: 'gift', name: 'Gift', level: 3, text: 'A gift.' };
           const brew = (...list) => ({ id: 'gym-rules', name: 'Gym Rules', class: 'fighter',
             features: [{ ...feature, effects: list }] });
-          const sheet = (toggles, ...list) => derive(makeChar({ toggles,
+          const sheet = ({ cls = 'fighter', ...toggles }, ...list) => derive(makeChar({ toggles,
             abilities: { str: 10, dex: 14, con: 10, int: 10, wis: 10, cha: 18 },
-            classes: [{ class: 'fighter', level: 5, subclass: 'gym-rules' }] }), { ...sources, homebrew: [brew(...list)] });
+            classes: [{ class: cls, level: 5, subclass: 'gym-rules' }] }), { ...sources, homebrew: [{ ...brew(...list), class: cls }] });
           const plain = sheet({});
           const reads = { ac_bonus: (d) => d.ac, save_bonus: (d) => d.saves.wis.mod, ability_set: (d) => d.abilities.str,
             ac_formula: (d) => d.ac, unarmed_strike: (d) => [d.attacks[0].damage, d.attacks[0].damageBonus],
-            ability_substitution: (d) => d.initiative, resource: (d) => d.resources.map((r) => [r.name, r.max]), action_option: (d) => d.actions,
+            ability_substitution: (d) => d.initiative, resource: (d) => d.resources.map((r) => [r.name, r.max]), action_option: (d) => d.actions, hit_effect: (d) => d.actions, self_help: (d) => d.actions,
             damage_rider: (d) => d.damageRiders, crit_range: (d) => d.critRange, resistance: (d) => d.resistances,
             immunity: (d) => d.immunities, condition_immunity: (d) => d.conditionImmunities, speed_grant: (d) => d.speeds.walk,
             proficiency: (d) => d.skills.acrobatics.mod, advantage_rule: (d) => d.advantages,
             always_prepared_spells: (d) => d.grantedSpells, roll_table: (d) => d.rollTables, toggle: (d) => d.toggles,
-            trigger: (d) => d.triggers, reaction_option: (d) => d.reactions };
+            trigger: (d) => d.triggers, reaction_option: (d) => d.reactions, initiative_bonus: (d) => d.initiative, extra_attacks: (d) => d.attacksPerAction,
+            attack_bonus: (d) => d.attacks[0].attackBonus, damage_bonus: (d) => d.attacks[0].damageBonus, hp_bonus: (d) => d.hp.max,
+            spell_dc: (d) => d.saveDcs[0].saveDc, speed_bonus: (d) => d.speeds.walk,
+            half_proficiency: (d) => d.skills.arcana.mod, choice: (d) => d.choices.map((x) => x.key) };
           // Help for friends has no place on the hero's own sheet. It is played in the test fights, and it says so before and after it is picked.
           const { inert } = await import('./executable.js');
           const help = begin('friend_help', feature, whatItHas(brew(), sources)).effect;
@@ -2885,13 +2888,17 @@ export const SUITES = [
           const kinds = Object.keys(effects.EFFECT_TYPES).filter((t) => t !== 'narrative_only' && t !== 'friend_help');
           c.eq(kinds.filter((t) => !reads[t]), [], 'each other kind has a place on the sheet to look at');
           for (const type of kinds) {
-            const have = whatItHas(brew({ type: 'roll_table', name: 'T', die: 'd1', entries: [{ n: 1, text: 'x' }] }), sources);
+            const have = whatItHas({ ...brew({ type: 'roll_table', name: 'T', die: 'd1', entries: [{ n: 1, text: 'x' }] }), class: /^(?:spell_dc|hit_effect)$/.test(type) ? 'wizard' : 'fighter' }, sources);
             const { effect } = begin(type, feature, have);
             if (type === 'roll_table') Object.assign(effect, { die: 'd1', entries: [{ n: 1, text: 'x' }] });
+            if (type === 'extra_attacks') effect.value = 3;           // a fighter of level 5 has two
+            if (/^(?:attack|damage)_bonus$/.test(type)) delete effect.weapons;   // this hero has only fists
             if (type === 'ability_substitution') Object.assign(effect, { replace: 'dex', with: 'cha', scope: ['initiative'] });
             c.eq(effects.effectProblems(effect), [], `${type} begins as a finished rule`);
             c.eq(idleWords(effect, have), null, `${type}: and nothing says it is idle`);
-            c.ok(JSON.stringify(reads[type](sheet({}, effect))) !== JSON.stringify(reads[type](plain)), `${type} changes the sheet`);
+            // A save DC of spells is seen on somebody who casts.
+            const on = /^(?:spell_dc|hit_effect)$/.test(type) ? { cls: 'wizard' } : {};
+            c.ok(JSON.stringify(reads[type](sheet(on, effect))) !== JSON.stringify(reads[type](on.cls ? sheet(on) : plain)), `${type} changes the sheet`);
           }
           for (const e of [{ type: 'proficiency', kind: 'language', values: ['Elvish'] },
             { type: 'trigger', on: 'nat_save', natRange: [1] }, { type: 'resistance', types: ['cold'], requiresToggle: 'gone:on' }]) {
@@ -2917,6 +2924,8 @@ export const SUITES = [
           const tool = { type: 'proficiency', kind: 'tool', values: ['Lute'] };
           c.eq(idleWords(tool, whatItHas(brew(), sources)) === null, Array.isArray(plain.tools), 'a tool is offered when the sheet lists tools');
 
+          const priced = { type: 'damage_rider', trigger: 'on_hit', dice: '1d6', cost: { resource: 'Embers', amount: 1 } };
+          c.ok(/^There is no pool called Embers/.test(idleWords(priced, whatItHas(brew(), sources))) && idleWords(priced, whatItHas(brew({ type: 'resource', name: 'Embers', max: '3', recharge: 'long' }), sources)) === null && /no save DC/.test(idleWords({ type: 'spell_dc', value: 1 }, whatItHas(brew(), sources))), 'a price with no pool and a DC nobody has say so, and a price that is taken does not');
           c.eq(readSpells('3: magic missile, Shield\n5 fireball').byLevel, { 3: ['Magic Missile', 'Shield'], 5: ['Fireball'] }, 'spells by level');
           c.ok(Boolean(readSpells('Shield').wrong), 'a line without a level is refused');
         },
@@ -3149,7 +3158,8 @@ export const SUITES = [
           pin('Retaliation', 'takes_damage', 'counterattack');
           const jester = pin('Jester Style', 'hit_by_attack', 'reduce_damage');
           c.ok(jester?.response?.halve === true, 'Jester Style halves');
-          const brace = pin('Fight for Every Step', 'takes_damage', 'reduce_damage');
+          // Only a melee attack is answered, and no fight here knows a near blow from a far one: a reminder.
+          const brace = pin('Fight for Every Step', 'other', 'reduce_damage');
           c.eq(brace?.response?.dice, '1d6', 'Fight for Every Step reduces by 1d6');
           const shroud = pin('Adaptive Shroud', 'takes_damage', 'reduce_damage');
           c.ok(shroud?.response?.resist === true, 'Adaptive Shroud grants resistance');
@@ -6275,7 +6285,7 @@ export const SUITES = [
           const SOURCES = ['/modes/dm/panels.js', '/modes/settings/settings.js',
             '/modes/sheet/sheet.js', '/modes/dm/deck.js',
             '/core/portraits.js', '/core/providers.js', '/modes/dm/soundboard.js', '/modes/dm/prep.js', '/modes/dm/social.js',
-            '/modes/dm/screen-model.js', '/modes/dm/screen-things.js', '/modes/dm/helper-offers.js'];
+            '/modes/dm/screen-model.js', '/modes/dm/screen-things.js', '/modes/dm/helper-offers.js', '/homebrew/ask-rules.js'];
           const src = (await Promise.all(SOURCES.map((u) => fetch(u)
             .then((r) => (r.ok ? r.text() : '')).catch(() => '')))).join(' ');
           for (const cap of cat.filter((x) => x.status === 'built')) {

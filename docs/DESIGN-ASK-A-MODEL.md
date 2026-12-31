@@ -1,5 +1,25 @@
 # Ask a model: what the app missed in a book, and in a balance
 
+**Status after 3.21.0: the part for homebrew powers (section 8) is built. The rest is not.** Where the
+code and this page differ, the code is newer. What is there: `app/homebrew/ask-rules.js` (the question,
+the answer, what is kept), `ask-check.js` and `ask-place.js` (is it in the words, whose is it, when does
+it hold), `ask-ui.js` (the screens), `tools/asked.py` (what was said, in `data/asked.json`),
+`tools/lots.py` (the work itself) and the row `homebrew_effects`. **What differs from section 8:**
+
+- One question for each power and not for each sentence. The model answers with whole rules, of all
+  kinds in `KINDS`, and it may doubt a rule the app took. Hosted services can do it too, once the switch is on.
+- So numbers and names do come from the model, and each must stand in the text. The sentences it rests on
+  are shown whole, as they stand there, and not as the model cut them.
+- There is no list of all limits. The words that may follow a gift are known, and any others tie it to
+  something. A rule that would count all day is then refused. This errs to the strict side.
+- A level in the sentence becomes the level of the rule.
+- A rule taken without its price or its save can be proposed again, whole. Keep then switches the old one off.
+- A Not this or an It is right holds for that subclass alone. The answer itself is shared by equal powers.
+- The server keeps 4,000 answers and not 400.
+
+**Not known yet:** how good the answers of a real model on your computer are. The checks were tried on
+invented powers and on answers written for the trial, not with a running service.
+
 **Status at 3.15.0: designed, not built (ASK-01 to ASK-14).** ASK-01 is a gap in the
 app as it is today and can be mended alone. The join that this waits for is done:
 start from 3.15.0, whose reader is version 12.
@@ -401,7 +421,7 @@ So no number, name or quote comes from the model. The quote is the sentence, cop
 | ability_substitution | two abilities, "instead of" or "in place of", and what for |
 | reaction_option | "Reaction" and one of the 8 triggers by its words |
 
-That is 15 of the 22 kinds of `EFFECT_TYPES`. `tools/ask-effects.json` holds them with their signs and the sentence that explains each. Left out: `ability_set`, `unarmed_strike`, `always_prepared_spells` (the app matches names itself), `roll_table`, `toggle`, `trigger`, `narrative_only`.
+That is 15 of the 34 kinds of `EFFECT_TYPES`. `tools/ask-effects.json` holds them with their signs and the sentence that explains each. Left out: `ability_set`, `unarmed_strike`, `always_prepared_spells` (the app matches names itself), `roll_table`, `toggle`, `trigger`, `friend_help`, `hit_effect`, `self_help`, `narrative_only`, the two that came with the common wordings, `half_proficiency` and `choice` (only Expertise), and the seven bonuses that came later: `initiative_bonus`, `extra_attacks`, `attack_bonus`, `damage_bonus`, `hp_bonus`, `spell_dc`, `speed_bonus`.
 
 **Checks on the server**, before anything reaches the page:
 

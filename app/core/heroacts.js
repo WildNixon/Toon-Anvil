@@ -9,8 +9,9 @@
 
 import { namesFor, readRolls } from './tilts.js';
 import {
-  resolveAttack, fireTriggers, rollOnTable, spendResource, deathSave, keeps, upAgain,
+  resolveAttack, fireTriggers, gainTemp, rollOnTable, spendResource, deathSave, keeps, pickSlot, upAgain, useSlot,
 } from './engine.js';
+import { roll } from './dice.js';
 
 /**
  * What one attack roll is made of: [the attack, how it is rolled], as resolveAttack
@@ -71,15 +72,24 @@ const MARKS = {
 /**
  * The dice this hero can add to a hit, besides Divine Smite, which is paid for
  * (smites() in spellcast.js): [{key, name, dice, type, when, once, always, fits}].
+ * `key` is of one box alone, `name` can stand on two.
+ * One with a price has `cost` too, and `off` when nothing is left to pay it with.
  */
 export function extrasFor(d) {
+  const keys = new Set();
   const out = (d.damageRiders || []).filter((r) => r.dice).map((r) => {
-    const known = RIDERS[r.source];
+    const known = Object.hasOwn(RIDERS, r.source) ? RIDERS[r.source] : null;
     const name = known?.name || r.source || 'Extra damage';
-    return { key: name, name, dice: r.dice, type: r.damageType || null, once: Boolean(r.oncePerTurn),
+    // One feature can have dice for nothing and dice with a price: each is a box of its own.
+    let key = [name, r.dice, r.cost ? JSON.stringify(r.cost) : ''].join('|');
+    while (keys.has(key)) key += '|';
+    keys.add(key);
+    return { key, name, dice: r.dice, type: r.damageType || null, once: Boolean(r.oncePerTurn),
       when: r.oncePerTurn ? 'once a turn' : 'on a hit',
       // What somebody laid on them is in every hit it is for.
-      always: r.given, fits: r.weapons === 'any' ? weapon : () => true, ...known };
+      always: r.given, fits: r.weapons === 'any' ? weapon : () => true, ...known,
+      // Its price goes with one hit, and it is never in a hit nobody ticked it for.
+      ...(r.cost ? { cost: r.cost, once: true, always: false, ...priceOf(d, r.cost) } : {}) };
   });
   const mark = MARKS[d.concentration];
   if (mark) {
@@ -88,6 +98,39 @@ export function extrasFor(d) {
       always: false, fits: () => true, ...mark });
   }
   return out;
+}
+
+/** The app does not know the foe's Armor Class when the dice fall, so only a natural 1 is surely a miss (swing() in extras.js). */
+const ALSO = 'also when the total misses. Only a natural 1 spends nothing';
+/** What a price is just now: { when, off }. A pool this hero does not have is not charged, as in useAction(). */
+function priceOf(d, cost) {
+  if (cost.slot) {
+    const slot = pickSlot(d.spellcasting, cost.slot);
+    return { off: !slot, when: slot ? `after a hit. Rolling with it spends a level ${slot.level} slot, ${ALSO}` : `no slot of level ${cost.slot} or higher left` };
+  }
+  const pool = d.resources.find((r) => r.name === cost.resource);
+  const n = cost.amount || 1;
+  return !pool ? { off: false, when: `after a hit. It costs ${n} ${cost.resource}, which this sheet does not count` }
+    : pool.current < n ? { off: true, when: `${pool.current ? `needs ${n} ${cost.resource}, and only ${pool.current} is left` : `no ${cost.resource} left`}` }
+      : { off: false, when: `after a hit. Rolling with it spends ${n} of the ${pool.current} ${cost.resource} left, ${ALSO}` };
+}
+
+/** Pay for the extra dice of one hit: {patch, events}, or {error}. */
+export function payExtras(hero, d, extras) {
+  let now = hero;
+  const events = [];
+  const patch = {};
+  for (const { cost, name } of extras) {
+    if (!cost || (!cost.slot && !d.resources.some((r) => r.name === cost.resource))) continue;
+    const slot = cost.slot && pickSlot({ ...d.spellcasting, slotState: now.slotState || {}, ...(d.spellcasting?.pact ? { pact: { ...d.spellcasting.pact, used: now.pactUsed || 0 } } : {}) }, cost.slot);
+    const got = !cost.slot ? spendResource(now, d, cost.resource, cost.amount || 1) : slot ? useSlot(now, d, slot.level, { pact: slot.pact }) : { error: 'none' };
+    if (got.error) return { error: cost.slot ? `No slot left for ${name}` : `Not enough ${cost.resource} for ${name}` };
+    const { events: more, ...spent } = got;
+    events.push(...more);
+    Object.assign(patch, spent);
+    now = { ...now, ...spent };
+  }
+  return { patch, events };
 }
 
 /** Extra dice as rollAttack takes them; without a type of its own, the weapon's. */
@@ -99,15 +142,25 @@ const STANCE_COST = { rage: { on: 'raging', resource: 'Rage', amount: 1 } };
 
 /** Change a stance: {patch, events}, or {error} when it cannot be paid for. */
 export function setStance(hero, d, key, value) {
-  const now = d.toggleState[key] ?? d.toggles.find((t) => t.key === key)?.default;
-  const cost = STANCE_COST[key];
+  const t = d.toggles.find((x) => x.key === key);
+  const now = d.toggleState[key] ?? t?.default;
+  // One of homebrew says its own price. It is paid for entering it, and not for changing about within it.
+  const cost = (Object.hasOwn(STANCE_COST, key) && STANCE_COST[key]) || (t?.cost && { ...t.cost, on: now === t.default ? value : null });
   let paid = { events: [] };
   if (cost && value === cost.on && now !== value && d.resources.some((r) => r.name === cost.resource)) {
     paid = spendResource(hero, d, cost.resource, cost.amount);
-    if (paid.error) return { error: `No ${cost.resource} left` };
+    if (paid.error) return { error: d.resources.find((r) => r.name === cost.resource).current > 0 ? `Not enough ${cost.resource}` : `No ${cost.resource} left` };
   }
   return { events: paid.events, patch: { toggles: { ...(hero.toggles || {}), [key]: value },
     ...(paid.resourceState ? { resourceState: paid.resourceState } : {}) } };
+}
+
+const TAKES = { bonus: 'a Bonus Action', action: 'an action', magic: 'a Magic action' };
+/** What a stance of homebrew asks and when it ends, for under its buttons, or null. The app counts no minutes, and says so. */
+export function stanceSays(t) {
+  if (!t.cost && !t.action) return null;
+  const price = [TAKES[t.action], t.cost && `${t.cost.amount || 1} ${t.cost.resource}`].filter(Boolean).join(' and ');
+  return [price && `Entering it takes ${price}.`, t.endsOnRest && 'Switch it off when its time is over. The app counts no minutes, and only a rest ends it by itself.'].filter(Boolean).join(' ') || null;
 }
 
 /** Homebrew that a die face sets off: {told: [{text, tone}], events}. */
@@ -129,19 +182,45 @@ export function rollTable(table, rng) {
  * price cannot be paid. A price in something this hero has no pool of is not
  * charged: homebrew may name one the app never learned to count.
  */
-export function useAction(a, hero, d) {
+export function useAction(a, hero, d, rng) {
   let paid = { events: [] };
   if (a.cost?.resource && d.resources.some((r) => r.name === a.cost.resource)) {
     paid = spendResource(hero, d, a.cost.resource, a.cost.amount);
     if (paid.error) return { error: `Not enough ${a.cost.resource}` };
   }
+  if (a.mends) return mend(a, hero, d, paid, rng);
   const save = a.save
-    ? `: ${String(a.save.ability || 'a').toUpperCase()} save, DC ${a.saveDc ?? 'from the DM'}` : '';
+    ? `: ${String(a.save.ability || 'a').toUpperCase()} save, DC ${a.saveDc ?? 'from the DM'}${a.hits ? `, or ${(a.conditions || []).join(' and ')}` : ''}` : '';
   return {
     patch: paid.resourceState ? { resourceState: paid.resourceState } : {},
     events: [...paid.events, { type: 'homebrew_trigger', payload: { feature: a.name, result: 'used' } }],
     told: [{ text: `${a.name} used${save}`, tone: 'info' }],
   };
+}
+
+/** What the hero gives themselves: rolled, written down and said. Temporary Hit Points do not add up. */
+function mend(a, hero, d, paid, rng) {
+  const got = Math.max(Number(a.min) || 0, roll(a.mends, { rng }).total);
+  // Who has no Hit Points written down has all of them: derive() says so, and the sheet shows it.
+  const [now, had] = [d.hp.current, Number(hero.hp?.temp) || 0];
+  if (a.gives !== 'temp' && now >= d.hp.max) return { error: 'You are at full Hit Points, so nothing was used' };
+  const back = Math.min(got, d.hp.max - now);
+  const hp = a.gives === 'temp' ? gainTemp(hero, got).hp : { ...hero.hp, current: now + back };
+  return {
+    patch: { hp, ...(paid.resourceState ? { resourceState: paid.resourceState } : {}), ...(a.gives !== 'temp' && !now && back ? { deathSaves: { successes: 0, failures: 0 } } : {}) },
+    events: [...paid.events, { type: 'homebrew_trigger', payload: { feature: a.name, result: 'used' } },
+      ...(a.gives === 'temp' ? [] : [{ type: 'healed', payload: { target: d.name, amount: back } }])],
+    told: [{ tone: 'ok', text: a.gives === 'temp' ? (had >= got ? `${a.name}: ${got}, and you keep the ${had} you have. Temporary Hit Points do not add up` : `${a.name}: ${got} temporary Hit Points`)
+      : `${a.name}: ${back} Hit ${back === 1 ? 'Point' : 'Points'} back` }],
+  };
+}
+
+const WHEN = { hit: 'After a hit', kill: 'When you bring a foe to 0 Hit Points', turn: 'At the start of your turn', initiative: 'When you roll Initiative',
+  bonus: 'As a Bonus Action', action: 'As an action', magic: 'As a Magic action' };
+/** What a button of these two kinds does and when, for beside it, or null for any other: its feature has the words. */
+export function actionSays(a) {
+  if (a.hits) return `After a hit${a.once === false ? '' : ', once a turn'}: ${String(a.save?.ability || '').toUpperCase()} save, DC ${a.saveDc ?? 'from the DM'}, or ${(a.conditions || []).join(' and ')}${(a.conditions || []).every((c) => /^prone$/i.test(c)) ? '' : ' until the end of your next turn'}`;
+  return a.mends ? `${WHEN[a.when] || ''}${a.once ? ', once a turn' : ''}: ${a.mends}${a.min && /d/.test(a.mends) ? `, at least ${a.min},` : ''} ${a.gives === 'temp' ? 'temporary Hit Points' : 'Hit Points back'}` : null;
 }
 
 /** Who says so: {up, down}, the names for the card. */

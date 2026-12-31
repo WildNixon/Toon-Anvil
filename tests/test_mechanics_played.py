@@ -63,6 +63,8 @@ class Played(Table):
         self.came(lambda: {k: self.laid(rid).get("settings", {}).get(k) for k in settings}, settings)
         if turn:
             self.came(lambda: self.laid(rid).get("on"), turn == "Turn it on")
+        # It is on the disk before the page has its answer, and what is chosen until then is dropped with the draft.
+        page.wait_for_selector(f".mech-foot button:text-is({json.dumps(turn or 'Change')})", state="detached")
         PLAYED.setdefault(rid, set()).update(settings)
 
     def laid(self, rid):

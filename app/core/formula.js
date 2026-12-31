@@ -41,7 +41,7 @@ export function resolveFormula(formula, ctx) {
     wisdom: mods.wis ?? 0,
     charisma: mods.cha ?? 0,
   };
-  const expr = src.replace(/[a-z_]+/g, (name) => (name in vars ? vars[name] : '0'));
+  const expr = src.replace(/[a-z_]+/g, (name) => (!Object.hasOwn(vars, name) ? '0' : vars[name] < 0 ? `(${vars[name]})` : vars[name]));
   if (!/^[\d+\-*/(). ]+$/.test(expr)) return 0;
   try {
     // eslint-disable-next-line no-new-func

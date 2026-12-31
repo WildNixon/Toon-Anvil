@@ -334,6 +334,8 @@ export const hpBox = (doc) => doc.querySelector('#rb-hp input[type=number]');
  * content, so we wait for the RIGHT screen rather than for any screen.
  */
 export async function goToMode(doc, label, expect = null) {
+  // A hero made on Build opens as one page too, where the journeys look for its parts.
+  if (label === 'Build') try { doc.defaultView.localStorage.setItem('toonanvil.build.way', 'page'); } catch { /* the button below does it */ }
   if (!openPlace(doc, label)) return false;
   // The last screen stands until the new one is here, and it is quiet too.
   const id = (SCREEN[label] || label).split('/')[0];
@@ -341,6 +343,9 @@ export async function goToMode(doc, label, expect = null) {
   await waitFor(() => (doc.querySelector(`main > [data-rendered="${id}"], main > * [data-rendered="${id}"]`)?.childElementCount ? true : null), { timeout: 8000 });
   await waitUntilSettled(doc);
   if (id === 'dm-deck') await unfoldAll(doc);
+  // The journeys that build a hero walk the whole page. The steps have a journey of their own.
+  const whole = id === 'build' && doc.querySelector('.build-way button[aria-pressed="false"]:last-child');
+  if (whole) { whole.click(); await waitUntilSettled(doc); }
   if (expect) {
     const test = typeof expect === 'function'
       ? expect
@@ -427,6 +432,26 @@ export const FLOWS = [
       const atFive = await waitFor(() => mainText(doc).includes('Level 5')
         || lvl.value === '5');
       c.ok(!!atFive, 'the level change is accepted');
+    },
+  },
+
+  {
+    id: 'build_by_steps',
+    title: 'Build one step at a time, and go back to the whole page',
+    async run(c, { doc }) {
+      c.feature('ui', 'build');
+      c.ok(await goToMode(doc, 'Build', 'Roster'), 'Build mode opens');
+      button(doc, 'Step by step')?.click();
+      const steps = await waitFor(() => doc.querySelector('.build-by-steps'), { timeout: 8000 });
+      c.ok(!!steps, 'the steps are there');
+      c.ok(/Step 1 of \d/.test(mainText(doc)), 'it begins at the first');
+      c.ok(/HP/.test(doc.querySelector('.build-numbers')?.textContent || ''), 'the numbers stand under it');
+      doc.querySelector('.build-next')?.click();
+      const second = await waitFor(() => (/Step 2 of \d/.test(mainText(doc)) ? true : null), { timeout: 8000 });
+      c.ok(!!second && doc.querySelectorAll('.pick-card').length >= 4, 'the second has a card for each background');
+      button(doc, 'All on one page')?.click();
+      const page = await waitFor(() => (!doc.querySelector('.build-by-steps') && doc.querySelector('[data-choice="skills"]') ? true : null), { timeout: 8000 });
+      c.ok(!!page, 'and the whole page comes back');
     },
   },
 

@@ -141,6 +141,8 @@ class Books(Rungs):
         return res.body
 
     def work(self, job=HOLES, asks=("one", "two", "three"), gaps=None, **more):
+        if job in lots.ALONE:       # a question for each power, with no book before them
+            return {"job": job, "system": "You read.", "asks": [{"prompt": a, "about": f"power-{a}"} for a in asks], "title": "the powers", **more}
         asks = [{"prompt": "THE GAPS", "gaps": gaps}] if gaps else [{"prompt": a, "about": {"n": a}} for a in asks]
         return {"job": job, "system": "You read.", "book": BOOK, "asks": asks, "title": "the book", **more}
 
@@ -196,7 +198,7 @@ class TheSwitch(Books, LiveServer):
         self.give("anthropic")
         self.switch()
         self.assertEqual([(self.will(j)["service"], self.will(j)["rung"]) for j in connectors.BOOK_JOBS],
-                         [("anthropic", r) for r in ("steady", "steady", "deep", "steady", "quick", "steady")])
+                         [("anthropic", r) for r in ("steady", "steady", "deep", "steady", "quick", "steady", "steady")])
         # The DM's other words are not a book.
         self.assertIsNone(self.will("social_cue").get("service"))
         self.assertIsNone(self.will("session_recap").get("service"))

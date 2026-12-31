@@ -21,8 +21,8 @@ your own wifi. Writing help, portraits and sound are optional connectors,
 priced and explained before you commit a key. What you write leaves the
 machine only when you choose a paid service for a job and say yes: a portrait,
 or the few words you type for a monster, an item, a map, a picture or a sound. A
-recap and parts of your books can go too, but both are off until you turn them on
-in Settings, and each press names who gets it and for how much.
+recap, and parts of your books and the text of your homebrew, can go too, but both are
+off until you turn them on in Settings, and each press names who gets it and for how much.
 
 **On Windows:** [download the ZIP](https://github.com/WildNixon/Toon-Anvil/archive/refs/heads/main.zip),
 extract it, and double-click **1-INSTALL-Toon-Anvil**. On macOS and Linux:
@@ -73,7 +73,9 @@ raw JSON, and a play guide — every line tagged with where it came from:
 
 ## Status: v3.25.0 (see [CHANGELOG.md](https://github.com/WildNixon/Toon-Anvil/blob/main/CHANGELOG.md))
 
-3.25 lets your factions act between sessions, can make a history for your world, and keeps track of sickness, poison, curses and other things that cling to a hero. 3.23 gives rules tables to roll on, and lets you write your own. 3.22 lets you write rules in your own words and lists the ones your books bring. 3.19 makes a fight quicker to run, sells the last one of a thing once, and counts what your
+3.25 keeps track of sickness, poison, curses and other things that cling to a hero.
+3.24 builds a hero step by step, takes a character out of a PDF, and reads homebrew powers into rules the
+test fights can play; and your factions act between sessions. 3.23 gives rules tables to roll on, and lets you write your own. 3.22 lets you write rules in your own words and lists the ones your books bring. 3.19 makes a fight quicker to run, sells the last one of a thing once, and counts what your
 table counts. 3.18 takes the DM's screen from the first book to the last session and gives it a
 helper that writes like your book. 3.13 to 3.15 gave the DM one screen for the whole evening and the players an app
 with five places, made the fight open by itself on every phone, and let a table
@@ -89,9 +91,10 @@ What is not finished, in one list, with the order and how far each thing is:
 
 | Area | What it does |
 |---|---|
-| **Homebrew** | Ingests PDF / HTML / Markdown / JSON / text, by file, folder or paste, with everything correctable before it is saved. Balance verdict, auto-balance (one, or all of a book at once), play guide, and all four outputs (page, sheet HTML, sheet PDF, JSON). |
+| **Characters from a PDF** | In the Lobby. A player sends their filled-in sheet, answers what could not be read, and the DM gets them fitted to the rules, adds notes, and approves or sends back. The player saves the approved sheet as a new PDF. Needs the packages of `requirements.txt` on the DM's computer. |
+| **Homebrew** | Ingests PDF / HTML / Markdown / JSON / text, by file, folder or paste, with everything correctable before it is saved. What the app cannot read in a power, a model can propose as rules, if you ask it to; none counts until you keep it. Balance verdict, auto-balance (one, or all of a book at once), play guide, and all four outputs (page, sheet HTML, sheet PDF, JSON). |
 | **Emulator** | Campaigns 1→20, seeded and reproducible. Per-feature ablation with bootstrap confidence intervals. "Plays most like" on measured behaviour, once you have measured the reference corpus again (see the limits below). |
-| **Build** | Roster, identity, class / level / multiclass, four ability methods, proficiencies, and the skills a species gives. Species, backgrounds, feats and whole classes of your own, and spells you make. |
+| **Build** | One step at a time or all on one page. Roster, identity, class / level / multiclass, four ability methods, proficiencies, and the skills a species gives. Species, backgrounds, feats and whole classes of your own, and spells you make. |
 | **The encounter room** | Opens by itself on each phone when the DM rolls initiative, in the place of Now: the turn order, everybody in one scene, your three commands with what each will do, your odds against the foe you aim at as far as the DM shows them, what you can spend, potions, checks and saves, your reaction, and what the DM asks. It says how the fight went and leads back. |
 | **Now and Hero** | AC, HP, proficiency, initiative, passive Perception, all 15 conditions and what they do to the rolls, damage / heal, short and long rest, resource pools, attacks, features, inventory, attunement and Heroic Inspiration. A thing the DM has not said the truth of is only its look. Spells and features given to others count on their sheets and run out by themselves. Trades between heroes, and a party chest. A card for the talk that is on. |
 | **Combat** | Encounters, initiative order, adding your character, SRD monsters, or custom combatants. |
@@ -365,7 +368,7 @@ Three rules the server enforces rather than promises:
   book, what was said in a talk, homebrew, lore or the record of an evening are
   marked `contentClass: 'user'` in the catalogue and go to a model on this computer.
   With none running they *refuse with a reason*, and never quietly go to a service.
-  Settings has two switches, both off at the start: one for your books, one for the
+  Settings has two switches, both off at the start: one for your books and homebrew, one for the
   recaps and the record of the evenings. An Ollama on another computer counts as a
   service. One gap is known: an Ollama model on this computer that itself runs in the
   cloud, or a system-wide proxy, would still carry the words away.
@@ -892,7 +895,7 @@ Two rules keep it honest:
 - **The coverage bar rises when the suite grows.** A fixed bar goes green
   forever while the ratio of tested to shipped quietly falls.
 
-**Include UI tier** drives the real app the way a person does — 78 journeys
+**Include UI tier** drives the real app the way a person does — 79 journeys
 that click, type, and then check what the *screen* says. It builds a
 character, levels it, damages it, rests it off, toggles conditions, generates
 a shop and buys something, is given a thing and told later what it is, runs an

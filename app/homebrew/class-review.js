@@ -58,7 +58,7 @@ export function classReview(o, hooks) {
     field('Edition', pick([['2014', '2014'], ['2024', '2024']], o.ruleset, 'ruleset', (v) => { o.ruleset = v; })),
     field('Hit die', pick([['', 'Choose one'], ...[6, 8, 10, 12].map((n) => [n, `d${n}`])], o.hitDie, 'hitDie', (v) => { o.hitDie = Number(v) || null; })),
     el('fieldset', { class: 'field is-wide rule-checks hb-picks' }, el('legend', {}, 'Two saving throws'), el('div', {}, save(0), save(1))),
-    field('Primary ability', text(o, 'primaryAbility', 'primaryAbility')),
+    said('primaryAbility', field('Primary ability', text(o, 'primaryAbility', 'primaryAbility', {}, () => { delete o._guess.primaryAbility; }))),
     said('skills', field('How many skills', skillN)),
     ticks('Skills to choose from', Object.keys(SKILLS).map(title).map((s) => tick(s, o.skills.from.includes(s), `skill:${s}`,
       (on) => { o.skills.from = Object.keys(SKILLS).map(title).filter((x) => (x === s ? on : o.skills.from.includes(x))); }))),
@@ -170,7 +170,7 @@ function letGo(o, c) {
 function leftOut(o, at, draw) {
   if (!o._left?.length) return null;
   return el('div', { class: 'hb-left' }, el('details', { 'data-keep': `${at}:left` },
-    el('summary', {}, `${o._left.length} ${o._left.length === 1 ? 'part' : 'parts'} of the page not taken in: the level table does not name ${o._left.length === 1 ? 'it' : 'them'}`),
+    el('summary', {}, `${o._left.length} ${o._left.length === 1 ? 'part' : 'parts'} of the page not taken in: ${o._table ? `the level table does not name ${o._left.length === 1 ? 'it' : 'them'}` : 'it looks like the title over the subclasses'}`),
     el('p', {}, 'What belongs to a subclass comes in as a page of its own, once this class is saved. What belongs to the class is taken in here.'),
     o._left.map((f) => el('div', { class: 'hb-found' }, el('span', { class: 'hb-info' }, `L${f.level} ${f.name}`),
       small('Take it in', () => { o._left = o._left.filter((x) => x !== f); o.features.push(benchedPart(o, f)); draw(); }, { 'aria-label': `Take in ${f.name}` })))));

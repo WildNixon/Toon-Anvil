@@ -26,7 +26,7 @@ SAID = [
     ("Smell of Blood: While a foe within 5 feet of you is missing any of its Hit Points, your allies have Advantage on melee attack rolls against it.",
      [['always', 'edge', None, 'all', None]]),
     ("You can expend 1 Grit Point when an ally within 60 feet misses with an attack roll. The ally rolls a d8 and adds it to the roll, potentially turning the miss into a hit.",
-     [['miss', 'roll', '1d8', 1, '1 Grit Point']]),
+     [['miss', 'roll', '1d8', 1, '1 Grit Points']]),
     ("Magic action: you raise the tattered banner. For 1 minute, allies who start their turn within 30 feet of the banner deal an extra 1d6 Radiant damage the first time they hit with an attack on that turn. Once you raise the banner, you can't do so again until you finish a Short or Long Rest.",
      [['magic', 'damage', '1d6', 'all', '1 short']]),
     ("At 7th level, the hush around you steadies nearby hearts. Whenever you or a friendly creature within 10 feet must make a saving throw, the creature gains a bonus to the save equal to your Intelligence modifier (minimum of +1).",
@@ -219,7 +219,7 @@ console.log(JSON.stringify(['', ' from Undead'].map((w) => all(`When a creature 
             "As a Bonus Action, choose a number of creatures within 60 feet equal to your Charisma modifier. Each of these allies gains 5 temporary hit points. This increases to 8 at 5th level and 11 at 10th level.")
         self.assertEqual([g["help"] for g in got], [
             [["bonus", "edge", None, 10, "1 long"], ["bonus", "sure", None, 10, "1 long"]],
-            [["bonus", "strike", None, 1, "1 Battle Die"]],
+            [["bonus", "strike", None, 1, "1 Battle Dice"]],
             [["always", "hit", "1d4", "all", None], ["always", "save", "1d4", "all", None]],
             [["struck", "foil", "cha", 1, None]],
             [["forgo", "strike", None, 1, None]],

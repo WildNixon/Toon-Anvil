@@ -218,7 +218,8 @@ export function brewSkills(whose, all, at, effects) {
   const key = `brew:${whose}:${slug(f.name)}${nth > 1 ? `.${nth}` : ''}`;
   const tools = /\bskills? or (?:one )?tools?\b/i.test(f.text || '');
   return effects.map((e, i) => (isSkill(e) && e.choose > 0 ? askSkills(`${key}${i ? `:${i + 1}` : ''}`, `Skill${tools ? ' or tool' : ''} from ${f.name}`,
-    Math.min(Math.ceil(e.choose), Object.keys(SKILLS).length), (e.values || []).map((v) => v.toLowerCase()).filter((v) => v in SKILLS), tools ? { tools } : {}) : e));
+    Math.min(Math.ceil(e.choose), Object.keys(SKILLS).length), (e.values || []).map((v) => v.toLowerCase()).filter((v) => v in SKILLS),
+    { ...(tools ? { tools } : {}), ...(e.minLevel > 1 ? { count: [[e.minLevel, Math.min(Math.ceil(e.choose), Object.keys(SKILLS).length)]] } : {}) }) : e));   // not asked before its level
 }
 
 /** Homebrew whose words give more skills, or may, than its rules do. */

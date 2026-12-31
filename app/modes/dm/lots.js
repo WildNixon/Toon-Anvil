@@ -44,10 +44,12 @@ const tell = () => ears.forEach((fn) => fn());
 export const onLot = (fn) => { ears.add(fn); };
 /** The one that runs: { id, title, job, done, of, part, parts }, or null. */
 export const lotAtWork = () => (lot?.how === 'works' ? lot : null);
+/** The same, or the last one that ended, as the server told it. */
+export const lotNow = () => lot;
 
 /** "question 2 of 3", or "part 3 of 4" of a book that is too long for one. */
 const howFar = (x) => (x.parts > 1 ? `part ${x.part} of ${x.parts}` : `question ${Math.min(x.done + 1, x.of)} of ${x.of}`);
-const DOES = { dm_chapter_draft: 'filling', dm_book_holes: 'reading', campaign_check: 'checking' };
+const DOES = { dm_chapter_draft: 'filling', dm_book_holes: 'reading', campaign_check: 'checking', homebrew_effects: 'looking over the powers of' };
 /** "the helper is reading The Salt Bell: question 2 of 3" */
 export const lotWords = (x = lotAtWork()) => (x ? `the helper is ${DOES[x.job] || 'reading'} ${x.title}: ${howFar(x)}` : '');
 
@@ -209,7 +211,7 @@ function endWords(now) {
   const { things: n, pages, unused, copied = 0 } = now.laid;
   const what = now.job === 'dm_book_holes' ? `${n} note${n === 1 ? '' : 's'}` : `${n} draft${n === 1 ? '' : 's'}`;
   const where = `${pages} scene${pages === 1 ? '' : 's'}`;
-  const got = now.job === 'campaign_check' ? (n ? `${n} thing${n === 1 ? ' waits' : 's wait'} for you on Main, under Wind down.` : now.how === 'done' && !unused && !copied ? 'It found nothing that hangs loose.' : 'Nothing came of it that could be used.')
+  const got = now.job === 'homebrew_effects' ? 'What it says waits in the workshop, for you to look over.' : now.job === 'campaign_check' ? (n ? `${n} thing${n === 1 ? ' waits' : 's wait'} for you on Main, under Wind down.` : now.how === 'done' && !unused && !copied ? 'It found nothing that hangs loose.' : 'Nothing came of it that could be used.')
     : n ? `${what} wait${n === 1 ? 's' : ''} for you, in ${where}.` : now.job === 'dm_book_holes' && now.how === 'done' && !unused ? `${now.lost ? 'The rest' : 'It'} found nothing missing.` : 'Nothing came of it that could be used.';
   const how = now.how === 'stopped' ? `${now.night ? `${now.title} was called back` : 'Stopped'} after ${now.done} of ${now.of}.${now.mayBePaid ? ' The last question was already sent and may be paid for.' : ''}`
     : now.how === 'failed' ? `It ended after ${now.done} of ${now.of}. ${now.trouble}` : `The helper is done with ${now.title}${now.night ? `, for ${inCents(now.cents)}` : ''}.${now.lost ? ` But ${now.lost} of its ${now.of} questions brought nothing that could be used. ${now.trouble}` : ''}`;
@@ -242,7 +244,7 @@ export const lotTerms = (work, rung = null) => askLot({ ...work, do: 'terms', ru
 
 /** Off it goes, on the terms that were shown. A dear one is asked about a second time. `night`: for less, and nobody waits for it. */
 export async function startLot(work, rung, deal, night = false) {
-  const agreed = { service: deal.service, model: deal.model, cents: night ? deal.overnight.cents : deal.cents, samples: deal.samples === true };
+  const agreed = { service: deal.service, model: deal.model, cents: night ? deal.overnight.cents : deal.cents, samples: deal.samples === true, away: Boolean(deal.away), ...(deal.answered ? { answered: deal.answered } : {}) };
   const send = (more = {}) => askLot({ ...work, do: night ? 'overnight' : 'start', rung: rung || undefined, agreed: { ...agreed, ...more } });
   let got = await send();
   if (got.waits) {                     // the last one is over, and this page may only have to lay it down

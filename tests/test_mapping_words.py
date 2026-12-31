@@ -199,7 +199,7 @@ console.log(JSON.stringify(['If you are tired, you have advantage on attack roll
         )
         own = {"resource": "Gift of Tests", "amount": 1}
         cost = [[e.get("cost") for e in g["on"] if e["type"] == "action_option"] for g in got]
-        self.assertEqual(cost, [[own], [own], [], [], [], [], [], [None], [{"resource": "Focus Points", "amount": 1}]])
+        self.assertEqual(cost, [[own], [own], [], [], [], [], [], [own], [{"resource": "Focus Points", "amount": 1}]])
         self.assertEqual([[e["max"] for e in g["on"] if e["type"] == "resource"] for g in got[:2]], [["1"], ["2"]])
         marked = ask("""
 const { suggestForFeature, isOn } = await import(app + 'homebrew/mapping.js');

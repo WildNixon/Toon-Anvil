@@ -170,6 +170,7 @@ class AtTheTable(Effects):
         you(ann)
         self.shows(ann, "Let it go", ".action-sheet")
         # The focus is lost just while the press is being done: the note stands in the sheet and on the page behind it.
+        ann.wait_for_selector(".action-sheet button:text-is('Let it go')")
         ann.evaluate("""() => { const b = [...document.querySelectorAll('.action-sheet button')].find((n) => n.innerText.trim() === 'Let it go');
           b.addEventListener('click', () => setTimeout(() => document.activeElement.blur())); b.focus(); b.click(); }""")
         self.shows(ann, "I still have it", ".action-sheet")
