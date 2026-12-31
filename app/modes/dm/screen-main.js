@@ -3,10 +3,10 @@
  * Combat. The fight is the Stage's own (runner.js): it is one fight, on both.
  */
 
-import { el, getState, repaint, selfPainting, sign, toast } from '../../core/store.js';
+import { el, getState, repaint, selfPainting, sources, toast } from '../../core/store.js';
 import { compendium } from '../../core/db.js';
 import { ABILITIES, ABILITY_NAMES, SKILLS } from '../../core/rules2024.js';
-import { PACE, TABS, askWords, duels, forecast, forecastWords, hardness, keepLine, linesOf, setCounts, oddsOf, oddsWords, opensOn, usualDc } from '../../core/screen.js';
+import { PACE, TABS, askWords, duels, forecast, forecastWords, hardness, keepLine, linesOf, needWords, setCounts, oddsOf, oddsWords, opensOn, usualDc } from '../../core/screen.js';
 import { buildMetric } from '../../core/chartdata.js';
 import { draw as drawChart, lines } from '../../ui/charts/index.js';
 import { statTile } from '../../ui/kit.js';
@@ -118,7 +118,7 @@ export function showOdds(S, ask, dc) {
 const oddsPanel = (S) => selfPainting('data-scr-odds', () => {
   const ask = askOf(asked.what);
   const dc = asked.dc ?? usualDc(S.level);
-  const odds = oddsOf(S.heroes, ask, dc, getState().tableRules);
+  const odds = oddsOf(S.heroes, ask, dc, getState().tableRules, sources().equipment);
   const names = [...Object.keys(SKILLS).map((k) => [k, big(k)]), ...ABILITIES.map((a) => [`ab:${a}`, `${ABILITY_NAMES[a]} check`]), ...ABILITIES.map((a) => [`save:${a}`, `${ABILITY_NAMES[a]} save`])];
   return [el('span', { class: 'lvl' }, 'Can they do it?'),
     el('div', { class: 'scr-pair' }, pick('odds-what', 'What', names, asked.what, (v) => { asked.what = v; repaint('data-scr-odds'); }),
@@ -127,7 +127,7 @@ const oddsPanel = (S) => selfPainting('data-scr-odds', () => {
     el('div', { class: 'btnrow scr-dcs' }, DCS.map(([n, word]) => btn(String(n), () => { asked.dc = n; repaint('data-scr-odds'); }, { pressed: n === dc, name: `DC ${n}, ${word.toLowerCase()}`, keep: `scr:dc:${n}` }))),
     odds.each.length ? el('div', { class: 'scr-table' }, el('p', { class: 'fine' }, el('strong', {}, `DC ${dc} ${askWords(ask)}. `), `${oddsWords(odds)}.${odds.each.length < 2 ? ''
       : ask.save ? ` All of them: ${percent(odds.all)}.` : ` One of them making it: ${percent(odds.any)}. As a group: ${percent(odds.group)}.`}`),
-    el('table', {}, el('tbody', {}, odds.each.map((h) => el('tr', {}, el('th', { scope: 'row' }, h.name, el('small', {}, `${sign(h.mod)}, needs ${h.needs > 20 ? 'more than 20' : h.needs}`)), el('td', {}, chance(h.p)))))))
+    el('table', {}, el('tbody', {}, odds.each.map((h) => el('tr', {}, el('th', { scope: 'row' }, h.name, el('small', {}, needWords(h))), el('td', {}, chance(h.p)))))))
       : fine('No heroes here yet.')];
 }, { class: 'panel rivets scr-box' });
 

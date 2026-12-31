@@ -86,6 +86,48 @@ class APhone(Behind, AtTheTable):
             self.told(page, "Short rest taken")
             self.assertEqual(self.disk("characters", "kim")["resourceState"], {})
 
+    def test_a_short_rest_asks_about_the_dice_after_a_hit_it_had_not_heard_of(self):
+        """It showed 28 of 28, so it asked nothing, and the rest was gone with no hit points back."""
+        page = self.phone(hitDice={"spent": {}, "remaining": 3})
+        self.hp(10)
+        page.click("[data-keep='now:rest']")
+        page.click(".action-sheet button:text-is('Short rest')")
+        self.told(page, "had not heard of")
+        self.shows(page, "You are 18 hit points down")
+        self.assertEqual(self.story("rest_short"), [])
+        page.click("button:text-is('Take the rest')")
+        self.told(page, "Short rest taken")
+        now = self.disk("characters", "kim")
+        self.assertGreater(now["hp"]["current"], 10)
+        self.assertGreater(now["hitDice"]["spent"]["fighter"], 0)
+        self.assertEqual(len(self.story("rest_short")), 1)
+
+    def test_a_long_rest_asks_about_a_condition_it_had_not_heard_of(self):
+        page = self.phone(conditions=["Prone"])
+        self.saved(conditions=["Prone", "Poisoned"])
+        page.click("[data-keep='now:rest']")
+        page.click(".action-sheet button:text-is('Long rest')")
+        page.click("button:text-is('Take the rest')")
+        self.told(page, "had not heard of")
+        page.wait_for_selector(".rest-over label:has-text('Poisoned')")
+        page.click("button:text-is('Take the rest')")
+        self.told(page, "Long rest taken")
+        self.assertEqual(self.disk("characters", "kim")["conditions"], [])
+        self.assertEqual(len(self.story("rest_long")), 1)
+
+    def test_a_potion_stops_at_a_maximum_it_had_not_heard_of(self):
+        page = self.phone("pack", inventory=[{"id": "i1", "name": "Potion of Healing", "qty": 1}], hp={"max": 28, "current": 14, "temp": 0})
+        res = self.post("/api/give", {"act": "act-gravebite", "do": "give", "to": [{"hero": "kim"}], "time": {"rest": "long"},
+                                      "own": {"name": "Grave bite", "rules": [{"type": "hp_less", "value": 12}], "harm": True}}, token=self.dm)
+        self.assertEqual(res.status, 200, res.body)
+        laid = self.disk("characters", "kim")
+        page.click("[data-thing='i1']")
+        page.click(".action-sheet button[aria-label='Drink Potion of Healing']")
+        self.told(page, "hit points back")
+        now = self.disk("characters", "kim")
+        self.assertEqual((now["hp"]["current"], now["effects"]), (16, laid["effects"]))
+        self.assertEqual([e["payload"]["amount"] for e in self.story("healed")], [2])
+
     def test_temporary_hit_points_that_are_gone_are_no_reason_to_refuse_new_ones(self):
         page = self.phone(hp={"max": 28, "current": 28, "temp": 8})
         self.hp(28, 0)

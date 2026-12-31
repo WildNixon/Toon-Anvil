@@ -17,6 +17,7 @@ import { BACKUP_KINDS, countOf, nounOf } from '../core/transfer.js';
 import { authHeaders } from '../core/session.js';
 import { bookWords, bring, doorPanel, fromBook, kindWords, useDoor } from './door.js';
 import { blankBrew, contentRow, headFields, leftRows, missing, placeOf, underFeatures, wordsForm } from './correct.js';
+import { afterPress } from '../ui/press.js';
 import { CLASS_NAMES, idFor, understand } from './reader.js';
 import { guessedFirst, leftoverRow, leftoverWords, misfiledIn, misfiledWords } from './leftovers.js';
 import {
@@ -58,12 +59,13 @@ export async function render(root) {
   loadSheet(new URL('./homebrew.css', import.meta.url).href).catch(() => {});   // plain without it
   draw();
   probeSamples();
-  readOwn();
+  readOwn(later);
   beginAsk();
 }
 
 // Typing survives a redraw: the search below draws the screen at every letter.
 function draw() { keeping(container, paint); }
+const later = () => afterPress(draw);
 
 function paint() {
   layAsked();
@@ -793,7 +795,7 @@ let sampleListing = null;
 async function probeSamples() {
   try {
     const r = await (await fetch(`${serverBase()}/api/samples`)).json();
-    if (r.files?.length) { sampleListing = r; draw(); }
+    if (r.files?.length) { sampleListing = r; later(); }
   } catch { /* no server, or nothing there - the button just stays hidden */ }
 }
 
@@ -1893,7 +1895,7 @@ function libraryPanel() {
 /* The DM's own spells, for a class that lists one: read again with each review
    that is opened. Without them the review only says less. */
 let ownSpells = [];
-const readSpells = () => db.list('custom-spells').then((rows) => { ownSpells = rows.filter((r) => !r._error); if (origins.some((o) => o.kind === 'class')) draw(); }, () => {});
+const readSpells = () => db.list('custom-spells').then((rows) => { ownSpells = rows.filter((r) => !r._error); if (origins.some((o) => o.kind === 'class')) later(); }, () => {});
 
 /** Onto the bench, once: `from` is the row or the record it was opened from. */
 function stageOrigin(from, make, focus = 'h3') {
@@ -2105,14 +2107,15 @@ function itemRulesBox(row) {
   return box;
 }
 
-async function readOwn() {
+/** `show` draws it: at once for who asked, and for what comes by itself when no button is down. */
+async function readOwn(show = draw) {
   const lists = await Promise.all(Object.entries(CUSTOM_KINDS).map(async ([store, name]) => {
     // The big rules file is read only when there is something to put beside it.
     if (!(await db.list(store).catch(() => [])).length) return null;
     return { store, rows: (await compendiumWithCustom(name)).filter((r) => r.custom) };
   }));
   own = lists.filter(Boolean);
-  draw();
+  show();
 }
 
 const lineOf = (store, r) => (r._error ? 'Its file is damaged' : {

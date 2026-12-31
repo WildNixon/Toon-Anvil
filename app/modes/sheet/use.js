@@ -20,7 +20,7 @@ import {
 } from '../../core/charges.js';
 import { needsAttunement } from '../../core/items.js';
 import * as live from '../../core/live.js';
-import { saveCharacter } from '../../app.js';
+import { saveCharacter, saveWorked } from '../../app.js';
 import { actionSheet, askSheet } from '../../ui/kit.js';
 import { oneAtATime } from '../../ui/taps.js';
 import { heal, healWho } from './heal.js';
@@ -217,11 +217,12 @@ async function useUp(it) {
   if (!await dayIsKnown()) return;
   let res = null;
   let day = 0;
-  const saved = await save((c) => {
+  // The maximum is of the hero this is saved on: a curse this phone has not heard of may have lowered it.
+  const saved = await saveWorked((c, d) => {
     day = dayOf(campaign, c);
-    res = drink(c, it.id, { maxHp: getState().derived?.hp?.max ?? c.hp?.max });
-    return res.character;
-  }, { sure: ['hp'] });
+    res = drink(c, it.id, { maxHp: d.hp.max });
+    Object.assign(c, res.character);
+  }, { sure: ['hp', 'effects'] });
   if (!saved || !res?.ok) return;
   await tell(itemUsedEvent(saved, it, day, res));
   // Healing is healing however it came: the charts and the deeds read this line.

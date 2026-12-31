@@ -70,3 +70,18 @@ export function watchPresses() {
     } else if (timer && !given) fresh();        // it came by itself, so nothing is given
   }, true);
 }
+
+// Leaving a field by pressing a button must not redraw the button away under the
+// finger: what follows a change waits until the press is over.
+let isDown = false;
+let letGo = 0;
+const waiting = new Set();
+const work = () => { if (isDown) return; const all = [...waiting]; waiting.clear(); all.forEach((fn) => fn()); };
+const settled = () => { clearTimeout(letGo); letGo = setTimeout(() => { isDown = false; work(); }, 30); };
+if (typeof window !== 'undefined') {
+  document.addEventListener('pointerdown', (e) => { if (e.button) return; clearTimeout(letGo); isDown = true; }, true);
+  for (const over of ['pointerup', 'pointercancel']) document.addEventListener(over, settled, true);
+  window.addEventListener('blur', settled);
+}                       // the readers are also asked without a page (tests in Node)
+/** Do this now, or when the finger is up. The same function asked for twice is done once. */
+export function afterPress(fn) { waiting.add(fn); if (!isDown) setTimeout(work); }

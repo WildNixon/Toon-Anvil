@@ -376,14 +376,25 @@ class Together(Line):
         self.assertEqual(row["upload"], "mine")
         self.assertEqual(self.post("/api/shelf/remove", {"hash": row["hash"]}).status, 409)
         self.assertEqual(self.get(f"/api/shelf/book/{row['hash']}").status, 404)
-        slow = 0
+        # A save waits for the disk, and that of a busy computer can stand still for a second or two.
+        # That is no reading of a book in the way, so it is counted apart.
+        disk, sync = [], os.fsync
+
+        def timed(fd):
+            start = time.monotonic()
+            sync(fd)
+            disk.append(time.monotonic() - start)
+        self.during(mock.patch.object(os, "fsync", timed))
+        slow = (0, 0)
         while t.is_alive():
+            disk.clear()
             start = time.monotonic()
             self.assertEqual(self.get("/api/changes?since=0").status, 200)
             self.assertEqual(self.put("/api/characters/kim", {"id": "kim", "name": "Kim"}).status, 200)
-            slow = max(slow, time.monotonic() - start)
+            waited = sum(disk)
+            slow = max(slow, (time.monotonic() - start - waited, waited))
             time.sleep(0.05)
-        self.assertLess(slow, 1.0)
+        self.assertLess(slow[0], 1.0, f"and {slow[1]:.2f} s for the disk")
         self.assertEqual(got[0].body["why"], "heavy")
 
     def test_a_book_whose_reading_was_cut_off_is_read_at_the_next_visit(self):

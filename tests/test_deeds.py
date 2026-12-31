@@ -41,6 +41,14 @@ console.log(JSON.stringify(earnedDeeds({json.dumps(lines)}).map((d) => d.id)));"
         self.assertEqual(self.earned(("journal", {"text": "Created Kim"}), ("level_up", {"level": 10})), [])
         self.assertEqual(self.earned(("roll", {"nat": 9}), ("level_up", {"level": 5})), ["a_new_chapter", "seasoned"])
 
+    def test_only_a_page_that_came_right_back_has_the_time_between_count(self):
+        def played(**more):
+            lines = [line(0, "roll", nat=1), line(1, "play_marked", on=True), line(2, "roll", nat=2), line(3, "play_marked", on=False),
+                     line(4, "roll", nat=3), line(5, "play_marked", on=True, **more), line(6, "roll", nat=4), line(7, "play_marked", on=False), line(8, "roll", nat=5)]
+            return ask(f"""const {{ inPlay }} = await import(app + 'core/deeds.js');
+console.log(JSON.stringify(inPlay({json.dumps(lines)}).filter((e) => e.type === 'roll').map((e) => e.payload.nat)));""")
+        self.assertEqual((played(), played(again=True)), ([2, 4], [2, 3, 4]))
+
     def test_healed_back_up_means_down_and_healed(self):
         down, heal = ("downed", {"name": "Kim"}), ("healed", {"target": "Kim", "amount": 4})
         self.assertEqual(self.earned(down, heal), ["stood_back_up"])
@@ -163,6 +171,21 @@ class Sent(Screens):
         self.shows(desk, "A deed waits for your word", "#deeds-desk")
         self.shows(desk, "Well rested", "#deeds-desk")
         self.assertNotIn("First spell", desk.inner_text("#deeds-desk"))
+
+    def test_what_happens_while_the_dms_page_loads_anew_counts(self):
+        phone, desk = self.phone(), self.desk()
+        # Its script comes late, so the page is gone for as long as it takes to cast a spell.
+        held, late = [], [True]
+        desk.route("**/ui/deeds-desk.js", lambda r: held.append(r) if late[0] else r.continue_())
+        desk.reload(wait_until="commit")
+        self.came(self.marks, [True, False])
+        self.write(phone, "spell_cast", {"level": 1})
+        self.came(lambda: len(self.story("spell_cast")), 1)
+        late[0] = False
+        for r in held:
+            r.continue_()
+        self.came(self.marks, [True, False, True])
+        self.shows(desk, "First spell", "#deeds-desk")
 
     def test_a_dm_who_comes_back_to_set_up_runs_nothing(self):
         """Their laptop went dark in the middle of the game, and no page could say goodbye."""
