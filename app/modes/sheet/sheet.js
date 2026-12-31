@@ -39,7 +39,6 @@ import { actionSheet, tabs, askSheet } from '../../ui/kit.js';
 import { countNotes, countsPanel } from '../../ui/counts.js';
 import { abilityShape, bars, draw as chart, flask, gems } from '../../ui/charts/index.js';
 import { CLASSES, classOf, crest, otherClasses } from '../../ui/classes.js';
-import { compareButton, subclassCard } from '../../ui/subclass.js';
 import { art, conditionArt, itemArt, scene } from '../../ui/art.js';
 import { cardModel, pushRollCard } from '../../ui/components/rollcard.js';
 import { newTap, oneAtATime, secondTap } from '../../ui/taps.js';
@@ -1750,6 +1749,8 @@ function choicesPanel(d, owed = []) {
  * second, so it waits for the button, and a slip of the thumb picks nothing.
  */
 const lookedAt = new Map();
+// Only when there is one to choose: the first screen of a phone does not wait for it.
+const cards = (use) => import('../../ui/subclass.js').then(use, () => toast('That did not open. Try again.', 'bad'));
 function subclassPanels() {
   const { character, homebrew } = getState();
   const { classes } = listsHere();
@@ -1769,7 +1770,8 @@ function subclassPanels() {
     const show = (value) => {
       if (value) lookedAt.set(key, value); else lookedAt.delete(key);
       const s = all.find((x) => x.id === value);
-      card.replaceChildren(...(s ? [subclassCard(s, { look: CLASSES[id]?.id, now: entry.level })] : []));
+      if (!s) { card.replaceChildren(); return; }
+      cards((m) => { if (pick.value === value) card.replaceChildren(m.subclassCard(s, { look: CLASSES[id]?.id, now: entry.level })); });
     };
     const pick = el('select', { 'aria-label': `${def?.name || id} subclass`, onChange: () => show(pick.value) },
       el('option', { value: '' }, 'Not chosen yet'),
@@ -1792,8 +1794,9 @@ function subclassPanels() {
           draw();
         },
       }, 'Choose')),
-      card, compareButton(all, () => ({ first: pick.value, hero: getState().character, index: i, look: CLASSES[id]?.id,
-        onPick: (value) => { pick.value = value; show(value); } })),
+      card, all.length < 2 ? null : el('button', { type: 'button', class: 'act ghost small',
+        onClick: () => cards((m) => m.compareSubclasses(all, { first: pick.value, hero: getState().character, index: i, look: CLASSES[id]?.id,
+          onPick: (value) => { pick.value = value; show(value); } })) }, 'Compare two subclasses'),
       el('p', { class: 'fine' },
         'This is part of who they are. Changing it later is done in Build.'))];
   });
