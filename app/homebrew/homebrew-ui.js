@@ -40,6 +40,7 @@ import { sheetJson, downloadSheet } from './sheet.js';
 import { balanceButton, balancePanel, bookRead, changedSince, listedBrews, classSaved, howGoodFold, libraryRead, measureOne, offerCard, oldNotice, pagesRead, useBalance } from './balance-ui.js';
 import { cautionsOf, classTitle, doubtsOf, isClassGuess, isConfirmed, isThatClass, keyOf, leftWords, notJudgedWords, offWords, ownClassOf, thinWords, tunedOf, useSpells, whyNoClass, whyNot, withOwn } from './balance.js';
 import { askFeature, askRest, atWork, beginAsk, changing, chipOf, doubts, forgetAsked, hasKept, keptIsSaved, layAsked, proposals, toFirst, useAsk } from './ask-ui.js';
+import { talkLines, talkScore } from './talk-score.js';
 import { columnsOn } from './class.js';
 import { byOf, inPoints, nameOf, namedBy, STANDARD } from '../sim/measured.js';
 import { recompute, go } from '../app.js';
@@ -1272,7 +1273,11 @@ export async function analyse(rawBrew, { seeds: dice = null, autoBalance = false
     }
   }
 
+  // Beside the number of the fights, and no part of it.
+  const talk = await talkScore(rawBrew, own).catch(() => null);
+
   const analysis = sc ? {
+    talk: talk?.words || '',
     composite: sc.composite, axes: sc.axes, sibling,
     inBand: word === 'level', word, left, by, band: HOW_WRITTEN.band,
     cautions,
@@ -1281,7 +1286,7 @@ export async function analyse(rawBrew, { seeds: dice = null, autoBalance = false
     thin,
   } : null;
 
-  return { cannot, brew, balanced, tuned, triedBalance: autoBalance, searched, of: fingerprint(rawBrew), analysis, across: across ? { ...across.words, judged: across.judging.judged, by } : null, guide, ablations, seeds };
+  return { cannot, brew, balanced, tuned, triedBalance: autoBalance, searched, of: fingerprint(rawBrew), analysis, across: across ? { ...across.words, judged: across.judging.judged, by } : null, talk, guide, ablations, seeds };
 }
 
 /* ------------------------------------------------------------------ */
@@ -1488,6 +1493,7 @@ function analysisSummary(res, rawBrew) {
     box.append(el('details', { 'data-keep': `across:${rawBrew.id}` }, el('summary', {}, 'Why this class'), why.map((words) => el('p', { class: 'fine' }, words))));
   }
 
+  box.append(...talkLines(res.talk));
   box.append(howGoodFold(STANDARD, `how-good:${rawBrew.id}`));
 
   const det = ablations.filter((a) => a.detectable);

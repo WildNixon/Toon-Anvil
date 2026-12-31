@@ -16,7 +16,7 @@ The easiest way: copy a source file, put your own words in, open it in Chrome an
 
 - **Live**: every sentence of a feature is done by the sheet, by a button, or by moving on the map. One sentence nobody can place, and the whole feature is not live.
 - **Measured in a fight**: "Balance all" can play it and say whether it is too strong. This is for subclasses.
-- **Measured in a talk**: what it does to the chance of winning somebody over. See part 4.
+- **Measured in a talk**: "Balance all" says how many talks of 100 a hero wins with it and without. See part 4.
 
 A feature can be one and not the other. Teleporting is live and never weighed. A blast that hits everybody near you is weighed and never fully live.
 
@@ -110,7 +110,21 @@ The app has a simulation of its talks (`app/sim/social.js`). It plays a fresh he
 
 So each +1 is worth about 7 points, and Advantage 13 to 33. **Advantage on a whole skill, all day, is the strongest thing on this list.** Give it a cost, or a late level.
 
-**Not joined up yet:** no screen runs this for a homebrew ability. "Balance all" plays fights only, and a social feature adds nothing to its answer. Until that is built, use this table.
+**"Balance all" says it for each subclass**, on a line of its own that begins "In talks". So does "Measure balance" on the bench. The same hero, at levels 5, 11 and 17, talks with the subclass and without it, and the line gives the wins in 100. Played on 31 December 2026 for a Fighter who gets the ability at level 3:
+
+| Ability | Wins without | Wins with it |
+|---|---|---|
+| Proficiency in Insight | 22 | 31 |
+| Proficiency in Intimidation | 22 | 33 |
+| Half proficiency | 22 | 37 |
+| Proficiency in Persuasion | 22 | 41 |
+| Proficiency in Persuasion and Insight | 22 | 47 |
+| Expertise in Persuasion, for one who is trained in it and in Insight | 47 | 71 |
+| Advantage on Charisma (Persuasion) checks, for the same one | 47 | 75 |
+
+These differ from the table above because a hero talks with several skills, and this ability helps only some of them. The hero also finds out first what moves the person, when that goes better.
+
+What the line does not do: it changes no number of yours and is not part of the number of the fights. A sentence the app cannot turn into a roll is named there and not counted. "A lot" means more than one and a half times what training in Persuasion gives. That limit is a choice, and no table has tried it.
 
 ## 5. Sentences that do not work, and what to write instead
 
@@ -130,7 +144,7 @@ So each +1 is worth about 7 points, and Advantage 13 to 33. **Advantage on a who
 
 **A whole class** is found and read whole, with its growing points and its lists. But three of its seven sample features are not live: the points that grow by a table, the list you choose from, and "you gain a subclass of your choice". No layout helps there. Its subclasses are measured by "Balance all" only after the class itself is saved in the app.
 
-**Species, feats, backgrounds, items and monsters** are not in "Balance all". Spells have a measure of their own, for damage and healing.
+**Species, feats, backgrounds, items and monsters** are not in "Balance all", neither in fights nor in talks. Spells have a measure of their own, for damage and healing.
 
 ## 6. The campaign book
 

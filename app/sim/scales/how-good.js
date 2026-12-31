@@ -47,7 +47,7 @@ const MISSING = [
   'A bonus to saves counts for little here: +3 for the hero is worth about 1 point and +6 about 3. For all three friends it is about 2 and 4.',
   'A bonus to armour class does nothing for a hero who wears no armour.',
   'Weapon masteries and feats are left out.',
-  'Talking, sneaking and exploring are not judged at all.',
+  'Talking is not in this number, and has a line of its own. Sneaking and exploring are not judged at all.',
   'For the Monk, Rogue and Wizard no fight shows what the standard subclass gives. Yours stands beside a hero with no subclass there, and may look stronger than it is. Keep all leaves such a one as it is.',
   'When two things in a subclass are too strong at once, the change of numbers often stops half way.',
   'Levels 11 to 20 rest on few adventures, and the magic items a hero finds are a guess.',

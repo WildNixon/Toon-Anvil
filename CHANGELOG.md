@@ -16,6 +16,11 @@ and are left as they are.
 ## [Unreleased]
 
 ### Added
+- **What a homebrew subclass is worth in a talk.** "Balance all" has a new line for each subclass, "In talks":
+  how many talks of 100 the same hero wins with it and without, at levels 5, 11 and 17, and what training in
+  Persuasion would give. "Measure balance" on the bench and the printed page say it too. It is not in the number
+  of the fights, it changes nothing, and your old answers stay as they are. A feature that speaks of talking and
+  changes no roll is named and not counted.
 - **How to lay out a book so that the app reads all of it**: `docs/PDF-HANDOFF.md`, for player options, a campaign,
   people and talks, with two sample books to copy. It lists sentences that work and sentences that do not.
 
