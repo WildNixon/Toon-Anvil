@@ -1451,7 +1451,7 @@ EFFECT_FIELDS = {
     "condition", "conditions", "forcedMove", "aoe", "expectedDamage", "mode", "kind", "values", "key", "options", "label",
     "default", "natRange", "rollTable", "response", "halve", "resist", "damageTypes", "requiresToggle", "minLevel", "less",
     "skills", "weapons", "abilities", "unless", "uses", "usesPool", "once", "when", "roll", "lay", "rules", "time", "minutes",
-    "onFail", "concentration", "replaces"}
+    "onFail", "concentration", "replaces", "gives", "count", "endsOnRest"}
 
 
 def _said(text, most: int) -> str | None:

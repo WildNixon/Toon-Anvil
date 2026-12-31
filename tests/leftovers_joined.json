@@ -1,0 +1,142 @@
+[
+ [
+  "spell",
+  "You crush a dried moth in your fist and a flat grey light spills between your fingers. Until the spell ends, creatures within 15 feet of you can't benefit from being invisible, and you have advantage on Wisdom (Perception) checks that rely on sight."
+ ],
+ [
+  "spell",
+  "A creature you can see within range hears its own footsteps a moment before it takes them. It must succeed on a Wisdom saving throw or have its speed halved until the spell ends. It can repeat the save at the end of each of its turns."
+ ],
+ [
+  "spell",
+  "You draw a chalk line up to 30 feet long on the ground. The first creature to cross it takes 4d6 thunder damage, or half as much with a successful Constitution saving throw. When you cast this spell using a slot of 3rd level or higher, the damage increases by 1d6 for each level above 2nd."
+ ],
+ [
+  "spell",
+  "Six splinters of ice circle your head. As a bonus action on each of your turns you can send one at a creature within 60 feet, making a ranged spell attack and dealing 2d6 cold damage on a hit. The spell ends when none are left."
+ ],
+ [
+  "spell",
+  "One door, chest or window you touch forgets that it was ever locked. It stays open for the duration, and no key or bar can shut it. A lock put there by magic resists unless your spell attack roll beats its DC."
+ ],
+ [
+  "spell",
+  "The ground in a 20-foot square within range turns to wet clay. The area is difficult terrain, and a creature that falls prone there must use an action to pull itself free. Casting it with a higher slot adds 10 feet to each side."
+ ],
+ [
+  "spell",
+  "Your shadow stands up and acts on its own for up to 1 minute. On your turn you can command it to move 30 feet and shove a creature, which makes a Strength saving throw against your spell save DC or falls prone."
+ ],
+ [
+  "item",
+  "This grey felt hat smells of rain. While wearing it you can't be made wet, and you have advantage on saving throws against spells that deal cold damage. Once a day you can shake it out and fog a 10-foot cube."
+ ],
+ [
+  "item",
+  "A hooked bronze needle on a green thread. As an action you can stitch a wound with it and restore 2d8 + 2 hit points to a creature you touch. The needle has 3 uses and regains one at each dawn."
+ ],
+ [
+  "item",
+  "You gain a +1 bonus to attack and damage rolls made with this oar-shaped maul. When you hit a creature standing in water with it, the target is pushed 10 feet and takes an extra 1d6 bludgeoning damage."
+ ],
+ [
+  "item",
+  "While you hold this cracked hourglass you know how long it is until sunset. It has 4 charges. You can expend 1 charge to reroll your initiative, and it regains 1d4 charges daily at midnight."
+ ],
+ [
+  "item",
+  "Six wax seals in a tin box. When you press one onto a letter, only the person you name can read it for 30 days. A seal that is broken by anyone else screams loud enough to be heard 300 feet away and is destroyed."
+ ],
+ [
+  "item",
+  "The rope is 40 feet long, weighs 3 pounds and never frays. If you speak its command word while holding one end, the other end ties itself to any object within reach. It can bear 800 pounds."
+ ],
+ [
+  "item",
+  "Carved from a single walrus tusk, this whistle makes no sound. Dogs, wolves and seals within 1 mile hear it and are friendly to its bearer for 1 hour. It can't be used again until the next dawn."
+ ],
+ [
+  "feature",
+  "Starting at 7th level, you can read the mood of a crowd. When you roll initiative in a town or village, you gain temporary hit points equal to your proficiency bonus."
+ ],
+ [
+  "feature",
+  "When you take the Dash action you can move through the space of one hostile creature without provoking opportunity attacks. You can use this feature twice, and you regain all uses when you finish a short or long rest."
+ ],
+ [
+  "feature",
+  "You learn to hold your breath like the river people. You gain a swimming speed equal to your walking speed, and you can stay under water for 30 minutes. At 14th level you can breathe water."
+ ],
+ [
+  "feature",
+  "Beginning at 10th level, when an ally within 30 feet of you fails a saving throw, you can use your reaction to let them reroll it. Once you use this feature you can't do so again until you finish a long rest."
+ ],
+ [
+  "feature",
+  "Choose two skills from Athletics, Nature and Survival. You gain proficiency in them, and you add double your proficiency bonus to any check you make to find food for your companions."
+ ],
+ [
+  "feature",
+  "At 3rd level your weapon hums when a lie is told near it. You can add your Charisma modifier to Wisdom (Insight) checks, and once per turn you can deal an extra 1d8 radiant damage to a creature that has lied to you."
+ ],
+ [
+  "feature",
+  "If you spend at least an hour sharpening blades during a long rest, up to four allies each deal an extra 1d4 damage with their first weapon hit before your next long rest."
+ ],
+ [
+  "creature",
+  "Bite. Melee Weapon Attack: +5 to hit, reach 5 ft., one target. Hit: 9 (2d6 + 2) piercing damage, and the target must succeed on a DC 13 Constitution saving throw or be poisoned for 1 hour."
+ ],
+ [
+  "creature",
+  "The marsh hound can hold its breath for 20 minutes. It has advantage on Wisdom (Perception) checks that rely on smell, and it can move across mud without spending extra movement."
+ ],
+ [
+  "creature",
+  "Multiattack. The warden makes two spear attacks. If both hit the same target, the target is grappled (escape DC 14) and restrained until the grapple ends."
+ ],
+ [
+  "creature",
+  "The moth queen magically teleports up to 60 feet to an unoccupied space she can see, and each creature within 5 feet of the space she left takes 7 (2d6) necrotic damage."
+ ],
+ [
+  "rule",
+  "When a character tries to stay awake for a second night, they make a DC 12 Constitution saving throw. On a failure they gain one level of exhaustion, and the DC rises by 3 for every night after that."
+ ],
+ [
+  "rule",
+  "Each day the party travels, one player rolls a d20. On a 1 to 3 the group loses its way and covers half the distance. A character with proficiency in Survival can add their bonus to the roll."
+ ],
+ [
+  "rule",
+  "A wagon has 60 hit points and Armor Class 13. While it is moving, any creature on top of it has disadvantage on ranged attack rolls, and the driver uses their action each round to steer."
+ ],
+ [
+  "rule",
+  "If you use this rule, a natural 20 on a death saving throw lets the character stand up at once. They keep one lasting scar for each failure they had."
+ ],
+ [
+  "other",
+  "The ferryman's hut stands empty since the flood. His dog still waits on the step, and anyone who feeds it is followed as far as the crossroads. The neighbours say he owed money in town."
+ ],
+ [
+  "other",
+  "Marta Quell runs the bakery and hears everything. She likes the characters if they pay in advance, and she hates the new magistrate, who shut down her brother's stall in the spring."
+ ],
+ [
+  "other",
+  "Nobody in the valley talks about the winter of the long fires. The older houses have black beams, and the priest changes the subject. If the party asks at the inn, the room goes quiet."
+ ],
+ [
+  "other",
+  "Read this aloud when the party reaches the top of the stairs. You smell lamp oil and old paper. A single chair faces the window, and somebody has cut the ropes of the bell."
+ ],
+ [
+  "other",
+  "The second part of the adventure takes place in the harbour district. It assumes that the characters have met the smugglers and know the password. If they do not, start with the brawl at the pier."
+ ],
+ [
+  "other",
+  "Osric Vane was the last steward of the hill fort. He kept its keys for forty years, and he still wears them around his neck although the gate is gone and the walls are used for sheep."
+ ]
+]

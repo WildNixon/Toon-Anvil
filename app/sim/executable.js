@@ -127,6 +127,8 @@ export function executableSplit(brew, plays = null) {
   );
   if (unrun.action_option) reasons.action_option = `no fight shows what they do${plays ? '' : '; only damage to one foe is counted'}`;
   if (unrun.friend_help) reasons.friend_help = plays ? (moved ? 'there is no map, so a move given to a friend counts for nothing' : 'no fight gives a friend that at that moment') : 'no friend is helped in these fights';
+  if (unrun.hit_effect) reasons.hit_effect = plays ? 'no fight shows what that condition does' : 'no foe of these fights is asked for a save on a hit';
+  if (unrun.self_help) reasons.self_help = 'what heroes give themselves is not played in these fights';
   if (plays && unrun.condition_immunity) reasons.condition_immunity = 'no foe in these fights lays that condition on a hero';
   if (unrun.reaction_option) {
     // Per-instance honesty in the same {type: reason} shape the play
@@ -203,6 +205,20 @@ export function castable(spell, mech, notCast = [], friends = false) {
   return Boolean(mech.damage || mech.healing || (mech.rider && /Bonus/.test(when)) || (stateOf(mech.condition) && mech.save));
 }
 
+/** Is the hero in the stance this rule asks for before the fight begins? */
+const stands = (e, brew) => (brew?.features || []).flatMap((f) => f.effects || []).some((t) => t.type === 'toggle' && t.default && `${t.key}:${t.default}` === e.requiresToggle);
+
+/** What the written campaign weighs before a hero enters a stance: one that gives none of these is never entered there. */
+export const STANCE_FELT = new Set(['damage_rider', 'attack_bonus', 'damage_bonus', 'extra_attacks', 'crit_range', 'unarmed_strike', 'spell_dc',
+  'ac_bonus', 'ac_formula', 'save_bonus', 'resistance', 'immunity', 'hit_effect', 'self_help']);
+/**
+ * What a stance gives too late: a hero enters it on a turn of the fight, when Initiative is rolled, the spells are
+ * chosen and the hit points are what they are.
+ */
+const TOO_LATE = new Set(['hp_bonus', 'initiative_bonus', 'condition_immunity', 'always_prepared_spells']);
+const tooLate = (e) => Boolean(e.requiresToggle) && (TOO_LATE.has(e.type) || (e.type === 'self_help' && e.when === 'initiative')
+  || (e.type === 'advantage_rule' && !(readRolls(e.on) || []).some((k) => /^(save|attack)/.test(k) && !/spell/.test(k))));
+
 /** Which part of a turn it takes: 'action', 'bonus' or null. A Magic or a Utility action is the action. What takes neither is never used in a fight here. */
 export const economyOf = (e) => ({ action: 'action', magic: 'action', utility: 'action', bonus: 'bonus' }[e.action || 'action'] || null);
 
@@ -211,11 +227,15 @@ export const economyOf = (e) => ({ action: 'action', magic: 'action', utility: '
  * is weighed, else null. `book`, { spells, mechanics }, tells which spells heal;
  * without it nothing is said of spells. `campaign` is the one that is asked, or
  * its id; without it the first. The written one plays damage to several foes,
- * healing, conditions and an action in place of an attack, but no push.
+ * healing, conditions, an action in place of an attack and dice that are paid for, but no push.
  */
 export function inert(e, book = null, campaign = null) {
+  if (isWritten(campaign) && tooLate(e)) return 'all';
   if (e.type === 'reaction_option') return reactionVerdict(e).executable || (isWritten(campaign) && forFriend(e)) ? null : 'all';
   if (e.type === 'friend_help') return isWritten(campaign) && helpPlays(e) ? null : 'all';
+  // A save on a hit is played for what its condition does, and nothing of the two in the first campaign.
+  if (e.type === 'hit_effect') return !isWritten(campaign) || !stateOf(e.conditions) ? 'all' : e.conditions.some((c) => !stateNamed(c)) ? 'more' : null;
+  if (e.type === 'self_help') return isWritten(campaign) ? null : 'all';
   if (isWritten(campaign)) {
     if (e.type !== 'action_option') return null;
     const lends = [].concat(e.helps || []);
@@ -229,6 +249,8 @@ export function inert(e, book = null, campaign = null) {
     const heal = book ? names.filter((n) => isHealing(n, book)).length : 0;
     return !heal ? null : heal === names.length ? 'all' : 'more';
   }
+  // Neither is anything paid for a blow in the first campaign, nor is a stance ever entered there.
+  if (e.cost && (e.type === 'damage_rider' || e.type === 'toggle')) return 'all';
   if (e.type !== 'action_option') return null;
   if (!e.expectedDamage || e.aoe || !economyOf(e)) return 'all';
   return e.conditions?.length || e.forcedMove || economyOf(e) === 'action' ? 'more' : null;
@@ -263,7 +285,7 @@ const whyInert = (e, campaign) => (isWritten(campaign) ? (inert(e, null, campaig
 export function notWeighed(thing, beside = null, book = null, campaign = null) {
   // The button of a feature whose help for friends is played says the same thing over again.
   const again = (f, e) => /^(?:action|reaction)_option$/.test(e.type) && f.effects.some((h) => h.type === 'friend_help' && !inert(h, book, campaign));
-  const found = (x) => (x?.features || []).flatMap((f) => (f.effects || []).filter((e) => inert(e, book, campaign) && !again(f, e))
+  const found = (x) => (x?.features || []).flatMap((f) => (f.effects || []).filter((e) => inert(e, book, campaign) && !again(f, e) && !(e.requiresToggle && !inert({ ...e, requiresToggle: undefined }, book, campaign) && stands(e, x)))
     .map((e) => ({ name: f.name || e.name, is: inert(e, book, campaign), why: whyInert(e, campaign),
       what: whyInert(e, campaign) === 'heals' ? Object.values(e.byLevel).flat().filter((n) => isHealing(n, book)).map((n) => n.toLowerCase()) : [JSON.stringify(e)] })));
   const theirs = new Set(found(beside).flatMap((r) => r.what));
@@ -322,7 +344,7 @@ export function danglingCosts(derived) {
     (derived.resources || []).map((r) => [String(r.name).toLowerCase(), r]),
   );
   const out = [];
-  for (const action of derived.actions || []) {
+  for (const action of [...(derived.actions || []), ...(derived.damageRiders || []).map((r) => ({ ...r, name: r.source })), ...(derived.toggles || [])]) {
     const name = action.cost?.resource;
     if (!name) continue;
     const pool = pools.get(String(name).toLowerCase());

@@ -819,22 +819,26 @@
     },
     {
       "id": "homebrew_effects",
-      "title": "Propose effects from homebrew prose",
+      "title": "Ask about homebrew powers",
       "forSeat": "dm",
       "kind": "llm",
-      "status": "planned",
+      "status": "built",
       "contentClass": "user",
+      "book": true,
       "rung": "steady",
-      "effort": "low",
+      "effort": "medium",
       "providers": [
-        "ollama"
+        "ollama",
+        "openai",
+        "anthropic",
+        "openrouter"
       ],
       "est": {
-        "inTokens": 1500,
-        "outTokens": 600
+        "inTokens": 4500,
+        "outTokens": 1200
       },
-      "what": "Reads the text of a homebrew feature and suggests what it changes on the sheet. You say yes or no to each.",
-      "insteadOf": "The app already suggests effects by looking for words it knows, and you confirm them. It misses some."
+      "what": "Reads a power that the app left as words, or read with a doubt, and proposes rules for it. The app checks each one against the words, and nothing counts before you keep it. The numbers here are for one power. It never says whether a power is balanced. It reads the text of your homebrew, so it stays on this computer until you let a service read your books and homebrew, in Settings under Helpers.",
+      "insteadOf": "The app reads each power by itself first, and you can add a rule by hand."
     },
     {
       "id": "plain_words_spell",

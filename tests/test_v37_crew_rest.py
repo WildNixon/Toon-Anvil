@@ -186,6 +186,8 @@ class ThePhone(Fight):
         self.fight(dm, ("Ogre", 1))
         self.press(dm, "Next turn")
         self.press(dm, "Next turn")
+        # Before her phone opens: a turn of hers that begins after the press gives the reaction back.
+        self.came(lambda: (self.shared()["round"], self.shared()["turn"]), (1, 2))
         ann = self.open("now", token=self.ann)
         ann.click(".react-bar button:text-is('Reaction used')")
         self.came(lambda: self.used(ann), "true")

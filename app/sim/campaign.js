@@ -275,7 +275,7 @@ function runCombat(state, encounter, rng, cov, violations, where, allies,
                     if (resp.halve) amount = Math.floor(amount / 2);
                     else if (resp.dice) {
                       amount = Math.max(0,
-                        amount - roll(resp.dice, { rng: reactRng }).total);
+                        amount - Math.max(0, roll(resp.dice, { rng: reactRng }).total));
                     } else if (resp.resist) {
                       // Applies to the triggering hit only - surfaces as
                       // mitigated:resistant in coverage via applyDamage.
@@ -414,6 +414,8 @@ function executePcAction(action, state, enemies, rng, cov, opts = {}) {
       (r) => (r.trigger === 'unarmed_hit'
         ? action.attack.kind === 'unarmed'
         : r.trigger === 'on_hit')
+        // nothing is paid here, so what has a price is left out, and inert() says so
+        && !r.cost
         // once-per-turn riders only apply on the first swing of the turn
         && !(r.oncePerTurn && opts.swingIndex > 0),
     );

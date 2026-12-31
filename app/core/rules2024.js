@@ -362,7 +362,7 @@ export function classFormula(name, classLevel = 1, columns = null) {
   if (name === 'sneakAttackDice') {
     return `${Math.max(1, Math.ceil(Math.min(20, classLevel) / 2))}d6`;
   }
-  if (STEPS[name]) return stepValue(STEPS[name], classLevel);
+  if (Object.hasOwn(STEPS, name)) return stepValue(STEPS[name], classLevel);
   return null;
 }
 

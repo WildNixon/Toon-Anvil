@@ -7,7 +7,9 @@ This says of such a part what it looks like, by how it is written:
     looks_like(text, title="")  "spell", "item", "creature", "feature", "rule", or None
     reads_otherwise(kind, text, title="")   the same of a part that is filed as `kind`, only when it reads like
                                 something else; "other" is a story, or any text that is no thing at all
-    looks(path, rows, kind)     one of the two for every row of a list of a book, kept until the file changes
+    things_in(text)             the things that stand in one part, where a book prints its names like its text and
+                                the reader could not tell them apart: [{title, looks, at, to}]
+    looks(path, rows, kind)     what is said of every row of a list of a book, kept until the file changes
 
 It decides nothing. No file is written to and no part is moved: the DM says yes or no
 to each. When it is not sure it says nothing, and to speak against the reader, who saw
@@ -114,17 +116,81 @@ def reads_otherwise(filed: str, text: str, title: str = "", model: dict | None =
     return kind if kind not in FILED[filed] and sure >= m["surer"] else None
 
 
-def _look(row, kind: str) -> str | None:
+# How a sentence of a thing begins. "Crooked Kettle For the duration" is a name and a sentence.
+BEGINS = set("""A An The This These Those That You Your When Whenever While If As At For In On Once Each Every Any All Until During Before After With Without By From To Of One Two Three
+    Choose Make Take Touch Place Point Pick Roll Give Speak Whisper Say Call Throw Draw Hold Name Whoever Whatever Whichever Anyone Anybody Everybody Nobody No It Its Up Starting Beginning Only
+    Some Most Both Creatures Creature Characters Instead Not Now Then There Through Over Under Using Wearing Worn Made Carved Drinking Holding Neither Within""".split())
+_SMALL = "of|the|and|in|a|an|to|for|from|with|on"
+_CAPITAL = r"[A-Z][\w'\u2019-]*"
+_PLAIN = re.compile(rf"((?:{_CAPITAL}|{_SMALL})(?: (?:{_CAPITAL}|{_SMALL})){{0,6}}) ({_CAPITAL}),? (?=[a-z\d])")
+_STOP = re.compile(rf"({_CAPITAL}(?: (?:{_CAPITAL}|{_SMALL})){{1,6}})[.:] (?=[A-Z])")
+# Names that stand inside a thing.
+_INSIDE = re.compile(r"at higher levels|using a higher|cantrip upgrade|higher levels|ability score|random propert|sentien|personality|curse|benefits?|repeatable|option|charges|destroying|variant|level \d", re.I)
+
+
+def name_over(paragraph: str) -> tuple[str, str] | None:
+    """(name, how) of a paragraph that begins with the name of a thing: "plain", "stop" with a full stop after it,
+    or "maybe" when the sentence begins with a word that could be a name as well."""
+    m = _STOP.match(paragraph)
+    if m:
+        return None if _INSIDE.search(m[1]) else (m[1], "stop")
+    m = _PLAIN.match(paragraph)
+    if not m or not m[1].split()[-1][0].isupper() or m[1].split()[0] in BEGINS - {"The", "A", "An"} or m[1] in BEGINS or _INSIDE.search(m[1]):
+        return None
+    return m[1], "plain" if m[2] in BEGINS else "maybe"
+
+
+def _at_least(sure: float, text: str, title: str, m: dict) -> str | None:
+    return looks_like(text, title, {**m, "sure": sure})
+
+
+def things_in(text: str, model: dict | None = None) -> list[dict]:
+    """The things in one part, each with its paragraphs `at` up to `to`. Empty when it is one thing, or none."""
+    m = model or _load()
+    parts = str(text or "").split("\n\n")
+    names = [(i, *n) for i, x in enumerate(parts) if (n := name_over(x))]
+    # A name that is only a guess has to have a thing under it.
+    names = [n for n in names if n[2] != "maybe" or _at_least(m["surer"], parts[n[0]][len(n[1]):], n[1], m)]
+    if not names or names == [names[0]] and names[0][0] == 0:
+        return []
+    # What stands before the first name is a thing itself: the names are parts of it ("Healing Light", "Searing Light").
+    if names[0][0] and looks_like("\n\n".join(parts[:names[0][0]]), model=m):
+        return []
+    # "Keen Smell. ..." and "Bite. ..." are of one creature, and a feature has its parts like that too: see several().
+    if all(how == "stop" for _, _, how in names) and looks_like(text, model=m) in ("creature", "feature", "rule"):
+        return []
+    out = []
+    for (at, name, _), to in zip(names, [i for i, _, _ in names[1:]] + [len(parts)]):
+        looks = looks_like("\n\n".join(parts[at:to])[len(name):].lstrip(".: "), name, m)
+        if looks:
+            out.append({"title": name, "looks": looks, "at": at, "to": to})
+    return out
+
+
+def several(text: str) -> bool:
+    """Names stand in it more than once. Whether they are things or parts of one thing nobody can tell from the words."""
+    return sum(1 for x in str(text or "").split("\n\n") if name_over(x)) > 1
+
+
+def _look(row, kind: str) -> str | dict | None:
     if not isinstance(row, dict):
         return None
     text, title = row.get("text") or "", row.get("title") or ""
     if kind != "unclassified":
         return reads_otherwise(kind, text, title)
-    return looks_like(text, title) if row.get("evidence") == TOLD else None
+    if row.get("evidence") != TOLD:
+        return None
+    things = things_in(text)
+    if things:
+        at = {t["at"] for t in things}
+        more = sum(1 for i, x in enumerate(text.split("\n\n")) if i not in at and (n := name_over(x)) and n[1] != "maybe")
+        return {"things": things, **({"more": more} if more else {})}
+    kind = looks_like(text, title)
+    return {"looks": kind, "several": True} if kind and several(text) else kind
 
 
-def looks(path: Path, rows: list, kind: str = "unclassified") -> list[str | None]:
-    """One word or None for each row. A list of parts is asked for at every look at the library, so it is worked out once."""
+def looks(path: Path, rows: list, kind: str = "unclassified") -> list:
+    """For each row one word, None, or more than a word: {looks, several} or {things, more}. A list of parts is asked for at every look at the library, so it is worked out once."""
     try:
         is_ = path.stat()
         stamp = (is_.st_mtime_ns, is_.st_size, len(rows))

@@ -223,6 +223,8 @@ function drawClaim(onDone, trouble = '') {
     c.append(el('p', { class: 'welcome-fine' },
       'The forge is closed, so new characters wait for the DM to open it.'));
   }
+  // Open while the forge is closed: nothing is made before the DM says yes.
+  row.append(el('button', { class: 'act ghost small', onClick: () => { unmount(); onDone?.('pdf'); } }, 'I have a PDF'));
   row.append(el('button', {
     class: 'act ghost small',
     onClick: () => { unmount(); onDone?.(); },

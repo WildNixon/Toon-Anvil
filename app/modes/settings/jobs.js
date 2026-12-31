@@ -179,6 +179,7 @@ export function jobRow(cap, ctx) {
       RECORD[cap.id] ? recordWords(RECORD[cap.id], caps.recapAway === true)
         : cap.id === WHOLE ? `This reads your book and the record of all evenings. ${caps.booksAway === true && caps.recapAway === true ? 'You let a service do that, with both switches.' : 'A service may do it only with both switches on: the one for books, further up under Helpers, and the one for recaps.'}`
         : !cap.book ? 'This sends your own writing, so only a model on this computer may do it.'
+        : cap.id === 'homebrew_effects' ? `This reads the text of your homebrew${caps.booksAway === true ? '. You let a service do that, further up under Helpers.' : ', so only a model on this computer may do it. The switch for that is further up, under Helpers.'}`
         : caps.booksAway === true ? 'This reads your book. You let a service do that, further up under Helpers.'
           : 'This reads your book, so only a model on this computer may do it. The switch for that is further up, under Helpers.'));
   }

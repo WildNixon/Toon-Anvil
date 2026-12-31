@@ -13,11 +13,13 @@
 import { compendia, dataFile } from '../core/db.js';
 import { cap, el, inWords, selfPainting, repaint, toast } from '../core/store.js';
 import { isDm } from '../core/session.js';
+import { mainAbilities } from '../sim/closest.js';
 import { bandOf, idOf, isWritten, markOf, MEASURE_VERSION, nameOf, oldNameOf, rulesFor, STANDARD } from '../sim/measured.js';
 import { howGood } from '../sim/scales/how-good.js';
 import { afterPress } from './correct.js';
-import { answerKey, cautionsOf, changesOf, currentRows, doubtsOf, groupOf, inKeepAll, keepRow, leftWords, makeRun, mostly, newBooks, notJudgedWords, offWords, oldAnswers, oldWords, seenWords, thinWords, useSpells } from './balance.js';
+import { answerKey, askedFor, cautionsOf, changesOf, currentRows, doubtsOf, groupOf, inKeepAll, isClassGuess, keepRow, leftWords, makeRun, missingClasses, mostly, newBooks, notJudgedWords, offWords, oldAnswers, oldWords, seenWords, thinWords, useSpells, withoutMain } from './balance.js';
 import { lanesHere, openLanes } from './balance-lanes.js';
+import { askList, saysOf } from './ask-ui.js';
 import { isOldBalance } from './rules.js';
 
 const HOST = 'data-balance';
@@ -30,7 +32,8 @@ const EACH = 'toonanvil.balanceEach';     // how long one took here the last tim
 const MOST = 1500;                        // answers that are kept; one is about 300 letters
 
 /** What the bench gives: { draw, onScreen(), booksOf(doc), bench(), keep(item, books), back(item), open(item),
- *  withOwn(items, siblings) }: that one gives those of a class of the user's own their class. */
+ *  withOwn(items, siblings), hasClass(name), ownClass(name), openSaved(cls), openBook(doc), openClass(doc, name), blankClass(name), missingOf(book), waitFor(cls, docs) }: withOwn gives those of a class
+ *  of the user's own their class; those after it are for a class the app does not have. */
 let app = null;
 export function useBalance(hooks) { app = hooks; }
 
@@ -138,9 +141,10 @@ function changed(step) {
 /**
  * Measure these: `items` as balance.js has them. While one run is on, they join
  * it. One with only an answer of an older measure is shown with that, and is
- * measured only when somebody pressed for just that: `again`.
+ * measured only when somebody pressed for just that: `again`. With `beside` the lines about
+ * other classes that are still missing, or still wait, go along into the new list.
  */
-async function begin(title, get, again = false) {
+async function begin(title, get, again = false, beside = false) {
   if (!wanted) { anew = !run?.running; asked = []; }
   asked.push(title);
   wanted += 1;
@@ -151,8 +155,10 @@ async function begin(title, get, again = false) {
     useSpells({ spells, mechanics, ...(file ? { notCast: file.notCast?.spells } : {}) });
     if (!run || anew) {
       anew = false;
+      const left = beside ? (run?.items || []).filter((x) => ['class', 'main'].includes(x.whyCode) && !items.some((y) => y.id === x.id && (!y.doc || y.doc === x.doc))).map(askedFor) : [];
       run = makeRun({ openLanes, siblings: SIBLING, cache, changed, each: known() || FIRST_GUESS });
       titles = [];
+      if (left.length) run.add(app.withOwn(left, SIBLING), chosen);
     }
     if (!titles.includes(title)) titles.push(title);
     titles.sort((a, b) => asked.indexOf(a) - asked.indexOf(b));
@@ -165,6 +171,9 @@ async function begin(title, get, again = false) {
   wanted -= 1;
   await new Promise((drawn) => { afterPress(() => { app.draw(); drawn(); }); });
 }
+
+/** Measure one that is saved, from another screen. The workshop has its answer. */
+export const measureOne = (title, get) => begin(title, get);
 
 const toPanel = () => { const p = document.querySelector('.hb-balance'); p?.scrollIntoView({ block: 'start' }); p?.querySelector('h3')?.focus({ preventScroll: true }); };
 
@@ -252,6 +261,67 @@ function measuredOld() {
 /* after an import                                                     */
 /* ------------------------------------------------------------------ */
 
+const people = (n) => `${n} ${n === 1 ? 'subclass is' : 'subclasses are'}`;
+/** A class that is missing: open the one of the same book, or make it. Nothing saves it by itself, for what was read has guesses in it. */
+const classButton = ({ name, doc, row }, cls = 'act small') => (row ? el('button', { type: 'button', class: cls, onClick: () => app.openClass(doc, name) }, `Open the review of ${name}`)
+  : el('button', { type: 'button', class: cls, onClick: () => app.blankClass(name) }, `Make the class ${name}`));
+
+/** The lines about it, over the list and in no fold. */
+const missingLines = () => [...missingClasses(run.items).map(missingLine), ...withoutMain(run.items).map((m) => { const cls = app.ownClass(m.id); return cls && waitingLine(cls, m); })];
+const missingLine = (m) => {
+  const cls = app.ownClass(m.name);
+  if (cls) return waitingLine(cls, m);
+  const row = m.items.find((x) => x.classRow)?.classRow;
+  const [n, one] = [m.items.length, m.items.length === 1];
+  return el('div', { class: 'hb-noclass', role: 'group', 'aria-label': `The class ${m.name} is missing` },
+    el('p', {}, el('strong', {}, `${people(n)} for the ${m.name}, a class the app does not have.`), ` ${one ? 'It was' : 'They were'} not measured.`),
+    el('p', { class: 'fine' }, row ? 'The book has this class. Look it over and save it first.' : m.doc ? 'The class is not in this book. Drop the file that has it, or make it yourself.' : 'If its page is open here, save the class first. Else drop the page or the book that has it, or make it yourself.'),
+    el('div', { class: 'btnrow' }, classButton({ ...m, row })));
+};
+
+const openIt = (cls, more = 'act small') => el('button', { type: 'button', class: more, onClick: () => app.openSaved(cls) }, 'Open the class');
+const canPlay = (cls) => mainAbilities(cls).length > 0;
+
+/** The class was saved since, and "Not now" was said, or it came from another screen. One that names no main ability is opened first. */
+const waitingLine = (cls, m) => (!canPlay(cls) ? el('div', { class: 'hb-noclass', role: 'group', 'aria-label': `The class ${cls.name} does not say its main ability` },
+  el('p', {}, el('strong', {}, `${cls.name} is saved, and does not say its main ability.`), ` ${m.items.length === 1 ? 'One subclass waits' : `${m.items.length} subclasses wait`} for that. Without it nobody can play the class, so nothing of it can be measured.`),
+  el('div', { class: 'btnrow' }, openIt(cls))) : el('div', { class: 'hb-noclass', role: 'group', 'aria-label': `The class ${cls.name} is saved` },
+  el('p', {}, el('strong', {}, `${cls.name} is saved.`), ` ${m.items.length === 1 ? 'One subclass' : `${m.items.length} subclasses`} waited for it and can be measured now.`),
+  el('div', { class: 'btnrow' }, el('button', { type: 'button', class: 'act small', onClick: async () => {
+    let items = [];
+    if (m.id) items = m.items.map(askedFor);
+    else try { items = await app.waitFor(cls, m.doc ? [m.doc] : []); } catch { /* no server */ }
+    if (items.length) await begin(`the subclasses of ${cls.name}`, async () => items, false, true);
+    else toast(`The subclasses of ${cls.name} could not be read again. Balance them from their book.`, 'warn');
+  } }, `Balance its ${m.items.length === 1 ? 'subclass' : `${m.items.length} subclasses`}`))));
+
+let ready = null;         // { cls, items }: a class was saved, and these had waited for it
+/** A whole class was saved for the first time, or says its main ability now: may those that waited for it be measured now? */
+export async function classSaved(cls, book = null) {
+  if (!isDm()) return;
+  const mine = [...missingClasses(run?.items || []).filter((m) => app.ownClass(m.name)?.id === cls.id), ...withoutMain(run?.items || []).filter((m) => m.id === cls.id).flatMap((m) => m.items)];
+  let items = [];
+  try { items = await app.waitFor(cls, [...new Set([book, ...mine.map((m) => m.doc)].filter(Boolean))]); } catch { return; }   // no server: the button of the book is still there
+  if (!items.length) return;
+  if (isAlways() && canPlay(cls)) { begin(`the subclasses of ${cls.name}`, async () => items, false, true); return; }
+  ready = { cls, items };
+  afterPress(drawAgain);
+}
+function readyCard() {
+  const { cls, items } = ready;
+  const n = items.length;
+  const close = () => { ready = null; app.draw(); };
+  const can = canPlay(cls);
+  return el('div', { class: 'panel hb-offer', role: 'dialog', 'aria-label': `Balance the subclasses of ${cls.name}?`, onKeydown: (e) => { if (e.key === 'Escape') close(); } },
+    el('h3', {}, `${cls.name} is saved`),
+    el('p', {}, `${n === 1 ? 'One subclass' : `${n} subclasses`} waited for it: ${inWords(items.slice(0, 5).map((x) => x.name))}${n > 5 ? ` and ${n - 5} more` : ''}. ${can ? `${n === 1 ? 'It' : 'They'} can be measured now.` : `${n === 1 ? 'It cannot' : 'They cannot'} be measured yet: the class does not say its main ability.`}`),
+    can ? el('p', { class: 'muted fine' }, `${howLong(n)} No number is changed until you say so.`) : null,
+    el('div', { class: 'btnrow' },
+      !can ? el('button', { type: 'button', class: 'act', onClick: () => { close(); app.openSaved(cls); } }, 'Open the class')
+        : el('button', { type: 'button', class: 'act', onClick: async () => { ready = null; app.draw(); await begin(`the subclasses of ${cls.name}`, async () => items, false, true); toPanel(); } }, `Balance its ${n === 1 ? 'subclass' : `${n} subclasses`}`),
+      el('button', { type: 'button', class: 'act ghost', onClick: close }, 'Not now')));
+}
+
 /** Ask about these, or begin at once where that was chosen. Each is { title, found: { subclasses: 3 }, get }. */
 function ask(news) {
   if (!isDm() || !news.length) return;
@@ -294,7 +364,7 @@ export function libraryRead(documents, fresh = []) {
   remember(ASKED, {});
   ask(news.map(asBook));
 }
-const asBook = (b) => ({ title: b.document, book: true, found: b.found || { subclasses: b.subclasses.length }, get: () => app.booksOf(b.document) });
+const asBook = (b) => ({ title: b.document, book: true, missing: app.missingOf(b), found: b.found || { subclasses: b.subclasses.length }, get: () => app.booksOf(b.document) });
 
 /** Pages that lie on the bench now. One alone has its own button in front of it, so only several are asked about. */
 export function pagesRead(n) {
@@ -303,24 +373,36 @@ export function pagesRead(n) {
 
 /** The card, or null. It lies over the corner of the screen, and what is under it can still be used. */
 export function offerCard(kindWords) {
-  if (!offer || !isDm()) return null;
+  if (!isDm()) return null;
+  if (ready) return readyCard();
+  if (!offer) return null;
   const news = offer;
   const close = () => { offer = null; answered(news); app.draw(); };
   const found = {};
   for (const x of news) for (const [k, n] of Object.entries(x.found)) found[k] = (found[k] || 0) + n;
+  const missing = news.flatMap((x) => (x.missing || []).filter((m) => !app.hasClass(m.name)).map((m) => ({ ...m, doc: x.title })));
+  const can = Math.max(0, (found.subclasses || 0) - missing.reduce((n, m) => n + m.n, 0));
+  const [first, other] = [missing.filter((m) => m.row), missing.filter((m) => !m.row)];
+  const [names, sum] = [(l) => inWords(l.map((m) => m.name)), (l) => l.reduce((n, m) => n + m.n, 0)];
+  const some = can > 0 || !missing.length;
   return el('div', { class: 'panel hb-offer', role: 'dialog', 'aria-label': 'Balance what was read?', onKeydown: (e) => { if (e.key === 'Escape') close(); } },
     el('h3', {}, `Read: ${inWords(news.map((x) => x.title))}`),
     el('p', {}, `Found: ${kindWords(found)}.`),
-    el('p', { class: 'muted fine' }, `Shall the subclasses be measured against those of the rules? ${howLong(found.subclasses || 1)} You can go on working. No number is changed until you say so.`),
-    alwaysBox(),
+    // One sentence and one row of buttons, however many: the card lies over the screen, and what is under it must be in reach.
+    first.length ? el('p', {}, `This book brings ${first.length > 1 ? `${first.length} classes: ` : 'the class '}${names(first)}. ${first.length > 1 ? 'Their' : 'Its'} ${sum(first) === 1 ? 'one subclass' : `${sum(first)} subclasses`} can be measured once ${first.length > 1 ? 'they are' : 'it is'} saved.`) : null,
+    other.length ? el('p', {}, `${people(sum(other))} for the ${names(other)}, ${other.length > 1 ? 'classes' : 'a class'} the app does not have, and cannot be measured yet.`) : null,
+    missing.length ? null : el('p', { class: 'muted fine' }, `Shall the subclasses be measured against those of the rules? ${howLong(found.subclasses || 1)} You can go on working. No number is changed until you say so.`),
+    some ? alwaysBox() : null,
     el('div', { class: 'btnrow' },
-      el('button', { type: 'button', class: 'act', onClick: async () => {
+      first.length ? el('button', { type: 'button', class: some ? 'act ghost' : 'act', onClick: () => { close(); if (first.length > 1) app.openBook(first[0].doc); else app.openClass(first[0].doc, first[0].name); } }, first.length > 1 ? 'See the classes' : 'See the class') : null,
+      some || other.length > 2 ? null : other.map((m) => el('button', { type: 'button', class: 'act', onClick: () => { close(); app.blankClass(m.name); } }, `Make the class ${m.name}`)),
+      some ? el('button', { type: 'button', class: 'act', onClick: async () => {
         offer = null;
         answered(news);
         app.draw();
         await Promise.all(news.map((x) => begin(x.title, x.get)));
         toPanel();
-      } }, 'Balance them now'),
+      } }, first.length ? `Balance the other ${can > 1 ? can : 'one'}` : 'Balance them now') : null,
       el('button', { type: 'button', class: 'act ghost', onClick: close }, 'Not now')));
 }
 
@@ -350,6 +432,8 @@ function paint() {
         : n < of ? `Stopped at ${n} of ${of}` : `Measured: ${n} of ${of}`),
       run.running ? el('button', { type: 'button', class: 'act ghost small', onClick: () => run.stop() }, 'Stop')
         : n < of ? el('button', { type: 'button', class: 'act small', onClick: () => run.start() }, 'Go on') : null) : null,
+    ...missingLines(),
+    run.running ? null : askList(run.items.filter((x) => x.isShort || groupOf(x) === 'thin').map((x) => x.brew)),
     change.length ? el('div', { class: 'btnrow' },
       el('button', { type: 'button', class: 'act', disabled: !all.length || Boolean(keeping), onClick: () => keepAll(all) },
         keeping ? `Keeping ${keeping.n} of ${keeping.of}...` : all.length ? `Keep all ${all.length}` : 'Keep all')) : null,
@@ -370,8 +454,9 @@ function paint() {
   ];
 }
 
-const section = (id, title, items, open = false) => (items.length ? el('details', { 'data-keep': `balance:${id}`, open, 'data-opened': String(open) },
-  el('summary', {}, `${title} (${items.length})`), items.map(row)) : null);
+// A fold with something of a model to look over, or to measure again, stands open.
+const section = (id, title, items, first = false) => { const open = first || items.some((x) => x.newer || saysOf(x.brew)?.waits);
+  return items.length ? el('details', { 'data-keep': `balance:${id}`, open, 'data-opened': String(open) }, el('summary', {}, `${title} (${items.length})`), items.map(row)) : null; };
 
 /**
  * Those with an old answer alone, by themselves: another measure, another
@@ -412,6 +497,7 @@ function row(item) {
   const lines = [];
   const say = (words, cls = 'fine') => lines.push(el('p', { class: cls }, words));
   if (item.why) say(item.why);
+  if (item.brew && isClassGuess(item.brew)) say('The class is a guess from the words on the page. Open it and say which it is.', 'is-warn fine');
   if (item.old && result) {
     const [was, single] = [inWords(item.old.map((n) => `${n.feature}: ${n.what} ${n.own}, and ${n.now} since an older measure moved it`)), item.old.length === 1];
     say(`Measured with your own ${single ? 'number' : 'numbers'}. ${was}.`);
@@ -443,6 +529,9 @@ function row(item) {
   }
   if (item.brew?.features?.some((f) => f._guess)) say('Some of its levels are a guess of the reader. Open it to put them right.', 'is-warn fine');
   if (item.said) say(item.said, 'is-warn fine');
+  const model = saysOf(item.brew);
+  if (item.newer) say('It was saved with other rules since. Measure it again: the number can move, and that is no change in balance.', 'is-warn fine');
+  else if (model) lines.push(el('p', { class: 'fine' }, model.waits ? el('strong', {}, model.words) : model.words));
   return el('div', { class: 'hb-row', 'data-balanced': item.key || item.name },
     el('div', { class: 'hb-info' }, el('strong', {}, item.name || 'No name'), el('span', { class: 'chip' }, item.brew?.class || item.brew?._otherClass || 'class not known'),
       titles.length > 1 ? el('span', { class: 'chip' }, item.from) : null,
@@ -450,7 +539,21 @@ function row(item) {
     item.kept ? small('Go back to your own numbers', item, () => one(item, async () => { if (await app.back(item)) setBack(item, true); }))
       : item.old && group !== 'change' && !item.returned ? small('Go back to your own numbers', item, () => one(item, async () => { if (await app.back(item)) Object.assign(item, { old: null, returned: true }); }))
       : group === 'change' ? small('Keep', item, () => one(item, () => keep(item)), 'act small') : null,
-    item.kept ? null : small('Open', item, () => app.open(item)));
+    item.whyCode === 'main' ? small('Open the class', item, () => app.openSaved(item.own.cls)) : null,
+    item.newer ? small('Measure it again', item, () => again(item), 'act small') : null,
+    model?.waits && !item.newer ? small('Open and look', item, () => app.open(item, true), 'act small') : item.kept ? null : small('Open', item, () => app.open(item)));
+}
+
+/** The subclasses of the list, for what a model says of them. */
+export const listedBrews = () => (run?.items || []).map((x) => x.brew).filter((b) => b?.features);
+/** One of the list was saved with rules that a model proposed: `now` is what is there to be measured. */
+export function changedSince(id, uid, now) {
+  for (const x of run?.items || []) if (now.key !== x.key && (x.where === 'saved' ? x.id === id : x.uid === uid || (x.doc && x.id === id && x.doc === now.brew.source?.document))) x.newer = now;
+}
+async function again(item) {
+  const { SIBLING } = await import('../sim/tune.js');
+  run.swap(item, app.withOwn([{ ...item.newer, from: item.from }], SIBLING)[0], chosen);
+  app.draw();
 }
 
 /* ------------------------------------------------------------------ */

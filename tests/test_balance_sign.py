@@ -259,7 +259,9 @@ const { EFFECT_TYPES } = await import(app + 'homebrew/effects.js'); const { inFi
 // Strong enough to be seen in one campaign. What is not here is its own example.
 const strong = { ac_formula: { base: 18, ability: 'dex' }, ac_bonus: { value: 4, needsArmor: false }, save_bonus: { value: 8 }, ability_set: { ability: 'con', value: 26 }, crit_range: { range: 10 }, unarmed_strike: { die: '4d12', types: ['force'] },
   ability_substitution: { replace: 'int', with: 'dex', scope: ['save_dc', 'spell_attack'] }, resistance: { types: ['slashing', 'piercing', 'bludgeoning'] }, immunity: { types: ['slashing', 'piercing', 'bludgeoning'] }, advantage_rule: { mode: 'advantage', on: 'Dexterity saving throws' },
-  action_option: { action: 'bonus', expectedDamage: 9 }, reaction_option: { trigger: 'takes_damage', response: { kind: 'reduce_damage', halve: true } }, always_prepared_spells: { byLevel: { 3: ['Scorching Ray'], 5: ['Fireball'] } }, damage_rider: { trigger: 'on_hit', dice: '3d6', damageType: 'force' } };
+  action_option: { action: 'bonus', expectedDamage: 9 }, reaction_option: { trigger: 'takes_damage', response: { kind: 'reduce_damage', halve: true } }, always_prepared_spells: { byLevel: { 3: ['Scorching Ray'], 5: ['Fireball'] } }, damage_rider: { trigger: 'on_hit', dice: '3d6', damageType: 'force' },
+  hit_effect: { save: { ability: 'wis', dc: 20 }, conditions: ['frightened'], once: true }, self_help: { gives: 'heal', amount: '4d8', when: 'turn' },
+  initiative_bonus: { value: 20 }, extra_attacks: { value: 4 }, attack_bonus: { value: 10 }, damage_bonus: { value: 10 }, hp_bonus: { value: '5 * level' }, spell_dc: { value: 5 }, speed_bonus: { value: 30 } };
 const run = (k, effects) => { const brew = planted(k, effects); const { metrics } = playFitted({ ...rules, sources: { ...lists, srdEffects, homebrew: [brew] }, classId: k, subclassId: brew.id, seed: 0, maxLevel: 12 }); return JSON.stringify([metrics.dpr, metrics.fallRate]); };
 const plain = { fighter: run('fighter', []), wizard: run('wizard', []), cleric: run('cleric', []) };
 for (const type of Object.keys(EFFECT_TYPES)) {
@@ -361,7 +363,7 @@ class TheNotice(Bench):
     def setUp(self):
         super().setUp()
         for brew in (balanced("reed-guard", "Reed Guard"), balanced("moss-guard", "Moss Guard", {"campaign": 1, "measure": 3}),
-                     balanced("dawn-guard", "Dawn Guard", {"campaign": "written-1", "measure": 2}), balanced("plain-guard", "Plain Guard", hand=True)):
+                     balanced("dawn-guard", "Dawn Guard", {"campaign": "written-1", "measure": 3}), balanced("plain-guard", "Plain Guard", hand=True)):
             self.keep("homebrew", brew)
         self.was = self.all_of()
 
@@ -460,7 +462,7 @@ class TheNotice(Bench):
         self.press(page, "Measure + auto-balance")
         self.shows(page, "These are not in use yet", ".hb-review")
         self.press(page, "Keep this version")
-        self.came(lambda: self.disk("homebrew", "hot-guard").get("balancedBy"), {"campaign": "written-1", "measure": 2})
+        self.came(lambda: self.disk("homebrew", "hot-guard").get("balancedBy"), {"campaign": "written-1", "measure": 3})
         page.wait_for_selector(".hb-review", state="detached")
         self.assertEqual(page.locator(self.OLD).count(), 0)
         row = page.locator(".hb-row[data-brew='hot-guard']")

@@ -118,7 +118,8 @@ export function shows(e, book, campaign = null) {
   if (isWritten(campaign)) return inFight(e, new Set(), book, campaign);
   if (e.type === 'reaction_option') return reactionVerdict(e).executable;
   if (e.type === 'always_prepared_spells') return Object.values(e.byLevel || {}).flat().some((n) => playable(n, book));
-  return EXECUTABLE.has(e.type) || e.type === 'extra_attacks';
+  // Only a price on a blow is asked about: what is said of a button here is kept as it was.
+  return (EXECUTABLE.has(e.type) && !(e.type === 'damage_rider' && inert(e) === 'all')) || e.type === 'extra_attacks';
 }
 
 /**
@@ -132,18 +133,22 @@ export function inFight(e, spent, book, campaign = null) {
   if (e.type === 'resource') return spent.has(String(e.name).toLowerCase());
   if (e.type === 'reaction_option' || e.type === 'action_option') return inert(e, null, campaign) !== 'all';
   if (isWritten(campaign)) {
+    if (e.requiresToggle && inert(e, null, campaign) === 'all') return false;
     if (e.type === 'advantage_rule') return leansInWritten(e);
     if (e.type === 'condition_immunity') return stopsState(e);
-    if (e.type === 'friend_help') return inert(e, null, campaign) !== 'all';
+    if (e.type === 'friend_help' || e.type === 'hit_effect' || e.type === 'self_help') return inert(e, null, campaign) !== 'all';
     if (e.type === 'spell_damage') return Boolean(e.spell || e.cantripsOf);
   }
   if (e.type === 'always_prepared_spells') return Object.values(e.byLevel || {}).flat().some((name) => playable(name, book, campaign));
+  if (e.type === 'damage_rider') return inert(e, null, campaign) !== 'all';
   return EXECUTABLE.has(e.type) || FELT.has(e.type) || (e.type === 'proficiency' && e.kind === 'save');
 }
+/** Does this rule count only in that stance? */
+const waitsFor = (e, stance) => String(e.requiresToggle || '').split(':')[0] === stance.key;
 const withRules = (f) => (f.effects || []).filter((e) => e.type !== 'narrative_only');
 /** The pools that something weighed is paid from. In the written campaign spells may have one of their own. */
 export const spentBy = (features, book, campaign = null) => new Set(features.flatMap(withRules)
-  .flatMap((e) => [e.cost?.resource && inert(e, null, campaign) !== 'all' && e.cost.resource, ownPool(e, book, campaign)]).filter(Boolean).map((name) => String(name).toLowerCase()));
+  .flatMap((e, _, all) => [e.cost?.resource && inert(e, null, campaign) !== 'all' && (e.type !== 'toggle' || all.some((x) => waitsFor(x, e) && inFight(x, new Set(), book, campaign))) && e.cost.resource, ownPool(e, book, campaign)]).filter(Boolean).map((name) => String(name).toLowerCase()));
 /** The pool these spells are cast from, when the written campaign casts one of them. */
 const ownPool = (e, book, campaign) => (isWritten(campaign) && e.type === 'always_prepared_spells' && e.pool && inFight(e, new Set(), book, campaign) ? e.pool : null);
 
@@ -234,6 +239,7 @@ function payer(cls, sub, book, campaign) {
     return points ? points.cost(level) <= points.most && has(points.pool, points.cost(level)) : level <= top;
   };
   return (e) => {
+    if (e.cost?.slot) return !points && e.cost.slot <= top;
     if (e.type !== 'always_prepared_spells') return canAfford(sheet, e.cost);
     return Boolean(magic) && Object.values(e.byLevel || {}).flat().some((n) => playable(n, book, campaign) && casts(e, n));
   };
@@ -283,7 +289,7 @@ export function notJudged(cls, sub, book, campaign = null) {
   const features = [...(cls.features || []), ...(sub?.features || [])].filter((f) => !COMMON.test(f.name || '') || /extra attack/i.test(f.name));
   const magic = magicPlayed(cls, sub, book, campaign);
   // A pool counts when something in the measure is paid from it.
-  const spent = new Set(features.flatMap((f) => f.effects || []).flatMap((e) => [shows(e, book, campaign) && e.cost?.resource, e.usesPool, ownPool(e, book, campaign)]));
+  const spent = new Set(features.flatMap((f) => f.effects || []).flatMap((e, _, all) => [(shows(e, book, campaign) || (e.type === 'toggle' && all.some((x) => waitsFor(x, e) && shows(x, book, campaign)))) && e.cost?.resource, e.usesPool, ownPool(e, book, campaign)]));
   const pays = payer(cls, sub, book, campaign);
   if (magic) spent.add(cls.casting?.points?.pool);
   const paid = (f) => (f.effects || []).every((e) => e.type !== 'resource' || spent.has(e.name));

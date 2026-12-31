@@ -135,7 +135,7 @@ class LiveServer(unittest.TestCase):
 
     def request(self, method: str, path: str, body=None, *,
                 raw: bytes | None = None, token: str | None = None,
-                headers: dict | None = None) -> Response:
+                headers: dict | None = None, wait: float = 10) -> Response:
         """One request, one connection. `body` is JSON-encoded; `raw` is
         sent as-is so a test can send exactly the bytes it wants."""
         hdrs = {"Content-Type": "application/json"}
@@ -145,7 +145,7 @@ class LiveServer(unittest.TestCase):
             hdrs.update(headers)
         if raw is None and body is not None:
             raw = json.dumps(body).encode("utf-8")
-        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=wait)
         try:
             conn.request(method, path, body=raw, headers=hdrs)
             res = conn.getresponse()

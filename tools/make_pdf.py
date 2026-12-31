@@ -72,6 +72,10 @@ class Told(str):
     """Markup of our own, with the sheet's words in it told()."""
 
 
+# When extra dice count.
+HITS = {"on_hit": "a hit", "unarmed_hit": "an unarmed hit"}
+
+
 def told(value) -> str:
     """Words out of a hero, as words. Paragraph reads its text as markup, and
     a hero called <img src="..."> put that picture off this computer in a
@@ -159,9 +163,17 @@ def build(sheet: dict, out_path: Path) -> Path:
     src = sheet.get("source") or {}
     flow.append(Paragraph(
         f"{told(sheet.get('className') or sheet.get('class', ''))} &middot; level {told(sheet.get('level'))} &middot; "
+        + (f"{told(sheet.get('about'))} &middot; " if sheet.get("about") else "") +
         f"D&amp;D {told(sheet.get('ruleset', '2024'))}"
         + (f" &middot; {told(src.get('document'))}" if src.get("document") else ""),
         st["sub"]))
+
+    # --- what the DM said to a character that was handed in
+    notes = [n for n in sheet.get("notes") or [] if isinstance(n, dict)]
+    if notes or sheet.get("approved"):
+        flow.append(Paragraph(told(sheet.get("approved") or "Notes"), st["h2"]))
+        for n in notes:
+            flow.append(Paragraph(f"<b>{told(n.get('about'))}:</b> " + told(n.get("text")).replace("\n", "<br/>"), st["body"]))
 
     # --- abilities
     ab = sheet.get("abilities", {})
@@ -218,8 +230,17 @@ def build(sheet: dict, out_path: Path) -> Path:
     if riders:
         flow.append(Paragraph(
             "Riders: " + " · ".join(
-                f"+{told(r['dice'])} {told(r.get('type'))} on {told(r.get('trigger'))}"
+                f"+{told(r['dice'])} {told(r.get('type'))} on {told(HITS.get(r.get('trigger'), r.get('trigger')))}"
+                f"{' for ' + told(r['cost']) if r.get('cost') else ''}"
                 for r in riders), st["note"]))
+
+    skills = [k for k in sheet.get("skills") or [] if isinstance(k, dict)]
+    if skills:
+        flow.append(Paragraph("Skills", st["h2"]))
+        cells = [f"{'[x]' if k.get('proficient') else '[ ]'} {k.get('name')} {sign(k.get('mod', 0))}{' (expertise)' if k.get('expertise') else ''}" for k in skills]
+        third = -(-len(cells) // 3)
+        flow.append(grid([[cells[r + c * third] if r + c * third < len(cells) else "" for c in range(3)] for r in range(third)],
+                         [58 * mm] * 3, st))
 
     tools = [str(t) for t in sheet.get("tools") or []]
     if tools:
@@ -251,21 +272,30 @@ def build(sheet: dict, out_path: Path) -> Path:
         flow.append(Paragraph("Always prepared", st["h2"]))
         flow.append(Paragraph(told(" · ".join(str(x) for x in sc["alwaysPrepared"])), st["body"]))
 
+    own = sheet.get("spells") or {}
+    for title, names in (("Cantrips", own.get("cantrips")), ("Prepared spells", own.get("prepared")),
+                         ("Pack", [*(sheet.get("pack") or []), *(sheet.get("coins") or [])])):
+        if names:
+            flow.append(Paragraph(title, st["h2"]))
+            flow.append(Paragraph(told(" \u00b7 ".join(str(x) for x in names)), st["body"]))
+
     # --- actions and stances
     actions = sheet.get("actions") or []
     if actions:
         flow.append(Paragraph("Actions", st["h2"]))
         rows = [["Name", "Action", "Cost"]]
         for a in actions:
-            rows.append([a.get("name", ""), a.get("action", ""), a.get("cost") or "—"])
-        flow.append(grid(rows, [86 * mm, 44 * mm, 46 * mm], st,
+            # What comes after a blow takes no part of a turn, and says when it comes in a sentence.
+            does = Paragraph(told(a["does"]), st["note"]) if a.get("does") else a.get("action", "")
+            rows.append([a.get("name", ""), does, a.get("cost") or "—"])
+        flow.append(grid(rows, [56 * mm, 80 * mm, 40 * mm], st,
                          header=True, align_mono=(1, 2)))
 
     toggles = sheet.get("toggles") or []
     for t in toggles:
         flow.append(Paragraph(
             f"<b>{told(t.get('name'))}:</b> {told(' / '.join(str(o) for o in t.get('options') or []))} "
-            f"<font size=7 color='#3a4247'>(switchable)</font>", st["body"]))
+            f"<font size=7 color='#3a4247'>(switchable{', for ' + told(t['cost']) if t.get('cost') else ''})</font>", st["body"]))
 
     # --- features
     feats = [f for f in (sheet.get("features") or [])

@@ -113,7 +113,6 @@
     ]
   ],
   "waiting": {
-    "app/homebrew/live.js": "It counts how much of a feature's words is carried out by rules. Its tests use it and no screen shows it yet: it waits for a place on the homebrew bench.",
     "app/homebrew/scraper.js: scrapeFile": "Four lines nobody uses. It can go."
   }
 }

@@ -8,13 +8,14 @@
  */
 
 import { derive, otherSpeeds } from '../core/derive.js';
+import { actionSays } from '../core/heroacts.js';
 import {
   ABILITIES, ABILITY_NAMES, abilityMod, scoreOrder,
 } from '../core/rules2024.js';
 import { classNamed, esc, saveFile, sign } from '../core/store.js';
 
 /** Standard array assigned by the class's usual priority. */
-const PRIORITY = {
+export const PRIORITY = {
   barbarian: ['str', 'con', 'dex', 'wis', 'cha', 'int'],
   bard: ['cha', 'dex', 'con', 'wis', 'int', 'str'],
   cleric: ['wis', 'con', 'str', 'dex', 'cha', 'int'],
@@ -29,6 +30,9 @@ const PRIORITY = {
   wizard: ['int', 'con', 'dex', 'wis', 'cha', 'str'],
 };
 const ARRAY = [15, 14, 13, 12, 10, 8];
+
+/** A price as it is printed. */
+const priceSaid = (cost) => (cost.slot ? `a slot of level ${cost.slot} or higher` : `${cost.amount} ${cost.resource}`);
 
 /** Build a representative character of this subclass at `level`. */
 export function sampleCharacter(brew, level, sources, opts = {}) {
@@ -149,7 +153,7 @@ export function sheetHtml(brew, level, sources) {
 
   const toggles = d.toggles.length ? `<h2>Stances</h2>
     ${d.toggles.map((t) => `<p><strong>${esc(t.name)}:</strong>
-      ${(t.options || []).map((o) => esc(o.label)).join(' / ')}
+      ${(t.options || []).map((o) => esc(o.label)).join(' / ')}${t.cost ? ` - ${esc(priceSaid(t.cost))}` : ''}
       <span class="note">(switchable)</span></p>`).join('')}` : '';
 
   const tables = (brew.rollTables || []).map((t) => `<h2>${esc(t.name)} (${esc(t.die)})</h2>
@@ -188,7 +192,7 @@ ${Object.keys(d.substitutions).length ? `<p class="note">Ability substitution: $
   <tr><th>Attack</th><th>Bonus</th><th>Damage</th><th>Mastery</th></tr>${attacks}</table>
 
 ${d.damageRiders.length ? `<p class="note">Riders: ${d.damageRiders.map((r) =>
-    `+${esc(r.dice)} ${esc(r.damageType || '')} on ${esc(r.trigger)}`).join(' · ')}</p>` : ''}
+    `+${esc(r.dice)} ${esc(r.damageType || '')} on ${esc(r.trigger)}${r.cost ? ` for ${esc(priceSaid(r.cost))}` : ''}`).join(' · ')}</p>` : ''}
 
 ${toolsLine(d)}
 
@@ -196,7 +200,7 @@ ${resources}${slots}${prepared}${toggles}
 
 ${d.actions.length ? `<h2>Actions</h2><table>
   <tr><th>Name</th><th>Action</th><th>Cost</th></tr>
-  ${d.actions.map((a) => `<tr><td>${esc(a.name)}</td><td class="mono">${esc(a.action)}</td>
+  ${d.actions.map((a) => `<tr><td>${esc(a.name)}</td><td class="mono">${esc(whenOf(a))}</td>
     <td class="mono">${a.cost ? `${a.cost.amount} ${esc(a.cost.resource)}` : '—'}</td></tr>`).join('')}
 </table>` : ''}
 
@@ -213,12 +217,12 @@ ${brew.source?.licenseUrl ? `Source licence: ${esc(brew.source.licenseUrl)}` : '
 </div></body></html>`;
 }
 
-/** Compact JSON the PDF writer consumes. */
-export function sheetJson(brew, level, sources) {
-  const { derived: d } = sheetData(brew, level, sources);
+/** The numbers of a derived sheet, as the PDF writer takes them. */
+/** "free" says nothing on paper: what comes after a blow says so. */
+const whenOf = (a) => (a.hits || a.mends ? actionSays(a) : a.action);
+
+function numbersJson(d) {
   return {
-    name: brew.name, class: brew.class, className: brew.class ? classNamed(brew.class) : '', level,
-    ruleset: brew.ruleset, source: brew.source || null,
     ac: d.ac, acSource: d.acSource, hp: d.hp.max, hitDie: d.hitDice.die,
     initiative: d.initiative, speed: d.speeds.walk, otherSpeeds: otherSpeeds(d),
     proficiencyBonus: d.proficiencyBonus, passivePerception: d.passivePerception,
@@ -232,7 +236,7 @@ export function sheetJson(brew, level, sources) {
     })),
     tools: [...d.tools.map((t) => t.name), ...toolsOpen(d)],
     riders: d.damageRiders.map((r) => ({
-      dice: r.dice, type: r.damageType, trigger: r.trigger,
+      dice: r.dice, type: r.damageType, trigger: r.trigger, ...(r.cost ? { cost: priceSaid(r.cost) } : {}),
     })),
     resources: d.resources.map((r) => ({ name: r.name, max: r.max, recharge: r.recharge })),
     spellcasting: d.spellcasting ? {
@@ -241,16 +245,40 @@ export function sheetJson(brew, level, sources) {
       alwaysPrepared: d.spellcasting.alwaysPrepared.map((s) => s.name),
     } : null,
     actions: d.actions.map((a) => ({
-      name: a.name, action: a.action,
+      name: a.name, action: a.action, ...(a.hits || a.mends ? { does: actionSays(a) } : {}),
       cost: a.cost ? `${a.cost.amount} ${a.cost.resource}` : null,
     })),
     toggles: d.toggles.map((t) => ({
-      name: t.name, options: (t.options || []).map((o) => o.label),
+      name: t.name, options: (t.options || []).map((o) => o.label), ...(t.cost ? { cost: priceSaid(t.cost) } : {}),
     })),
     features: d.features.map((f) => ({ name: f.name, level: f.level, origin: f.origin })),
+  };
+}
+
+/** Compact JSON the PDF writer consumes. */
+export function sheetJson(brew, level, sources) {
+  const { derived: d } = sheetData(brew, level, sources);
+  return {
+    name: brew.name, class: brew.class, className: brew.class ? classNamed(brew.class) : '', level,
+    ruleset: brew.ruleset, source: brew.source || null,
+    ...numbersJson(d),
     rollTables: (brew.rollTables || []).map((t) => ({
       name: t.name, die: t.die, entries: t.entries,
     })),
+  };
+}
+
+/** The same for a hero, with their people, skills, spells and pack. `spells` is the compendium's list. */
+export function heroSheetJson(hero, d, { species, background, spells = [] } = {}) {
+  const named = (ids) => (ids || []).map((id) => spells.find((s) => s.id === id)?.name).filter(Boolean);
+  return {
+    name: hero.name, className: (hero.classes || []).map((c) => `${classNamed(c.class)} ${c.level}`).join(' / '), level: d.level,
+    ruleset: hero.ruleset, ...numbersJson(d),
+    about: [species, background].filter(Boolean).join(', '),
+    skills: Object.entries(d.skills).map(([name, s]) => ({ name: name.replace(/\b\w/g, (m) => m.toUpperCase()), mod: s.mod, proficient: s.proficient, expertise: s.expertise })),
+    spells: { cantrips: named(hero.spells?.known), prepared: named(hero.spells?.prepared) },
+    pack: (hero.inventory || []).map((i) => `${i.name}${(i.qty || 1) > 1 ? ` x${i.qty}` : ''}`),
+    coins: Object.entries(hero.currency || {}).filter(([, n]) => n > 0).map(([k, n]) => `${n} ${k.toUpperCase()}`),
   };
 }
 

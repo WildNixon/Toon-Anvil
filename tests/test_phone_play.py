@@ -253,6 +253,8 @@ class UnderTheThumb(Play):
         page.fill("#hp-amount", "2")
         page.click(".rb-adjust button:text-is('Damage')")
         self.until(page, "() => document.querySelector('#rb-hp').hidden")
+        # The box shuts first and the look is drawn after it.
+        self.until(page, "() => (document.querySelector('main .f-look')?.innerText || '').includes('save to keep Fly')")
         self.assertIn("save to keep Fly", page.inner_text("main .f-look"))
         # With nothing to ask, it stays for the next hit.
         page.click(".rb-hp")
