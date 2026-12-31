@@ -38,6 +38,7 @@
 /tools/shape.py      -export-ignore
 /tools/shelf.py      -export-ignore
 /tools/soundpack.py  -export-ignore
+/tools/voicelines.py -export-ignore
 /tools/spend.py      -export-ignore
 /tools/spoken.py     -export-ignore
 /tools/pdf_blocks.py -export-ignore

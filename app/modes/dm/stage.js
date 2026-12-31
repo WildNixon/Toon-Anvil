@@ -46,6 +46,7 @@ import * as speak from '../../core/speak.js';
 import { openQuests, stageQuests } from './quests.js';
 import { hasPrep, stagePrep } from './tonight.js';
 import { socialPanel } from './social.js';
+import { anyLines } from './lines.js';
 import * as live from '../../core/live.js';
 
 let box = null;
@@ -218,6 +219,7 @@ function paint() {
   const quests = campaign && openQuests(campaign) ? fold('Quests', stageQuests(campaign)) : null;
   if (!lateQuests) rail.append(...[prep, quests].filter(Boolean));
   rail.append(fold('Ambience', ambiencePanel()));
+  rail.append(fold('Spoken lines', el('div', { class: 'panel rivets' }, anyLines()), false));
   rail.append(fold('Voice', voicePanel(), false));
   if (lateQuests) rail.append(...[prep, quests].filter(Boolean));
 

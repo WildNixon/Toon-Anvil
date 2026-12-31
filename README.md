@@ -71,7 +71,7 @@ raw JSON, and a play guide — every line tagged with where it came from:
 
 ---
 
-## Status: v3.25.0 (see [CHANGELOG.md](https://github.com/WildNixon/Toon-Anvil/blob/main/CHANGELOG.md))
+## Status: v3.26.0 (see [CHANGELOG.md](https://github.com/WildNixon/Toon-Anvil/blob/main/CHANGELOG.md))
 
 3.25 keeps track of sickness, poison, curses and other things that cling to a hero.
 3.24 builds a hero step by step, takes a character out of a PDF, and reads homebrew powers into rules the

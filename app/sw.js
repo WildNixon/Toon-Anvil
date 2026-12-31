@@ -26,7 +26,7 @@
 //
 // History: this used to be a hand-bumped counter (it reached nine, when the
 // compendium went IMMUTABLE and spell-mechanics.json joined the shell).
-const VERSION = 'toon-anvil-v3.25.0';
+const VERSION = 'toon-anvil-v3.26.0';
 
 /** Immutable between releases: safe to serve from cache without asking. */
 const IMMUTABLE = new RegExp('/(data/fonts|data/compendium|icons|assets/sfx|assets/art|assets/logo)/');
@@ -255,6 +255,7 @@ const SHELL = [
   './modes/dm/drawer.js',
   './modes/dm/drawer-panel.js',
   './modes/dm/spell-maker.js',
+  './modes/dm/lines.js',
   './modes/dm/soundboard.js',
   './core/portraits.js',
   './modes/rp/rp.js',
@@ -395,6 +396,7 @@ const SHELL = [
   './modes/dm/generators.js',
   './modes/settings/settings.js',
   './modes/settings/credits.js',
+  './modes/settings/lines.js',
   './modes/settings/sounds.js',
   './modes/table/table.js',
   './modes/table/board.js',
@@ -463,6 +465,7 @@ const SHELL = [
   './homebrew/adapters.js',
   './homebrew/emit-html.js',
   './homebrew/sheet.js',
+  './data/dm-lines.json',
   './data/dm-tables.json',
   './data/srd-effects.json',
   './data/table-rules.json',

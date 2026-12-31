@@ -278,7 +278,7 @@ export function stepsView(ch, t) {
 
   const choices = (step) => {
     const here = mine(step);
-    return here.length ? el('div', { class: 'panel rivets' }, el('h3', {}, step === 'scores' ? 'What your background raises' : step === 'skills' ? 'Expertise' : 'Still theirs to choose'), t.choiceBoxes(here)) : null;
+    return here.length ? el('div', { class: 'panel rivets' }, el('h3', {}, step === 'scores' ? 'What your background raises' : step === 'skills' ? 'Expertise' : here.every((c) => c.value) ? 'What they chose' : 'Still theirs to choose'), t.choiceBoxes(here)) : null;
   };
   const body = {
     class: () => [t.gallery(), t.classes(), lookAheadPanel(ch, t)],

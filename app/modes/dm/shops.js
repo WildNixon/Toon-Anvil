@@ -20,6 +20,7 @@ import {
 } from '../shop/market.js';
 import { aboutItem } from '../shop/describe.js';
 import { callButtons } from './callit.js';
+import { shopLines } from './lines.js';
 import { smithy } from '../shop/magic.js';
 import { moveDrawer, openDraft, putOnShelf } from './drawer.js';
 import { changeThing, giftCampaign, waitingThings } from './drawer-panel.js';
@@ -553,6 +554,8 @@ export function shopsPanel(draw) {
     const fold = el('details', { style: 'margin-top:14px', 'data-shop': shop.id });
     fold.setAttribute('data-keep', `shop-fold:${shop.id}`); fold.setAttribute('data-opened', 'false');
     fold.append(el('summary', { style: 'cursor:pointer;font-weight:600' }, shop.name));
+    fold.append(el('details', { class: 'desk-fold', 'data-keep': `shop-says:${shop.id}`, 'data-opened': 'false' },
+      el('summary', {}, 'What they say'), shopLines(shop)));
     fold.append(carts(shop) || '', pricedBefore(shop, redraw) || '');
     fold.append(rulesOf(shop, async (fn) => {
       // What was spent up to now, and not when this was drawn: the count starts again from here.
