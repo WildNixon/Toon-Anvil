@@ -1,0 +1,9 @@
+{
+ "note": "PROVISIONAL, every number: a first guess, not a measure. kin_wed: the chance in a thousand, each year, that a house with no standing marriage tie seeks one (8). kin_span: how many years a marriage ties two houses, about two generations (60); while it stands, each new head of either house has a parent from the other. kin_own: with no such tie, how many heads in a thousand have both parents of the house's own line (800), where the old blood may lie hidden; the rest have one parent who is a stranger with none of it. kin_blood: what showing the old blood adds to a house's worth as a match, beside its strength of 0 to 1000 (300). kin_luck: the most that luck adds to a match (400). kin_lean: a realm's harvest under this many thousandths of a usual one is a lean harvest, and so a cause for a head's early end (700). The traits themselves, and which houses carry them, are the world's to give and never written here.",
+ "kin_wed": 8,
+ "kin_span": 60,
+ "kin_own": 800,
+ "kin_blood": 300,
+ "kin_luck": 400,
+ "kin_lean": 700
+}

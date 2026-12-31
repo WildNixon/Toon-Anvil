@@ -1,0 +1,61 @@
+{
+ "note": "PROVISIONAL, every number. field: each year a place gives `spread` thousandths of its magic to the places beside it and `drift` thousandths along its ley lines, then moves `recharge` thousandths of the way back to what it holds when full; one working takes `draw_per_heat` for each Heat. blight: `waste` thousandths of what a working takes is left as blight; each year `fade` thousandths of it goes and `spread` thousandths moves to the places beside it; a working costs `rise` thousandths more for each 1000 of blight, and `spike` more where blight has reached `wild_at`, where the magic is wild. people: `least` is the smallest output a working's price is worked from (so a people with no gift pays at most 1000/least times over); `bless` and `sicken` are how strongly fitting and unfitting magic move a people's growth. peoples: empty. join: how handcraft and spellcraft add up in a realm's year: either, blend, both or least; `craft_weight` is handcraft's share; `step` is the step of skill the lean is measured by. sway: `screen` is how fast a realm's magic fades with distance, and `rounds` is the most passes its spread is worked out in before it stops; a movement against foreign magic rises where another realm leads by `strain_at` and the people there have an output under `low`, and it raises the place's ward by `ward_step`. A material: affinity (which strands of magic form it, each 0 to 1000), rate (how fast it forms), clump (the thousandths a place gives each year to a richer place beside it), top (the most a place holds), vein_at (from where it is called a vein), dig (the work one load costs at full grade), power (1, or 2 when digging fast costs more), thin_at (the grade, in thousandths, under which a vein is called thin), and for things made of it: hold (the charge it holds), take (the thousandths of a flow it takes in), leak (the thousandths of its charge lost a year), tire (wear for each 1000 of charge moved), safe (the flow it bears) and over (wear for flow above that). A recipe: needs, each an amount and what meets it (one input: nothing is made without it; several: any of them, each at its worth in thousandths), and gives. blood: each year a place's share of a trait moves `wander` thousandths of the way to its neighbours' mean, and is pulled toward half and half by `change`, plus `by_magic` for each 1000 of magic there, plus `by_blight` for each 1000 of blight, squared; a mark of great workings is handed down at `keep` thousandths a generation and a whole life of them adds `rite`; a child's health is (1 - inbreeding) to the power `load`, and the gift in the blood grows by `pure` for a child wholly inbred; a child of two lines gains `vigour` for each 1000 they stand apart, up to `far` (0 as shipped: a mixed people is no stronger until you say so), and past that `clash` for each 1000 past it, squared. A trait: favoured_by (the strands of magic that favour it), select (how strongly), inherit (the thousandths of a gap handed down), ties (what a step in this trait moves another, + or -), apart_at (the share from which a people is called apart). class: `weight` is what the power of the gifted counts for against what the many hold; `grip` is the most of a realm's handcraft learning its gifted rulers hold back; a gift pays as the gift to the power `steep`; a province's anger at magic grows by `anger` where hand workers are paid nothing and by `grievance` for each 1000 of blight, the gifted press down `quell` thousandths of it a year, and at `rise_at` there is a rising. A trade: yield (what a place yields with no magic), by_magic (thousandths more for each 1000 of magic), price, cost, and carry (what a day's carriage costs).",
+ "field": {
+  "spread": 100,
+  "drift": 200,
+  "recharge": 50,
+  "draw_per_heat": 10
+ },
+ "blight": {
+  "waste": 300,
+  "fade": 100,
+  "spread": 50,
+  "rise": 500,
+  "spike": 1000,
+  "wild_at": 400
+ },
+ "people": {
+  "least": 100,
+  "bless": 100,
+  "sicken": 200
+ },
+ "peoples": {},
+ "materials": {},
+ "recipes": {},
+ "blood": {
+  "wander": 50,
+  "change": 1,
+  "by_magic": 1,
+  "by_blight": 50,
+  "keep": 700,
+  "rite": 500,
+  "load": 3,
+  "pure": 300,
+  "vigour": 0,
+  "far": 1200,
+  "clash": 500
+ },
+ "traits": {},
+ "class": {
+  "weight": 1000,
+  "grip": 500,
+  "steep": 2,
+  "anger": 100,
+  "grievance": 100,
+  "quell": 100,
+  "rise_at": 600
+ },
+ "trades": {},
+ "join": {
+  "kind": "either",
+  "craft_weight": 500,
+  "step": 1
+ },
+ "sway": {
+  "screen": 200,
+  "rounds": 200,
+  "strain_at": 50,
+  "low": 100,
+  "ward_step": 100
+ }
+}

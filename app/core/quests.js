@@ -24,6 +24,11 @@ export const stepsOf = (q) => (Array.isArray(q?.steps) ? q.steps : [])
   .filter((s) => s && typeof s === 'object' && typeof s.text === 'string');
 
 const id = () => newPage({}).id.replace('pg-', 'st-');
+/** What came with an offer or a book is changed when any of this is. */
+const id_ = (x) => x || null;
+export const questWords = (q) => JSON.stringify([q.kind, q.name, partsOf(q).map((p) => p.text), stateOf(q), stepsOf(q), q.reward || '', id_(q.giverId), id_(q.regionId),
+  id_(q.placeId), id_(q.helpsId), id_(q.crossesId)]);
+
 export const newStep = (text = '') => ({ id: id(), text, done: false, shown: false });
 
 /**
@@ -64,7 +69,7 @@ export function asReader(p, hero = null) {
   const reads = (who) => who === 'party' || (Array.isArray(who) && Boolean(hero) && who.includes(hero));
   if (!reads(shownTo(p) === true ? 'party' : shownTo(p)) || !PAGE_KINDS.includes(p.kind)) return null;
   const { picture, pictureWho, given, source, names, tonight,
-    regionId, giverId, placeId, reward, state, told, steps, threads, byClock, clock, ...rest } = p;
+    regionId, giverId, placeId, reward, state, told, steps, threads, helpsId, crossesId, byClock, clock, ...rest } = p;
   const page = { ...rest, shown: true, parts: partsOf(p).filter((x) => reads(x.who)) };
   if (picture && reads(pictureWho)) page.picture = picture;
   if (given && reads(given.who)) page.given = given;

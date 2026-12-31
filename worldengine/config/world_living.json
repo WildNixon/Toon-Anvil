@@ -1,0 +1,9 @@
+{
+ "note": "PROVISIONAL, every number: a first guess, not a measure. Most numbers are thousandths: 1,000 stands for one. rate (0 to 1000): of the people free to go, how many thousandths may leave a hex in one step when every neighbour is far better. top (1000 to 4000): the fullness, in thousandths of what a hex feeds, past which a hex counts as no worse; 2000 is twice as many people as it feeds. press (0 to 4000): how much other realms' people on a hex and the hexes round it put a realm off; at 0 realms do not press on each other and peoples mingle at a border. margin (0 to 4000): by how many thousandths a rival must out-number the holder of a hex to count as leading there. stand (1 to 1000): for how many steps running a rival must lead before anything is offered to you; nothing changes hands unless you rule so. calm (0 to 1000000): the share of people moving in a step, in a million, at or under which the command says the map has settled. A file whose numbers would never settle is refused when it is read: rate times top times (1000 plus press) must be no more than 1,333,333,333, or people would slosh back and forth for ever. As shipped that sum is 300 times 2000 times 1000, which is 600,000,000. A missing number is the one shipped here; a number outside its range, a number written twice, or a key this file does not have, is refused by name. stand and margin may be changed at any time: whether a place has already been offered to you is kept with the map, not worked out from stand, so no offer is lost or made twice by changing them.",
+ "rate": 300,
+ "top": 2000,
+ "press": 0,
+ "margin": 200,
+ "stand": 3,
+ "calm": 1000
+}

@@ -66,6 +66,8 @@ import { fillClock, isFull, turnDay as passDay } from '../../core/strikes.js';
 import { aThing, daysOf, isAside, isDone } from '../../core/crafting.js';
 import { tiesOf } from '../../core/ties.js';
 import { calendarPanel } from './calendar.js';
+import { movesPanel } from './moves.js';
+import { isOn as worldMoves, waitsOf } from '../../core/moves.js';
 import { deckDay, once, readEvents, repaintDays } from './days.js';
 import { dayNow, heldTo, landMade, makers } from './landing.js';
 import { clockSet, dayTurned, finishThem, strikePart } from './strikes.js';
@@ -252,7 +254,7 @@ const at = () => heightNow(campaign, screen.stand());
 async function cameIn() {
   shelfListing = null;
   freshSlug = null;
-  [pagesHere] = await Promise.all([allPages().catch(() => pagesHere), refresh()]);
+  [pagesHere] = await Promise.all([allPages().catch(() => pagesHere), refresh(), readQuests(true)]);
   await screen.reread();
 }
 
@@ -285,7 +287,12 @@ function arrive() {
 
 const pair = (...sides) => el('div', { class: 'desk-pair' }, sides.map((inside) => el('div', {}, inside)));
 
-const roomKeys = (rooms) => el('div', { class: 'heights-rooms', role: 'group', 'aria-label': 'More of the world' }, rooms.map(([key, words]) => unfold(key, key === 'quests' && openQuests(campaign) ? `${words} (${openQuests(campaign)})` : words, draw)));
+const roomKeys = (rooms) => el('div', { class: 'heights-rooms', role: 'group', 'aria-label': 'More of the world' }, rooms.filter(([key]) => key !== 'moves').map(([key, words]) => unfold(key, key === 'quests' && openQuests(campaign) ? `${words} (${openQuests(campaign)})` : words, draw)));
+/** What the world waits for: an answer to its lines, or the turn whose days are over. */
+function movesWait() {
+  const { open, over } = waitsOf(campaign);
+  return open ? ` (${open})` : over ? ' (a turn is over)' : '';
+}
 
 function world(S) {
   // A review in progress is the current work, and takes the whole of it.
@@ -296,6 +303,7 @@ function world(S) {
   // The parts that are prepared between two nights, each behind its own button.
   const rooms = [
     ['quests', 'Quests', () => [questBoard({ campaign, events: () => events, onCampaign: adopt })]],
+    ['moves', null, () => [movesPanel(desk)]],
     ['calendar', 'Calendar', () => [calendarPanel(desk)]],
     ['maps', 'Maps', () => [mapPanel()]],
     ['charts', 'Charts', () => [el('div', { 'data-board': '' }, theBoard()), pair(coinPanel(), standingsPanel())]],
@@ -318,6 +326,8 @@ function world(S) {
     regionsPanel(),
     pair([clocksPanel(), countsBox(S)], [comingBox(S), readyList(campaign, { always: true })]), factionsPanel()];
 }
+
+const movesKey = () => unfold('moves', `The world moves${movesWait()}`, draw, { small: true });
 
 /** What a region is changed with: the ways this file has already. */
 const regionDesk = () => ({ campaign, tables, change: amendAndDraw, moveParty,
@@ -505,6 +515,8 @@ async function moveParty(regionId) {
   if (!await amendAndDraw((c) => {
     region = c.regions.find((r) => r.id === regionId);
     c.currentRegionId = regionId;
+    // The players are there: from now on they know of it.
+    if (region?.shown === false) delete region.shown;
   })) return;
   toast(`The party crossed into ${region?.name || 'a new region'}`, 'ok');
   await logAfter('region_moved', { regionId, regionName: region?.name, day: campaign.day },
@@ -740,6 +752,8 @@ function dialsPanel() {
     onClick: () => turnDay(),
   }, 'Advance the day'));
   row.append(unfold('today', 'The week, or another day', draw, { small: true }));
+  // It is the days that bring it. A world that stands still is set moving from its factions.
+  if (worldMoves(campaign)) row.append(movesKey());
   panel.append(row);
   if (!isOpen('today')) return panel;
   // The manual hand on the calendar: type a day, go there. Deterministic
@@ -1117,6 +1131,7 @@ function factionsPanel() {
       return null;
     },
   }, 'Add faction')));
+  if (!worldMoves(campaign)) panel.append(el('div', { class: 'btnrow' }, movesKey(), el('span', { class: 'muted fine' }, 'What the factions do while the heroes are elsewhere.')));
   return panel;
 }
 
@@ -1301,9 +1316,9 @@ function ingestPanel() {
     'Drop a setting document (.md, .txt - or a whole .pdf book) or paste '
     + 'its text. A PDF is filed on the shelf and split server-side; text '
     + 'splits into sections by heading. Either way you file each section - '
-    + 'as a region, a faction, an NPC, or campaign lore - with one click. '
-    + 'Nothing is guessed on your behalf; you know your setting, the '
-    + 'parser does not.'));
+    + 'as a region, a faction, an NPC, a quest, or campaign lore - with one '
+    + 'click. What its heading looks like is marked, and you decide. What a '
+    + 'faction wants is read out of its text for "The world moves".'));
 
   const file = el('input', {
     type: 'file', accept: '.md,.markdown,.txt,.pdf',

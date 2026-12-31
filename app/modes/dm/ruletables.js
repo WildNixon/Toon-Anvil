@@ -50,7 +50,7 @@ const KEPT = 6;
 let busy = false;
 
 /** Who somebody is: { value, name, hero } of the heroes at the table and of the fight. */
-function people() {
+export function people() {
   const rows = runner.state.started ? runner.state.combatants || [] : [];
   const { heroes } = heroesHere(getState().characters || [], rows.map((c) => c.characterId).filter(Boolean));
   return [...heroes.map((h) => ({ value: `hero:${h.id}`, name: h.name || 'Unnamed', hero: h.id })),

@@ -1,0 +1,23 @@
+{
+ "note": "PROVISIONAL, every number: a first guess, not a measure. One person eats one person-year of food a year, and 'in the thousand' is meant wherever a share is named. FOOD. granary_spare: how much more than their own need people sow for, in the thousand (250: a quarter more), while the land has fields for it. granary_burden: the share of a harvest the court takes and spends; it never takes what the people need to eat. granary_spoil: the share of what is put by that spoils each year. granary_most: the most a store holds, in thousandths of a year's food for those who live there (1000: one year). granary_ease: how much food over the year's need, in the same measure, makes people fare as well as they can (the reading runs from 0 to 1000, and 500 is just enough). granary_start: the store at the start, in the same measure. PEOPLE. granary_margin: how far under what the land feeds in a usual year a people comes to rest (100: at nine tenths of it), so that an ordinary poor year is not a famine. granary_births: births in the thousand each year. granary_grow: by how many in the thousand a people grows each year on land with room to spare (12 doubles it in about sixty years; the command prints the years to double); it slows to nothing at the resting point. granary_famine: of those left without food in a year, how many in the thousand die of it. granary_run: how many hungry years running make the event you are offered. granary_short: when you pin a hunger, how much of its need the province has to eat, at most. MOVING. granary_gap: how much better people must fare next door, on the 0 to 1000 reading, before any go there. granary_move: the most that leave in a year for a better living, in the thousand, when the gain is as great as it can be; a smaller gain moves fewer. granary_flee: the same for people in want, and what share leaves when you pin a leaving. granary_told: from what share leaving in a year it is an event you are offered. granary_settlers: how many go to settle an empty land. granary_settle_odds: the chance in the thousand each year that an empty land beside a crowded one is settled. granary_crowded: how full a land must be, in the thousand of its resting point, before it sends settlers. granary_least: under this many people, the last of them leave and the land lies empty. Refused when read, by name: a key this file does not have, a key written twice, a number outside its range, granary_grow more than granary_births, granary_start more than granary_most, granary_move more than granary_flee, and granary_least more than granary_settlers.",
+ "granary_spare": 250,
+ "granary_burden": 50,
+ "granary_spoil": 100,
+ "granary_most": 1000,
+ "granary_ease": 1000,
+ "granary_start": 500,
+ "granary_margin": 100,
+ "granary_births": 35,
+ "granary_grow": 12,
+ "granary_famine": 250,
+ "granary_run": 3,
+ "granary_short": 600,
+ "granary_gap": 50,
+ "granary_move": 10,
+ "granary_flee": 100,
+ "granary_told": 30,
+ "granary_settlers": 200,
+ "granary_settle_odds": 50,
+ "granary_crowded": 500,
+ "granary_least": 20
+}

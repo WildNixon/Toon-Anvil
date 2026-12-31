@@ -1,0 +1,22 @@
+{
+ "note": "PROVISIONAL, every number: a first guess, not a measure. The odds of a start are added up over every province that is free to fall sick, in the hundred thousand each year, and at most one sickness starts in a year. sick_start: what every province adds. sick_crowded: what it adds when its people are over sick_crowded_at thousandths of what its land feeds in a usual year. sick_hungry: what it adds when its people fare worse than sick_hungry_at (0 to 1000, 500 being enough). sick_siege: what it adds while it lies under siege. sick_met: what it adds for sick_met_years years after its realm first met another. sick_light and sick_great: of a hundred sicknesses that start, how many are light and how many are great; the rest are common. sick_catch: in the thousand, the chance each year that a province takes the sickness from one it touches or trades food with. sick_far: the same for one it does not touch, within sick_days days from seat to seat. sick_years (1 to 20): how many years it stays in a province. sick_spared: for how many years after that the province cannot take any sickness. sick_loss_light, sick_loss_common, sick_loss_great, sick_loss_old (0 to 500): of every thousand people, how many die in each year it stays; old is the one that first contact brings to a realm, once. Refused when read, by name: a key this file does not have, a key written twice, a number outside its range, light and great summing to more than a hundred, and losses that do not rise from light to common to great.",
+ "sick_start": 40,
+ "sick_crowded": 80,
+ "sick_crowded_at": 900,
+ "sick_hungry": 200,
+ "sick_hungry_at": 300,
+ "sick_siege": 2000,
+ "sick_met": 60,
+ "sick_met_years": 40,
+ "sick_light": 40,
+ "sick_great": 15,
+ "sick_catch": 600,
+ "sick_far": 150,
+ "sick_days": 10,
+ "sick_years": 2,
+ "sick_spared": 40,
+ "sick_loss_light": 8,
+ "sick_loss_common": 30,
+ "sick_loss_great": 120,
+ "sick_loss_old": 60
+}

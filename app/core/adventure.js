@@ -20,6 +20,12 @@
  *     them (redact_custom in tools/table.py), and `book`
  *   npcs: for a stat block with a name of its own, hidden
  *
+ *   factions, regions on the campaign, with `adventure`, `book` and `made`: what
+ *     core/book-world.js found and the DM ticked. A faction has `power`, which
+ *     core/moves.js begins from, and a region `shown: false`: its name reaches
+ *     the players when the party is there (region_hidden in tools/table.py)
+ *   quests: pages of that kind, rumours, with whom they help and cross
+ *
  * None of these fields is on the list of what a player is sent. Every page is
  * hidden and every part the DM's until they show it.
  *
@@ -29,7 +35,9 @@
  */
 
 import { compendium, db } from './db.js';
-import { castOf } from './campaign.js';
+import { castOf, changeCampaign, newFaction, newRegion } from './campaign.js';
+import { worldOf } from './book-world.js';
+import { questStart, questWords } from './quests.js';
 import { slug } from './rules2024.js';
 import { inWords, linkTo } from './store.js';
 import { changePage, hasPicture, isShownPage, longHash, newPage, partsOf } from './pages.js';
@@ -135,10 +143,14 @@ export async function reviewOf(read, { book, name }) {
     record.id = `adv-${at}-${once(`item-${short(record.name)}`)}`;
     return { record, page: Number(x.page) || null, on: true };
   });
+  const named = (all) => all.map((x) => ({ ...x, key: x.name }));
+  const found = worldOf(rows.map((r) => ({ ...r, text: r.blocks.map((b) => (b.title ? `${b.title}. ${b.text}` : b.text)).join('\n') })),
+    monsters.map((m) => ({ name: m.record.name, type: str(m.record.type) })));
+  const world = { factions: named(found.factions), regions: named(found.regions), quests: named(found.quests) };
   const about = read.about || {};
   const [low, high] = list(about.levels).map(Number);
   return { book, title: str(about.title).trim() || name, levels: low ? (high && high !== low ? `Levels ${low} to ${high}` : `Level ${low}`) : '',
-    places: Boolean(about.places), flat: Boolean(read.flat), ocr: Boolean(about.ocr), maps, tables, rows, monsters, items };
+    places: Boolean(about.places), flat: Boolean(read.flat), ocr: Boolean(about.ocr), maps, tables, rows, monsters, items, world };
 }
 
 /** "page 11" or "pages 11 and 12": where the maps are in the book. */
@@ -265,8 +277,10 @@ const holdsSomething = (v) => (Array.isArray(v) ? v.length > 0 : v !== undefined
  * stands is not work that would be lost with it.
  */
 export const wasChanged = (rec) => (Array.isArray(rec.parts)
-  ? rec.made !== words(rec) || rec.kind !== (rec.boxOf ? 'handout' : 'lore') || Object.keys(rec).some((k) => !CAME.has(k) && holdsSomething(rec[k])) || list(rec.noticed).some((x) => x?.kept)
+  ? rec.kind === 'quest' ? rec.made !== pageStamp(rec) || hasPicture(rec) : rec.made !== words(rec) || rec.kind !== (rec.boxOf ? 'handout' : 'lore') || Object.keys(rec).some((k) => !CAME.has(k) && holdsSomething(rec[k])) || list(rec.noticed).some((x) => x?.kept)
   : rec.made !== stamp(rec) || Boolean(rec.portrait));
+/** A quest is its state, its steps and its sides as well as its words. */
+const pageStamp = (page) => (page.kind === 'quest' ? longHash(questWords(page)) : words(page));
 const stamp = (rec) => {
   const { made, updatedAt, createdAt, portrait, custom, shadowed, ...rest } = rec;
   return longHash(JSON.stringify(Object.keys(rest).sort().map((k) => [k, rest[k]])));
@@ -301,9 +315,55 @@ async function each(all, work) {
   if (failed) throw failed;
 }
 
+/** Is one of these out of the book, or one the DM had already by that name? */
+const theOne = (all, id, name) => list(all).find((x) => x?.id === id) || list(all).find((x) => plain(x?.name) === plain(name));
+
+/**
+ * The factions and regions that are ticked, onto the campaign, in one change.
+ * One of the same name is the DM's own and stays as it is. Resolves { saved,
+ * made: how many of each, ids: { factions, regions } from the book's names }.
+ */
+async function bringWorld(world, campaign, mark) {
+  const adv = mark.adventure;
+  const idOf = (kind, x) => `${kind === 'factions' ? 'fac' : 'reg'}-${longHash(`${adv}\n${kind}\n${x.key}`)}`;
+  const ticked = (kind) => list(world?.[kind]).filter((x) => x.on && str(x.name).trim());
+  const out = { made: { factions: 0, regions: 0 }, before: 0, ids: { factions: new Map(), regions: new Map() }, saved: campaign };
+  if (!ticked('factions').length && !ticked('regions').length) return out;
+  out.saved = await changeCampaign(campaign, (c) => {
+    // This may run twice.
+    out.made = { factions: 0, regions: 0 };
+    out.before = 0;
+    const fresh = [];
+    for (const kind of ['regions', 'factions']) {
+      c[kind] = [...list(c[kind])];
+      for (const x of ticked(kind)) {
+        const had = theOne(c[kind], idOf(kind, x), x.name);
+        out.ids[kind].set(x.key, had?.id || idOf(kind, x));
+        if (had) { out.before += 1; continue; }
+        const rec = kind === 'regions' ? { ...newRegion(x.name.trim(), x.terrain), note: str(x.note), shown: false }
+          : { ...newFaction(x.name.trim(), c.factions.length), agenda: str(x.agenda), power: { aim: x.aim, folk: x.folk, strength: x.strength } };
+        Object.assign(rec, { id: idOf(kind, x), ...mark });
+        c[kind].push(rec);
+        fresh.push([rec, x]);
+        out.made[kind] += 1;
+      }
+    }
+    for (const [rec, x] of fresh) {
+      const ties = list(x.ties).filter((t) => out.ids.factions.has(t.to)).map((t) => ({ id: `tie-${longHash(`${rec.id}\n${t.to}`)}`,
+        way: 'both', feeling: t.feeling, shown: false, words: t.words, to: { kind: 'factions', id: out.ids.factions.get(t.to) } }));
+      if (ties.length) rec.ties = ties;
+      rec.made = stamp(rec);
+    }
+  });
+  return out;
+}
+
+/** What of the factions and regions the DM has in this campaign, by name. */
+export const hasOf = (campaign, kind, name) => list(campaign?.[kind]).some((x) => plain(x?.name) === plain(name));
+
 /**
  * Save what is ticked. `step(done, of)` as it goes. Resolves { root, pages,
- * monsters, items, people, before }: how many are new, and how many there were
+ * monsters, items, people, factions, regions, quests, before, campaign }: how many are new, and how many there were
  * already. Throws when something was not saved; pressed again, it goes on.
  */
 export async function bringIn(review, campaign, step = () => {}) {
@@ -312,7 +372,7 @@ export async function bringIn(review, campaign, step = () => {}) {
   const mark = { adventure: adv, book: review.book };
   const foes = review.monsters.filter((m) => m.on);
   const link = linker(foes.map((m) => ({ id: m.record.id, name: m.record.name, person: m.person })), srd);
-  const got = { root: null, pages: 0, monsters: 0, items: 0, people: 0, before: 0 };
+  const got = { root: null, pages: 0, monsters: 0, items: 0, people: 0, factions: 0, regions: 0, quests: 0, before: 0 };
   const things = foes.length + review.items.filter((x) => x.on).length;
   const rows = [];
   // A row that is left out leaves what is inside it where the next one up is.
@@ -324,7 +384,8 @@ export async function bringIn(review, campaign, step = () => {}) {
     up.push(row.depth);
   });
   let done = 0;
-  const of = things + rows.length + 1;
+  const quests = list(review.world?.quests).filter((q) => q.on && str(q.name).trim());
+  const of = things + rows.length + quests.length + 1;
   const tick = (made, what) => { if (made) got[what] += 1; else got.before += 1; done += 1; step(done, of); };
 
   await each([...foes.map((m) => ['monsters', 'custom-monsters', m.record]),
@@ -352,6 +413,27 @@ export async function bringIn(review, campaign, step = () => {}) {
       parts: partsFrom(row.blocks, mine, link) }))).made, 'pages');
   });
 
+  const world = await bringWorld(review.world, campaign, mark);
+  Object.assign(got, world.made, { campaign: world.saved });
+  got.before += world.before;
+  // Where in the World book the section stands that a quest was found in.
+  const pageOf = (key) => {
+    const old = held.pages.find((p) => list(p.holds).includes(key));
+    const it = rows.find(({ row }) => row.holds.includes(key));
+    return { id: old?.id || (it && pageId(adv, it.row.holds.find((k) => !held.keys.has(k)))) || null, name: old?.name || it?.row.title, order: old?.order ?? it?.order, depth: old?.depth ?? it?.depth };
+  };
+  await each(quests.map((q, i) => [q, i]), async ([q, i]) => {
+    const mine = pageId(adv, `quest\n${q.key}`);
+    const at = pageOf(q.from);
+    const text = [link(q.text), at.id && `In the book: ${linkTo('pages', at.id, at.name)}`].filter(Boolean).join('\n\n');
+    const side = (what, kind) => { const to = world.ids[kind].get(q[what]); return to ? { [{ helps: 'helpsId', crosses: 'crossesId', region: 'regionId' }[what]]: to } : {}; };
+    const rec = newPage({ campaignId: campaign.id, kind: 'quest', source: review.title, ...mark, ...questStart(), state: 'rumour', id: mine, name: q.name.trim(), within: id,
+      order: (at.order ?? (review.rows.length + 1) * 10) + 1 + i / 100, depth: at.id ? at.depth + 1 : 1, holds: [], reward: str(q.reward),
+      ...side('helps', 'factions'), ...side('crosses', 'factions'), ...side('region', 'regions'),
+      parts: [{ id: `pt-${longHash(mine)}`, text, who: 'dm' }] });
+    tick((await db.add('pages', { ...rec, id: mine, made: pageStamp(rec) })).made, 'quests');
+  });
+
   const known = new Set(castOf(everybody, campaign).map((p) => plain(p.name)));
   await each(foes.filter((m) => m.person && m.asPerson && !known.has(plain(m.person))), async (m) => {
     const rec = { id: `npc-${longHash(`${adv}\n${plain(m.person)}`)}`, name: m.person, disposition: 0, shown: false, campaignId: campaign.id,
@@ -359,6 +441,12 @@ export async function bringIn(review, campaign, step = () => {}) {
     if ((await db.add('npcs', { ...rec, made: stamp(rec) })).made) got.people += 1;
   });
   return got;
+}
+
+/** Has the world that moves, or the DM on its screen, made something else of a faction? */
+function playedOn(c, f) {
+  const now = c.moves?.powers?.[f.id];
+  return Boolean(now) && (['aim', 'folk', 'strength'].some((k) => now[k] !== f.power?.[k]) || now.plan > 0);
 }
 
 /**
@@ -377,15 +465,32 @@ export async function takeBack(root) {
   const all = [...mine(pages).map((r) => ['pages', r]), ...mine(people).map((r) => ['npcs', r]),
     ...ofBook(monsters).map((r) => ['custom-monsters', r]), ...ofBook(items).map((r) => ['custom-items', r])];
   const kept = all.filter(([, r]) => wasChanged(r));
+  const keptOnes = kept.length;
   const needed = all.filter(([kind, r]) => kind === 'custom-monsters' && used.has(r.id) && !wasChanged(r));
   const go = all.filter((x) => !kept.includes(x) && !needed.includes(x));
   await each(go, ([kind, r]) => db.del(kind, r.id));
+  const home = campaigns.find((c) => c.id === root.campaignId);
+  let left = 0;
+  if (home && ['factions', 'regions'].some((k) => list(home[k]).some((x) => x?.adventure === root.adventure))) {
+    await changeCampaign(home, (c) => {
+      left = 0;
+      kept.length = keptOnes;
+      for (const k of ['factions', 'regions']) {
+        c[k] = list(c[k]).filter((x) => {
+          if (x?.adventure !== root.adventure) return true;
+          if (x.made !== stamp(x) || x.id === c.currentRegionId || playedOn(c, x)) { kept.push([k, x]); return true; }
+          left += 1;
+          return false;
+        });
+      }
+    });
+  }
   // As it is now: whoever asks may hold it as it came, and have written on it since.
   const top = pages.find((p) => p.id === root.id) || root;
   const keepRoot = wasChanged(top);
   if (!keepRoot) await db.del('pages', top.id);
   const names = (rows) => rows.map(([, r]) => r.name || 'No name');
-  return { gone: go.length + (keepRoot ? 0 : 1), kept: [...(keepRoot ? [top.name || 'No name'] : []), ...names(kept)], needed: names(needed) };
+  return { gone: go.length + left + (keepRoot ? 0 : 1), kept: [...(keepRoot ? [top.name || 'No name'] : []), ...names(kept)], needed: names(needed) };
 }
 
 /* ------------------------------------------------------------------ */
@@ -437,7 +542,7 @@ export function joinSays(above, page) {
     out.push(`Players can see both. What they can read on ${page.name} they will read on ${above.name}.${alone ? ' The rest of it stays yours alone.' : ''}`);
   } else if (partsOf(page).some((p) => p.who !== 'dm')) out.push('Its text goes in for you alone. Choose there again who can read it.');
   const lost = [hasPicture(page) && 'its picture', list(page.steps).length && 'its steps', page.reward && 'its reward',
-    page.giverId && 'who gave it', (page.regionId || page.placeId) && 'its place', (page.day || page.year || page.when) && 'its day'].filter(Boolean);
+    page.giverId && 'who gave it', (page.regionId || page.placeId) && 'its place', (page.helpsId || page.crossesId) && 'whom it helps or crosses', (page.day || page.year || page.when) && 'its day'].filter(Boolean);
   if (lost.length) out.push(`Only text comes along. This goes with the page: ${inWords(lost)}.`);
   return out.join('\n\n');
 }
@@ -453,7 +558,7 @@ export async function joinPages(above, asked) {
     const next = { ...now, parts: [...list(now.parts), title, ...partsOf(page).map((p) => readAs(page, p))], holds: [...list(now.holds), ...list(page.holds)],
       foes: [...new Set([...list(now.foes), ...list(page.foes)])] };
     // Joining alone is not writing in it.
-    return wasChanged(now) || wasChanged(page) ? next : { ...next, made: words(next) };
+    return wasChanged(now) || wasChanged(page) ? next : { ...next, made: pageStamp(next) };
   });
   await db.del('pages', page.id);
   return saved;

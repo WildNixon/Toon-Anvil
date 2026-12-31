@@ -515,6 +515,7 @@ class AnEvening(crew.Fight):
         self.shows(dm, "Apply to 2", ".call-open")
         dm.click(crew.APPLY)
         self.came(lambda: self.hp("kim"), 18)
+        self.press(ann, "Good", ".card-up:has-text('Word is going round')")     # what the talk set going
         self.press(ann, "Later", ".card-up:has-text('New in your pack')")       # it lies on the doors at the foot
         doors.hero_page(ann, "spells")
         doors.spell_card(ann, "Cure Wounds")
