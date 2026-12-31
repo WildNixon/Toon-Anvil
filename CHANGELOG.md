@@ -49,6 +49,7 @@ What clings to a hero, and what it takes to be rid of it.
 ### Fixed
 - On Mechanics, a setting you changed while the one before was still being saved was thrown away. It stays, with
   its "Change" button.
+- A line that opens a fold did nothing when the screen was drawn again at the moment you pressed it. It opens.
 
 ### Not yet
 - Only a hero can have one. A foe is given an effect, as before.
