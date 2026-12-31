@@ -14,11 +14,11 @@ import { logAfter } from '../../core/events.js';
 import { newAct } from '../../core/hand.js';
 import { longHash } from '../../core/pages.js';
 import { newsIn, newsOf } from '../../core/moves.js';
-import { linkedIn } from '../../ui/links.js';
 import { deckDay } from './days.js';
 import { people } from './ruletables.js';
 import { layOwn } from './runner.js';
 import { btn, fine, fold } from './screen-parts.js';
+import { named } from './shared.js';
 
 const MOST = 5;
 const who = new Map();          // a line -> whom it is for; '' is every hero
@@ -80,8 +80,8 @@ function pressRow(campaign, item, { keep, redraw }) {
 export function newsLines(campaign, regionId, { keep, redraw }) {
   const here = (currentRegion(campaign)?.id || null) === (regionId || null);
   return newsIn(campaign, regionId).slice(0, MOST).map((x) => el('div', { class: 'news-line', 'data-news': x.id },
-    el('p', {}, el('span', { class: 'timeline-when' }, `${deckDay(campaign, x.day, true)} `), linkedIn(el('span', {}), String(x.line || ''))),
-    x.rumour?.text ? el('p', { class: 'fine' }, el('strong', {}, `People say (${x.rumour.true ? 'true' : 'not true'}): `), linkedIn(el('span', {}), x.rumour.text)) : null,
+    el('p', {}, el('span', { class: 'timeline-when' }, `${deckDay(campaign, x.day, true)} `), named(String(x.line || ''))),
+    x.rumour?.text ? el('p', { class: 'fine' }, el('strong', {}, `People say (${x.rumour.true ? 'true' : 'not true'}): `), named(String(x.rumour.text))) : null,
     x.hook ? el('p', { class: 'fine' }, el('strong', {}, 'For the heroes: '), x.hook) : null,
     x.lay?.says ? el('p', { class: 'fine' }, el('strong', {}, `${x.lay.name}: `), x.lay.says) : null,
     // It happens to whoever is there.
