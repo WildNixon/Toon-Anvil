@@ -97,16 +97,20 @@ and are left as they are.
 - A Markdown file with a class and its subclasses brings all of them.
 - **Homebrew: a button holds only its own words.** The save, conditions, range, area, damage and feet on a
   button come from the sentence with the action and those that carry it on ("each creature ...", "on a failed
-  save ..."). They no longer come from the next trigger, another action, a later level or another named power.
-  Feet the hero moves, or moves a thing of their own, push nobody, and dice of hit points are no damage.
+  save ..."). They no longer come from the next trigger, another action, a later level or another named power. A
+  step of the same deed ("when you land, ...", "when you hit with this attack, ...") still belongs to it, and so
+  does what follows a word in between. Feet the hero moves, a thing of their own that is moved, and what is
+  thrown at a creature push nobody, and dice of hit points are no damage.
 - **Homebrew: lists to pick from are offered**, also where a page out of a PDF ran them together, and the limit
-  of one option is no pool of the whole list.
-- **Homebrew: pools that grow take their steps** ("twice from 6th level, three times from 14th"). Where the
-  growth can't be read, the pool is offered with its reason. No pool is made up where the words spend something
-  else, and a die or points of a named pool are the price on the button.
+  of one option is no pool of the whole list. A name like "Mutations" or "Runes" alone makes no list.
+- **Homebrew: pools that grow take their steps** ("twice from 6th level, three times from 14th", "two additional
+  uses at 10th level"). Where the growth can't be read, the pool is offered with its reason. No pool is made up
+  where the words spend something else, and a die or points of a named pool are the price on the button. A use
+  that may come back ("... if it falls") is still paid.
 - **Homebrew: a reaction to a critical hit** no longer answers every hit.
-- **Homebrew: a table of spells under the name of another subclass** is offered and not given, and a list is
-  no longer hung on a feature only because its name ends in "Spell".
+- **Homebrew: a table of spells under the name of another subclass** is offered and not given, one under the
+  name of the subclass itself is given, and a list is no longer hung on a feature only because its name ends in
+  "Spell".
 - **Homebrew: more plain rules are read**: more walking speed, conditions that can't be laid on you "against
   your will" or beside your allies, plain bonus actions and reactions as a reminder, pools told in plain words,
   a doubled proficiency bonus for one skill, improvised weapons, and more skills at later levels, which are
