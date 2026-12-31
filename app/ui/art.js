@@ -45,6 +45,12 @@ export function art(set, name, size = 0) {
     alt: '', 'aria-hidden': 'true', decoding: 'async', draggable: 'false' });
 }
 
+/** The picture the DM had drawn for a piece of homebrew, or null. It is kept in the record, and only a picture: a file from elsewhere can name no address. */
+export function ownPicture(record, size = 64) {
+  return /^data:image\/(?:png|jpeg|webp|gif);base64,[\w+/=]+$/.test(record?.picture || '')
+    ? el('img', { class: 'own-picture', src: record.picture, width: size, height: size, alt: '', decoding: 'async', draggable: 'false' }) : null;
+}
+
 /** A wide one, cut at both ends where the screen is narrower than it. */
 export function scene(set, name) {
   const [w] = ART[set] || [];

@@ -1,6 +1,11 @@
 /* The Homebrew bench: one feature's rules and the form for a rule. */
 .hb-row { display: flex; gap: 12px; align-items: flex-start; flex-wrap: wrap; padding: 10px 0; border-bottom: 1px solid var(--etch); }
 .hb-row > .hb-info { flex: 1 1 220px; min-width: 0; }
+.hb-picture { flex: 1 1 100%; display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: flex-start; }
+.hb-picture > :is(label, p, .btnrow) { flex: 1 1 100%; margin: 0; }
+.hb-picture input { width: 100%; box-sizing: border-box; }
+.hb-picture figure { margin: 0; }
+.hb-picture figcaption { max-width: 128px; font-size: 13px; color: var(--muted); }
 .hb-changes { margin: 6px 0 0; font-size: 14px; }
 .hb-changes ul { margin: 4px 0; padding-left: 20px; }
 

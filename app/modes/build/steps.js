@@ -15,7 +15,7 @@ import { ABILITIES, ABILITY_NAMES, STANDARD_ARRAY, scoreOrder } from '../../core
 import { levelChanges, openQuestions } from '../../core/levelup.js';
 import { backgroundGifts } from '../../core/feats.js';
 import { PRIORITY } from '../../homebrew/sheet.js';
-import { art } from '../../ui/art.js';
+import { art, ownPicture } from '../../ui/art.js';
 
 const KEY = 'toonanvil.build.way';
 const STEPS = [
@@ -173,7 +173,7 @@ const line = (text, name) => new RegExp(`\\*\\*${name}:\\*\\*\\s*([^\\n]+)`).exe
 
 function speciesCards(ch, list, t) {
   return el('div', { class: 'pick-cards' }, list.map((s) => pickCard({
-    picture: art('species', `${s.id}-female`, 64), name: t.marked(s).name, mine: s.id === ch.species, onPick: () => t.pickSpecies(s.id),
+    picture: ownPicture(s) || art('species', `${s.id}-female`, 64), name: t.marked(s).name, mine: s.id === ch.species, onPick: () => t.pickSpecies(s.id),
     facts: [['Speed', s.speed || line(s.text, 'Speed')], ['Size', String(s.size || line(s.text, 'Size') || '').replace(/\s*\(.*/, '')],
       ['Has', (s.traits || []).map((x) => x.name).join(', ')]],
     more: (s.traits || []).map((x) => el('span', { class: 'pick-more' }, el('b', {}, `${x.name}.`), ` ${short(x.text)}`)),
@@ -185,7 +185,7 @@ function backgroundCards(ch, list, t) {
   return el('div', { class: 'pick-cards' }, list.map((b) => {
     const raises = String(b.abilityScores || '').split(/,\s*/).filter(Boolean);
     const helps = order.slice(0, 2).some((a) => raises.includes(ABILITY_NAMES[a]));
-    return pickCard({ picture: art('backgrounds', b.id, 64), name: t.marked(b).name, mine: b.id === ch.background, onPick: () => t.pickBackground(b.id),
+    return pickCard({ picture: ownPicture(b) || art('backgrounds', b.id, 64), name: t.marked(b).name, mine: b.id === ch.background, onPick: () => t.pickBackground(b.id),
       facts: [['Raises', raises.join(', ')], ['Feat', String(b.feat || '').replace(/\s*\(see .*/, '')], ['Skills', backgroundGifts(b).skills.join(', ')],
         ['Tool', b.toolProficiency], [helps && raises.length ? 'Good' : '', helps && raises.length ? `for a ${t.className(ch)}` : null]] });
   }));

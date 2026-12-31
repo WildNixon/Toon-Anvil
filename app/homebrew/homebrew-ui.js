@@ -33,6 +33,7 @@ import {
 } from './rules.js';
 import { begin, idleWords, kindPicker, ruleForm, ruleLine, whatItHas } from './rule-form.js';
 import { loadSheet } from '../ui/kit.js';
+import { pictureBox, pictureButton } from './picture-ui.js';
 import { parse as parseAdapter } from './adapters.js';
 import { downloadHtml } from './emit-html.js';
 import { noAnswer, nowReading, readAgain, readingWords, SAY_ELSE, stopReading } from '../core/shelf.js';
@@ -1692,7 +1693,13 @@ async function stored(brew) {
   const first = known ? { made: false, record: known } : await db.add('homebrew', finished(brew), { wait: WAIT });
   // Saved on another screen a moment ago, as another kind: nothing of a subclass goes into it. Said here, and null.
   if (!first.made && otherKindThere(first.record)) { put(first.record); draw(); toast(takenWords(first.record), 'warn'); return null; }
-  return first.made ? first.record : changeNewest(first.record, (now) => mergedInto(now, brew));
+  return first.made ? first.record : changeNewest(first.record, (now) => withPicture(mergedInto(now, brew), now));
+}
+
+/** Its picture is made beside the bench, so the bench never decides about it. */
+const withPicture = ({ picture, ...record }, now) => (now.picture ? { ...record, picture: now.picture } : record);
+async function keepPicture(b, picture) {
+  try { put(await changeNewest(b, ({ picture: old, ...now }) => (picture ? { ...now, picture } : now))); return true; } catch (err) { toast(notSaved(err), 'bad'); return false; }
 }
 
 /** Is a rule being written in it? */
@@ -1841,6 +1848,8 @@ function libraryPanel() {
       class: 'act ghost small', 'aria-label': `Edit ${b.name}`, disabled: Boolean(b._error) || !(b.features || isOrigin(b)),
       onClick: () => (isOrigin(b) ? stageOrigin(b.id, () => openOrigin(b)) : openSaved(b)),
     }, 'Edit'));
+    const picture = pictureButton(b, draw);
+    if (picture) row.append(picture);
     row.append(el('button', {
       class: 'act ghost small',
       onClick: () => exportBrew(b),
@@ -1858,6 +1867,8 @@ function libraryPanel() {
         draw();
       },
     }, 'Remove'));
+    const drawing = pictureBox(b, { redraw: () => { if (container?.isConnected) draw(); }, keep: (picture) => keepPicture(b, picture) });
+    if (drawing) row.append(drawing);
     if (leaving === b.id) row.append(leaveBox(b));
     panel.append(row);
   }
@@ -1959,7 +1970,7 @@ async function saveOrigin(o) {
   }
   const record = finishedOrigin(o, lists);
   // The time of a save is no change of it.
-  const asIs = ({ updatedAt, ...r }) => r;
+  const asIs = ({ updatedAt, picture, ...r }) => r;
   let kept;
   try {
     const first = o._saved ? null : await db.add('homebrew', record, { wait: WAIT });
@@ -1975,7 +1986,7 @@ async function saveOrigin(o) {
         if (!o._insist && !same(asIs(now), asIs(o._saved)) && !same(asIs(now), asIs(record))) {
           throw Object.assign(new Error(`Not saved yet: another screen changed "${now.name || o.name}" too. Save again to keep what stands here.`), { again: true });
         }
-        return { ...record, updatedAt: now.updatedAt };
+        return withPicture({ ...record, updatedAt: now.updatedAt }, now);
       });
     }
   } catch (err) {

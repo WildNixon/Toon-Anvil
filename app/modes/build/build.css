@@ -40,7 +40,7 @@
   display: grid; grid-template-columns: auto minmax(0, 1fr); align-content: start; gap: 2px 14px; margin: 0; padding: 14px;
   text-align: left; cursor: pointer; font: inherit; border-left-width: 1px; border-top: 5px solid var(--accent);
 }
-:where([data-seat='player']) .gallery-card :is(.crest, .pixel-art) { grid-row: 1 / 3; }
+:where([data-seat='player']) .gallery-card :is(.crest, .pixel-art, .own-picture) { grid-row: 1 / 3; }
 :where([data-seat='player']) .gallery-name {
   align-self: end; font: var(--heading-weight) calc(25px * var(--heading-scale))/1.05 var(--heading-face); color: var(--accent-text);
 }
@@ -157,7 +157,7 @@
   display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; align-content: start; gap: 2px 14px; margin: 0; padding: 12px 14px;
   border: 1px solid var(--line); background: var(--panel); color: var(--ink); text-align: left; font: inherit; cursor: pointer;
 }
-.pick-card:not(:has(> .pixel-art)) { grid-template-columns: minmax(0, 1fr); }
+.pick-card:not(:has(> :is(.pixel-art, .own-picture))) { grid-template-columns: minmax(0, 1fr); }
 .pick-card .gallery-name { align-self: center; padding-right: 48px; }
 .pick-card .gallery-facts > span { display: block; }
 .pick-card .gallery-facts .pick-more { margin-top: 5px; }
@@ -192,9 +192,9 @@
   .build-word { display: none; }
   .build-by-steps .gallery-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .build-by-steps .gallery-card { grid-template-columns: minmax(0, 1fr); padding: 10px; }
-  .build-by-steps .gallery-card :is(.crest, .pixel-art) { grid-row: auto; }
+  .build-by-steps .gallery-card :is(.crest, .pixel-art, .own-picture) { grid-row: auto; }
   .build-by-steps .gallery-card.is-mine { grid-column: 1 / -1; grid-template-columns: auto minmax(0, 1fr); }
-  .build-by-steps .gallery-card.is-mine :is(.crest, .pixel-art) { grid-row: 1 / 3; }
+  .build-by-steps .gallery-card.is-mine :is(.crest, .pixel-art, .own-picture) { grid-row: 1 / 3; }
   .build-by-steps .gallery-card:not(.is-mine) .gallery-facts { display: none; }
 }
 .build-levels { display: flex; flex-wrap: wrap; margin-top: 10px; }

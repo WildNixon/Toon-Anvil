@@ -15,6 +15,15 @@ and are left as they are.
 
 ## [Unreleased]
 
+### Added
+- **A subclass says what it is.** Pick one in Build or on the sheet, and a card shows its picture, what it says of
+  itself, and each thing it gives with its level.
+- **Two subclasses side by side.** "Compare two subclasses" sets two of one class next to each other, level by level,
+  with what each would change on your own sheet. Choose one there, or just look: also before the level is reached.
+- **Pictures for your homebrew.** Each subclass, class, species and background in your library has "Picture". You
+  say what to show, see it first, and keep it or throw it away. Players see it on the cards in Build. Only its name,
+  its kind and your words are sent, never its rules or text. It is drawn on your computer, or by a service you choose.
+
 ### Fixed
 - **A rest on a phone that is behind asks again.** A phone that had not heard of a hit took a short rest
   without asking about Hit Dice, and no hit points came back. A long rest left conditions it had not heard of.

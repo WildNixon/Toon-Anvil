@@ -26,7 +26,8 @@ import { saveCharacter, selectCharacter, go } from '../../app.js';
 import * as session from '../../core/session.js';
 import { carry } from '../shop/stock.js';
 import { CLASSES, classOf, crest, otherClasses } from '../../ui/classes.js';
-import { art, scene } from '../../ui/art.js';
+import { art, ownPicture, scene } from '../../ui/art.js';
+import { compareButton, subclassCard } from '../../ui/subclass.js';
 import {
   asCopy, blankHero, clashFor, readFile, tidyHero,
 } from '../../core/transfer.js';
@@ -759,7 +760,7 @@ function galleryPanel(ch, compendium, always = false) {
           return c;
         });
       },
-    }, look ? art('class', look.id, 64) || crest(look.id, { size: 56 }) : null,
+    }, ownPicture(cls) || (look ? art('class', look.id, 64) || crest(look.id, { size: 56 }) : null),
     el('span', { class: 'gallery-name' }, marked(cls).name),
     look && !cls.custom ? el('span', { class: 'gallery-voice' }, look.voice) : null,
     el('span', { class: 'gallery-facts' }, goodAt(cls, rows[at]?.level || 1).map(([a, b]) => el('span', {}, el('b', {}, a), ` ${b}`))),
@@ -876,12 +877,12 @@ function classRow(entry, index, compendium, homebrew) {
   // Chosen at its level and not before. One that was picked early may be changed or taken back.
   const from = cls ? subclassAt(cls) : 0;
   const early = !loose && !entry.subclass && Number.isFinite(from) && (entry.level || 1) < from;
-  const subclass = field('Subclass', picker(subs, entry.subclass,
-    (v) => {
-      const was = getState().derived;
-      return update((c) => { c.classes[index].subclass = v || null; return c; })
-        .then(() => { if (v) tellGains(was); });
-    },
+  const choose = (v) => {
+    const was = getState().derived;
+    return update((c) => { c.classes[index].subclass = v || null; return c; })
+      .then(() => { if (v) tellGains(was); });
+  };
+  const subclass = field('Subclass', picker(subs, entry.subclass, choose,
     early ? `At level ${from}` : subs.length ? 'Choose...' : 'None available'), `subclass:${index}`);
   subclass.querySelector('select').disabled = early;
   row.append(subclass);
@@ -912,11 +913,19 @@ function classRow(entry, index, compendium, homebrew) {
     },
   })));
 
+  // What it is, once one is picked, and two of them side by side before or after.
+  const whole = [...(cls?.subclasses || []), ...(homebrew || []).filter((h) => subs.some((s) => s.id === h.id))];
+  const mine = whole.find((s) => s.id === entry.subclass);
+  const compare = compareButton(whole, () => ({ first: entry.subclass, hero: getState().character, index, look,
+    onPick: early || row.querySelector('select').disabled ? null : choose }));
+
   row.append(el('button', {
     class: `act ghost small${(getState().character.classes || []).length < 2 ? ' is-only' : ''}`,
     disabled: (getState().character.classes || []).length < 2,
     onClick: () => { climb = null; update((c) => { c.classes.splice(index, 1); return c; }); },
   }, 'Remove'));
+  if (compare) row.append(compare);
+  if (mine) row.append(subclassCard(mine, { look, now: entry.level || 1 }));
 
   return row;
 }
