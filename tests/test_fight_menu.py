@@ -58,6 +58,12 @@ class Fight(Bell):
         page.evaluate("() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)))")
         page.mouse.up()
 
+    def stands_at(self, page, sel):
+        """For a failure: is the page painted at all, and does the button stand still?"""
+        return page.evaluate("""async (sel) => { let frames = 0, on = true; const f = () => { frames++; if (on) requestAnimationFrame(f); }; requestAnimationFrame(f);
+          const at = new Set(); for (let i = 0; i < 20; i++) { const r = document.querySelector(sel)?.getBoundingClientRect(); at.add(r ? [r.x, r.y, r.width, r.height].map(Math.round).join() : 'gone'); await new Promise((ok) => setTimeout(ok, 50)); }
+          on = false; return JSON.stringify({ frames, at: [...at].slice(0, 6), seen: document.visibilityState, moves: document.getAnimations().length, bar: document.querySelector('[data-fight-bar]')?.offsetHeight, width: innerWidth, inner: document.documentElement.clientWidth }); }""", sel)
+
     def clear_of_the_bar(self, page):
         self.until(page, """() => { const row = document.querySelector('.combatant.is-picked').getBoundingClientRect(), bar = document.querySelector('[data-fight-bar]').getBoundingClientRect();
           return row.top >= 0 && row.bottom <= bar.top + 1; }""")
@@ -276,11 +282,16 @@ class TheOrderAndTheBar(Fight):
                 hit = f"[data-keep='hit:{i}']"
                 page.wait_for_selector(f".has-bar {hit}")
                 page.evaluate("() => document.fonts.ready")
-                page.locator(f"[data-keep='amount:{i}']").evaluate("(f) => { f.value = '3'; }")
-                page.locator(hit).scroll_into_view_if_needed()
+                # Each looks its thing up and uses it in one go. A locator takes two steps, and just after a reload the
+                # screen draws itself again between them: the 3 went into a box that was gone, and the press hit for nothing.
+                page.evaluate("(s) => { document.querySelector(s).value = '3'; }", f"[data-keep='amount:{i}']")
+                page.evaluate("(s) => document.querySelector(s).scrollIntoViewIfNeeded()", hit)
                 had = int(page.inner_text(f".turn-one[data-who='{i}'] small").split("/")[0])
                 self.hand(page, hit)
-                self.until(page, "([i, hp]) => document.querySelector(`.turn-one[data-who='${i}'] small`).innerText.startsWith(`${hp}/`)", [i, had - 3])
+                try:
+                    self.until(page, "([i, hp]) => document.querySelector(`.turn-one[data-who='${i}'] small`).innerText.startsWith(`${hp}/`)", [i, had - 3])
+                except AssertionError as err:
+                    self.fail(f"{err} {self.stands_at(page, hit)}")          # seen on GitHub now and then: say where it stands
                 self.clear_of_the_bar(page)
         self.assertEqual(page.crashed, [])
 

@@ -138,7 +138,7 @@ function forSteps(ch, compendium, homebrew) {
     name: () => nameField(ch), scores: () => abilitiesPanel(ch), skills: () => skillsPanel(ch, compendium),
     choiceBoxes, spells: () => spellsPanel(ch, compendium, true), gear: () => equipmentPanel(ch, compendium), features: () => featuresPanel(),
     openSheet: () => go('sheet'),
-    undo: (was) => saveCharacter((c) => takenBack(c, was)).then(() => { undone(); draw(); }, () => {}),
+    undo: (was) => saveCharacter((c) => takenBack(c, was)).then(() => { undone(was); draw(); }, () => {}),
   };
 }
 

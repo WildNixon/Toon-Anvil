@@ -131,8 +131,18 @@ class TheRepo(unittest.TestCase):
             text = text[text.index(f"const {name} = {{"):]
             return set(re.findall(r"'?\b([\w-]+)'?: \{ label", text[:text.index("\n};")]))
         self.assertEqual({k for k, v in named.items() if v["set"] == "A"}, ids(sfx, "STINGS"))
-        self.assertEqual({k for k, v in named.items() if v["set"] == "B"}, ids(sfx, "OWN"))
+        self.assertEqual({k for k, v in named.items() if v["set"] in "BDF"}, ids(sfx, "OWN"))
         self.assertEqual({k for k, v in named.items() if v["set"] == "C"}, ids(beds, "BEDS") | ids(beds, "OWN_BEDS"))
+
+    def test_every_sound_that_is_named_is_played_somewhere(self):
+        """One in the list that no screen plays is paid for and never heard."""
+        code = "\n".join(p.read_text(encoding="utf-8") for p in (ROOT / "app").rglob("*.js") if "sim" not in p.parts and p.name not in ("sounds.js", "providers.js"))
+        head, _, rest = code.partition("export const OWN = {")
+        code = head + rest[rest.index("\n};"):]                          # its own row is no place where it is heard
+        made = re.compile(r"hit-|spell-(?!cast)|(dice|hit|spell-cast|coins|letter)-\d$")   # put together from a kind, a school or a number
+        for name, about in json.loads((ROOT / "app/data/sound-prompts.json").read_text())["sounds"].items():
+            if about["set"] in "BDF" and not made.match(name):
+                self.assertRegex(code, rf"'{name}'", name)
 
     def test_no_sound_says_how_a_check_went(self):
         text = (ROOT / "app/ui/components/checkside.js").read_text()

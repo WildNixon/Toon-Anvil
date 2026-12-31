@@ -323,6 +323,33 @@ class OneScreen(Bell):
         self.assertTrue(maps()[0]["image"])
         self.assertEqual(page.crashed, [])
 
+    def test_what_is_made_belongs_to_the_scene_that_was_picked(self):
+        """The pick is still being saved, and then it is not saved at all."""
+        page = self.desk()
+        page.evaluate("""() => { const real = window.fetch; window.saves = [];
+          window.fetch = async (...a) => { if ((a[1]?.method || 'GET') !== 'GET' && String(a[0]?.url || a[0]).includes('/api/campaigns')) {
+            if (!await new Promise((done) => window.saves.push(done))) throw new TypeError('no way through'); } return real(...a); }; }""")
+        page.select_option("[data-keep='scr:scene']", "cellar")
+        self.until(page, "() => window.saves.length === 1")
+        self.tab(page, "Out")
+        page.click("[data-keep='scr:make:map']")
+        box = page.locator("[aria-label='The map']")
+        box.locator("input").first.fill("The Salt Cellar")
+        box.locator("textarea").fill("1. Stair | wet steps |")
+        box.get_by_role("button", name="Keep it").click()
+        page.wait_for_selector(".scr-map")
+        made = lambda p: [t["name"] for t in (self.disk("pages", p).get("run") or {}).get("things", [])]
+        self.came(lambda: made("cellar"), ["The Salt Cellar"])
+        self.assertEqual(made("ch1"), [])
+        page.evaluate("() => window.saves[0](true)")
+        self.came(lambda: self.disk("campaigns", "c")["screen"]["scene"], "cellar")
+        page.select_option("[data-keep='scr:scene']", "ch1")
+        self.until(page, "() => window.saves.length === 2 && !document.querySelector('.scr-map')")
+        page.evaluate("() => { const real = window.saves.push; window.saves.push = (f) => { f(false); return real.call(window.saves, f); }; window.saves[1](false); }")
+        page.wait_for_selector(".scr-map")
+        self.assertEqual(page.input_value("[data-keep='scr:scene']"), "cellar")
+        self.assertEqual(self.disk("campaigns", "c")["screen"]["scene"], "cellar")
+
     def test_a_player_gets_none_of_it(self):
         self.keep("campaigns", {**CAMPAIGN, "screen": {"root": "root", "road": {"to": "SECRET"}}})
         self.keep("pages", {**BELL[1], "shown": True, "run": {"lines": [{"id": "x", "tab": "out", "kind": "if", "when": "a", "text": "SECRET", "by": "dm"}], "things": [{"id": "t", "kind": "foe", "name": "SECRET"}]},

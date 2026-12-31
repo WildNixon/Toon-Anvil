@@ -5,6 +5,7 @@
  */
 
 import { el, getState, toast } from '../../core/store.js';
+import * as sfx from '../../core/sfx.js';
 import { canWear, wearSays } from '../../core/items.js';
 import { isVeiled } from '../../core/veil.js';
 import { settingsOf } from '../../core/tablerules.js';
@@ -36,6 +37,7 @@ export function wearRow(it, redraw) {
       now = markOne(c, it.id, 'wear', (had) => (by > 0 ? Math.max(had, Math.min(most, had + by)) : Math.max(0, had + by)), fresh);
       if (!now) throw new Error(`${it.name} is not in the pack any more`);
     });
+    if (saved && by > 0 && standOf(now, 'wear') >= most) sfx.play('breaks');
     if (saved) toast(`${it.name}: ${standOf(now, 'wear') || 'no'} mark${standOf(now, 'wear') === 1 ? '' : 's'} of wear`, 'ok');
     redraw();
   };

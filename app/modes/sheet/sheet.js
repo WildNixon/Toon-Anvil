@@ -7,6 +7,7 @@
  */
 
 import { cap, getState, el, inWords, listsHere, NEW_KINDS, notHere, notHereLine, sign, sources, md, toast, keeping, whenTyped } from '../../core/store.js';
+import * as sfx from '../../core/sfx.js';
 import { log, logAfter, newFeatures, getContext } from '../../core/events.js';
 import { carry } from '../shop/stock.js';
 import { askMade, byName, entriesNamed, smithy, unmade } from '../shop/magic.js';
@@ -1923,6 +1924,7 @@ async function usePool(p, n) {
   });
   if (!saved) return false;
   if (n > 0) {
+    sfx.play('spend-point');
     await log('resource_spent', { resource: p.name, amount: n });
     toast(p.use || p.says || `${p.name}: ${left} left`, 'ok');
   }
