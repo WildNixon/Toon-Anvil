@@ -96,7 +96,8 @@ export const dmThreads = (events, campaign) => openThreads(events,
 /* ------------------------------------------------------------------ */
 
 const panel = (paint, attrs) => selfPainting('data-quests', paint, attrs);
-export const repaintQuests = () => repaint('data-quests');
+/** The world that moves reads how quests ended, and is told of it with them. */
+export const repaintQuests = () => { repaint('data-quests'); repaint('data-moves'); };
 
 /** `work(quest as last read)` resolves the page as saved. */
 async function act(id, work, said = '', what = '') {
@@ -207,7 +208,10 @@ function questRow(q, campaign) {
   const label = !shown ? 'Show to players' : shownTo(q) === true ? 'Shown to players' : `Shown to ${whoSees(q)}`;
   const where = (campaign.regions || []).find((r) => r.id === q.regionId)?.name;
   const from = givers.get(q.giverId);
-  const about = [by === 'region' ? from && `From ${from}` : where && `In ${where}`, q.reward && `Reward: ${plainLinks(q.reward)}`].filter(Boolean).join('. ');
+  const about = [by === 'region' ? from && `From ${from}` : where && `In ${where}`, ...[['Helps', q.helpsId], ['Crosses', q.crossesId]].map(([word, id]) => {
+      const f = id && (campaign.factions || []).find((x) => x.id === id);
+      return f && `${word} ${f.name}`;
+    }), q.reward && `Reward: ${plainLinks(q.reward)}`].filter(Boolean).join('. ');
   // The players' own line stays open while they may not know that it is over.
   const told = shown && Array.isArray(q.told) && q.told.includes('state');
   const theirs = (Array.isArray(q.threads) ? q.threads : []).some((t) => {
@@ -391,6 +395,9 @@ export function questFields({ page: q, campaign, people, places, tools: { text, 
       people.some((p) => p.id === q.giverId) ? q.giverId : '', (id) => save({ giverId: id || null }), seen('giver'), once(told('giver'))),
     pick('region', 'Region', [['', 'None'], ...(campaign?.regions || []).map((r) => [r.id, r.name || 'No name'])],
       q.regionId || '', (id) => save({ regionId: id || null }), seen('where'), once(told('where'))),
+    ...[['helpsId', 'Doing it helps'], ['crossesId', 'Doing it crosses']].map(([key, label]) => ((campaign?.factions || []).length
+      ? pick(key, label, [['', 'No faction'], ...campaign.factions.map((f) => [f.id, f.name || 'No name'])],
+        campaign.factions.some((f) => f.id === q[key]) ? q[key] : '', (id) => save({ [key]: id || null }), false) : null)),
     places.length ? pick('place', 'Place', [['', 'None'], ...places.map((p) => [p.id, p.name || 'No name'])],
       places.some((p) => p.id === q.placeId) ? q.placeId : '', (id) => {
         const at = places.find((p) => p.id === id)?.regionId;

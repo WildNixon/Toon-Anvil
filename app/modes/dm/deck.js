@@ -253,7 +253,7 @@ const at = () => heightNow(campaign, screen.stand());
 async function cameIn() {
   shelfListing = null;
   freshSlug = null;
-  [pagesHere] = await Promise.all([allPages().catch(() => pagesHere), refresh()]);
+  [pagesHere] = await Promise.all([allPages().catch(() => pagesHere), refresh(), readQuests(true)]);
   await screen.reread();
 }
 
@@ -507,6 +507,8 @@ async function moveParty(regionId) {
   if (!await amendAndDraw((c) => {
     region = c.regions.find((r) => r.id === regionId);
     c.currentRegionId = regionId;
+    // The players are there: from now on they know of it.
+    if (region?.shown === false) delete region.shown;
   })) return;
   toast(`The party crossed into ${region?.name || 'a new region'}`, 'ok');
   await logAfter('region_moved', { regionId, regionName: region?.name, day: campaign.day },
@@ -1303,9 +1305,9 @@ function ingestPanel() {
     'Drop a setting document (.md, .txt - or a whole .pdf book) or paste '
     + 'its text. A PDF is filed on the shelf and split server-side; text '
     + 'splits into sections by heading. Either way you file each section - '
-    + 'as a region, a faction, an NPC, or campaign lore - with one click. '
-    + 'Nothing is guessed on your behalf; you know your setting, the '
-    + 'parser does not.'));
+    + 'as a region, a faction, an NPC, a quest, or campaign lore - with one '
+    + 'click. What its heading looks like is marked, and you decide. What a '
+    + 'faction wants is read out of its text for "The world moves".'));
 
   const file = el('input', {
     type: 'file', accept: '.md,.markdown,.txt,.pdf',

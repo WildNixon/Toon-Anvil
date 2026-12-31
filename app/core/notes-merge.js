@@ -232,6 +232,6 @@ export function mergeNote({ group, now, raw, rec, was = null, readers = false, t
 
 const WORDS = { name: 'the name', parts: 'the text', where: 'where they are', want: 'what they want', notes: 'the notes', note: 'the note', agenda: 'the agenda',
   disposition: 'how they feel', standing: 'the standing', state: 'how it stands', steps: 'the steps', reward: 'the reward', picture: 'the picture', portrait: 'the picture',
-  ties: 'the ties', kind: 'what kind it is', giverId: 'who gave it', regionId: 'the region', placeId: 'the place', tags: 'the tags' };
+  ties: 'the ties', kind: 'what kind it is', giverId: 'who gave it', helpsId: 'whom it helps', crossesId: 'whom it crosses', regionId: 'the region', placeId: 'the place', tags: 'the tags' };
 /** Fields as the DM would call them. */
 export const wordsFor = (keys) => [...new Set(keys.map((k) => (isAccess(k) ? 'who can read it' : WORDS[k] || 'other details')))];

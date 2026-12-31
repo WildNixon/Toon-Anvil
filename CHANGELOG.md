@@ -29,6 +29,7 @@ Reload any page that is still open: thirteen more rules of the table can be play
 Tables that do something, and tables of your own.
 
 ### Added
+<<<<<<< HEAD
 - **Thirteen rules with tables.** On Mechanics you can now turn on fumbles, injuries that stay, wild magic,
   mixed potions, a gamble on your own spell, a deck and a wheel with odd results, small powers for small flaws,
   madness, chases, the first meeting, the marching order, an oracle for playing without a DM, and drawing
@@ -42,6 +43,101 @@ Tables that do something, and tables of your own.
   "Tables to roll on" holds those that belong to no rule. No player is sent the table or its words.
 - **A pile remembers.** With "Drawing without putting back" on, a card that was drawn stays out until you
   shuffle, and cards can come upside down if you like.
+=======
+- **The world moves.** On the Deck, your own factions act while the heroes are
+  busy elsewhere. Say what each one wants, how strong it is and who fights for
+  it. Once a week, or every 3 to 30 days, each takes a turn: a d20 plus its
+  strength. Having helped them gives advantage, having crossed them
+  disadvantage, and enemies come from the ties in the World book.
+- **What comes of it is an offer.** Each line has a rumour with whether it is
+  true, a hook, and often a fight. **Keep** makes it happen: strengths, plans,
+  prices, standings and ties move, and the line goes on the timeline, hidden
+  from players. **Take it back** undoes exactly that. What you leave never was,
+  and the next turn follows from what you kept. A week can be worked out ahead,
+  and then its lines remind you on their day.
+- **A hook becomes a quest and a fight is prepared** in one press. The fight is
+  of the faction's own kind of creature, inside the 2024 XP budget for your
+  party's levels. Players are sent nothing of any of this.
+- **Quests and factions.** In the World book, choose on a quest whom doing it
+  helps and whom it crosses. Done, it counts for both in the next turn of the
+  world; failed, whoever it was for is let down. It counts once, whichever
+  screen or clock ended it, and what you choose by hand on the Deck goes first.
+  How they see the party now comes as a line to keep. Players are not told.
+- **A book sets the world up.** Opening an adventure's PDF also finds its
+  factions, regions and quests, with what each faction wants, who fights for it,
+  its friends and enemies, and whom each quest helps and crosses. You look it
+  all over before any of it is saved, and "Take it all back" takes it out. The
+  world moves begins from there. They are found by headings and names, on your
+  computer, so a faction that is never called one is not found.
+- **A setting, section by section,** marks what each heading looks like, and has
+  a button for quests.
+- **A region can be hidden from players.** One out of a book is, until the party
+  goes there. Those you have stay as they are.
+- **A history for the world.** On the DM's Story page, under the timeline: eight
+  made-up realms worked year by year, with their harvests, sickness, towns,
+  houses and wars. You say how many years, which year it ends in, and your own
+  names for the realms. **Keep** puts a line on the timeline, hidden from
+  players until you show it. The same seed gives the same history. It is free
+  and nothing leaves the DM's computer.
+- **The world engine** behind it, in `worldengine/`, with its own tests in
+  `tests/worldengine/`. Also `python tools/world_history.py`. The world is the
+  engine's own: only the realm names are yours, kept lines do not change what
+  comes after, and its numbers are first guesses. Battles, roads and the living
+  board are in the engine but not on a screen yet.
+- **Magic items that work.** An item's words are read into rules: bonuses,
+  resistances, extra dice, charges, spells, saves. The DM sees each rule beside
+  the sentence it came from, ticks what is right, and adds or changes rules by
+  hand. What the app cannot work out stays as words on the item.
+- **They count like any other item.** Rules start when the item is equipped, and
+  attuned to if it asks for that. Charges are spent and come back at a long rest.
+  Extra dice belong to their own weapon. Food and drink is used up and wears off.
+- **Several items on one page.** A page of item cards is taken apart into items.
+- **Make a magic item.** Choose a form, rarity and theme, or leave it to chance.
+- **Tune an item.** One number, all of them, or another rarity. The words and the
+  rules change together, with a rough verdict on how strong it is.
+- **Give an item to a hero** from the library. A change to it can go to the packs
+  that hold it already.
+- **Curses stay with the DM** until the DM says the players know. World, Treasure
+  lists the official ones the heroes carry unawares, each with "Tell its curse".
+- **The official magic items work.** All 307 have been gone through by hand, for
+  the 2024 rules: bonuses, charges, spells with their price and saving throw,
+  potions that heal or wear off. What a sheet cannot know stays as words. An item
+  that was in a pack before offers "Add its rules"; nothing changes by itself.
+- **What an item is worth to a hero.** The bench works out exactly what changes in
+  a fight for one of your heroes, or a plain fighter or wizard: hits, damage,
+  armour class, saves. It says when something was not measured.
+- **How strong an item is**, as a rarity give or take one, with what was counted,
+  what was not, and three official items like it. `tools/item_scale.mjs` sets and
+  tests the weights.
+- **What charges mean in play**: how many uses a day, how often it is empty, and
+  the danger of breaking it.
+- **More to make.** 21 new powers, "Six different ones" to choose from, and for
+  weapons, rings and things worn: light, usual or strong for the rarity.
+- **Hoards for this party.** A switch on the hoard leaves out what they own, and
+  says when nobody can attune to something. Potions and scrolls may come again.
+- **Send an item to a friend** as a file, with or without its curse.
+- **Build says what a choice does.** The hero's numbers stay at the foot of the
+  screen, and each change says what it moved: "Dexterity 15 to 16: AC 14 to 15,
+  Initiative +2 to +3 and 5 more". Class, species and background cards, and "What
+  the next point does", say it before you choose.
+- **Build in steps**: Class, Origin, Scores, Skills, Feats, Equipment, Spells,
+  Ready. Each says what is still to choose. A phone shows one at a time, a wide
+  screen all of them, and either can be switched.
+- **Start from a ready hero.** Eight finished heroes, and all of it can be changed.
+- **Species and backgrounds side by side**, with their full words.
+- **Scores that help.** Plus and minus with the price of the next point, a
+  suggestion for your class, and scores that change places. A roll of 4d6 is
+  written in the Story.
+- **Spells to browse** by level and to read, and good first spells in one press.
+- **How likely a roll is.** Easy, medium and hard beside each skill in Build. On
+  Play, "Show the odds" does it for skills, checks, saves and attacks.
+- **Take back** the last 20 changes in Build. Hit points, coin and the pack are
+  play, and are left alone.
+- **Level up, one level at a time**: the class, the hit points, fixed or rolled,
+  what the level gives and what it asks. The hero is saved once, at the end.
+- **Try the hero** in simulated fights beside a plain hero of their class: damage
+  each turn, how often they drop, and which feature did the most.
+>>>>>>> 504a8b3 (Connect quests and adventure books to the world that moves)
 
 ### Changed
 - Players see in the Story that a rule was rolled and the number, and never what the line says. Of a rule that

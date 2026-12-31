@@ -1,6 +1,6 @@
 /**
  * The bench of a setting book: its sections, one by one, and what the DM makes
- * of each: a region, a faction, somebody, or lore. It is one bench for the Deck
+ * of each: a region, a faction, somebody, a quest, or lore. It is one bench for the Deck
  * and for "Bring in" on Main, so a book begun on the one goes on on the other.
  *
  * Whoever draws it says whose it is: useBench({ campaign, amend, draw }), with
@@ -16,7 +16,10 @@ import { getSections } from '../../core/shelf.js';
 import { addPage } from '../../core/pages.js';
 import { filedOf, keepFiled, sectionId } from '../../core/life.js';
 import { MOST_KEPT, keepText } from './book-data.js';
+import { guessTerrain, looksLike, powerIn, sidesIn } from '../../core/book-world.js';
+import { questStart } from '../../core/quests.js';
 import { forgetBook } from '../../core/books-read.js';
+import { readQuests } from './quests.js';
 import { bookLink } from './shared.js';
 import { keepVoice } from './voice.js';
 
@@ -58,12 +61,14 @@ export function benchPanel() {
       head.append(el('button', { class: 'act ghost small', title: 'Choose again what it is. What was made of it before stays as it is.',
         'aria-label': `File it again: ${s.title}`, onClick: () => { s.filedAs = null; s.cut = false; desk.draw(); } }, 'File it again'));
     } else {
+      if (s.looks === undefined) s.looks = looksLike(s.title, s.body);
       for (const [kind, act] of [
         ['region', fileAsRegion], ['faction', fileAsFaction],
-        ['npc', fileAsNpc], ['lore', fileAsLore],
+        ['npc', fileAsNpc], ['quest', fileAsQuest], ['lore', fileAsLore],
       ]) {
         head.append(el('button', {
-          class: 'act ghost small',
+          class: `act small${s.looks === kind ? '' : ' ghost'}`,
+          'aria-label': `${kind}: ${s.title}${s.looks === kind ? ' (looks like one)' : ''}`,
           onClick: () => fileIt(s, kind, act),
         }, kind));
       }
@@ -166,7 +171,7 @@ async function fileAsFaction(s, text) {
   const { id } = newFaction(s.title);
   await desk.amend((c) => {
     // The ingested text becomes the SECRET agenda, private by default.
-    c.factions.push({ ...newFaction(s.title, c.factions.length), id, agenda: text });
+    c.factions.push({ ...newFaction(s.title, c.factions.length), id, agenda: text, power: powerIn(s.title, s.body) });
   });
   await logFiled(s, 'faction');
   toast(`${s.title} is a faction (agenda private)`, 'ok');
@@ -181,6 +186,20 @@ async function fileAsNpc(s, text) {
   return ['people', person.id];
 }
 
+/** A rumour, hidden, with whom it helps and crosses out of the factions there are. */
+async function fileAsQuest(s, text) {
+  const campaign = desk.campaign();
+  const factions = campaign.factions || [];
+  const side = sidesIn(s.title, s.body, factions.map((f) => f.name || ''));
+  const id = (name) => factions.find((f) => f.name === name)?.id;
+  const page = await addPage({ campaignId: campaign.id, kind: 'quest', name: s.title, text, source: 'ingest', ...questStart(), state: 'rumour',
+    ...(side.helps ? { helpsId: id(side.helps) } : {}), ...(side.crosses ? { crossesId: id(side.crosses) } : {}) });
+  await readQuests(true);
+  await logFiled(s, 'quest');
+  toast(`${s.title} is a quest, hidden from players`, 'ok');
+  return ['pages', page.id];
+}
+
 async function fileAsLore(s) {
   const page = await addPage({ campaignId: desk.campaign().id, name: s.title, text: s.body, source: 'ingest' });
   await logFiled(s, 'lore');
@@ -192,21 +211,4 @@ async function fileAsLore(s) {
 function logFiled(s, as) {
   return logAfter('section_filed', { title: s.title, as, source: ingest?.source },
     { campaignId: desk.campaign().id });
-}
-
-/** A light keyword nudge for the terrain select - a default, not a verdict. */
-function guessTerrain(text) {
-  const t = text.toLowerCase();
-  const hints = [
-    ['mountain', /mountain|peak|ridge|cliff|highland/],
-    ['coast', /coast|harbou?r|port|shore|bay|island/],
-    ['swamp', /swamp|marsh|bog|mire|fen/],
-    ['desert', /desert|dune|sand|waste/],
-    ['arctic', /ice|frozen|tundra|glacier|snow/],
-    ['urban', /city|town|street|market|district/],
-    ['underdark', /cave|cavern|underground|deep|tunnel/],
-    ['grave', /grave|tomb|crypt|barrow|dead/],
-  ];
-  for (const [terrain, re] of hints) if (re.test(t)) return terrain;
-  return 'forest';
 }

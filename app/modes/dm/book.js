@@ -210,7 +210,8 @@ function gather() {
   const made = {
     people: castOf(everybody, campaign).map((p) => ({ id: p.id, name: p.name, about: plainLinks(p.where),
       hidden: !isShown(p), text: words(p.where, p.want && `Wants: ${p.want}`, p.notes || []) })),
-    places: some(campaign?.regions).map((r) => ({ id: r.id, name: r.name, about: r.terrain || '', text: words(r.note, r.terrain) })),
+    places: some(campaign?.regions).map((r) => ({ id: r.id, name: r.name, about: r.terrain || '',
+      hidden: r.shown === false && r.id !== campaign.currentRegionId, text: words(r.note, r.terrain) })),
     factions: some(campaign?.factions).map((f) => ({ id: f.id, name: f.name, about: standingWords(f.standing),
       hidden: !f.public, text: words(f.agenda) })),
     pages: pagesOf(pages.all(), campaign).map((p) => {
@@ -848,11 +849,12 @@ const PANES = {
     const pick = el('select', { id: `f-places:${r.id}:terrain` }, (terrains.includes(r.terrain) ? terrains : [r.terrain, ...terrains])
       .map((t) => el('option', { value: t, selected: t === r.terrain }, t)));
     pick.addEventListener('change', () => press(() => SAVES.places(r.id, { terrain: pick.value })));
+    const open = here || r.shown !== false;
     return [
-      here ? el('p', {}, el('span', { class: 'chip accent' }, 'The party is here')) : null,
-      text('name', 'Name', true, { needed: true }),
+      here ? el('p', {}, el('span', { class: 'chip accent' }, 'The party is here')) : shownSwitch({ open, yes: 'Players can see this region', set: (on) => SAVES.places(r.id, { shown: on }) }),
+      text('name', 'Name', open, { needed: true }),
       el('div', { class: 'book-field' }, el('div', { class: 'book-label' },
-        el('label', { for: pick.id }, 'Terrain, which decides the weather'), readers(true)), pick),
+        el('label', { for: pick.id }, 'Terrain, which decides the weather'), readers(open)), pick),
       text('note', 'Note', false, { long: true, placeholder: 'What you know about it' }),
     ].filter(Boolean);
   },

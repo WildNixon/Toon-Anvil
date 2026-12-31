@@ -32,6 +32,18 @@ class WhoReads(Seated):
         self.assertEqual(self.get("/api/campaigns/c", token=self.dm).body["moves"]["open"][0]["line"], "SECRETLINE")
 
 
+    def test_whom_a_quest_helps_is_the_dms_alone(self):
+        self.put("/api/campaigns/c", WORLD, token=self.dm)
+        quest = {"id": "q1", "campaignId": "c", "kind": "quest", "name": "The Bridge", "shown": True, "state": "open", "told": ["state", "giver", "where", "reward"],
+                 "steps": [], "threads": [], "helpsId": "f2", "crossesId": "f1", "parts": [{"id": "a", "text": "Go.", "who": "party"}]}
+        self.assertEqual(self.put("/api/pages/q1", quest, token=self.dm).status, 200)
+        for path in ("/api/pages", "/api/pages/q1", "/api/pages?light=1"):
+            raw = self.get(path, token=self.ann).raw
+            self.assertNotIn(b"helpsId", raw)
+            self.assertNotIn(b"crossesId", raw)
+        self.assertIn(b"The Bridge", self.get("/api/pages", token=self.ann).raw)
+
+
 class Rules(Screens):
     """In the page, so that it is the code the Deck runs."""
 
@@ -70,7 +82,7 @@ class Rules(Screens):
               c.day = M.nextTurn(c).to;
               M.workOut(c, n);
               for (const o of c.moves.open) {
-                const now = () => JSON.stringify([c.factions.map((f) => ({ ...f, ties: f.ties || [] })), c.regions, c.moves.powers]);
+                const now = () => JSON.stringify([c.factions, c.regions, c.moves.powers]);
                 const was = now();
                 M.keepIn(c, o.id);
                 if (M.keepIn(c, o.id) !== null) out.odd.push('kept twice');
@@ -159,6 +171,41 @@ class Rules(Screens):
         self.assertEqual(got["odd"], [])
         self.assertEqual([x for x in got["none"] if not x.endswith(",1")], [])
         self.assertIsNone(got["empty"])
+
+
+    def test_a_finished_quest_counts_once_for_whom_it_helps_and_crosses(self):
+        got = self.ask("""
+          const q = (state, more = {}) => ({ id: 'q1', kind: 'quest', name: 'The Bridge', state, helpsId: 'f2', crossesId: 'f1', ...more });
+          const c = fresh();
+          const what = (quests) => Object.fromEntries([...M.deedsOf(c, quests)].map(([id, d]) => [id, d.what]));
+          const out = { open: what([q('open')]), done: what([q('done')]), failed: what([q('failed')]), gone: what([q('done', { helpsId: 'nobody' })]),
+            evens: what([q('done'), q('done', { id: 'q2', helpsId: 'f1', crossesId: null })]) };
+          M.setParty(c, 'f1', 'helped');
+          out.said = what([q('done')]);
+          M.setParty(c, 'f1', '');
+          M.workOut(c, 0, [q('done')]);
+          out.lines = c.moves.open.filter((o) => o.kind === 'deed').map((o) => [o.factionId, o.effects]);
+          out.stood = c.factions.map((f) => f.standing);
+          for (const o of c.moves.open) if (o.kind === 'deed') M.keepIn(c, o.id);
+          out.stands = c.factions.map((f) => f.standing);
+          for (const o of c.moves.open) if (o.kind === 'deed') M.undoIn(c, o.id);
+          out.back = c.factions.map((f) => f.standing);
+          out.after = what([q('done')]);
+          M.rollAgain(c, 1, [q('done')]);
+          out.again = c.moves.open.filter((o) => o.kind === 'deed').length;
+          c.day = M.nextTurn(c).to;
+          M.workOut(c, 1, [q('open')]);          // opened again, and done once more
+          out.reopened = [c.moves.open.filter((o) => o.kind === 'deed').length, what([q('done')])];
+          const old = structuredClone(c); delete old.moves;
+          M.begin(old, 5, [q('done')]);
+          out.old = M.deedsOf(old, [q('done')]).size;
+          return out;""")
+        both = {"f1": "crossed", "f2": "helped"}
+        self.assertEqual((got["open"], got["done"], got["failed"], got["gone"]), ({}, both, {"f2": "crossed"}, {"f1": "crossed"}))
+        self.assertEqual((got["evens"], got["said"]), ({"f1": None, "f2": "helped"}, {"f1": "helped", "f2": "helped"}))
+        self.assertEqual(sorted(got["lines"]), [["f1", [{"k": "standing", "id": "f1", "by": -1}]], ["f2", [{"k": "standing", "id": "f2", "by": 1}]]])
+        self.assertEqual((got["stood"], got["stands"], got["back"]), ([-5, 4, 0], [-6, 5, 0], [-5, 4, 0]))
+        self.assertEqual((got["after"], got["again"], got["reopened"], got["old"]), ({}, 2, [0, both], 0))
 
 
 class TheDeck(Screens):
@@ -255,3 +302,23 @@ class TheDeck(Screens):
 
 if __name__ == "__main__":
     unittest.main()
+
+    def test_a_quest_is_linked_in_the_world_book_and_counts_when_it_is_done(self):
+        self.keep("pages", {"id": "q1", "campaignId": "c", "kind": "quest", "name": "The Bridge", "shown": False, "state": "open", "told": [], "steps": [], "threads": [],
+                            "parts": [{"id": "a", "text": "x", "who": "dm"}]})
+        page = self.desk(n=0)
+        page.goto(f"{self.base}/#dm-book/pages/q1")
+        page.get_by_label("Doing it helps").select_option(label="Lamplighters")
+        self.came(lambda: self.disk("pages", "q1").get("helpsId"), "f2")
+        page.get_by_label("Doing it crosses").select_option(label="The Tide Court")
+        self.came(lambda: self.disk("pages", "q1").get("crossesId"), "f1")
+        page.goto(f"{self.base}/#dm-deck")
+        self.shows(page, "Helps Lamplighters. Crosses The Tide Court", ".quest-board")
+        page.locator("[data-keep='quest:done:q1']").click()
+        # The panel hears of it without the Deck being opened again.
+        self.shows(page, 'Counts in the next turn: "The Bridge" was done, which helped them.', ".moves-panel")
+        page.locator("[data-keep='moves:work']").click()
+        self.shows(page, '"The Bridge" was done', ".moves-offers")
+        self.assertEqual(self.now()["moves"]["counted"], {"q1": "done"})
+        self.assertEqual(page.locator(".moves-panel").get_by_text("Counts in the next turn").count(), 0)
+        self.assertEqual(page.crashed, [])

@@ -469,8 +469,9 @@ Once a week it makes a d20 check, and you get a line, a rumour, a hook and a
 fight that fits your party. Nothing happens until you press **Keep**; then the
 numbers move and the line is on the timeline, hidden from players. What the
 party did counts: helping a faction gives it advantage, crossing it
-disadvantage. When a plan is done, its secret agenda comes true. It works with
-no network, and the rules are at the top of `app/core/moves.js`.
+disadvantage. A quest says it for you when you choose whom it helps and whom it
+crosses. When a plan is done, its secret agenda comes true. It works with no
+network, and the rules are at the top of `app/core/moves.js`.
 
 | | DM | Player |
 |---|---|---|
@@ -658,7 +659,9 @@ Dropping the same book twice is a no-op: the shelf is keyed by content hash.
 
 What each category is *for*: settings and adventures are Deck material — "On
 the shelf" in the Deck's ingest panel turns them into review rows (regions,
-factions, NPCs, lore) without re-uploading; options and bestiaries surface in
+factions, NPCs, quests, lore) without re-uploading. An adventure is looked over
+as a whole, with the factions, regions and quests found in it, and what you
+tick is where "The world moves" begins; options and bestiaries surface in
 the workshop under "From your PDFs". At a table, filing and refiling need the
 DM's token — same rule as the forge. Solo needs no login, same as everything
 else.
