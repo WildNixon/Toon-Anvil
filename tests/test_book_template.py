@@ -15,6 +15,7 @@ from tests.test_items import NODE, ROOT, ask
 
 sys.path.insert(0, str(ROOT / "tools"))
 import split_pdf  # noqa: E402
+from extras import READ_PDF, missing  # noqa: E402
 
 BOOKS = ROOT / "docs" / "book-template"
 PAGE = ROOT / "docs" / "PDF-HANDOFF.md"
@@ -32,6 +33,7 @@ def sentences(part):
     return [s.strip() for row in rows for s in row.split(" / ")]
 
 
+@unittest.skipIf(missing(READ_PDF), "the PDF packages are not installed")
 class TheSampleBooks(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
