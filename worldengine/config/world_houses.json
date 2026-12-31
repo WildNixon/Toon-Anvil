@@ -1,0 +1,20 @@
+{
+ "note": "PROVISIONAL, every number: a first guess, not a measure. gen_share: a generation is this many hundredths of a people's span of life (35). gen_least and gen_most: the shortest and longest a generation may be, in years (18 and 150). jitter: a head's natural end falls up to this many hundredths of a generation before or after its place on the house's calendar (25; under 50, so heads never swap order). fall: the chance in ten thousand, each year, that a head dies before their time (20). heirs_none, heirs_one, heirs_two: in a thousand generations, how many have no heir, one, or two; the rest have three (80, 300, 350). A house with no heir passes to a cousin and is thinning; a thinning house with no heir again, and no younger line alive, is offered its end. strength_step: how far a house's strength (0 to 1000) may move in a year (25). heir_worth and seat_worth: the strength each heir and each seat held is worth (200 and 300). term: a seat that passes by choice is chosen again every this many years, once a generation and not once a year (30). sway: what each earlier term in a seat adds to a house's standing when the seat is chosen (40), up to sway_most in all (300). luck: the most that chance adds to a house's standing in one choosing (400). Also set here, each explained where its part is written: trust_cost.",
+ "gen_share": 35,
+ "gen_least": 18,
+ "gen_most": 150,
+ "jitter": 25,
+ "young": 20,
+ "fall": 20,
+ "heirs_none": 80,
+ "heirs_one": 300,
+ "heirs_two": 350,
+ "strength_step": 25,
+ "heir_worth": 200,
+ "seat_worth": 300,
+ "term": 30,
+ "sway": 40,
+ "sway_most": 300,
+ "luck": 400,
+ "trust_cost": 200
+}

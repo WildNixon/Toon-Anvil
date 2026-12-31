@@ -6,16 +6,22 @@
  *
  * What the DM shows "now" opens by itself (ui/handout.js), and then nothing
  * else says so: one read of the pages, and one notice.
+ *
+ * A rumour that the DM lets go round is said with its words: it is what people
+ * say, and everybody at the table hears it. It is kept in the Story.
  */
 
 import { getState, toast } from '../../core/store.js';
 import { listTogether } from '../../core/db.js';
 import { hasPicture, partsOf } from '../../core/pages.js';
+import { campaignHere } from '../../core/campaign.js';
+import { logOf } from '../../core/events.js';
 import * as live from '../../core/live.js';
 import * as session from '../../core/session.js';
 import { offer } from '../../ui/cards.js';
 import { isPhone } from '../../ui/layers.js';
 import { go } from '../../app.js';
+import { isHeard } from '../chronicle/recap.js';
 import { hearRecap } from './recap.js';
 import { wantOnTable } from './notes.js';
 
@@ -70,8 +76,22 @@ async function look(say = true, hand = true) {
   }
 }
 
+let rumours = null;               // those this seat has heard of: { whose, ids }
+let asking = Promise.resolve();
+/** What was said before this screen opened is in the Story, and no news. One look at a time: the next one sees what this one said. */
+const hearRumours = () => { asking = asking.then(async () => {
+  const me = session.me();
+  if (!session.isOpen() || me?.role !== 'player') { rumours = null; return; }
+  const all = (await logOf(['rumour_heard'])).filter((e) => isHeard(e, campaignHere()) && e.payload?.what);
+  const came = rumours?.whose === me.id ? all.filter((e) => !rumours.ids.has(e.id)) : [];
+  rumours = { whose: me.id, ids: new Set(all.map((e) => e.id)) };
+  for (const e of came) offer({ id: `rumour:${e.id}`, kind: 'note', title: 'Word is going round', text: e.payload.what });
+}).catch(() => {}); };              // offline: the next line looks again
+
 export function listen() {
   look(false, false);
+  hearRumours();
+  live.subscribe(['events', 'table'], hearRumours);
   live.subscribe(['pages', 'table'], async ({ changes, gap }) => {
     if (!gap && !changes.some((c) => c.kind === 'pages')) {
       await session.refresh();    // which heroes are theirs now

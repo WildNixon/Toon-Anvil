@@ -25,8 +25,8 @@ and are left as they are.
 
 ## [3.25.0] - 2026-12-31
 
-Reload any page that is still open: ten more rules of the table can be played now.
-What clings to a hero, and what it takes to be rid of it.
+Reload any page that is still open: the world moves between sessions,
+and ten more rules of the table can be played: what clings to a hero, and what it takes to be rid of it.
 
 ### Added
 - **Ten rules for what clings to a hero.** On Mechanics you can now turn on diseases with stages, slow poisons
@@ -43,7 +43,65 @@ What clings to a hero, and what it takes to be rid of it.
 - **Write one of your own.** Under a rule on Mechanics: its name, its save, and up to six steps with what each does.
   "Make one like it" begins with one of the app's. No player is sent the list, the later steps or what ends it.
 
+### Added: the world
+- **What the world does is felt at the table.** What you keep stands beside every tab of the Screen while the
+  party is in that region, under "What goes on here", and on the page of the region. **Tell the players** puts its
+  rumour on every phone at once, and never whether it is true. Some lines do something to the heroes: "The well
+  sickness", "Watched", "Well fed". **Give it** lays that on one hero or on all of them, for an hour or until they have rested. The
+  shops of the region charge the new price at once, and shops that follow a faction go by its new standing.
+- **Regions change hands.** A faction that wins well takes a region its enemy holds, and one whose plan is done
+  takes one that nobody holds. It shows as "Held by" on the regions, for you alone.
+- **Whatever moves a standing counts.** A talk, a clock that strikes, or your own hand: a faction the party rose with
+  since the last turn has advantage in the next one. A standing the world moves asks about the factions tied to it.
+- **The world moves.** On Campaign, under Factions, your own factions act while the heroes are
+  busy elsewhere. Say what each one wants, how strong it is and who fights for
+  it. Once a week, or every 3 to 30 days, each takes a turn: a d20 plus its
+  strength. Having helped them gives advantage, having crossed them
+  disadvantage, and enemies come from the ties in the World book.
+- **What comes of it is an offer.** Each line has a rumour with whether it is
+  true, a hook, and often a fight. **Keep** makes it happen: strengths, plans,
+  prices, standings, ties and who holds a region move, and the line goes on the timeline, hidden
+  from players. **Take it back** undoes exactly that. What you leave never was,
+  and the next turn follows from what you kept. A week can be worked out ahead,
+  and then its lines remind you on their day.
+- **A hook becomes a quest and a fight is prepared** in one press. The fight is
+  of the faction's own kind of creature, inside the 2024 XP budget for your
+  party's levels. Players are sent nothing of any of this.
+- **Quests and factions.** In the World book, choose on a quest whom doing it
+  helps and whom it crosses. Done, it counts for both in the next turn of the
+  world; failed, whoever it was for is let down. It counts once, whichever
+  screen or clock ended it, and what you choose by hand goes first.
+  How they see the party now comes as a line to keep. Players are not told.
+- **A book sets the world up.** Opening an adventure's PDF also finds its
+  factions, regions and quests, with what each faction wants, who fights for it,
+  its friends and enemies, and whom each quest helps and crosses. You look it
+  all over before any of it is saved, and "Take it all back" takes it out. The
+  world moves begins from there. They are found by headings and names, on your
+  computer, so a faction that is never called one is not found.
+- **A setting, section by section,** marks what each heading looks like, and has
+  a button for quests.
+- **A region can be hidden from players.** One out of a book is, until the party
+  goes there. Those you have stay as they are.
+- **A history for the world.** On the DM's Story page, under the timeline: eight
+  made-up realms worked year by year, with their harvests, sickness, towns,
+  houses and wars. You say how many years, which year it ends in, and your own
+  names for the realms. **Keep** puts a line on the timeline, hidden from
+  players until you show it. The same seed gives the same history. It is free
+  and nothing leaves the DM's computer.
+- **The world engine** behind it, in `worldengine/`, with its own tests in
+  `tests/worldengine/`. Also `python tools/world_history.py`. The world is the
+  engine's own: only the realm names are yours, kept lines do not change what
+  comes after, and its numbers are first guesses. Battles, roads and the living
+  board are in the engine but not on a screen yet.
+
 ### Fixed
+- **A rumour reaches the phones.** One that came out of a talk was in the Story and nowhere else until somebody
+  looked. Now every player gets a card with its words, on whatever screen they are.
+- **A condition ends when its time is up, also on a slow network.** Next turn, pressed while a failed save was still
+  being saved on the heroes' sheets, threw away the end of what it gave them. They stayed Poisoned.
+- **Mechanics: no press is lost.** While one rule was being saved, the button of the next looked ready and did
+  nothing. It is grey until the first is saved. And a rule you made no longer takes you away from what you opened
+  while it was being saved.
 - On Mechanics, a setting you changed while the one before was still being saved was thrown away. It stays, with
   its "Change" button.
 

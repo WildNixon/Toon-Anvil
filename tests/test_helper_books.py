@@ -891,6 +891,8 @@ class OnTheDesk(Books, Card):
 
     def test_this_computers_model_counts_on_campaign_too(self):
         page = self.away(tab="Campaign")
+        # The scene that was picked is saved, and Campaign has gone to it. Opened anew before that, it stands at the world.
+        page.wait_for_selector("[data-keep='scr:fill:scene']")
         self.local(page, json.dumps({"lines": [{"gap": 1, "text": "The tide takes them to the stair."}], "opens": "out"}), mixed=True)
         # An Ollama runs, and nobody was chosen, so a service with a key comes first.
         def said(r):

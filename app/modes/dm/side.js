@@ -28,6 +28,7 @@ import { startSession } from '../lobby/begin.js';
 import { askAndClose } from '../lobby/close.js';
 import { rolledHere, tablesFold } from './ruletables.js';
 import { clingFold, dueLines } from './afflictions.js';
+import { newsFold } from './news.js';
 import { helperCard } from './helper.js';
 import { spokenNote } from './spoken-note.js';
 import { nameOf } from './pointing.js';
@@ -108,6 +109,7 @@ export function deskSide(S, tab, tools) {
     party(heroes, S),
     session.isOpen() ? fold('dice', 'Dice', diceRail(heroes), true) : null,
     session.isOpen() ? fold('words', 'Words', wordsPanel(), true) : null,
+    newsFold(S),
     tablesFold(S.campaign, S.redraw),
     clingFold(S.campaign, S.redraw),
     tools.table,

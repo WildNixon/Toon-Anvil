@@ -42,6 +42,8 @@
  *
  *     state,       'rumour' | 'open' | 'done' | 'failed'
  *     giverId?,    a person
+ *     helpsId?, crossesId?   the factions it helps and crosses (core/moves.js).
+ *                  The DM's alone
  *     regionId?,   where it is, a region; and `placeId?`, a page that is a place
  *     reward?,     in words
  *     steps: [{ id, text, done, shown }]

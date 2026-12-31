@@ -473,6 +473,23 @@ class OnATable(Played):
                 self.change(r["id"], families[r["family"]], "Turn it off" if r["book"]["on"] else "Turn it on", **moved.get(r["id"], {}))
         self.assertEqual(self.page_.crashed, [])
 
+    def test_a_rule_pressed_while_another_is_saved_waits_for_it(self):
+        page = self.mech()
+        page.click(".mech-tabs button:text-is('All rules')")
+        self.rule(page, "chases", "Journey and world")
+        # The answers come, and are held back until the test lets them go.
+        page.evaluate("""() => { const own = window.fetch; const held = new Promise((r) => { window.letGo = r; });
+          window.fetch = async (...a) => { const answer = await own(...a); await held; return answer; }; }""")
+        self.foot(page, "Turn it on")
+        self.came(lambda: self.laid("chases").get("on"), True)
+        self.rule(page, "first-meeting")
+        turn = page.locator(".mech-foot button:text-is('Turn it on')")
+        self.assertTrue(turn.is_disabled(), "it looks ready and would do nothing")
+        page.evaluate("() => window.letGo()")
+        self.foot(page, "Turn it on")
+        self.came(lambda: self.laid("first-meeting").get("on"), True)
+        self.assertEqual(page.crashed, [])
+
 
 class WhileItIsSaved(Played):
     def test_what_is_chosen_before_the_answer_is_kept(self):

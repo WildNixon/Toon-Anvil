@@ -133,12 +133,17 @@ export async function render(container) {
 /* doing                                                               */
 /* ------------------------------------------------------------------ */
 
+/** While a change is being saved no other is taken: a button drawn meanwhile says so, and act() draws it anew. */
+function waitsNow(where) {
+  if (busy) for (const b of where.querySelectorAll('.mech-foot button')) b.disabled = true;
+}
+
 /** One press, one change. The button that comes into its place is not pressed by the same thumb. */
 async function act(work, said) {
   if (busy || secondTap(HERE)) return;
   busy = true;
   const back = place();
-  for (const b of root.querySelectorAll('.mech-foot button')) b.disabled = true;
+  waitsNow(root);
   try {
     desk = await work(desk);
     if (session.isOpen()) await session.refresh().catch(() => {});
@@ -184,9 +189,9 @@ function startForm(id = null, change = false, name = '', words = false, found = 
   view.at = 'form';
 }
 /** It is saved, or the DM does not want it. */
-function dropForm() {
-  for (const [from, x] of halfDone) if (x.form === form) halfDone.delete(from);
-  form = null;
+function dropForm(d = form) {
+  for (const [from, x] of halfDone) if (x.form === d) halfDone.delete(from);
+  if (form === d) form = null;
 }
 /** Is the rule that this form changes another by now, on some other screen of the DM's? */
 const changedSince = (d) => Boolean(d.id) && JSON.stringify(d.record) !== JSON.stringify(recordOf(desk, d.id));
@@ -479,6 +484,7 @@ function rulePart(r) {
   paintDry = () => {
     dry.replaceChildren(...dryPart(r).filter(Boolean));
     foot.replaceChildren(...footPart(r).filter(Boolean));
+    waitsNow(foot);
     for (const b of backs) b();
   };
   const settings = canPress(r) ? r.settings.filter((s) => s.press) : [];
@@ -571,6 +577,7 @@ function formSide() {
   paintDry = () => {
     dry.replaceChildren(...formDry(d).filter(Boolean));
     foot.replaceChildren(...formFoot(d).filter(Boolean));
+    waitsNow(foot);
   };
   const changed = () => paintDry();
   const out = [...headPart(d.id ? `Change ${desk.rules.get(d.id)?.name || 'it'}` : d.words ? 'Write a rule of your own' : 'Make a count of your own'),
@@ -617,8 +624,9 @@ function formFoot(d) {
     // What the DM said of the book's rule comes second: a rule that was made stays made when this fails.
     const { key, ...at } = d.found || {};
     const told = key && !d.id ? await sayOfBook(next, key, { ...at, did: 'own', rule: record.id }).catch(() => next) : next;
-    dropForm();
-    view.at = record.id;
+    // The DM may have opened something else while it was saved, and stays there.
+    if (form === d) view.at = record.id;
+    dropForm(d);
     return told;
   }, words);
   const leave = button(d.id ? 'Leave it as it was' : 'Never mind', () => { dropForm(); open(d.id || (d.found ? `book:${d.found.key}` : null)); });
