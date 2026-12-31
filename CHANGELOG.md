@@ -49,6 +49,9 @@ PDF that is only pictures says what to do next.
   for every campaign brought in before, and follows when you rename a part. Where two parts could be meant, or the
   words speak of another book, there is no link.
 
+### Fixed
+- A file of the app that came with its end missing, as on a slow line, stopped what needed it. It is asked for again.
+
 ## [3.26.0] - 2026-12-31
 
 Reload any page that is still open: the DM can play spoken lines in a talk and in a shop.
