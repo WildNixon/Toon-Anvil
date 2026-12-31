@@ -15,7 +15,7 @@ import { castEvent } from '../../core/casting.js';
 import * as sfx from '../../core/sfx.js';
 import { fmt, makesIt, roll } from '../../core/dice.js';
 import { spendResource } from '../../core/engine.js';
-import { chanceWords, flankGives, spread } from '../../core/fight.js';
+import { chanceWords, flankGives, spread, tickedOn, ticksFor } from '../../core/fight.js';
 import { settingsOf } from '../../core/tablerules.js';
 import { saveWorked } from '../../app.js';
 import { askFirst, payCast } from './agree.js';
@@ -56,7 +56,8 @@ function chosen(atk, d) {
 export function swingTerms(atk, d) {
   const { extras, smite } = chosen(atk, d);
   const flank = flanking(atk);
-  return { extras, smite, flank, how: { advantage: armed() === 'adv', disadvantage: armed() === 'dis', flank,
+  const ticks = tickedOn(getState().tableRules, asHit(atk, d), ticked);
+  return { extras, smite, flank, ticks, how: { advantage: armed() === 'adv', disadvantage: armed() === 'dis', flank, ticks,
     crits: settingsOf(getState().tableRules, 'critical-hits')?.damage, extraDamage: acts.asDamage(atk, extras) } };
 }
 
@@ -65,6 +66,9 @@ export const addedDice = (atk, d) => chosen(atk, d).extras.map((x) => ` + ${x.di
 
 /** What flanking gives this attack as its box stands now, or null. */
 const flanking = (atk) => (ticked.has(FLANK) && melee(atk) ? flankGives(getState().tableRules) : null);
+
+/** An attack as the ticks of core/fight.js read it. */
+const asHit = (atk, d) => ({ ranged: Boolean(atk.ranged), weapon: atk.kind === 'weapon', types: atk.damageTypes || [], pb: d.proficiencyBonus || 0, swims: d.speeds?.swim > 0 });
 
 /** One box. `hint` says what it needs. */
 function box({ name, says = name, dice, hint, on, off = false, more = null, onTick }) {
@@ -92,6 +96,15 @@ export function extrasBar(d, redraw) {
   if (flank) {
     boxes.unshift(box({ name: 'Flanking', dice: flank.words, on: ticked.has(FLANK), onTick: flip(FLANK),
       hint: 'to hit in melee, when an ally stands on the other side of the foe. Untick it when that ends' }));
+  }
+
+  // Where they stand and how they strike: folded, for most evenings need none of it.
+  const about = ticksFor(getState().tableRules, d.attacks.map((a) => asHit(a, d)));
+  if (about.length) {
+    const on = about.filter((t) => ticked.has(t.id));
+    boxes.push(el('details', { class: 'extras-more', 'data-keep': 'extras:ticks', open: on.length > 0 || null, 'data-opened': String(on.length > 0) },
+      el('summary', {}, 'More about this attack', on.length ? el('small', {}, ` ${on.map((t) => t.name).join(', ')}`) : null),
+      about.map((t) => box({ name: t.name, dice: t.words, hint: t.hint, on: ticked.has(t.id), onTick: flip(t.id) }))));
   }
 
   const ways = smites(d);
@@ -484,7 +497,7 @@ async function swingNow(atk, d, what) {
   const spell = smite && smiteSpell();
   const yes = smite && await askFirst(spell, smite.how);
   if (smite && !yes) return null;
-  const { extras, flank, how } = swingTerms(atk, d);
+  const { extras, flank, ticks, how } = swingTerms(atk, d);
   const res = acts.rollAttack(atk, d, how);
   if (smite && !res.fumble) {
     const paid = await payCast(spell, smite.how, undefined, yes);
@@ -515,7 +528,10 @@ async function swingNow(atk, d, what) {
   if (d.condition.idle.length) toast(`${d.condition.idle[0]}: by the rules you can take no action`, 'warn');
   const used = res.fumble ? [] : extras.filter((x) => x.once);
   for (const x of used) ticked.delete(x.key);
+  // A called shot was for this one attack, whatever became of it.
+  const spent = ticksFor(getState().tableRules, [asHit(atk, d)]).filter((t) => t.once && ticks?.ids.includes(t.id));
+  for (const t of spent) ticked.delete(t.id);
   if (res.fumble && smite) toast('A miss, so no slot was spent on the smite', 'info');
   else if (res.fumble && extras.some((x) => x.cost)) toast('A natural 1 misses, so nothing was spent on the extra dice', 'info');
-  return { ...res, flank, usedUp: used.length > 0 };
+  return { ...res, flank, ticks, usedUp: used.length > 0 || spent.length > 0 };
 }

@@ -36,7 +36,7 @@ import { bringing, rulesNow } from '../../core/given.js';
 import { derive } from '../../core/derive.js';
 import {
   applyDamage, DAMAGE_TYPES, settleDeathSaves, gainTemp, setExhaustion,
-  conditionEnds, dropStances, endConcentration, keeps, oweSave, savesDue, startConcentration,
+  conditionEnds, dropStances, endConcentration, keeps, oweSave, savesDue, startConcentration, upAgain,
 } from '../../core/engine.js';
 import { activeCampaign, rulesWait } from '../../core/campaign.js';
 import { actionSheet, sheetPrompt } from '../../ui/kit.js';
@@ -1003,7 +1003,7 @@ export function addMonsters(monster, count = 1) {
   }
 }
 
-export function addCustom({ name, ac = 12, hp = 10, initMod = 0 }) {
+export function addCustom({ name, ac = 12, hp = 10, initMod = 0, immunities = [] }) {
   admit({
     id: nextId(), kind: 'custom', name: name || 'Combatant',
     // An ally by default: a combatant the DM types in mid-fight is usually
@@ -1015,7 +1015,7 @@ export function addCustom({ name, ac = 12, hp = 10, initMod = 0 }) {
     concentrating: null,
     ac: Number(ac) || 10, hp: Number(hp) || 1, hpMax: Number(hp) || 1, temp: 0,
     initMod: Number(initMod) || 0, init: null,
-    conditions: [], resistances: [], immunities: [], notes: '',
+    conditions: [], resistances: [], immunities, notes: '',
   });
 }
 
@@ -1084,6 +1084,8 @@ export async function startFight() {
     // Where nothing waits the fight begins with the press, as it always has.
     if (rulesWait()) await waitedFor();
     rollInitiative();
+    // Who was surprised rolled with that. It is over with the roll.
+    await noLongerSurprised();
     const { xp, unrated, difficulty } = fightReport();
     log('encounter_start', { combatants: state.combatants.length, xp, unrated, difficulty }, { characterId: null });
   } finally { beginning = false; }
@@ -1134,7 +1136,7 @@ export function fightReport() {
   const all = [...state.combatants, ...state.gone];
   const foes = all.filter((c) => c.side === 'enemy');
   const party = all.filter((c) => c.kind === 'pc');
-  const isDown = (c) => (c.hp ?? 0) <= 0;
+  const isDown = isBeaten;
   const standing = state.combatants.filter((c) => c.side === 'enemy' && !isDown(c)).length;
   const defeated = foes.filter(isDown).length;
   let outcome = 'ended';
@@ -1164,7 +1166,7 @@ export function fightXp() {
   const foes = all.filter((c) => c.side === 'enemy' && c.kind !== 'pc');
   if (!foes.length) return null;
   const sum = (some) => some.reduce((n, c) => n + (c.xp || 0), 0);
-  const [beaten, up] = [foes.filter((c) => (c.hp ?? 0) <= 0), foes.filter((c) => c.hp > 0)];
+  const [beaten, up] = [foes.filter(isBeaten), foes.filter((c) => !isBeaten(c))];
   // Taken out and put back in, a hero is there twice and shares once.
   const heroes = new Set(all.filter((c) => c.kind === 'pc').map((c) => c.characterId || c.name || c)).size;
   const earned = sum(beaten);
@@ -1539,6 +1541,63 @@ export async function applyToHero(id, delta, damageType = null, parts = null) {
   return outcome(res, delta);
 }
 
+/* ---------- what a place does, in a fight or out of one ---------- */
+
+const inFight = (to) => state.combatants.find((c) => (to.row ? c.id === to.row : c.characterId === to.hero)) || null;
+/** A hero of the table who is in no fight, as the functions above read a row. */
+function awayHero(id) {
+  const hero = (getState().characters || []).find((h) => h.id === id);
+  if (!hero) throw new Error('That hero is not at this table.');
+  return { kind: 'pc', characterId: id, name: hero.name || 'Unnamed' };
+}
+
+/** `parts` of harm to somebody, { hero } or { row }: a trap, a fall, a poison. It is nobody's blow. Resolves to how much landed. */
+export async function hurt(to, parts) {
+  const total = parts.reduce((n, p) => n + p.amount, 0);
+  if (!total) return 0;
+  const c = inFight(to);
+  if (c) return (await blow(c.id, -total, null, { parts, from: null }))?.landed ?? total;
+  if (!to.hero) throw new Error('They are not in the fight any more.');
+  const who = awayHero(to.hero);
+  let out = null;
+  await changeHero(who, (hero) => {
+    const struck = strikeHero(hero, sourcesNow(), -total, null, parts);
+    out = outcome(struck.res, -total);
+    return struck.hero;
+  });
+  sfx.play(sfx.hitOf(parts));
+  if (out.killed) toast(out.killed, 'bad');
+  else if (out.downed) toast(`${who.name} is down`, 'bad');
+  else if (out.concentrationDc) toast(`${who.name} must make a DC ${out.concentrationDc} Constitution save to keep their concentration`, 'warn');
+  await logAfter('damage_taken', { target: who.name, amount: out.landed, via: 'dm' }, { characterId: to.hero });
+  await tellEnds(who, [...(out.ended ? [out.ended] : []), ...out.toll]);
+  if (out.downed) await logAfter('downed', { name: who.name, target: who.name }, { characterId: to.hero });
+  return out.landed;
+}
+
+/** So many levels of Exhaustion more or less, for a hero in the fight or out of it. Resolves to the level they have. */
+export const tireHero = (hero, by) => tire(inFight({ hero }) || awayHero(hero), by);
+
+/**
+ * Knocked out and not killed: 1 hit point and Unconscious. Whoever is spared
+ * counts as beaten (isBeaten()) until they are up again.
+ */
+export async function knockOut(id) {
+  const c = find(id);
+  if (!c || c.hp > 0) return false;
+  if (isLinked(c)) {
+    await changeHero(c, (hero) => conditioned({ ...hero, hp: { ...hero.hp, current: 1 }, ...(hero.deathSaves ? { deathSaves: upAgain(hero.deathSaves) } : {}) }, 'Unconscious', true).hero);
+    await log('condition_gained', { condition: 'Unconscious' }, { characterId: c.characterId });
+    return true;
+  }
+  c.hp = 1;
+  c.spared = true;
+  if (!c.conditions.includes('Unconscious')) toggleCondition(id, 'Unconscious');
+  return true;
+}
+/** Out of the fight: at nothing, or knocked out and not up again. */
+const isBeaten = (c) => (c.hp ?? 0) <= 0 || (c.spared === true && (c.conditions || []).includes('Unconscious'));
+
 /** A hero with that condition, or without it: { hero, moved, ended }. Nothing is saved. */
 function conditioned(hero, condition, on) {
   const had = (hero.conditions || []).filter((x) => x !== condition);
@@ -1576,12 +1635,14 @@ export async function setHeroCondition(id, condition, on) {
 /** One level of exhaustion more or less, on the hero. Resolves to the level. */
 export async function changeHeroExhaustion(id, by) {
   const c = state.combatants.find((x) => x.id === id);
-  if (!c) return null;
+  return c ? tire(c, by) : null;
+}
+async function tire(c, by) {
   let was = 0;
   let level = 0;
   let ended = [];
   await changeHero(c, (hero) => {
-    was = derive(hero, rules || {}).exhaustion;
+    was = derive(hero, rules || sourcesNow()).exhaustion;
     const now = conditionEnds(setExhaustion(hero, was + by), 'Exhaustion');
     level = now.hero.exhaustion;
     ended = now.events;
@@ -2492,11 +2553,27 @@ export async function layOwn(to, ask) {
   redrawFight();
 }
 
-/** Take an effect off a hero, by its id. Throws what the server said. */
-export async function endOwn(hero, effect) {
-  await hand({ do: 'end', on: { hero }, effect }, ownRows());
+/** Take an effect off a hero by its id, or off { hero } or { row }. Throws what the server said. */
+export async function endOwn(who, effect) {
+  await hand({ do: 'end', on: typeof who === 'string' ? { hero: who } : who, effect }, ownRows());
   if (isShared()) await hearFight();
   redrawFight();
+}
+
+/** What the DM laid on one in the fight, by its name: the effect, or null. */
+export function ownOn(c, name) {
+  const all = isLinked(c) ? (getState().characters || []).find((h) => h.id === c.characterId)?.effects : lain(c);
+  return (all || []).find((e) => e?.key === `own:${name.toLowerCase()}` && !e.over) || null;
+}
+export const SURPRISED = 'Surprised';
+async function noLongerSurprised() {
+  const all = state.combatants.map((c) => [c, ownOn(c, SURPRISED)]).filter(([, e]) => e);
+  // The door looks at the fight as it was sent, so that it has begun goes first.
+  if (all.length && isShared()) await publish();
+  for (const [c, e] of all) {
+    // eslint-disable-next-line no-await-in-loop
+    await endOwn(isLinked(c) ? { hero: c.characterId } : { row: c.id }, e.id).catch((err) => toast(`${c.name} is still marked as surprised: ${err.message}`, 'warn'));
+  }
 }
 
 /** A short line per combatant, for pasting into notes or the chronicle. */

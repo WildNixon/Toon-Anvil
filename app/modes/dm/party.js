@@ -24,7 +24,7 @@ import {
   CHECK_TYPES, askWords, callLines, chanceOf, closeLine, heroCheck, isCheck, madeIt, newCall, readCalls, takeCheckRolls, tally, usualAbility,
 } from '../../core/checks.js';
 import { tiltWords } from '../../core/tilts.js';
-import { DEGREE, degreeOf } from '../../core/tablerules.js';
+import { DEGREE, degreeOf, isOn } from '../../core/tablerules.js';
 import { standingAt } from '../../core/trackers.js';
 import { changeRecord, db } from '../../core/db.js';
 import { readHeroes } from '../../core/hand.js';
@@ -477,6 +477,14 @@ function oddsPart(setDc) {
           el('td', {}, h.at.own.fails ? 'fails by the rules' : dc ? chanceSaid(chanceOf(h.at, dc)) : 'no DC'));
       }));
     const parts = [table];
+    // With time enough there is no roll: a 10 or a 20 counts.
+    if (!check.save && isOn(getState().tableRules, 'take-ten')) {
+      parts.push(el('ul', { class: 'fine take-ten', 'aria-label': 'With time enough' }, able.filter((h) => !h.at.own.fails).map((h) => {
+        const [ten, twenty] = [10, 20].map((n) => n + h.at.own.mod);
+        const enough = (n) => (dc ? (n >= dc ? ', enough' : ', not enough') : '');
+        return el('li', { 'data-take': h.id }, `${h.name} takes 10 for ${ten}${enough(ten)}. Takes 20 for ${twenty}${enough(twenty)}.`);
+      })));
+    }
     if (!dc) parts.push(el('p', { class: 'fine' }, 'Type a DC from 1 to 99, or choose one below.'));
     else if (able.length > 1) {
       parts.push(el('p', { 'data-group': '' }, `At least half pass (${Math.ceil(able.length / 2)} of ${able.length}): `,

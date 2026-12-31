@@ -28,7 +28,7 @@
 
 import { askOf } from './casting.js';
 import { derive } from './derive.js';
-import { flankGives, foeEdge } from './fight.js';
+import { flankGives, foeEdge, tickedOn, ticksFor } from './fight.js';
 import { attackToHit, blowKey, checkChance, landsOn, needs, saveKey, shown, spellToHit } from './forecast.js';
 import { planSpell } from './spellcast.js';
 import { howItWorks } from './spellwork.js';
@@ -57,12 +57,18 @@ function spellsOf(d, spells) {
  * What one hero can ask of a foe: { hits: [toHit], saves: [{ save, dc, spell }] }.
  * `numbers` is spell-mechanics.json's part of that name. Without it there are no spells yet.
  */
-export function blowsOf(d, { spells = null, numbers = null, flank = null } = {}) {
+export function blowsOf(d, { spells = null, numbers = null, flank = null, tableRules = null } = {}) {
   const hits = [];
   const saves = [];
   for (const atk of d.attacks || []) {
     for (const by of flank && melee(atk) ? [null, flank] : [null]) {
       for (const lean of LEANS) hits.push(attackToHit(atk, d, { ...lean, flank: by }));
+    }
+    // A tick that takes something off, by itself. Two at once are rare, and the phone then says the bonus and no odds.
+    const swing = { ranged: Boolean(atk.ranged), weapon: atk.kind === 'weapon', types: atk.damageTypes || [], pb: d.proficiencyBonus || 0, swims: d.speeds?.swim > 0 };
+    for (const t of ticksFor(tableRules, [swing])) {
+      const ticks = tickedOn(tableRules, swing, new Set([t.id]));
+      if (ticks.plus) for (const lean of LEANS) hits.push(attackToHit(atk, d, { ...lean, ticks }));
     }
   }
   for (const spell of numbers ? spellsOf(d, spells) : []) {
@@ -175,7 +181,7 @@ export function oddsDesk() {
     const of = [s.srdEffects, s.equipment, s.homebrew, s.tableRules, spells, numbers];
     const had = heroes.get(hero);
     if (had && had.of.every((x, i) => x === of[i])) return had.blows;
-    const blows = blowsOf(derive(hero, s), { spells, numbers, flank: flankGives(s.tableRules) });
+    const blows = blowsOf(derive(hero, s), { spells, numbers, flank: flankGives(s.tableRules), tableRules: s.tableRules });
     heroes.set(hero, { of, blows });
     return blows;
   };

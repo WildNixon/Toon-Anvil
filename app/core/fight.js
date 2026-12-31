@@ -489,6 +489,56 @@ export function flankGives(rules) {
   return { advantage: !plus, plus, words: plus ? `+${plus}` : 'Advantage' };
 }
 
+const costs = (v) => (v === 'dis' ? { disadvantage: true } : { plus: -Number(String(v).slice(5)) || 0 });
+/**
+ * The other ticks on an attack: who ticks one says that it applies, for no map
+ * is here. `gives(attack, rule)` is { advantage, disadvantage, plus }, or null
+ * where it does nothing to that one. `once` is for one attack, and then gone.
+ * An attack is { ranged, weapon, types: [damage], pb, swims }; `pb` is null for a foe.
+ */
+const TICKS = [
+  { id: 'into-melee', on: (rules) => settingsOf(rules, 'into-melee'), name: 'Into a fight', hint: 'when a friend stands close to the foe you shoot at',
+    gives: (a, rule) => (a.ranged ? costs(rule.costs) : null) },
+  { id: 'called-shots', on: (rules) => settingsOf(rules, 'called-shots'), name: 'Called shot', once: true, hint: 'for one attack. Say what you aim at before you roll',
+    gives: (a, rule) => costs(rule.costs) },
+  { id: 'aim-first', on: (rules) => settingsOf(rules, 'aim-first'), name: 'I did not aim', hint: 'no Bonus Action went into this shot',
+    gives: (a) => (a.ranged && a.weapon && a.pb ? { plus: -a.pb } : null) },
+  { id: 'unseen', on: (rules) => settingsOf(rules, 'light'), name: 'I cannot see it', foe: 'It cannot see them', hint: 'you guess where it stands',
+    gives: () => ({ disadvantage: true }) },
+  { id: 'hidden', on: (rules) => settingsOf(rules, 'light'), name: 'It cannot see me', foe: 'They cannot see it', hint: 'it does not know where the blow comes from',
+    gives: () => ({ advantage: true }) },
+  { id: 'underwater', on: (rules) => settingsOf(rules, 'underwater'), name: 'Under water', hint: 'for shots, and for a melee weapon that does not pierce when you have no Swim Speed',
+    gives: (a) => (a.weapon && (a.ranged || !(a.swims || a.types.includes('piercing'))) ? { disadvantage: true } : null) },
+];
+const giveWords = (g) => (g.plus ? `${g.plus > 0 ? '+' : ''}${g.plus}` : g.advantage ? 'Advantage' : 'Disadvantage');
+
+/** The ticks this table plays that do something to one of these attacks: [{ id, name, foe, hint, once, words }]. */
+export function ticksFor(rules, attacks) {
+  return TICKS.flatMap((t) => {
+    const rule = t.on(rules);
+    const does = rule?.on ? attacks.map((a) => t.gives(a, rule)).find(Boolean) : null;
+    return does ? [{ id: t.id, name: t.name, foe: t.foe || t.name, hint: t.hint, once: Boolean(t.once), words: giveWords(does) }] : [];
+  });
+}
+
+/** What the ticked ones do to this attack together: { advantage, disadvantage, plus, ids, said: ["Called shot -5"] }, or null for nothing. */
+export function tickedOn(rules, attack, ticked, { foe = false } = {}) {
+  const out = { advantage: false, disadvantage: false, plus: 0, ids: [], said: [] };
+  for (const t of TICKS) {
+    const rule = ticked.has(t.id) ? t.on(rules) : null;
+    const does = rule?.on ? t.gives(attack, rule) : null;
+    if (!does) continue;
+    out.advantage ||= Boolean(does.advantage);
+    out.disadvantage ||= Boolean(does.disadvantage);
+    out.plus += does.plus || 0;
+    out.ids.push(t.id);
+    out.said.push(`${(foe && t.foe) || t.name} (${giveWords(does)})`);
+  }
+  return out.ids.length ? out : null;
+}
+/** The names of what a hero ticked, from the ids a phone wrote down. Anything else in there is not read. */
+export const tickNames = (ids) => TICKS.filter((t) => Array.isArray(ids) && ids.includes(t.id)).map((t) => t.name);
+
 /**
  * One place earlier (-1) or later (+1). Whoever moves takes the number of
  * the one they pass, and everybody on that number is given a place by hand,
@@ -1068,7 +1118,7 @@ export function openHits(events, fight, now = Date.now()) {
       if (done.has(id) || !soundParts(h?.parts) || (h.total !== null && !isWhole(h.total, -20, 99))) return;
       out.push({ id, at: ev.ts, characterId: ev.characterId || null, what: String((swing ? p.weapon : p.spell) || 'An attack').slice(0, 60),
         total: h.total, crit: h.crit === true, parts: byKind(h.parts),
-        ...(FLANKS.includes(p.flank) ? { flank: p.flank } : {}) });
+        ...(FLANKS.includes(p.flank) ? { flank: p.flank } : {}), ...(tickNames(p.ticks).length ? { ticks: tickNames(p.ticks) } : {}) });
     });
   }
   return out.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));

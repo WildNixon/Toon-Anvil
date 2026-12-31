@@ -25,6 +25,38 @@ and are left as they are.
 - **A shopping list for sounds.** `docs/SFX-SHOPPING-LIST.md`: 130 sounds with the words to paste, what
   they cost, and which the app can play. Since 3.27 that is all but the 25 of set E.
 
+## [3.30.0] - 2026-12-31
+
+Reload any page that is still open: 26 more rules on the page Mechanics have a switch, and the DM has a button for what a place does.
+
+### Added
+- **"Dangers and moves" beside every tab of the Screen.** 94 things in the app's own words: falls, no air, great heat and
+  cold, moulds and quicksand, traps, poisons as goods, frights, siege gear, the moves a tavern or a rooftop offers, breaking
+  into a device, games and a tournament. Choose one, tick who is in it and press "It happens". The dice are rolled once, and
+  nothing lands until you say for each of them how it went. In a fight the save can be asked with everything filled in.
+- **Dangers of your own.** Write them on Mechanics, or start from one that is there. No player is sent them.
+- **Things to break.** Armor Class and hit points by what it is made of and how big it is. Poison does nothing to a door, and
+  one press puts it in the fight.
+- **Marks on a line of the fight.** Cover (+2 or +5, to Armor Class and Dexterity saves), Surprised, Grapple and Shove with the
+  number worked out, "Knocked out" for a foe that is beaten and lives, luck on loan, and armor that counts against one kind
+  of attack.
+- **Ticks on one attack,** for heroes and foes: into a fight, a called shot, not aimed, unseen, hidden, under water. The
+  forecast and the odds count them, and a called shot costs once.
+- **Taking 10 or 20.** With that rule on, "A check" says beside the odds what each hero gets without a roll.
+
+### Changed
+- A table that is older than this release is offered the 14 of these rules that are in the 2024 rules, and has none of them on
+  until you say so. A new campaign starts with them.
+- One of your own effects can give a bonus to some saves alone.
+
+### Fixed
+- The button under an attack on a phone says the number that is rolled. With flanking for +2 it left that out.
+
+### Not yet
+- The app has no map: you say who has cover, who cannot see and how far somebody fell. A hero's spell attack has no ticks.
+- A foe has no Exhaustion. What a broken thing has left is gone when you load the page again, unless it is in the fight.
+- Tried in one browser only.
+
 ## [3.29.0] - 2026-12-31
 
 Reload any page that is still open: what a book gives your heroes can be pressed and played now, and not only read.

@@ -50,7 +50,7 @@ export function workOut({ kind, terms, spell = null, fight, at, mode }) {
   const lean = f.kind === 'attack' ? leanOf(f.toHit) : 0;
   const tilt = kind === 'attack' ? terms.atk.tilt : terms.plan?.tilt;
   const armed = mode === 'adv' ? 'you chose Advantage' : mode === 'dis' ? 'you chose Disadvantage' : '';
-  const why = f.kind === 'attack' ? [lean > 0 ? 'Advantage' : lean < 0 ? 'Disadvantage' : '', [...tiltWords(tilt), armed, terms.how.flank ? 'flanking' : ''].filter(Boolean).join(', ')].filter(Boolean).join(': ') : '';
+  const why = f.kind === 'attack' ? [lean > 0 ? 'Advantage' : lean < 0 ? 'Disadvantage' : '', [...tiltWords(tilt), armed, terms.how.flank ? 'flanking' : '', ...(terms.how.ticks?.said || [])].filter(Boolean).join(', ')].filter(Boolean).join(': ') : '';
   const added = (f.toHit?.dice || []).map((x) => `${x.less ? '-' : '+'}${x.dice} ${x.from}`).join(', ');
   const base = { f, need: odds?.need || null, lean, why: [why, added].filter(Boolean).join('. '), bad: lean < 0,
     damage: damageWords(f), crit: f.crit ? `Critical: ${spanOf(f.crit)}` : '', key, save };
