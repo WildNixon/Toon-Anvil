@@ -4,6 +4,8 @@ For whoever makes the sounds and whoever puts them in. Written against 3.14.0. T
 
 > **Status, 27 December 2026: built.** Unzip the pack so that the files stand in `data/sounds/` on the computer that runs the app, then open the app again on each phone. Settings, Ambience, "Your own sounds" lists all of A, B and C. Trimming is done when a sound plays (`start`, `length` and `volume` in the list), so the file stays as it was made. Set D is not built.
 
+> **To buy them, use [SFX-SHOPPING-LIST.md](SFX-SHOPPING-LIST.md)**: every sound with its words ready to paste, what it costs, and which ones the app can play today. It adds set F, 20 sounds for newer features.
+
 ## Decide first: where the files live
 
 **Do not put ElevenLabs sounds in this repo.** Their sound effects terms (read 26 December 2026) allow the sounds only "combined with other material", and forbid making them "available as isolated audio files or samples, or as part of any sound, sample, effects, or music library". This repo is public and Apache 2.0: anybody could take `crit.mp3` out and pass it on. That is our reading, not legal advice.

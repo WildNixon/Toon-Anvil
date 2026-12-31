@@ -22,6 +22,8 @@ and are left as they are.
   pictures and sounds the players' screens will want. Nothing of it is built. See
   `docs/ACTION-PLAN-ARENA.md`, `docs/ARENA-DRAWINGS.html`, `docs/ARENA-WIRING.html`, part 6 of
   `docs/ART-HANDOFF.md` and set E of `docs/SFX-HANDOFF.md`.
+- **A shopping list for sounds.** `docs/SFX-SHOPPING-LIST.md`: 130 sounds with the words to paste, what
+  they cost, and which 58 the app can play today. None is made yet.
 
 ### Added
 - **What the world does is felt at the table.** What you keep stands beside every tab of the Screen while the
