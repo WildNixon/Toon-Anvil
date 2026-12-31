@@ -1,0 +1,12 @@
+{
+ "note": "PROVISIONAL, every number: a first guess, not a measure. There are no prices. Food is counted in what one person eats in a year; materials are counted in loads, and a load takes as much room on a crossing as one person's food for a year. trade_reach (0 to 1000): the most days, seat to seat, that goods travel. trade_keep: what a province keeps in store before it sells any food, in thousandths of what its people eat in a year (500 is half a year's food). trade_want: a province is short of food when its store is under this, in thousandths of a year's eating (250 is a quarter of a year's food); it may not be more than trade_keep. trade_land and trade_sea: what a crossing between two provinces carries in a year for each hex side of their shared border, by land and by sea. trade_lost_day (0 to 1000): of the food sent, the thousandths lost for each day on the road; it is counted, and materials lose nothing. trade_rounds (1 to 10): how many times over in a year what is left to sell is shared among those still short. trade_heavy: a province lives on another realm's food when what comes from other realms is at least this many thousandths of what it eats (100 is a tenth). trade_quiet: for how many years after it is told that a province lives on food from abroad the same is not told of it again. Refused when read, by name: a key this file does not have, a key written twice, a number outside its range, and trade_want more than trade_keep.",
+ "trade_reach": 25,
+ "trade_keep": 500,
+ "trade_want": 250,
+ "trade_land": 2000,
+ "trade_sea": 8000,
+ "trade_lost_day": 4,
+ "trade_rounds": 3,
+ "trade_heavy": 100,
+ "trade_quiet": 200
+}

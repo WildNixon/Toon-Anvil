@@ -46,7 +46,7 @@ class Download(unittest.TestCase):
     def test_it_holds_what_is_played_and_nothing_else(self):
         self.assertEqual(sorted(p.name for p in self.dir.iterdir()), sorted([
             *BATS, "ATTRIBUTION.md", "LICENSE", "NOTICE", "README.md", "VERSION", "app", "examples",
-            "inbox", "library", "requirements.txt", "run.py", "serve.py", "tools"]))
+            "inbox", "library", "requirements.txt", "run.py", "serve.py", "tools", "worldengine"]))
 
     def test_the_first_file_in_the_folder_is_the_installer(self):
         files = sorted((p.name for p in self.dir.iterdir() if p.is_file()), key=str.lower)
@@ -81,6 +81,12 @@ class Download(unittest.TestCase):
                 "print(urllib.request.urlopen(f'http://127.0.0.1:{srv.server_address[1]}/api/sounds', timeout=20).status)")
         done = subprocess.run([sys.executable, "-c", code], cwd=self.dir, capture_output=True, text=True, timeout=60)
         self.assertEqual((done.returncode, done.stdout.split()[-1:]), (0, ["200"]), done.stderr[-800:])
+
+    def test_a_history_can_be_made(self):
+        # serve.py reads it only when it is asked for, so starting says nothing of it.
+        done = subprocess.run([sys.executable, "tools/world_history.py", "--years", "20"], cwd=self.dir, capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("20 years of", done.stdout)
 
     def test_it_starts(self):
         check = subprocess.run([sys.executable, "run.py", "--check"], cwd=self.dir, capture_output=True, text=True)
