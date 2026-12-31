@@ -5062,7 +5062,7 @@ class Handler(SimpleHTTPRequestHandler):
             folder = DATA / "lines"
             if len(parts) == 2:
                 return self._send_json({"made": voicelines.listing(folder)})
-            if parts[2] == "desk":
+            if parts == ["api", "lines", "desk"]:
                 try:
                     return self._send_json(voicelines.connectors.without_keys(voicelines.desk(folder)))
                 except voicelines.Refused as why:
