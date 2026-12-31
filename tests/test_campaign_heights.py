@@ -323,6 +323,22 @@ class Heights(Screens):
         self.assertNotIn("Getting ready", page.inner_text(".heights-host"))
         self.assertEqual(page.crashed, [])
 
+    def test_who_goes_on_while_the_pick_is_saved_is_not_called_back(self):
+        page = self.at("dm-screen/campaign/place/ch1")
+        held = []
+        page.route("**/api/campaigns/c*", lambda r: held.append(r) if r.request.method == "PUT" and not held else r.fallback())
+        page.click("[data-keep='place:stage']")
+        self.shows(page, "On the stage", ".heights-host")
+        page.click("[data-keep='height:world']")
+        self.stands(page, "The world", "world")
+        self.assertTrue(held)
+        with page.expect_response(lambda r: "/api/campaigns/c" in r.url and r.request.method == "PUT"):
+            held[0].continue_()
+        self.came(lambda: self.disk("campaigns", "c").get("screen", {}).get("scene"), "ch1")
+        page.evaluate("() => new Promise((ok) => setTimeout(ok, 2000))")       # the app's own pauses are a quarter here
+        self.stands(page, "The world", "world")
+        self.assertEqual(page.crashed, [])
+
     def test_a_change_on_the_world_is_known_to_the_whole_screen(self):
         page = self.at()
         page.click("text=Advance the day")
