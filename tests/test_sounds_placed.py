@@ -128,6 +128,18 @@ class AtTheDesk(Table):
         self.assertEqual(got, [["hit-fire"], ["hit"], ["hit-slash"], ["heal"], ["hit-necrotic"], []])
         self.assertEqual(dm.crashed, [])
 
+    def test_the_party_moves_on(self):
+        ear.fill(self.sandbox)
+        self.keep("campaigns", {**self.disk("campaigns", "c"), "regions": [{"id": "r1", "name": "Salt March"}, {"id": "r2", "name": "High Moor"}], "currentRegionId": "r1"})
+        dm = self.open("dm-deck", role="dm", token=self.dm)
+        ear.listen(dm)
+        if not dm.locator("button:text-is('Move party here'):visible").count():
+            dm.locator("[data-keep='open:regions']").click()
+        dm.locator("button:text-is('Move party here')").first.click()
+        self.came(lambda: self.disk("campaigns", "c")["currentRegionId"], "r2")
+        self.told(dm, "The party crossed into High Moor")
+        self.assertEqual(ear.heard(dm), ["travel"])
+
     def roll(self, dm, table, n=1):
         dm.click(f"main [data-keep='table:roll:{table}']")
         self.until(dm, "(n) => document.querySelectorAll('.table-came').length === n", n)

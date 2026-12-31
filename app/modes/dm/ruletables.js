@@ -88,7 +88,7 @@ async function rollFor(campaign, rule, table, { who = '', fight = false } = {}) 
     const one = people().find((p) => p.value === who) || null;
     rolled = [{ id: newAct(), campaign: campaign.id, rule: rule.id, name: table.own ? table.name : rule.name, secret: rule.secret, says, total: got.total, dice: got.dice,
       lay: lay || null, hurt: hurt || null, to: one ? who : '', who: one?.name || '', fight, done: {} }, ...rolled].slice(0, KEPT);
-    sfx.play(rollSting(rule, Boolean(table.pile && rules)));
+    sfx.play(rollSting(rule, Boolean(table.pile)));
     if (!rule.secret) {
       // Players are sent the numbers of a rule they were shown, and never the words: _rule_heard() in tools/table.py.
       await logAfter('rule_roll', { rule: rule.id, dice: got.dice, total: got.total, says: says.slice(0, 300), ...(one?.hero ? { hero: one.hero } : {}), day: campaign.day,
