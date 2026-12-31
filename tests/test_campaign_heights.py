@@ -13,6 +13,7 @@ import subprocess
 import unittest
 from pathlib import Path
 
+import tests.test_link as link
 import tests.test_words as words
 from tests.test_link import hero
 from tests.test_screen import BELL, ORLA, page
@@ -456,6 +457,27 @@ class Heights(Screens):
         page.reload()
         page.locator("[data-keep='strike:undo:o3']").wait_for()
         self.assertEqual([r.get_attribute("data-id") for r in page.locator(".clock-cards").first.locator(".clock-row").all()][:2], ["o3", "siege"])
+
+    def test_a_fold_that_is_drawn_again_under_the_finger_opens(self):
+        """Down and up on the same line. News from the table came in between, and the browser brings no click."""
+        clocks = [{"id": f"o{i}", "label": f"Old {i}", "size": 4, "filled": i % 4, "public": False, "advanceOnDay": False} for i in range(5)]
+        self.keep("campaigns", {**WORLD, "clocks": clocks})
+        page = self.at()
+        fold = "summary:has-text('And 2 more')"
+        page.locator(fold).scroll_into_view_if_needed()
+        page.wait_for_load_state("networkidle")
+        row = "[data-keep='scr:fold:clocks']"
+        for opened in (True, False):
+            at = link.place(page, fold)
+            page.mouse.move(at["x"] + 20, at["y"] + at["height"] / 2)
+            page.evaluate("(s) => { window.held = document.querySelector(s); }", row)
+            page.mouse.down()
+            page.evaluate("""() => { const held = window.held; const news = held.cloneNode(true); news.open = held.open; held.replaceWith(news); }""")
+            page.mouse.up()
+            self.until(page, "([s, o]) => document.querySelector(s).open === o", [row, opened])
+            page.wait_for_timeout(200)      # and it is one press, not two
+            self.assertEqual(page.evaluate("(s) => document.querySelector(s).open", row), opened)
+        self.assertEqual(page.crashed, [])
 
     def test_no_card_on_the_picture_covers_another(self):
         names = ["Salt March", "The Lantern Coast of the Drowned", "Grey Downs", "Vale", "The Long Marshes of Highmere", "Oxwood", "Thornwick and the Hollow Hills", "Sill"]
