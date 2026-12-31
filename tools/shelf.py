@@ -602,7 +602,7 @@ UNFINISHED = "This book is not read to its end. If nothing reads it now, open th
 
 def shelve_file(src: Path, category: str | None = None, *,
                 origin: str, name: str | None = None,
-                paths: dict | None = None, digest: str | None = None) -> dict:
+                paths: dict | None = None, digest: str | None = None, more: dict | None = None) -> dict:
     """File one PDF onto the shelf. Idempotent by content hash, two notches:
 
     - hash known AND its shelf copy exists  -> no-op, alreadyKnown
@@ -611,17 +611,18 @@ def shelve_file(src: Path, category: str | None = None, *,
     - hash unknown                          -> detect + move + split
 
     A failed split still shelves the file and records the error - same
-    posture as the inbox autosplit: record, don't crash.
+    posture as the inbox autosplit: record, don't crash. `more` are fields of
+    the entry that whoever files it knows, before the book is read.
     """
     src = Path(src)
     if category is not None and category not in CATEGORIES:
         raise ValueError(f"unknown category '{category}'")
     digest = digest or file_hash(src)
     with one_at_a_time(digest):
-        return _shelve(src, digest, category, origin, name, paths or default_paths())
+        return _shelve(src, digest, category, origin, name, paths or default_paths(), more or {})
 
 
-def _shelve(src: Path, digest: str, category: str | None, origin: str, name: str | None, paths: dict) -> dict:
+def _shelve(src: Path, digest: str, category: str | None, origin: str, name: str | None, paths: dict, more: dict) -> dict:
     with manifest_lock(paths):
         entry = read_manifest(paths).get("processed", {}).get(digest)
 
@@ -684,7 +685,7 @@ def _shelve(src: Path, digest: str, category: str | None, origin: str, name: str
         moved = False
 
     # Extract it - unless a previous run already did.
-    new_entry = dict(entry or {})
+    new_entry = {**(entry or {}), **more}
     filed = {"file": dest.name, "hash": digest, "category": category, "confidence": confidence, "evidence": evidence,
              "shelfPath": str(dest), "at": now_iso(), "origin": new_entry.get("origin", origin)}
     if not halted and is_stale(new_entry):

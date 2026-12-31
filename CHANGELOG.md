@@ -15,6 +15,27 @@ and are left as they are.
 
 ## [Unreleased]
 
+### Added
+- A PDF that is only pictures of pages is no dead end any more. Where it was refused there is now a card, "What to do
+  next": the first step is a button that lets your computer read the pages, with the page it is at and a way to stop it.
+  It uses Tesseract, a free program, if you have it, or else the text recognition that is in Windows and macOS. Nothing
+  leaves your computer. Your PDF stays as it is, and a copy with the words goes on the shelf and through the reader.
+- With none of these on the computer, the card says how to get one, and looks again when you press the button.
+- The library has a list, "These need a next step", with every PDF that gave nothing and what to do about it.
+- A character sheet that was scanned or photographed is read as soon as it is handed in. If no words can be made out,
+  the player sees three ways on, and one of them is to fill in the same questions by hand.
+- **Check the spelling** of a campaign book, before it is brought in and at any time after, on the adventure's page in
+  the World book. It finds names that are written in more than one way and words a reading program got wrong, like
+  "tbe" for "the", and shows where each stands. One press corrects all that are sure, in titles, texts, monsters,
+  people and places. It asks about the others, and the last correction can be undone.
+- "Change any name everywhere", for a name you want otherwise in the whole campaign.
+- Renaming a monster, a faction, a region or a quest in the review asks whether the rest of the book should follow.
+- **What a campaign book says of another part of itself can be pressed.** "See area 14", "chapter 3", "the Trinkets
+  table" or the name of a place that has its own part goes to that part, or straight to that table. In the World book
+  a button leads back to where you were. On the DM's Screen the scene stays, and the part is read beside it. It works
+  for every campaign brought in before, and follows when you rename a part. Where two parts could be meant, or the
+  words speak of another book, there is no link.
+
 ### Planned
 - **The arena, and a screen for talks.** A plan and its drawings: four places in a line with real
   feet underneath, people moved by the attacks they make, and a talk drawn around the one person

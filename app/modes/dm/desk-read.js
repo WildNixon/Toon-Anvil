@@ -6,9 +6,9 @@
 
 import { el, keepsPlace } from '../../core/store.js';
 import { partsOf } from '../../core/pages.js';
-import { prose } from '../../ui/prose.js';
 import { besidePlace } from '../../ui/beside.js';
 import { boxField } from './adventure-pages.js';
+import { bookProse } from './crossrefs.js';
 import { bookLink } from './shared.js';
 import { isLarge } from './desk-fit.js';
 import { box, fine, fold } from './screen-parts.js';
@@ -23,13 +23,13 @@ export const isRead = (id) => Boolean(id) && page === id;
 export const tellRead = (S) => { page = reads(S) && S.scene ? S.scene.id : null; };
 
 /** The words to read aloud, each with the way to show them to the players. */
-export const aloudParts = (S) => S.found.aloud.map((p) => el('div', { class: 'scr-aloud' }, ...prose(p.text),
+export const aloudParts = (S) => S.found.aloud.map((p) => el('div', { class: 'scr-aloud' }, ...bookProse(p.text, S.scene, S.pages),
   boxField(S.scene, p, { savedText: () => p.text }, null, { pages: () => S.pages, put: S.put, press: (work) => S.act(work) })));
 
 function words(S) {
   if (!S.scene) return box('What the book says', fine('With a scene, its words stand here.'));
   const rest = partsOf(S.scene).filter((p) => p.as !== 'read');
-  const inside = [...aloudParts(S), ...rest.flatMap((p) => prose(p.text))];
+  const inside = [...aloudParts(S), ...rest.flatMap((p) => bookProse(p.text, S.scene, S.pages))];
   const text = keepsPlace(`read:${S.scene.id}`, el('div', { class: 'scr-text', tabindex: '0', role: 'group', 'aria-label': `The words of ${S.scene.name || 'this scene'}` }, inside.length ? inside : fine('No text on this page.')));
   const made = box('What the book says', el('h3', {}, S.scene.name || 'No name'), text,
     el('p', { class: 'fine' }, S.scene.bookPage ? `Page ${S.scene.bookPage} of the book. ` : null, bookLink('pages', S.scene.id, 'Open it in the World book')));

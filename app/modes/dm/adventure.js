@@ -11,6 +11,7 @@
 import { el, inWords, keepsPlace, toast } from '../../core/store.js';
 import { getAdventure } from '../../core/shelf.js';
 import { AIMS, FOLK } from '../../core/moves.js';
+import { correctRead, correctReview, speller, textsOfReview } from '../../core/spellings.js';
 import { bringIn, canStand, hasOf, heldOf, joined, mapPages, moved, reviewOf, span, takeBack } from '../../core/adventure.js';
 import { sheetPrompt, showSheet } from '../../ui/kit.js';
 import { prose } from '../../ui/prose.js';
@@ -24,6 +25,7 @@ import { go as openPlace, runScreen } from '../../app.js';
 import { forgetBook } from '../../core/books-read.js';
 import * as life from '../../ui/life-row.js';
 import { keepVoice } from './voice.js';
+import { checked, namesBlock, rightWords } from './names-check.js';
 
 let open = null;     // { book, name, review, held, error, into, title, row, busy, done }
 let draws = () => {};
@@ -50,11 +52,58 @@ export async function openReview({ book, name, campaign, redraw }) {
     mine.review = await reviewOf(read, { book, name: mine.name });
     mine.title = mine.review.title;
     mine.held = await heldOf(campaign, book);
+    const { root } = mine.held;
+    if (root) {
+      // What was put right when it came the first time is right the second time.
+      if (root.spellings?.length) correctReview(mine.review, root.spellings);
+      mine.review.twoNames = [...(root.twoNames || [])];
+    }
+    mine.right = await rightWords();
+    lookAtNames(mine);
   } catch (err) { mine.error = err.message || String(err); }
   if (open === mine) draws();
 }
 
 function shut() { open = null; draws(); }
+
+/* ---- names that are written in more than one way ---- */
+
+function lookAtNames(mine) { mine.names = checked(textsOfReview(mine.review), mine.right, mine.review.twoNames); }
+
+/** Put names right in all of the review. The one before stays in hand, for "Undo". */
+function putRight(fixes) {
+  const mine = open;
+  if (!mine || mine.busy) return;
+  const was = structuredClone(mine.review);
+  const title = mine.title === was.title;
+  correctReview(mine.review, fixes);
+  if (title) mine.title = mine.review.title;
+  lookAtNames(mine);
+  mine.before = { was, now: JSON.stringify(mine.review) };
+  draws();
+}
+
+function undoNames() {
+  const { was, now } = open.before;
+  if (JSON.stringify(open.review) !== now && !window.confirm('Undo the last correction? What you ticked and changed since goes with it.')) return;
+  if (open.title === open.review.title) open.title = was.title;
+  open.review = was;
+  open.before = null;
+  lookAtNames(open);
+  draws();
+}
+
+/** A new name for one thing, and the question whether the rest of the book should follow. */
+async function renamed(old) {
+  const name = (await sheetPrompt({ title: 'Rename', label: 'New name', value: old }))?.trim().slice(0, 120);
+  if (!name || name === old) return null;
+  const fix = [{ from: old, to: name }];
+  const put = speller(fix);
+  const places = textsOfReview(open.review).filter((t) => put(t.text) !== t.text).length;
+  const all = places > 1 && window.confirm(`Write ${name} for ${old} in the rest of the book too? The old name stands in ${places} places.`);
+  if (all) { putRight(fix); return null; }
+  return name;
+}
 
 /* ------------------------------------------------------------------ */
 
@@ -120,9 +169,9 @@ function foeOf(m, i) {
       showSheet(r.name, () => statBlock(r));
     } }, 'Look'),
     el('button', { type: 'button', class: 'act ghost small', disabled: open.busy, 'aria-label': `Rename ${r.name}`, onClick: async () => {
-      const name = await sheetPrompt({ title: 'Rename', label: 'New name', value: r.name });
-      if (!name?.trim()) return;
-      r.name = name.trim().slice(0, 120);
+      const name = await renamed(r.name);
+      if (!name) return;
+      r.name = name;
       draws();
     } }, 'Rename')),
   m.missing.length ? el('p', { class: 'fine adv-lacks' }, `The book did not say, or it could not be read: ${m.missing.join(', ')}.`) : null,
@@ -154,9 +203,9 @@ function worldRow(kind, x, i, about, ...more) {
       onChange: (e) => { x.on = e.target.checked; draws(); } }), el('span', {}, x.name)),
     el('span', { class: 'muted fine' }, [had && 'You have one of this name, and it stays as it is', about, x.page && `page ${x.page}`].filter(Boolean).join(', ')),
     el('button', { type: 'button', class: 'act ghost small', disabled: Boolean(open.busy), 'aria-label': `Rename ${x.name}`, onClick: async () => {
-      const name = await sheetPrompt({ title: 'Rename', label: 'New name', value: x.name });
-      if (!name?.trim()) return;
-      x.name = name.trim().slice(0, 120);
+      const name = await renamed(x.name);
+      if (!name) return;
+      x.name = name;
       draws();
     } }, 'Rename')), x.on ? more : null);
 }
@@ -206,7 +255,7 @@ async function bring(campaign, after) {
       if (line) line.textContent = mine.busy;
     });
     // The first book of a campaign is the one it sounds like. A second one changes nothing.
-    into = await keepVoice(into, { read: mine.read, of: mine.book }) || into;
+    into = await keepVoice(into, { read: correctRead(mine.read, mine.review.spellings), of: mine.book }) || into;
     mine.done = { ...got, campaign: into };
     forgetBook(mine.review.book);
     await after(into);
@@ -301,6 +350,9 @@ export function reviewPanel({ campaign, after, redraw = draws, home = 'Back to t
   if (open.failed) panel.append(el('p', { role: 'alert', class: 'adv-lacks' }, `Not all of it was saved. ${open.failed} Press again and it goes on where it stopped.`));
   panel.append(el('div', { class: 'btnrow' }, go(), leave()), el('p', { class: 'fine adv-busy', role: 'status' }, open.busy || ''));
 
+  panel.append(namesBlock({ ...open.names, busy: Boolean(open.busy), id: 'adv', onFix: putRight, undo: open.before ? undoNames : null,
+    onRight: (words) => { review.twoNames = [...(review.twoNames || []), ...words]; lookAtNames(open); draws(); },
+    onApart: (keys) => { review.twoNames = [...(review.twoNames || []), ...keys]; lookAtNames(open); draws(); } }));
   panel.append(...worldBlock(review.world, rows.length > 0));
   if (rows.length) panel.append(el('h4', {}, 'The parts'), ...[frontLine(rows)].filter(Boolean), el('ul', { class: 'adv-rows' }, rows.map(rowOf)));
   if (review.maps.length) {
