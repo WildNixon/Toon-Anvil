@@ -252,6 +252,32 @@ class Made(unittest.TestCase):
         self.assertEqual(got[1], {})
         self.assertEqual(set(got[2]), {"fire", "chair", "bench", "rug", "piano", "door", "cabinet"})
 
+    def test_a_place_with_somebodys_name_shows_nobody(self):
+        got = self.js("""const who = (read, name, dm) => { const p = { id: 'q', name: 'x', parts: [{ id: 'a', as: 'read', who: 'dm', text: read }, { id: 'b', who: 'dm', text: dm || `[${name}](people/t) is in the cellar.` }] };
+            return L.playersSee(L.sceneMap({ page: p, people: [{ id: 't', name }] })).things.filter((t) => t.kind === 'person').length; };
+          return [who('You see the Stonehill Inn, a large house.', 'Toblen Stonehill'), who('The mists part before Castle Zarovich.', 'Strahd von Zarovich'), who("Toblen's ledger lies here.", 'Toblen Stonehill'), who('You see Toblen Inn.', 'Toblen Stonehill'),
+            who('Toblen Stonehill wipes the counter.', 'Toblen Stonehill'), who('Here Strahd waits.', 'Strahd von Zarovich'), who('The innkeeper, [Toblen](people/t), nods.', 'Toblen Stonehill')];""")
+        self.assertEqual(got, [0, 0, 0, 0, 1, 1, 1])
+
+    def test_the_box_of_a_later_room_waits_for_it(self):
+        got = self.js("""const p = { id: 'q', name: 'Tomb', parts: [{ id: 'a', as: 'read', who: 'dm', text: 'A statue stands here.' }, { id: 'b', who: 'dm', text: 'The burial room. Nothing moves.' },
+              { id: 'c', as: 'read', who: 'dm', text: 'Two coffins and an altar fill this place. A golden throne glitters.' }], run: { things: [{ id: 'm', kind: 'map', name: 'M', by: 'dm', text: '1. Gate | |\\n2. Burial room | |\\n3. Vault | |' }] } };
+          const m = L.sceneMap({ page: p }); const cues = P.cuesOf(m, p);
+          return [L.playersSee(m).things.filter((t) => t.kind === 'prop').map((t) => t.draw), cues.filter((c) => c.acts.some((a) => a.do === 'say')).map((c) => [c.on, /coffins/.test(JSON.stringify(c.acts))])];""")
+        self.assertEqual(got, [["statue"], [["play", False], ["press", True]]])
+
+    def test_a_foe_stays_when_others_are_dead(self):
+        got = self.js("""const n = (t) => L.sceneMap({ page: { id: 'q', name: 'x', parts: [{ id: 'b', who: 'dm', text: t }] }, monsters: new Map([['ghoul', { id: 'ghoul', name: 'Ghoul' }]]) }).things.filter((x) => x.kind === 'foe').length;
+          return [n('The [ghoul](monsters/ghoul) feasts on the dead miners.'), n('The [ghoul](monsters/ghoul) killed the guards and sleeps.'), n('The [ghoul](monsters/ghoul) is long dead.'), n('The [ghoul](monsters/ghoul) fled last week.')];""")
+        self.assertEqual(got, [1, 1, 0, 0])
+
+    def test_the_dms_number_changes_the_largest_group_and_no_wave(self):
+        got = self.js("""const M = new Map([['goblin', { id: 'goblin', name: 'Goblin' }]]); const g = '[goblins](monsters/goblin)';
+          const n = (text, count, rooms) => { const t = L.sceneMap({ monsters: M, page: { id: 'q', name: 'x', parts: [{ id: 'b', who: 'dm', text }], run: { ...(count === null ? {} : { counts: { goblin: count } }), ...(rooms ? { things: [{ id: 'm', kind: 'map', name: 'M', by: 'dm', text: '1. Gate | |\\n2. Hall | |' }] } : {}) } } }).things.filter((x) => x.kind === 'foe'); return [t.length, t.filter((x) => x.id.includes('~')).length]; };
+          const wave = `Three ${g} wait here. Reinforcements: when the horn sounds, two ${g} arrive.`; const two = `Two ${g} watch the gate. Four ${g} sleep in the hall.`;
+          return [n(wave, null), n(wave, 3), n(wave, 6), n(wave, 0), n(two, null, 1), n(two, 5, 1), n(two, 2, 1)];""")
+        self.assertEqual(got, [[5, 2], [5, 2], [8, 2], [0, 0], [6, 0], [7, 0], [4, 0]])
+
     def test_everything_that_can_be_placed_can_be_drawn(self):
         got = self.js("return L.DRAWN.map(([id]) => id);")
         drawings = (ROOT / "app/ui/map-drawings.js").read_text(encoding="utf-8")
@@ -534,7 +560,7 @@ class Room(words.Screens):
         page = self.open("dm-screen", role="dm", token=self.dm)
         page.set_viewport_size({"width": 1500, "height": 950})
         page.evaluate("() => { location.hash = 'dm-screen/out'; }")
-        page.click("[data-keep='maproom:world']")
+        page.click("[data-keep='maproom:world'], [data-keep='maproom:shown']")      # the second while another device shows one
         page.wait_for_selector(".map-room .lm-stage")
         page.select_option("[data-keep='mr:which']", which)
         return page
@@ -675,6 +701,53 @@ class Played(Room):
         self.came(lambda: self.cast().get("phones"), True)
         self.assertIn("cue:foes", self.cast()["state"]["done"])
         one.wait_for_function("() => document.querySelector(\"[data-keep='mr:phones']\").getAttribute('aria-pressed') === 'true'")
+
+    def playing(self, desk):
+        return desk.evaluate("() => import('./modes/dm/map-desk.js').then((m) => m.desk().playing)")
+
+    def test_to_look_at_another_scene_does_not_end_what_another_device_plays(self):
+        for late in (False, True):
+            with self.subTest(late=late):
+                one = self.desk()
+                two = None if late else self.desk()
+                one.click("[data-keep='mr:play']")
+                self.came(lambda: self.cast().get("playing"), True)
+                two = two or self.desk()
+                two.wait_for_function("() => document.querySelector(\"[data-keep='mr:play']\").innerText === 'Pause'")
+                two.select_option("[data-keep='mr:which']", "pg-crypt")
+                one.wait_for_timeout(900)
+                self.assertEqual((self.cast().get("on"), self.cast().get("map"), self.playing(one)), (True, "scene:pg-bridge", True))
+                # Back at it, its Stop is there and stops it.
+                two.select_option("[data-keep='mr:which']", "pg-bridge")
+                two.wait_for_function("() => document.querySelector(\"[data-keep='mr:play']\").innerText === 'Pause'")
+                two.click("[data-keep='mr:stop']")
+                self.came(lambda: self.cast().get("on"), None)
+                one.wait_for_function("() => document.querySelector(\"[data-keep='mr:play']\").innerText === 'Play'")
+
+    def test_a_moment_pressed_on_the_second_device_keeps_the_first_playing(self):
+        one = self.desk()
+        one.click("[data-keep='mr:play']")
+        self.came(lambda: self.cast().get("playing"), True)
+        two = self.desk()
+        two.click("[data-keep='mr:cue:cue:foes']")
+        self.came(lambda: "cue:foes" in self.cast()["state"]["done"], True)
+        one.wait_for_timeout(500)
+        self.assertTrue(self.cast()["playing"])
+        self.assertTrue(self.playing(one))
+
+    def test_the_last_to_press_play_has_the_clock(self):
+        one, two = self.desk(), self.desk()
+        one.click("[data-keep='mr:play']")
+        two.wait_for_function("() => document.querySelector(\"[data-keep='mr:play']\").innerText === 'Pause'")
+        one.context.set_offline(True)
+        two.click("[data-keep='mr:play']")
+        two.click("[data-keep='mr:play']")
+        two.wait_for_timeout(500)
+        mine = self.cast()["clock"]
+        one.context.set_offline(False)
+        one.wait_for_timeout(9000)
+        self.assertEqual(self.cast()["clock"], mine)
+        self.assertEqual(two.evaluate("() => import('./core/db.js').then((m) => m.CLIENT_ID)"), mine)
 
     def test_the_words_go_when_nothing_follows_them(self):
         desk = self.desk()
@@ -871,6 +944,16 @@ class Heard(Room):
         was = desk.evaluate("() => window.cut")
         desk.wait_for_timeout(1700)
         self.assertEqual(desk.evaluate("() => window.cut"), was)
+
+    def test_no_voice_begins_after_its_map_was_left(self):
+        desk = self.desk()
+        desk.wait_for_selector("[data-keep='mr:cue:cue:sound:sound:sound-crash01']")
+        desk.evaluate("() => { const go = window.fetch; window.fetch = async (u, o) => { if (String(u).includes('.mp3')) await new Promise((k) => { setTimeout(k, 1200); }); return go(u, o); }; }")
+        desk.click("[data-keep='mr:play']")
+        desk.click("[data-keep='mr:next']")
+        desk.select_option("[data-keep='mr:which']", "pg-crypt")
+        desk.wait_for_timeout(2500)
+        self.assertEqual(self.starts(desk), [])
 
     def test_a_recording_that_does_not_come_leaves_time_to_read(self):
         self.long_box()

@@ -8,7 +8,7 @@
  */
 
 import { getState, repaint, toast } from '../../core/store.js';
-import { db } from '../../core/db.js';
+import { CLIENT_ID, db } from '../../core/db.js';
 import * as live from '../../core/live.js';
 import { listMaps } from '../../core/campaign.js';
 import { longHash } from '../../core/pages.js';
@@ -37,6 +37,9 @@ let timer = null;
 let watching = false;      // another device of the DM's plays it: that one has the clock and the sound
 let hear = () => {};
 let mapImage = null;       // the DM's own map of the world, for where its regions are
+let clock = null;          // which page of the DM's has the clock, while it plays
+let ours = false;          // this page put it on the screens, or did something to it
+let released = false;      // it goes on on the screens, and this page looks at another map
 let whose = null;          // the campaign that all of this is of
 
 /** The line on the DM's screen that says what is shown (map-room.js) paints itself by this mark. */
@@ -50,7 +53,7 @@ export function stand(next) {
   const other = id && id !== whose;
   if (other && whose) {
     // What the screens show belongs to the other one. It goes off while that one still stands here.
-    if (at) stop();
+    if (at && othersShow()) letGo(); else if (at) stop();
     at = null;
     page = null;
     st = fresh();
@@ -126,9 +129,11 @@ function send() {
   tell();
   const d = desk();
   if (!d || !cast.canCast()) return;
-  const body = d.casting ? { on: true, tv: on.tv, phones: on.phones, playing: d.playing, table: session.isOpen(), map: at === 'world' ? 'world' : `scene:${at}`, campaignId: S.campaign.id, state: st, picture: picture(d) } : { on: false, table: session.isOpen() };
+  const body = d.casting ? { on: true, tv: on.tv, phones: on.phones, playing: d.playing, clock: playing ? CLIENT_ID : watching ? clock : null, table: session.isOpen(), map: at === 'world' ? 'world' : `scene:${at}`, campaignId: S.campaign.id, state: st, picture: picture(d) } : { on: false, table: session.isOpen() };
   if (!d.casting && !sent) return;
   sent = true;
+  ours = ours || body.on;
+  if (body.on) remember();
   last = body;
   cast.put(body).then(() => { if (body === last) { sent = body.on; lost = false; } }, (err) => {
     // Another device was quicker: what it has is taken over, and not overwritten by what stood here before.
@@ -164,7 +169,7 @@ function offEverywhere() {
 /** The table opened or closed, and the server took the map off every screen. Or another device of the DM's went on with it. */
 cast.onCast((now) => {
   if (!now.on) { if (sent && !lost) offEverywhere(); return; }
-  if (listens && !cast.isMine(now) && now.rev !== taken && (at === null || sent || now.map === (at === 'world' ? 'world' : `scene:${at}`))) adopt(now);
+  if (listens && (released || !cast.isMine(now)) && now.rev !== taken && ((at === null && !released) || sent || now.map === (at === 'world' ? 'world' : `scene:${at}`))) adopt(now);
 });
 const casting = () => on.tv || on.phones;
 
@@ -178,6 +183,7 @@ export function open(which) {
   news();
   if (which === at) { salted(); tell(); return; }
   stopClock();
+  const others = othersShow();
   // A sound that goes on belongs to the map it was started on.
   if (playing) quiet(); else if (at) quietBeds();
   playing = watching = false;
@@ -186,11 +192,27 @@ export function open(which) {
   at = which;
   page = which === 'world' ? null : S.pages.find((p) => p.id === which) || null;
   if (S.campaign) openMade(S.campaign.id);
-  if (sent) { on = { tv: false, phones: false }; }
+  if (sent && others) letGo(); else if (sent) on = { tv: false, phones: false };
   send();
+  // It may be what the other device shows, and then it is opened as it stands there.
+  if (!casting() && released) cast.readCast();
   salted();
 }
 
+// A page that is loaded again has another name. This tab still knows the last one it showed a map under.
+const MINE = 'toon.map-desk';
+const remember = () => { try { sessionStorage.setItem(MINE, CLIENT_ID); } catch { /* then it counts as another device's */ } };
+const wasMine = (was) => { try { const id = sessionStorage.getItem(MINE); return Boolean(id) && (was.clock || was.by) === id; } catch { return false; } };
+/** Another device of the DM's shows it, and this one only looks on. */
+const othersShow = () => sent && casting() && (watching || !ours);
+/** To look at another map does not end what another device shows. */
+function letGo() {
+  stopClock();
+  on = { tv: false, phones: false };
+  sent = ours = watching = false;
+  last = taken = null;
+  released = true;
+}
 /** What the screens show is what is open here, as it stands there. Did it fit? */
 function adopt(was) {
   if (!S?.campaign || was.campaignId !== S.campaign.id || !was.map) return false;
@@ -199,11 +221,20 @@ function adopt(was) {
   if (which !== at) { stopClock(); if (playing) quiet(); playing = false; rest = null; }
   at = which;
   page = S.pages.find((p) => p.id === which) || null;
+  const said = st.say?.n || 0;
   st = readState(was.state);
   on = { tv: was.tv === true, phones: was.phones === true };
   // Played here, it goes on here for as long as nobody stops it there.
-  if (playing && was.playing !== true) { stopClock(); quiet(); playing = false; }
-  watching = !playing && was.playing === true && !cast.isMine(was) && listens;
+  // Two pressed Play: the last one has the clock and the sound.
+  if (playing && (was.playing !== true || (was.clock && was.clock !== CLIENT_ID))) { stopClock(); quiet(); playing = false; rest = null; }
+  // A moment that was pressed there has its time here, where the clock is.
+  if (playing && st.say && st.say.n !== said) { stopClock(); hush(); voice = null; arm(Math.max(4, String(st.say.text || '').length / 13)); }
+  clock = was.clock || null;
+  // At the first look it may be this very page's, from before it was loaded again. What nobody plays is anybody's.
+  const others = listens || (was.playing === true && !wasMine(was));
+  ours = !others;
+  released = false;
+  watching = !playing && was.playing === true && !cast.isMine(was) && others;
   sent = true;
   lost = false;
   taken = was.rev;
@@ -213,7 +244,7 @@ function adopt(was) {
   tell();
   return true;
 }
-// Read at the first look, it may be what this very page played before it was loaded again. Only what is told later is another device's.
+// What is told after the first look is another device's.
 let listens = false;
 let taken = null;           // which of them was taken over last: the same one again is no news
 
@@ -233,9 +264,10 @@ export function resume() {
 /* ---- Play ---- */
 
 let due = 0;
-function stopClock() { clearTimeout(timer); timer = null; }
+/** No moment follows by itself, and a recording that is still on its way is not begun. */
+function stopClock() { clearTimeout(timer); timer = null; turn += 1; }
 /** The next one comes after so many seconds. */
-function arm(seconds) { stopClock(); due = Date.now() + seconds * 1000; timer = setTimeout(() => step(true), seconds * 1000); }
+function arm(seconds) { clearTimeout(timer); due = Date.now() + seconds * 1000; timer = setTimeout(() => step(true), seconds * 1000); }
 
 /**
  * All that was recorded for the map that is open: { under, once, aloud, people, bed, off }.

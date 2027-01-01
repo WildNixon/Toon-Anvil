@@ -216,17 +216,35 @@ export function calls(name) {
   return called.get(n);
 }
 
+/**
+ * Does a text that is read aloud put them before the players? Their whole name does, or the first word of it that
+ * is no title, standing alone. "The Stonehill Inn" and "Castle Zarovich" are places, and nobody of that name is in sight.
+ */
+export function isThere(text, name) {
+  const n = str(name).trim();
+  if (!n) return false;
+  const whole1 = exact(n).replace(/^[Tt]he\s/, '[Tt]he ');
+  if (new RegExp(`(?<![\\p{L}\\p{N}])${whole1}(?![\\p{L}\\p{N}]|'s|\\s+\\p{Lu})`, 'u').test(text)) return true;
+  const own = n.split(/\s+/).find((w) => !NO_NAME.has(w.toLowerCase()));
+  // A capital at the head of a sentence makes no name of a place.
+  const said = str(text).replace(/\b(?:Here|There|Now|And|But|Then|As|When|While|Before|Behind|Beside|Near|Only|Inside|Outside|With|At|In|On|Old|Young|Sir|Lady|Lord|Captain|Count|King|Queen)(?=\s+\p{Lu})/gu, (w) => w.toLowerCase());
+  return Boolean(own) && /^\p{Lu}[\p{L}'-]{2,}$/u.test(own) && new RegExp(`(?<![\\p{L}\\p{N}]|\\p{Lu}[\\p{L}'-]*\\s+)${exact(own)}(?![\\p{L}\\p{N}]|'s|\\s+\\p{Lu})`, 'u').test(said);
+}
+
 // As checks.js parts sentences, for a text that still has its links.
 const ENDS = /(?<=[.!?]["\u201d']?)(?<!\b(?:ft|vs|Mr|Mrs|Dr|St|p|pp|etc)\.)\s+(?=["\u201c'([]?[\p{Lu}\d])|\n+/u;
 const HEAD = /^\s*(?:area\s+)?[A-Z]?(\d{1,2})[.:)]\s+([A-Z][^.:|\n]{2,40})[.:]\s*(.*)$/;
 const HEAD_RAW = /^\s*(?:area\s+)?[A-Z]?\d{1,2}[.:)]\s+(?:\[[^\]\n]*\]\([^()\n]*\)|[^.:|\n])*[.:]\s*/;
 const plainText = (t) => str(t).split(/(\]\([a-z]+\/[^()[\] \n]+\))/).map((x, i) => (i % 2 ? x : x.replace(/[*_]{1,3}(?=\S)|(?<=\S)[*_]{1,3}/g, ''))).join('').replace(/\u2019/g, "'");
 
-/** The sentences of a page, each with the number of the room it speaks of, or null: [{ raw, text, aloud, room }]. */
+/** The sentences of a page, each with the number of the room it speaks of, or null: [{ raw, text, aloud, room, opening, part }].
+ * `opening`: it is read before anything else is said, so it is what they see as they come in. */
 function piecesOf(page, rows) {
   const own = rows.length > 0 && rows.own === true;
   const out = [];
-  const add = (raw, aloud, room) => { const text = bare(raw).trim(); if (text) out.push({ raw: raw.trim(), text, aloud, room }); };
+  let begun = false;
+  let part = null;
+  const add = (raw, aloud, room) => { const text = bare(raw).trim(); if (text) out.push({ raw: raw.trim(), text, aloud, room, opening: aloud && !begun, part }); };
   if (own) for (const r of rows) for (const t of r.text.split(ENDS)) add(t, false, r.n);
   const last = (r) => r.name.split(/\s+/).at(-1).toLowerCase();
   const finds = own ? rows.map((r) => {
@@ -236,6 +254,8 @@ function piecesOf(page, rows) {
   }) : [];
   let section = null;
   for (const p of partsOf(page)) {
+    if (p.as !== 'read' && bare(p.text).trim()) begun = true;
+    part = p;
     for (const para of plainText(p.text).split(/\n{2,}/)) {
       let room = null;
       for (let line of para.split('\n')) {
@@ -248,7 +268,19 @@ function piecesOf(page, rows) {
         }
       }
     }
+    // One box is what they see as they come in, and the next is of somewhere else.
+    if (rows.length && p.as === 'read' && bare(p.text).trim()) begun = true;
   }
+  return out;
+}
+/**
+ * Which boxes wait, and for which room: Map(part -> the room's number, or 0 when nothing says it). A box
+ * that is not in it is read as they come in.
+ */
+export function readLater(page) {
+  const rows = roomsOf(page);
+  const out = new Map();
+  if (rows.length) for (const p of piecesOf(page, rows)) if (p.aloud && !p.opening && p.room !== rows[0].n && !out.has(p.part)) out.set(p.part, p.room || 0);
   return out;
 }
 
@@ -323,7 +355,8 @@ const about = (text, name) => sentences(text).filter((s) => names(s, name)).join
 /* the foes, where the text has them                                   */
 /* ------------------------------------------------------------------ */
 
-const AWAY = /\b(?:fled|gone|dead|died|killed|slain|departed|elsewhere|(?:has|have|had) left|left (?:for|town|last|the (?:area|region|city|village|dungeon))|(?:is|are|was|were|far) away|last (?:night|week|month|year)|(?:long|years) ago)\b/i;
+// Said of the foe, right after its name: a ghoul that feasts on the dead is there.
+const AWAY = /^(?:[,\s]+[\w'-]+){0,3}?[,\s]+(?:fled|died|left (?:for|town|last|the)|departed|(?:is|are|was|were|has|have|had|lies?)(?:\s+\w+){0,2}\s+(?:fled|gone|left|dead|died|killed|slain|departed|elsewhere|away))\b/i;
 const COMES = /\b(?:reinforcements?|arrives?|joins?|comes?|appears?|emerges?|enters?|rush(?:es)?|runs?|ris(?:e|es)|awakens?|leaps?|springs?|bursts?|attacks?)\b/i;
 
 /**
@@ -353,7 +386,7 @@ function foesIn(page, read, pieces, monsters) {
       for (const before of links) {
         const n = countSaid(before);
         const counted = n > 0 || /\b(?:an?|one|another|single|lone)\s+(?:[\w-]+\s+)?$/i.test(before);
-        all.push({ id: f.id, n: n || 1, counted, room: p.room, text: p.text, late: late && counted ? late : null, gone: AWAY.test(p.text) });
+        all.push({ id: f.id, n: n || 1, counted, room: p.room, text: p.text, late: late && counted ? late : null, gone: AWAY.test(p.raw.split(`](monsters/${f.id})`)[1] || '') });
       }
     }
     const there = all.filter((g) => !g.late);
@@ -368,11 +401,17 @@ function foesIn(page, read, pieces, monsters) {
     if (f.named) groups = groups.filter((g) => !g.gone).slice(0, 1).map((g) => ({ ...g, apart: true }));
     if (groups.length === 1 && !late.length && !f.named && groups[0].room === null) groups[0] = { ...groups[0], n: f.count };
     let own = [...groups, ...late.map((g) => ({ ...g, apart: true }))];
-    // The DM's own number goes before the book's, and is shared out among the rooms.
+    // The DM's own number goes before the book's.
     const said = page.run?.counts?.[f.id];
     if (Number.isInteger(said) && said >= 0 && own.length) {
-      let left = said;
-      own = own.map((g, i) => { const n = i === own.length - 1 ? left : Math.min(left, g.n); left -= n; return { ...g, n }; }).filter((g) => g.n > 0);
+      let more = said - (read.foes.find((x) => x.id === f.id)?.count || 1);
+      // More or fewer than the book's: of the largest group first, and of those who come later last.
+      for (const g of said === 0 ? [] : own.slice().sort((a, b) => Boolean(a.late) - Boolean(b.late) || b.n - a.n)) {
+        const n = Math.max(0, g.n + more);
+        more -= n - g.n;
+        own = own.map((x) => (x === g ? { ...g, n } : x));
+      }
+      own = said === 0 ? [] : own.filter((g) => g.n > 0);
     }
     // One whom the DM added to those of the book is one more.
     const more = foes.filter((x) => x.id === f.id).length - 1;
@@ -461,11 +500,11 @@ export function sceneMap({ page, monsters = new Map(), people = [], heroes = [],
     const mine = pieces.filter((p) => (p.room ?? (rows.length ? null : 1)) === room.n);
     const loose = room === rooms[0] && rows.length ? pieces.filter((p) => p.room === null) : [];
     const words = (all) => all.map((p) => p.text).join('\n');
-    const heard = [...mine, ...loose].filter((p) => p.aloud);
+    const heard = [...mine.filter((p) => p.aloud), ...loose.filter((p) => p.opening)];
     const inSight = new Map(propsIn(words(heard)).map((p) => [p.draw, p.n]));
     const own = propsIn(words([...heard, ...mine.filter((p) => !p.aloud)]));
     // Said of the whole and of no room: the DM has it in the first, and it does not come into sight with that.
-    const stray = propsIn(words(loose.filter((p) => !p.aloud))).filter((p) => !own.some((o) => o.draw === p.draw)).map((p) => ({ ...p, stray: true }));
+    const stray = propsIn(words(loose.filter((p) => !p.opening))).filter((p) => !own.some((o) => o.draw === p.draw)).map((p) => ({ ...p, stray: true }));
     for (const p of [...own, ...stray]) for (let i = 0; i < p.n; i += 1) wants.push({ p, i, room, seen: i < (inSight.get(p.draw) || 0) });
   }
   // One of each before the second of any, so that the last room is not the empty one.
@@ -489,7 +528,7 @@ export function sceneMap({ page, monsters = new Map(), people = [], heroes = [],
     const room = roomFor(p.name, rooms[0], `people/${p.id}`);
     const [x, y] = spots(room)(rows.length ? null : [w * 0.5, h * 0.45], 90);
     // Somebody the players have not met has no name yet.
-    put({ id: `person:${p.id}`, kind: 'person', draw: 'person', name: p.name || 'Somebody', label: p.shown === false ? '' : p.name || '', x, y, room: room.id, seen: names(aloud, p.name), ...(HIDDEN.test(met(p.name)) ? { secret: true } : {}), does: habitIn(met(p.name), 'still'), note: cut(p.notes?.at?.(-1) || p.role || '', 220) });
+    put({ id: `person:${p.id}`, kind: 'person', draw: 'person', name: p.name || 'Somebody', label: p.shown === false ? '' : p.name || '', x, y, room: room.id, seen: pieces.some((x) => x.aloud && (!rows.length || x.opening || x.room === room.n) && (x.raw.includes(`](people/${p.id})`) || isThere(x.text, p.name))), ...(HIDDEN.test(met(p.name)) ? { secret: true } : {}), does: habitIn(met(p.name), 'still'), note: cut(p.notes?.at?.(-1) || p.role || '', 220) });
   }
   let count = 0;
   const numbers = new Map();

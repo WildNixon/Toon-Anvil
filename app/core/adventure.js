@@ -246,7 +246,7 @@ export function countSaid(words) {
   const all = String(words).toLowerCase().split(/\s+/);
   const one = (w, i) => {
     const dice = /^(\d)d(\d{1,2})$/.exec(w);
-    return dice ? Math.round((Number(dice[1]) * (Number(dice[2]) + 1)) / 2) : /^\d{1,2}$/.test(w) ? Number(w) : w === 'dozen' && /^half/.test(all.slice(Math.max(0, i - 2), i).join(' ')) ? 6 : Object.hasOwn(MORE, w) ? MORE[w] : NUMBERS.indexOf(w) + 2;
+    return dice ? Math.round((Number(dice[1]) * (Number(dice[2]) + 1)) / 2) : /^\d{1,2}$/.test(w) ? Number(w) : w === 'dozen' && /^half/.test(all.slice(Math.max(0, i - 2), i).join(' ')) ? 6 : w === 'dozen' && NUMBERS.includes(all[i - 1]) ? 20 : Object.hasOwn(MORE, w) ? MORE[w] : NUMBERS.indexOf(w) + 2;
   };
   return Math.min(20, all.map(one).reverse().find((c) => c > 1) || 0);
 }

@@ -20,7 +20,7 @@ import { bare, sentences } from './checks.js';
 import { cap } from './store.js';
 import { longHash, partsOf } from './pages.js';
 import { inPieces } from './studio.js';
-import { HABITS, LIGHTS, SKIES, calls, habitIn, isOf, isSpot, roomAt } from './living-map.js';
+import { HABITS, LIGHTS, SKIES, calls, habitIn, isOf, isSpot, readLater, roomAt } from './living-map.js';
 import { forms } from './adventure.js';
 import { sceneOf } from './screen.js';
 
@@ -115,7 +115,9 @@ function sceneCues(map, page, lines) {
 
   cue('in', 'play', has('hero') ? 'They come in' : 'The place', [{ do: 'look', at: 'all' }, ...(has('hero') ? [{ do: 'move', who: 'party', to: 'in' }] : [])], { wait: 3 });
   // What is read aloud, a piece at a time: it stands on the screen for as long as it takes to say.
-  const pieces = read.aloud.flatMap((p) => inPieces(bare(p.text), 420)).map((x) => (typeof x === 'string' ? x : x.text)).filter(Boolean);
+  // The box of another room is read when they are in it.
+  const later = readLater(page);
+  const pieces = read.aloud.filter((p) => !later.has(p)).flatMap((p) => inPieces(bare(p.text), 420)).map((x) => (typeof x === 'string' ? x : x.text)).filter(Boolean);
   pieces.slice(0, 12).forEach((text, i) => cue(`read:${longHash(text)}`, 'play', `Read aloud${pieces.length > 1 ? ` ${i + 1} of ${pieces.length}` : ''}`, [{ do: 'say', who: null, text }], { text: 'The players see these words while you read them.', wait: Math.round(Math.max(5, text.length / 14)) }));
 
   const paras = partsOf(page).filter((p) => p.as !== 'read').flatMap((p) => p.text.split(/\n{2,}/)).map(bare);
@@ -133,7 +135,12 @@ function sceneCues(map, page, lines) {
       { wait: words ? Math.max(4, Math.round(words.length / 13)) : 3 });
   }
 
-  map.rooms.slice(1).forEach((r) => cue(`room:${r.id}`, 'press', `They go into ${r.name || 'the next room'}`, [{ do: 'show', who: r.id }, { do: 'move', who: 'party', to: r.id }, { do: 'look', at: r.id }], { text: r.text, wait: 3 }));
+  const box = ([p], name) => inPieces(bare(p.text), 420).map((x) => (typeof x === 'string' ? x : x.text)).filter(Boolean).forEach((text, i, all) => cue(`read:${longHash(text)}`, 'press', `Read aloud${name ? `: ${name}` : ''}${all.length > 1 ? ` ${i + 1} of ${all.length}` : ''}`, [{ do: 'say', who: null, text }], { text, wait: Math.round(Math.max(5, text.length / 14)) }));
+  map.rooms.slice(1).forEach((r) => {
+    cue(`room:${r.id}`, 'press', `They go into ${r.name || 'the next room'}`, [{ do: 'show', who: r.id }, { do: 'move', who: 'party', to: r.id }, { do: 'look', at: r.id }], { text: r.text, wait: 3 });
+    [...later].filter(([, n]) => n === r.n).forEach((x) => box(x, r.name));
+  });
+  [...later].filter(([, n]) => !map.rooms.some((r) => r.n === n)).forEach((x) => box(x, ''));
   // Who is only spoken of comes out alone, and who comes later comes with the sentence that brings them.
   const apart = [...new Map(map.things.filter((t) => t.kind === 'foe' && t.apart).map((t) => [kinOf(t), t]))];
   const bring = (id) => [{ do: 'move', who: `all:${id}`, to: 'party' }, { do: 'show', who: `all:${id}` }];

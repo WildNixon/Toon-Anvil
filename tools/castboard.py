@@ -187,7 +187,8 @@ def put(data: Path, sent: dict, by: str | None = None) -> tuple[dict, int]:
         rec = {"rev": _next(was), "tvs": was.get("tvs") or {}, "on": True, "map": where,
                "campaignId": campaign if isinstance(campaign, str) and _HERO.match(campaign) else None,
                "tv": sent.get("tv") is True, "phones": sent.get("phones") is True, "playing": sent.get("playing") is True,
-               "state": state, "picture": picture, "by": by}
+               "state": state, "picture": picture, "by": by,
+               "clock": sent["clock"] if isinstance(sent.get("clock"), str) and _HERO.match(sent["clock"]) else None}
         _write(data, rec)
     return {"ok": True, "on": True, "rev": rec["rev"]}, 200
 
@@ -248,6 +249,6 @@ def reader(data: Path, who: str, since: str | None = None, screen: str | None = 
         with _lock:
             for t in [t for t, at in _seen.items() if now - at > HERE_FOR]:
                 _seen.pop(t, None)
-        return {"on": rec.get("on") is True, **{k: rec.get(k) for k in ("map", "campaignId", "tv", "phones", "playing", "state", "picture", "by")}, "screens": len(_seen), "rev": rev}
+        return {"on": rec.get("on") is True, **{k: rec.get(k) for k in ("map", "campaignId", "tv", "phones", "playing", "state", "picture", "by", "clock")}, "screens": len(_seen), "rev": rev}
     shown = rec.get("on") is True and rec.get("tv" if who == "tv" else "phones") is True
     return {"on": True, "picture": rec.get("picture"), "rev": rev} if shown else {"on": False, "rev": rev}
