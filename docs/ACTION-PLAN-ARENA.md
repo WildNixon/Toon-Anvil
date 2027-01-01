@@ -40,8 +40,9 @@ desk says by how much.
 
 ### Where the build left the plan, and why
 
-- **The switch is a button in the fight**, "Stage", beside what the players are shown. The plan made it the
-  rule "Near and far", but that row is a rule in words and belongs to the rules pages.
+- **The switch is a button under "Add to the fight"**, "Stage", and the stage itself has "Turn off". The
+  plan made it the rule "Near and far", but that row is a rule in words and belongs to the rules pages. Among
+  the buttons of the turn there is no room for it on a laptop.
 - **Who stands in back is remembered on the DM's browser**, for a hero and for a kind of foe. The plan had
   `homeLine` on the hero's sheet, which only the player writes.
 - **The aim is checked on the DM's page, not on the server.** It counts at a row of a fight that has started,

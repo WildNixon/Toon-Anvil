@@ -2745,7 +2745,6 @@ export function runnerPanel({ characters = [], sources, monsters = [], redraw,
       shows('showMonsterAc', 'Enemy AC', (settingsOf(getState().tableRules, 'odds')?.show || 'numbers') === 'numbers'
         ? 'Whether players see the Armor Class of enemies. The odds they see are numbers, and by those it can be worked out: Mechanics, "The odds players see"' : 'Whether players see the Armor Class of enemies'));
   }
-  if (desk?.stageSwitch && isShared() && !empty) controls.append(desk.stageSwitch(redraw));
   if (characters.length || !empty) {
     controls.append(el('button', { class: 'act ghost small', 'data-keep': 'fight:give', onClick: () => giveEffect() }, 'Give an effect'));
   }
@@ -2790,6 +2789,9 @@ function builder({ characters, sources, monsters, redraw, desk }) {
   const make = el('div', { class: 'builder-make' });
   box.append(make, el('div', { class: 'builder-gauge' }, difficultyGauge(characters, sources)));
   make.append(el('h3', {}, 'Add'));
+  // The switch of the stage is here and not among the buttons of the turn: that row has no room to spare on a laptop.
+  const stageRow = desk?.stageSwitch && isShared() && state.combatants.length
+    ? el('p', { class: 'builder-stage' }, desk.stageSwitch(redraw), el('span', { class: 'muted fine' }, 'Keeps where everybody stands, in four places with no board.')) : null;
 
   const addRow = el('div', { class: 'btnrow' });
   const out = characters.filter((ch) => !state.combatants.some((c) => c.characterId === ch.id));
@@ -2860,6 +2862,7 @@ function builder({ characters, sources, monsters, redraw, desk }) {
       },
     }, 'Add')));
   if (desk) make.append(...desk.build({ characters, sources, monsters, redraw }));
+  if (stageRow) make.append(stageRow);
   return box;
 }
 

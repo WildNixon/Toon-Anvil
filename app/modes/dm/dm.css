@@ -79,6 +79,7 @@
 
 :where([data-seat='dm']) .credit { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 10px; font-family: var(--ui); font-size: 14px; }
 :where([data-seat='dm']) .credit-ask { color: var(--muted); margin-right: 2px; }
+:where([data-seat='dm']) .builder-stage { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 10px 0 0; }
 :where([data-seat='dm']) .credit-one, :where([data-seat='dm']) .pick {
   display: inline-flex; align-items: center; gap: 5px; min-height: 30px; padding: 2px 10px;
   border: 1px solid var(--line); border-radius: 15px; background: none; color: var(--ink);

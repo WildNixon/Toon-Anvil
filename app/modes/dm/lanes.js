@@ -290,6 +290,7 @@ export function panel(given) {
   const last = moves.at(-1);
   return [el('section', { class: 'lanes', 'aria-label': 'The stage' },
     el('div', { class: 'lanes-top' }, el('h4', {}, 'The stage'), el('label', { class: 'lanes-gap' }, 'Front lines', pick, 'apart'),
+      el('button', { class: 'act ghost small', type: 'button', 'data-keep': 'stage:off', onClick: () => { turn(false); redraw(); } }, 'Turn off'),
       el('span', { class: 'muted fine' }, fight.started ? (who ? `Tap a place for ${who.name}, or tap them again.` : 'Tap somebody, then a place, to move them by hand.')
         : 'The players see nobody\u2019s place until you roll initiative.')),
     el('div', { class: 'lanes-row' }, lanes),

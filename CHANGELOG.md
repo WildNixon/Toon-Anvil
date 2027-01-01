@@ -28,7 +28,7 @@ and are left as they are.
 Reload any page that is still open. The stage is off until the DM turns it on, and a fight with it off is as it was.
 
 ### Added
-- **The stage: where everybody stands, with no board.** A switch in the fight, "Stage", that starts off. With it on
+- **The stage: where everybody stands, with no board.** A switch under "Add to the fight", "Stage", that starts off. With it on
   the app keeps four places in a line (their back, their front, your front, your back) and counts the book's own
   feet between people. The front lines start 30 feet apart, or 15, 60, 90 or 120.
 - **People walk by attacking.** A foe walks up to whoever the DM has it attack, hit or miss. A hero walks up to the
