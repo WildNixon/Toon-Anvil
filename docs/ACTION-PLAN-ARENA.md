@@ -27,7 +27,7 @@ photo; the DM sets up fights, talks and roles, and a role never changes a number
 
 In 3.30.0 nothing counted yet. Since then it does:
 
-### Built after 3.30.0: distance counts
+### Built in 3.32.0: distance counts
 
 | Part | Where | What it does |
 |---|---|---|

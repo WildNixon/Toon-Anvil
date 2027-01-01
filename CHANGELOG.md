@@ -15,6 +15,17 @@ and are left as they are.
 
 ## [Unreleased]
 
+### Planned
+- **The rest of the arena.** The stage is built (3.30.0), and distance counts on it (3.32.0). Still a plan: setups, goals and roles for fights, a real board copied
+  by hand, and what is left of the talk screen. See `docs/ACTION-PLAN-ARENA.md`, `docs/ARENA-DRAWINGS.html`,
+  `docs/ARENA-WIRING.html`, part 6 of `docs/ART-HANDOFF.md` and set E of `docs/SFX-HANDOFF.md`.
+- **A shopping list for sounds.** `docs/SFX-SHOPPING-LIST.md`: 130 sounds with the words to paste, what
+  they cost, and which the app can play. Since 3.27 that is all but the 25 of set E.
+
+## [3.32.0] - 2027-01-01
+
+Reload any page that is still open. There is no 3.31.0 here: that number is held for work that is not in yet.
+
 ### Added
 
 - **Out of combat, for the DM: ask, hear, tell.** The tab is laid out anew, and every check of the scene stays in sight.
@@ -24,7 +35,7 @@ and are left as they are.
   - **Descriptions for the players.** Write what the characters see or find out, or have the helper write it, and send it to their phones. One can belong to a check: after the roll, "Send to who passed" tells only them.
   - **A die to roll.** "Send a die" sends dice such as 2d6 to a player with what each result does. Their phone has a button that rolls it, and the total comes back with its effect. The dice the scene names are a press away.
   - **Conditions** are put on a hero and taken off from here.
-  - **The helper** has a field on the tab, with questions that are ready. A model on this computer reads the scene with the question. A service gets only the words you type, as before.
+  - **The helper** has a field on the tab, with questions that are ready. A model on this computer reads the scene with the question. A service is sent the scene too once you tick "Let a service read parts of my books" in Settings under Helpers. Without the tick it gets only the words you type, and the field says so.
   - **Treasure.** Items of the books that the scene names are listed under "Treasure here" with their numbers, their rules and "Hand it out". The app says that it found the names and does not know whether they are treasure.
   - **Foes here.** The scene's foes are listed with AC, HP and CR, each a press from the fight.
 - **On the stage, distance counts.** With the stage turned on (it still starts off), a shot at long range or with a foe
@@ -65,13 +76,6 @@ and are left as they are.
 - **"+ Multiclass" asks which class.** It took Fighter, or the next one on the list, and at a table that spent the
   level the DM had granted, with no way back. Now it shows the classes, says why one is closed (13 in the main ability
   of each class, as the rules have it), and shows what the first level brings. Only "Take" saves it.
-
-### Planned
-- **The rest of the arena.** The stage is built (3.30.0), and distance counts on it (above). Still a plan: setups, goals and roles for fights, a real board copied
-  by hand, and what is left of the talk screen. See `docs/ACTION-PLAN-ARENA.md`, `docs/ARENA-DRAWINGS.html`,
-  `docs/ARENA-WIRING.html`, part 6 of `docs/ART-HANDOFF.md` and set E of `docs/SFX-HANDOFF.md`.
-- **A shopping list for sounds.** `docs/SFX-SHOPPING-LIST.md`: 130 sounds with the words to paste, what
-  they cost, and which the app can play. Since 3.27 that is all but the 25 of set E.
 
 ## [3.30.0] - 2027-01-01
 
