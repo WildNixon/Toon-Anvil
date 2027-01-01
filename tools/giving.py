@@ -1372,8 +1372,9 @@ def may_use(giver, tool, brew=None) -> bool:
 
     What the sheet counts, and no more (derive() in app/core/derive.js, by
     toolGrants() and toolsHeld() in feats.js): the tool of the background, and
-    of the class the hero began in ("you gain ... the tool proficiencies" of
-    the first class only); one picked where such a book says "choose", in the
+    of the class the hero began in, and the fewer that a later one brings
+    (`asSecond` in classes.json: a rogue the Thieves' Tools, a bard one
+    instrument); one picked where such a book says "choose", in the
     places it gives and of the kind it names; a pick of a feat that asks for
     skills or tools; what a thing they wear gives; and a RULE of a feature
     written by hand or of their homebrew. A player may write `choices`,
@@ -1398,11 +1399,13 @@ def may_use(giver, tool, brew=None) -> bool:
         return ""
 
     first = str(next((c.get("class") for c in _classes(giver)), "")).lower()
+    later = {str(c.get("class")).lower() for c in _classes(giver)} - {first}
     feats = giver.get("feats") if isinstance(giver.get("feats"), list) else []
     own = [giver.get("background"), giver.get("species"), *feats, *(c.get("subclass") for c in _classes(giver))]
     brewed = [b for b in (brew(i) for i in own if brew and _line(i) and i) if isinstance(b, dict)]
     lines = [(f"tool-background-{b.get('id')}", b.get("toolProficiency")) for b in _backgrounds if b.get("id") == giver.get("background")] \
         + [(f"tool-{first}", c.get("toolProficiencies")) for c in _classes_book if c.get("id") == first] \
+        + [(f"tool-{c.get('id')}", _dict(c.get("asSecond")).get("toolProficiencies")) for c in _classes_book if c.get("id") in later] \
         + [(f"tool-background-{b.get('id')}", b.get("toolProficiency")) for b in brewed if b.get("id") == giver.get("background")]
     if any(_tools_said(text, want, key, picked) for key, text in lines):
         return True

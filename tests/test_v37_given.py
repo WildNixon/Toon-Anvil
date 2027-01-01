@@ -363,7 +363,7 @@ class HelpWithATool(Table):
         self.change(hid, token=self.dm, **{"background": "", "choices": {}, "inventory": [], "customFeatures": [],
                                            "classes": [{"class": "fighter", "subclass": None, "level": 3}], **fields})
 
-    def test_the_tool_of_a_first_class_and_of_no_second(self):
+    def test_the_tool_of_a_class_and_the_few_of_a_second(self):
         self.no("ann", self.LOCKS)
         self.become("ann", classes=[{"class": "rogue", "subclass": None, "level": 3}])
         self.help("ann", "bob", self.LOCKS)
@@ -371,9 +371,12 @@ class HelpWithATool(Table):
         self.assertEqual((one["name"], one["group"], one["from"]["hero"], one["says"], one["rules"]), (
             "Help: Thieves' Tools", "help:tool-thieves-tools", "ann", "Advantage on your next check with Thieves' Tools. That uses it up.",
             [{"type": "advantage_rule", "mode": "advantage", "on": "Thieves' Tools checks", "tool": "thieves-tools", "next": True}]))
-        # "you gain ... the tool proficiencies" only of the class a hero began in.
-        self.become("cid", classes=[{"class": "fighter", "subclass": None, "level": 2}, {"class": "rogue", "subclass": None, "level": 1}])
-        self.no("cid", self.LOCKS)
+        # A druid taken second teaches no kit, a rogue the lockpicks: "As a Multiclass Character" in the SRD.
+        fighter = {"class": "fighter", "subclass": None, "level": 2}
+        self.become("cid", classes=[fighter, {"class": "druid", "subclass": None, "level": 1}])
+        self.no("cid", "tool-herbalism-kit")
+        self.become("cid", classes=[fighter, {"class": "rogue", "subclass": None, "level": 1}])
+        self.help("cid", "bob", self.LOCKS)
         self.become("cid", classes=[{"class": "rogue", "subclass": None, "level": 1}, {"class": "fighter", "subclass": None, "level": 2}])
         self.help("cid", "bob", self.LOCKS)
         # A skill is still asked as a skill, and what is no choice at all is refused as before.
@@ -469,6 +472,12 @@ class HelpWithATool(Table):
             "plain": {"classes": fighter3},
             "rogue": {"classes": [{"class": "rogue", "subclass": None, "level": 1}]},
             "rogue second": {"classes": [*fighter3, {"class": "rogue", "subclass": None, "level": 1}]},
+            "druid second": {"classes": [*fighter3, {"class": "druid", "subclass": None, "level": 1}]},
+            "monk second": {"classes": [*fighter3, {"class": "monk", "subclass": None, "level": 1}], "choices": {"tool-monk": "lute"}},
+            "bard second": {"classes": [*fighter3, *bard2], "choices": {"tool-bard": "lute"}},
+            "bard second, a second pick": {"classes": [*fighter3, *bard2], "choices": {"tool-bard-1": "lute", "tool-bard-2": "drum"}},
+            "bard second locks": {"classes": [*fighter3, *bard2], "choices": {"tool-bard": "thieves-tools"}},
+            "bard twice": {"classes": [*bard2, *bard2], "choices": {"tool-bard": "lute"}},
             "druid": {"classes": [{"class": "druid", "subclass": None, "level": 1}]},
             "criminal": {"classes": fighter3, "background": "criminal"},
             "a key nobody asks": {"classes": fighter3, "choices": {"zz-forged": "Thieves' Tools"}},
@@ -508,6 +517,8 @@ console.log(JSON.stringify(Object.fromEntries(Object.entries(heroes).map(([k, h]
             with self.subTest(name):
                 self.assertEqual(sorted(t for t in tools if giving.may_use({**base, **h}, t)), page[name])
         self.assertEqual((page["plain"], page["rogue"], page["skilled"], page["bard lute"]), ([], ["thieves-tools"], ["thieves-tools"], ["lute"]))
+        self.assertEqual([page[k] for k in ("rogue second", "bard second", "druid second", "monk second", "bard second, a second pick")],
+                         [["thieves-tools"], ["lute"], [], [], []])
 
     def test_every_tool_of_the_book_is_a_choice_and_no_other(self):
         if not shutil.which("node"):

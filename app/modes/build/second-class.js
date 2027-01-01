@@ -6,7 +6,7 @@
 
 import { derive } from '../../core/derive.js';
 import { levelChanges } from '../../core/levelup.js';
-import { lacks13 } from '../../core/rules2024.js';
+import { lacks13, trainingSaid } from '../../core/rules2024.js';
 import { classNamed, el, getState, inWords, md, sources } from '../../core/store.js';
 import { showSheet } from '../../ui/kit.js';
 
@@ -19,6 +19,13 @@ export function whyNotClass(cls, { classes, had, abilities, loose = false }) {
   if (mine) return `Your ${mine.name} needs ${lacks13(mine, abilities)}`;
   const lack = lacks13(cls, abilities);
   return lack ? `Needs ${lack}` : '';
+}
+
+/** "Trains you in Martial weapons, Shields." A second class brings fewer than a first one. */
+function trainsIn(cls) {
+  const { weapons, armour, tools } = trainingSaid(cls, true);
+  const said = [weapons, armour, tools.replace(/^Choose 1 /, 'one ')].filter((x) => x && !/^none$/i.test(x));
+  return said.length ? `Trains you in: ${said.join('. ')}.` : 'It brings no training with weapons, armour or tools.';
 }
 
 /**
@@ -39,7 +46,7 @@ export function askSecondClass(ch, t) {
         el('div', { class: 'pick-cards' }, [...left].sort((a, b) => Boolean(a.why) - Boolean(b.why)).map(({ cls, why }) => el('button', {
           type: 'button', class: 'class-card pick-card', disabled: Boolean(why), 'data-second': cls.id, onClick: () => { look(cls); } },
         t.picture(cls), el('span', { class: 'gallery-name' }, t.marked(cls).name),
-        el('span', { class: 'gallery-facts' }, why ? el('span', { class: 'is-locked' }, why) : t.goodAt(cls, 1).map(([a, b]) => el('span', {}, el('b', {}, a), ` ${b}`)))))));
+        el('span', { class: 'gallery-facts' }, why ? el('span', { class: 'is-locked' }, why) : t.goodAt(cls, 1, true).map(([a, b]) => el('span', {}, el('b', {}, a), ` ${b}`)))))));
     };
 
     const look = (cls) => {
@@ -49,6 +56,7 @@ export function askSecondClass(ch, t) {
       try { got = levelChanges(derived, derive(hero, sources())); } catch { /* it can be taken all the same */ }
       box.replaceChildren(el('h4', { tabindex: '-1' }, `${cls.name} 1, beside ${inWords(had.map((x) => `${classNamed(x.class)} ${x.level}`))}`),
         got.rows.length ? el('div', { class: 'grid stats rises' }, got.rows.map((r) => el('div', { class: 'stat' }, el('div', { class: 'k' }, r.name), el('div', { class: 'v' }, r.to), el('div', { class: 'sub' }, `now ${r.from}`)))) : null,
+        el('p', { class: 'fine' }, trainsIn(cls)),
         ...got.features.map((f) => el('details', { class: 'fold' }, el('summary', {}, f.name), el('div', { class: 'feature-text', html: md(f.text || '') }))),
         t.spends ? el('p', { class: 'fine' }, 'This takes a level your DM granted. After that, only your DM can change it.') : null,
         el('div', { class: 'btnrow' },
