@@ -56,6 +56,62 @@
       "file": null,
       "how": "The card draws what the talk rules already keep. Three new things go to phones: which hero spoke last, the portrait of a person the players may see, and whether the talk is aside.",
       "ready": "Each of the three is named in the list of what a player may get, with a test. No rule of the talk changes."
+    },
+    {
+      "name": "World W1: the history panel, put right",
+      "from": "Story: a history for this world",
+      "to": "tools/world_history.py",
+      "file": null,
+      "how": "Repeats are folded, the great events come first, and the settings stay on the campaign in a field that no player gets.",
+      "ready": "The door and the panel are there. The plan: docs/ACTION-PLAN-WORLD.md."
+    },
+    {
+      "name": "World W2: wars that make sense",
+      "from": "worldengine/",
+      "to": "relations.py and campaign.py",
+      "file": null,
+      "how": "Peace reads the battles and the sieges. A grader counts first. All changes to the engine come before W3.",
+      "ready": "The battles and sieges are in the year's state already. The plan: docs/ACTION-PLAN-WORLD.md."
+    },
+    {
+      "name": "World W3: a history of my regions",
+      "from": "Campaign: regions, factions and ties",
+      "to": "worldengine/, by a bridge in tools/",
+      "file": null,
+      "how": "Region to province, faction to realm. What the campaign does not say is guessed, shown, and put right by the DM.",
+      "ready": "The engine ran on invented campaigns of 1 to 32 regions. Needs W1 and W2. The plan: docs/ACTION-PLAN-WORLD.md."
+    },
+    {
+      "name": "World W4: it ends in today",
+      "from": "The last year of a history",
+      "to": "Story, and the ties of the factions",
+      "file": null,
+      "how": "A war of today gets a beginning and a cause. One card says how things stand.",
+      "ready": "The engine has it, and the door throws it away. Needs W3. The plan: docs/ACTION-PLAN-WORLD.md."
+    },
+    {
+      "name": "World W5: a kept line is of use tonight",
+      "from": "Story: Keep",
+      "to": "A region's page, quests and rumours",
+      "file": null,
+      "how": "The kept event names its region. A price or a tie changes only by an offer with Undo.",
+      "ready": "Events, quests and rumours are there. The line comes without its subject today. Needs W3. The plan: docs/ACTION-PLAN-WORLD.md."
+    },
+    {
+      "name": "World W6: it happened, it never happened",
+      "from": "Story: a history for this world",
+      "to": "worldengine/rulings.py",
+      "file": null,
+      "how": "The DM strikes or states an event, and the years after are worked again.",
+      "ready": "The rulings are finished, and no door leads to them. Needs W3. The plan: docs/ACTION-PLAN-WORLD.md."
+    },
+    {
+      "name": "World W7: open a line",
+      "from": "A line of the history",
+      "to": "battle.py, towns.py and the living maps",
+      "file": null,
+      "how": "A battle is told in words. A ruin becomes a hidden place, with a map like every scene.",
+      "ready": "The account and the town page are finished, and nothing asks for them. Comes last. The plan: docs/ACTION-PLAN-WORLD.md."
     }
   ],
   "mended": [

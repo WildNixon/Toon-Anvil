@@ -31,6 +31,7 @@ NAME = r"[A-Za-z_$][\w$]*"
 KEEPS = {
     "table": ["data/table.json", "data/profiles/"], "connectors": ["secrets.json"], "castboard": ["data/cast.json"], "spend": ["data/spend.jsonl"],
     "shelf": ["library/"], "giving": ["data/characters/", "data/chests/"], "trading": ["data/trades/", "data/characters/"],
+    "soundpack": ["data/sounds/"], "voicelines": ["data/lines/"], "asked": ["data/asked.json"], "overnight": ["data/overnight.json"], "handin": ["data/handins/"],
     "make_pdf": [], "session": [], "shape": [], "studio": ["data/studio/"], "together": [], "extras": [], "pdf_book": ["library/extracted/"], "pdf_guard": [], "split_pdf": ["library/extracted/"],
 }
 # Doors that keep a file of their own, without a module.
@@ -404,12 +405,16 @@ def server() -> dict[str, dict]:
     methods = {n.name: n for n in handler.body if isinstance(n, ast.FunctionDef)}
     top = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)}
     mods = {p.stem for p in (ROOT / "tools").glob("*.py")}
+    # A module that serve.py takes in at its top is named in a door by its name alone.
+    above = {x.asname or x.name: x.name for n in tree.body if isinstance(n, ast.Import) for x in n.names if x.name in mods}
 
     def behind(node, seen) -> set[str]:
         out = set()
         for n in ast.walk(node):
             if isinstance(n, (ast.Import, ast.ImportFrom)):
                 out |= {a.name.split(".")[0] for a in n.names} | {(getattr(n, "module", None) or "").split(".")[0]}
+            elif isinstance(n, ast.Name) and n.id in above:
+                out.add(above[n.id])
             elif isinstance(n, ast.Name) and n.id in top and n.id not in seen:
                 seen.add(n.id)
                 out |= behind(top[n.id], seen)
@@ -502,7 +507,9 @@ def read() -> dict:
     frame["doors"], frame["reads"], frame["writes"], frame["jobs"] = summed(shell)
     everything |= shell
     # The big screen is a page of its own, without a seat.
-    everything |= front.from_([("tv.js", x) for x in front.files["tv.js"].parts])
+    big = front.from_([("tv.js", x) for x in front.files["tv.js"].parts])
+    everything |= big
+    tv = {"seat": "tv", **dict(zip(("doors", "reads", "writes", "jobs"), summed(big)))}
 
     said = {d for f, n in everything for d in front.calls(f, n)[0]} | {d for f in front.files.values() if not f.id.startswith(SKIP) for n in f.parts for d in front.calls(f.id, n)[0]}
     gym = {d for f in front.files.values() if f.id.startswith(SKIP) for n in f.parts for d in front.calls(f.id, n)[0]}
@@ -510,15 +517,28 @@ def read() -> dict:
                     "jobs": sorted({d for n in f.parts for d in front.calls(f.id, n)[3]}),
                     "to": sorted({t for t, _ in (x for n in f.parts for x in front.uses[(f.id, n)]) if t != f.id})}
              for f in front.files.values() if not f.id.startswith(SKIP)}
-    out = {"version": (ROOT / "VERSION").read_text(encoding="utf-8").strip(), "screens": screens, "frame": frame, "files": files,
+    out = {"version": (ROOT / "VERSION").read_text(encoding="utf-8").strip(), "screens": screens, "frame": frame, "tv": tv, "files": files,
            "doors": {d: {**v, "modules": sorted(v["modules"]), "keeps": sorted({k for m in v["modules"] for k in KEEPS.get(m, [])} | set(FILES.get(d, [])))} for d, v in sorted(doors.items())},
            "kinds": {k: {"players": "never" if k in own else "all of it" if sees.get(k) == "OPEN" else "a part" if k in sees else "?"} for k in sorted(KINDS)},
            "jobs": {j: {"title": c["title"], "status": c["status"], "private": c.get("contentClass") == "user", "by": c["providers"]} for j, c in JOBS.items()},
            "planned": planned()}
+    out["engines"] = engines({m for v in out["doors"].values() for m in v["modules"]})
     out["loose"] = loose(out, front, everything, said, gym)
     sides = json.loads(SIDES.read_text(encoding="utf-8"))
     out |= {"links": sides["links"], "flags": sides["flags"], "refused": sides["refused"],
             "unjoined": not_joined(front, {side: nodes | shell for side, nodes in reach.items()}, sides["links"]), "mendedFlags": mended(sides["flags"], out["loose"])}
+    return out
+
+
+def engines(modules) -> dict[str, list[str]]:
+    """What stands behind a module of the server and is no module of tools/: module -> [folder/]."""
+    out = {}
+    for m in sorted(modules):
+        tree = ast.parse((ROOT / "tools" / f"{m}.py").read_text(encoding="utf-8"))
+        named = {a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names} | {n.module or "" for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
+        got = sorted({f"{x.split('.')[0]}/" for x in named if x and x.split(".")[0] != "tools" and (ROOT / x.split(".")[0] / "__init__.py").exists()})
+        if got:
+            out[m] = got
     return out
 
 
@@ -579,7 +599,7 @@ def page(got: dict) -> str:
     notes = json.loads(PLAN.read_text(encoding="utf-8"))
     short = lambda x, label: {"label": label, "seat": x.get("seat", "both"), **{k: x[k] for k in ("doors", "reads", "writes", "jobs")}}
     waiting = notes["waiting"]
-    data = {"version": got["version"], "screens": [short(x, x["label"]) for x in got["screens"]], "frame": short(got["frame"], "Around every screen"),
+    data = {"version": got["version"], "screens": [short(x, x["label"]) for x in got["screens"]], "frame": short(got["frame"], "Around every screen"), "tv": short(got["tv"], "Second screen"), "engines": got["engines"],
             "doorList": list(got["doors"]), "doors": {d: {"modules": v["modules"], "own": FILES.get(d, [])} for d, v in got["doors"].items()},
             "keeps": KEEPS, "kinds": got["kinds"], "jobs": {j: {"title": v["title"], "private": v["private"]} for j, v in got["jobs"].items()},
             "planned": got["planned"], "mended": notes["mended"], "refused": got["refused"],

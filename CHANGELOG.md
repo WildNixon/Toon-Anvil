@@ -88,6 +88,9 @@ and are left as they are.
   stands beside. A player who aimed at nobody is asked "At whom?" before the roll.
 
 ### Changed
+- **The wiring diagram shows more** (docs/WIRING.html): the living maps on their way to the phones, the second screen, the
+  pause and the world engine. It missed the parts of the server that are loaded at the start, and where some of them keep
+  their files. What is planned for the world engine stands in it, out of docs/ACTION-PLAN-WORLD.md. None of that plan is built.
 - On Campaign, Books and Campaigns share one button, "Books and campaigns". Campaigns has its key inside.
 - The note in Settings that no service reads your own text aloud is gone: with the switch for books, one may now.
 

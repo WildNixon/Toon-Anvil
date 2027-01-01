@@ -35,6 +35,14 @@ class Wiring(unittest.TestCase):
         self.assertEqual(self.got["kinds"]["preps"]["players"], "never")
         self.assertLessEqual({"connectors", "spend"}, set(self.got["doors"]["/api/llm"]["modules"]))
 
+    def test_the_second_screen_and_the_engine_are_on_the_map(self):
+        self.assertEqual(self.got["tv"]["doors"], ["/api/cast", "/api/cast/screen"])
+        self.assertEqual(self.got["tv"]["writes"], [])
+        self.assertEqual(self.got["engines"], {"world_history": ["worldengine/"]})
+        self.assertIn("world_history", self.got["doors"]["/api/world/history"]["modules"])
+        # serve.py takes castboard in at its top, not in the door.
+        self.assertIn("data/cast.json", self.got["doors"]["/api/cast"]["keeps"])
+
     def test_a_cut_wire_is_found(self):
         real = wiring.server
         def cut():
