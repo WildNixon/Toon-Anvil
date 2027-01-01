@@ -117,6 +117,153 @@ export function shot(a, b, left, range, long = 0) {
 export const speedNow = (speed, { rough = false, stand = false, dash = 0 } = {}) => Math.max(0,
   Math.floor((speed * (1 + dash) - (stand ? Math.floor(speed / 2) : 0)) / (rough ? 2 : 1)));
 
+/**
+ * `aId` attacks `bId` with what reaches so far, and has `left` feet to walk:
+ *   { way: 'melee' | 'shot', rows, walked, short, far, held, half, near }
+ * `rows` is how everybody stands after the walk, which is made however far it is:
+ * `short` are the feet it was too much. `far` is the long range, `held` a foe on
+ * the shooter that can hinder (`hinders(row)`), `half` Half Cover for the target
+ * and `near` within 5 feet of it. `beside` is a blow that a spell strikes from next
+ * to the target: only how far off it is counts. Null for something that reaches nobody.
+ */
+export function aimAt(rows, aId, bId, { reach = 0, range = 0, long = 0, ranged = false, beside = false }, left = Infinity, hinders = () => true) {
+  const a = rows.find((c) => c.id === aId);
+  const b = rows.find((c) => c.id === bId);
+  if (!isPlaced(a) || !isPlaced(b) || aId === bId || !(reach || range)) return null;
+  const said = (way, next, more) => {
+    const [me, to] = [aId, bId].map((id) => next.find((c) => c.id === id));
+    return { way, rows: next, far: false, held: false, ...more, near: feet(me, to) <= 5, half: halfCover(next, me, to) };
+  };
+  // Swung when it can be: a dagger is thrown only at one they cannot walk up to.
+  if (!ranged && reach && (!range || onOf(a).includes(bId) || toWalk(a, b, reach) <= left)) {
+    const res = melee(rows, aId, bId, Infinity, reach);
+    return said('melee', res.rows, { walked: res.walked, short: Math.max(0, res.walked - left) });
+  }
+  if (!range) return null;
+  const s = shot(a, b, left, range, long);
+  const stuck = onOf(a).length > 0;
+  const walked = s.how !== 'no' ? s.walked : stuck ? 0 : Math.max(0, feet(a, b) - (long || range));
+  if (beside) return { way: 'shot', rows: walked ? walk(rows, aId, bId, walked) : rows, walked, short: s.short || 0, far: false, held: false, half: false, near: true };
+  return said('shot', walked ? walk(rows, aId, bId, walked) : rows, { walked, short: s.short || 0,
+    far: s.how === 'disadvantage' || (s.how === 'no' && Boolean(long)), held: onOf(a).some((id) => { const c = rows.find((x) => x.id === id); return Boolean(c) && !isFallen(c) && side(c) !== side(a) && hinders(c); }) });
+}
+
+/** Does a friend of `me` stand on the other side of the target, both of them trading blows with it? */
+export const flanks = (rows, me, target) => onOf(target).includes(me.id) && rows.some((c) => c.id !== me.id && side(c) === side(me)
+  && !isFallen(c) && onOf(target).includes(c.id) && (c.at - target.at) * (me.at - target.at) < 0);
+
+/** What the words of their own features take away: { close, long, cover }. `what` is the name of the weapon, or null for a spell. */
+export function sparedBy(texts, what = null) {
+  const out = { close: false, long: false, cover: false };
+  for (const line of (texts || []).flatMap((t) => String(t || '').split(/(?<=[.!])\s+/))) {
+    if (/crossbow/i.test(line) && !/crossbow/i.test(what || '')) continue;
+    if (/\bspells?\b/i.test(line) !== (what === null) && /\bspells?\b|\bweapons?\b/i.test(line)) continue;
+    if (/within 5 feet of an enemy doesn['\u2019]t impose Disadvantage/i.test(line)) out.close = true;
+    if (/long range doesn['\u2019]t impose Disadvantage/i.test(line)) out.long = true;
+    if (/\bignores? Half Cover/i.test(line)) out.cover = true;
+  }
+  return out;
+}
+
+/* ---------- cover ---------- */
+
+const SIZES = ['tiny', 'small', 'medium', 'large', 'huge', 'gargantuan'];
+/** 0 is Tiny, 5 is Gargantuan. Unknown is Medium. */
+export const sizeRank = (size) => { const i = SIZES.findIndex((x) => String(size || '').toLowerCase().startsWith(x)); return i < 0 ? 2 : i; };
+/** Down, by its hit points or by the word a phone is sent in place of them. */
+export const isFallen = (c) => c?.band === 'down' || (c?.hp !== undefined && c?.hp !== null && Number(c.hp) <= 0);
+
+/**
+ * Does somebody of the target's own side stand in the way? `from` is whoever
+ * attacks, or { at } where a blast bursts. Close by there is none, and one two
+ * sizes smaller hides nobody (a guess, and the DM's to change).
+ */
+export function halfCover(rows, from, target, sizeOf = (c) => c.size) {
+  if (!isPlaced(from) || !isPlaced(target) || onOf(target).includes(from.id) || Math.abs(from.at - target.at) <= 10) return false;
+  return rows.some((c) => isPlaced(c) && c.id !== target.id && c.id !== from.id && !isFallen(c) && side(c) === side(target)
+    && (c.at - from.at) * (c.at - target.at) < 0 && sizeRank(sizeOf(target)) - sizeRank(sizeOf(c)) < 2);
+}
+
+/** What cover adds to AC and Dexterity saves: the best one counts, they never add up. `other` is cover from anything else. */
+export const coverBonus = (half, other = 0, ignoresHalf = false) => Math.max(other === 2 && ignoresHalf ? 0 : other, half && !ignoresHalf ? 2 : 0);
+
+/* ---------- strikes in passing ---------- */
+
+/**
+ * Who may strike `id` for the way it went, from `before` to `after`: whoever it
+ * traded blows with and left, whoever it ran past, and whoever has a longer reach
+ * that it stood in and left. Ids, in the order of the
+ * fight. Whether they have a Reaction left, and can act, is the caller's to say.
+ */
+export function strikesAt(before, after, id, reach = () => 5) {
+  const was = before.find((c) => c.id === id);
+  const now = after.find((c) => c.id === id);
+  if (!isPlaced(was) || !isPlaced(now)) return [];
+  return before.filter((c) => {
+    if (c.id === id || !isPlaced(c) || isFallen(c) || side(c) === side(was)) return false;
+    if (onOf(was).includes(c.id)) return !onOf(now).includes(c.id) && Math.abs(now.at - c.at) > reach(c);
+    const inLong = reach(c) > 5 && Math.abs(was.at - c.at) <= reach(c);
+    return (inLong || (c.at - was.at) * (c.at - now.at) < 0) && Math.abs(now.at - c.at) > reach(c);
+  }).map((c) => c.id);
+}
+
+/* ---------- blasts ---------- */
+
+/** The feet a blast covers along the line: a Sphere of 20 feet is 40 across. */
+export const blastSize = (shape, ft) => (/^(sphere|cylinder|emanation)$/.test(shape) ? ft * 2 : ft);
+const standing = (rows) => rows.filter((c) => isPlaced(c) && !isFallen(c));
+/** Everybody inside one that bursts at `spot`. */
+export const caught = (rows, spot, size) => standing(rows).filter((c) => Math.abs(c.at - spot) <= size / 2);
+/** A Cone or a Line: everybody ahead of `me`, towards `toward`. A friend at the same feet stands beside them, and is not in it. */
+export function ahead(rows, me, toward, size) {
+  const forward = side(me) === 'enemy' ? -1 : 1;
+  const way = Math.sign(toward.at - me.at) || forward;
+  return standing(rows).filter((c) => c.id !== me.id && feet(me, c) <= size
+    && (c.at === me.at ? side(c) !== side(me) : Math.sign(c.at - me.at) === way));
+}
+
+/** Does it start at whoever makes it and go one way? A Cube with no range does, as a Cone. */
+const aimsAhead = (shape, range) => shape === 'cone' || shape === 'line' || (shape === 'cube' && !range);
+
+/**
+ * The area in the words of an action or a spell: { shape, ft, range }, or null
+ * when it has none. `range` is how far off it may burst, and null for one that
+ * starts at whoever makes it.
+ */
+export function areaIn(text, range = null) {
+  const said = /(\d+)-foot(?:-(?:radius|long|wide|high))?,? (Cone|Emanation|Sphere|Cube|Line|Cylinder|Square)\b|(\d+)-foot-(?:long|radius)\b[^.]*?\b(Line|Sphere|Cylinder)\b/i.exec(String(text || ''));
+  if (!said) return null;
+  const shape = (said[2] || said[4]).toLowerCase().replace('square', 'cube');
+  const off = /\b(?:point|centered|originating)\b[^.]*?within (\d+) feet/i.exec(String(text).slice(said.index))?.[1];
+  return { shape, ft: Number(said[1] || said[3]), range: shape === 'cone' || shape === 'line' || shape === 'emanation' ? null : Number(off) || range || null };
+}
+
+/** Who is inside one that `me` makes at `spot`: { foes, friends }, ids. A place has room for so many foes, the nearest first. */
+export function inBlast(rows, me, { shape, ft, range = null }, spot) {
+  const size = blastSize(shape, ft);
+  const aimed = aimsAhead(shape, range);
+  const from = aimed ? me.at : spot;
+  // What starts at somebody leaves them out of it. What they throw at their own feet does not.
+  const all = (aimed ? ahead(rows, me, { at: spot }, size) : caught(rows, spot, size)).filter((c) => c.id !== me.id || (!aimed && range));
+  const foes = all.filter((c) => side(c) !== side(me)).sort((a, b) => Math.abs(a.at - from) - Math.abs(b.at - from)).slice(0, blastRoom(shape, ft));
+  return { foes: foes.map((c) => c.id), friends: all.filter((c) => side(c) === side(me)).map((c) => c.id) };
+}
+
+/**
+ * Where a blast does best for whoever makes it: { spot, foes: [id], friends: [id] },
+ * or null when it reaches none of theirs. A friend inside weighs as two foes.
+ * `foes` are the nearest to the middle, as many as it has room for.
+ */
+export function bestSpot(rows, me, area) {
+  const { shape, ft, range = null } = area;
+  const half = blastSize(shape, ft) / 2;
+  const against = standing(rows).filter((c) => side(c) !== side(me));
+  const spots = aimsAhead(shape, range) ? against.map((f) => f.at) : !range ? [me.at]
+    : against.flatMap((f) => [f.at, f.at - half, f.at + half]).filter((p) => Math.abs(p - me.at) <= range);
+  const worth = (t) => t.foes.length - 2 * t.friends.length;
+  return spots.map((spot) => ({ spot, ...inBlast(rows, me, area, spot) })).filter((t) => t.foes.length).sort((a, b) => worth(b) - worth(a))[0] || null;
+}
+
 /** How many places a blast covers along the line. */
 export const blastRoom = (shape, ft) => Math.max(1, Math.ceil(ft / (shape === 'cone' ? 10 : shape === 'line' ? 30 : 5)));
 
@@ -205,6 +352,12 @@ export function spellFeet(range) {
   if (/^touch\b/i.test(t)) return 5;
   const ft = /^(\d{1,5})\s*(?:ft|feet|foot)\b/i.exec(t);
   return ft ? Number(ft[1]) : Infinity;
+}
+/** What a spell reaches, for aimAt(): a touch is a strike. Null for one with no range to measure. */
+export function spellReach(spell) {
+  const ft = spell ? spellFeet(spell.range) : null;
+  if (ft === null || ft === Infinity) return null;
+  return ft <= 5 ? { reach: 5 } : { range: ft, ranged: true, ...(/\bmelee spell attack/i.test(spell.text || '') ? { beside: true } : {}) };
 }
 
 /** Front or back, by what somebody fights with. A guess the DM changes in one tap. */

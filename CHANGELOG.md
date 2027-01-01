@@ -15,7 +15,41 @@ and are left as they are.
 
 ## [Unreleased]
 
+### Planned
+- **The rest of the arena.** The stage is built (3.30.0), and distance counts on it (3.32.0). Still a plan: setups, goals and roles for fights, a real board copied
+  by hand, and what is left of the talk screen. See `docs/ACTION-PLAN-ARENA.md`, `docs/ARENA-DRAWINGS.html`,
+  `docs/ARENA-WIRING.html`, part 6 of `docs/ART-HANDOFF.md` and set E of `docs/SFX-HANDOFF.md`.
+- **A shopping list for sounds.** `docs/SFX-SHOPPING-LIST.md`: 130 sounds with the words to paste, what
+  they cost, and which the app can play. Since 3.27 that is all but the 25 of set E.
+
+## [3.32.0] - 2027-01-01
+
+Reload any page that is still open. There is no 3.31.0 here: that number is held for work that is not in yet.
+
 ### Added
+
+- **Out of combat, for the DM: ask, hear, tell.** The tab is laid out anew, and every check of the scene stays in sight.
+  - **One press asks a check or a save.** With a table open, each check and each trap line has **Ask**: it goes to the players' phones, and what they roll comes back on the tab itself, with who passed. "Another" asks any check or save the book did not write. One control says whom: everybody, or one hero. Without a table the button is "Call it", as before, and the rolls made on this computer are watched.
+  - **Where the party is.** A line over the work names the story, the chapter and the scene, the scenes of the chapter as steps to press, and the quest that runs through here with its next step. Quests have a fold of their own.
+  - **The people of the scene** stand on this tab, each with a line for the moment at one press. A line you recorded plays, and one you did not is there to read out. "Talk" gets a talk with them ready.
+  - **Descriptions for the players.** Write what the characters see or find out, or have the helper write it, and send it to their phones. One can belong to a check: after the roll, "Send to who passed" tells only them.
+  - **A die to roll.** "Send a die" sends dice such as 2d6 to a player with what each result does. Their phone has a button that rolls it, and the total comes back with its effect. The dice the scene names are a press away.
+  - **Conditions** are put on a hero and taken off from here.
+  - **The helper** has a field on the tab, with questions that are ready. A model on this computer reads the scene with the question. A service is sent the scene too once you tick "Let a service read parts of my books" in Settings under Helpers. Without the tick it gets only the words you type, and the field says so.
+  - **Treasure.** Items of the books that the scene names are listed under "Treasure here" with their numbers, their rules and "Hand it out". The app says that it found the names and does not know whether they are treasure.
+  - **Foes here.** The scene's foes are listed with AC, HP and CR, each a press from the fight.
+- **On the stage, distance counts.** With the stage turned on (it still starts off), a shot at long range or with a foe
+  on the shooter has Disadvantage, and so does one at somebody who is Prone and far off. Whoever has their own front
+  line between them and the attack has Half Cover: +2 to Armor Class and to Dexterity saves. Foes flank, and use Pack
+  Tactics and 10-foot auras, by where they stand. Every button of an attack says "reaches", "long range" or how many
+  feet it is short. Nothing is refused, and what the DM chooses by hand goes before all of it.
+- **Strikes in passing.** When somebody walks away from a foe they fight, or runs past one, the desk offers that one a
+  strike, for its Reaction. The DM says yes or no to each. Nobody strikes by themselves.
+- **Blasts catch who stands in them.** The form for a save is filled in with those inside, names friends who are in it
+  before anything is asked, and lets the DM move the spot.
+- **On the phone**: how an attack stands to the foe you tapped, cover, and a box "Where you stand" to take it off when
+  the DM says otherwise. The chance that is shown counts the cover.
+- **Rough ground and a Dash** on the stage: one box for the whole fight, one button for whoever is up.
 - **A subclass says what it is.** Pick one in Build or on the sheet, and a card shows its picture, what it says of
   itself, and each thing it gives with its level.
 - **Two subclasses side by side.** "Compare two subclasses" sets two of one class next to each other, level by level,
@@ -42,14 +76,6 @@ and are left as they are.
 - **"+ Multiclass" asks which class.** It took Fighter, or the next one on the list, and at a table that spent the
   level the DM had granted, with no way back. Now it shows the classes, says why one is closed (13 in the main ability
   of each class, as the rules have it), and shows what the first level brings. Only "Take" saves it.
-
-### Planned
-- **The rest of the arena.** The stage is built (3.30.0). Still a plan: distance that counts (speed, range,
-  Disadvantage, strikes in passing, half cover, blasts), setups, goals and roles for fights, a real board copied
-  by hand, and what is left of the talk screen. See `docs/ACTION-PLAN-ARENA.md`, `docs/ARENA-DRAWINGS.html`,
-  `docs/ARENA-WIRING.html`, part 6 of `docs/ART-HANDOFF.md` and set E of `docs/SFX-HANDOFF.md`.
-- **A shopping list for sounds.** `docs/SFX-SHOPPING-LIST.md`: 130 sounds with the words to paste, what
-  they cost, and which the app can play. Since 3.27 that is all but the 25 of set E.
 
 ## [3.30.0] - 2027-01-01
 

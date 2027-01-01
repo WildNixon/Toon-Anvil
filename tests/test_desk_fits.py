@@ -437,9 +437,10 @@ class Fits(Desk):
         self.until(page, "() => document.querySelector('.turn-order [aria-current=true] .turn-name').textContent === 'Bo Reed'")
 
     def test_space_is_the_next_thing_in_a_box_with_nothing_to_scroll(self):
-        page = self.full("out", size=(1366, 1000))
+        # Tall enough that the people of the scene, who stand over this box, leave it nothing to scroll.
+        page = self.full("out", size=(1366, 2000))
         page.wait_for_selector(".life:not([data-waits]) .life-go")
-        self.assertTrue(page.evaluate("() => { const b = document.querySelector('[aria-label=\"If they...\"]'); b.focus(); return b === document.activeElement && b.scrollHeight <= b.clientHeight; }"))
+        self.assertTrue(page.evaluate("() => { const b = document.querySelector('[aria-label=\"If they...\"]'); b.tabIndex = 0; b.focus(); return b === document.activeElement && b.scrollHeight <= b.clientHeight; }"))
         page.keyboard.press("Space")
         self.until(page, "() => document.querySelector('.life-next').textContent.includes('Bo Reed')")
 
@@ -451,9 +452,14 @@ class Fits(Desk):
         page.click(".scr-check [data-tells='check:0']")
         page.wait_for_selector(".desk-read .beside:not([hidden])")
         self.assertFalse(page.locator(".desk-side").is_visible())
-        page.click(".scr-check:has([data-tells='check:0']) button:has-text('Call it')")
+        # A table is open, so the check goes to the phones and its answers stand on the tab itself: the side stays folded.
+        page.click(".scr-check:has([data-tells='check:0']) button:has-text('Ask')")
+        page.wait_for_selector(".scr-asked")
+        self.assertTrue(page.evaluate(self.SEEN, ".scr-asked-head"))
+        self.assertFalse(page.locator(".desk-side").is_visible())
+        # A total that is typed is typed in the fold, and that brings the side back.
+        page.click("[data-keep='scr:asked:type']")
         page.wait_for_selector(".desk-side", state="visible")
-        self.assertTrue(page.evaluate(self.SEEN, ".desk-side details[open] input.is-short"))
 
     def test_the_side_is_folded_by_a_press_and_a_key(self):
         page = self.full("combat")

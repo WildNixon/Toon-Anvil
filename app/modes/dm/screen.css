@@ -455,3 +455,90 @@
 .world-look label.world-tick > input { width: 20px; height: 20px; flex: none; margin: 0; }
 .world-look label.world-tick > select { width: auto; min-width: 0; }
 .world-look p { margin: 4px 0; }
+
+/* Out of combat, played (screen-out.js): where the party is, what is asked, who is here. */
+.scr-where { display: flex; flex-wrap: wrap; align-items: center; gap: 0 18px; padding: 1px 14px; border: 1px solid var(--etch); border-radius: 8px; background: var(--panel); }
+.scr-where p { margin: 0; }
+.scr-scenes { display: flex; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.scr-scene-dot { min-width: 24px; height: 24px; padding: 0 6px; border: 1px solid var(--etch); border-radius: 14px; background: none; color: var(--muted); font: inherit; font-size: 14px; cursor: pointer; }
+.scr-scene-dot.is-past { color: var(--ink); background: var(--etch); }
+.scr-scene-dot.is-now { color: var(--on-accent, #fff); background: var(--accent); border-color: var(--accent); font-weight: 700; cursor: default; }
+.scr-quest { display: flex; flex-wrap: wrap; gap: 2px 16px; flex: 1 1 280px; min-width: 0; }
+.scr-ask-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
+.scr-ask-bar > .lvl { margin: 0 auto 0 0; }
+.scr-ask-bar .act { min-height: 28px; padding-block: 2px; }
+.scr-ask-bar .fine { margin: 0; flex: 1 1 200px; }
+.scr-who { display: inline-flex; align-items: center; gap: 6px; }
+.scr-who select, .scr-any select { width: auto; max-width: 13ch; min-height: 28px; padding-block: 1px; }
+.scr-ask-bar { flex-wrap: nowrap; }
+.scr-ask-bar .act { white-space: nowrap; padding-inline: 8px; }
+:root .fit[data-fit='out'] .is-trap button.act { min-height: 20px; padding: 0 8px; font-size: 13px; line-height: 1.3; }
+:root .fit[data-fit='out'] .scr-check-head button.act { min-height: 24px; padding-block: 1px; }
+.fit[data-fit='out'] .fit-col .scr-check { padding: 4px 0; }
+.fit[data-fit='out'] .fit-col .is-short { padding: 2px 0; }
+:root .fit[data-fit='out'] .scr-ask-bar button.act { min-height: 24px; padding: 1px 8px; }
+.fit[data-fit='out'] .scr-who select { min-height: 24px; }
+.fit-col .scr-sub { margin-top: 2px; }
+.scr-sub { display: block; margin-top: 8px; }
+.scr-any { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding-top: 8px; }
+.scr-any input.is-short { width: 4ch; min-height: 30px; }
+.scr-asked-host:empty { display: none; }
+.scr-asked { border-left: 4px solid var(--accent); }
+.scr-asked-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.scr-asked-head > strong { flex: 1 1 auto; }
+.scr-answers { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 0; padding: 0; list-style: none; }
+.scr-answers li { padding: 2px 10px; border: 1px solid var(--etch); border-radius: 8px; }
+.scr-answers .is-made { border-color: var(--good); }
+.scr-answers .is-failed { border-color: var(--bad); }
+.scr-answers .is-waiting { border-style: dashed; color: var(--muted); }
+.scr-total { font-size: 18px; font-weight: 700; }
+.scr-tally { margin: 6px 0 0; }
+.scr-person { padding: 6px 0; border-bottom: 1px solid var(--etch); }
+.scr-person:last-child { border-bottom: 0; }
+.scr-person-head { display: flex; align-items: baseline; gap: 8px; }
+.scr-person-head .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scr-person-checks { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 4px; }
+.line-quick { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 4px; }
+.line-quick .act { min-height: 28px; padding: 2px 8px; }
+.line-quick select { width: auto; max-width: 11ch; min-height: 28px; padding-block: 2px; }
+.line-said { margin: 4px 0 0; }
+.line-said.is-on { color: var(--accent-text); }
+.scr-top { display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px; }
+.scr-top > .scr-where { flex: 2 1 340px; min-width: 0; }
+.helper-here { flex: 3 1 380px; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 6px 12px; border: 1px solid var(--etch); border-radius: 8px; background: var(--panel); }
+.helper-here:empty { display: none; }
+.helper-here > .helper-words { flex: 1 1 200px; }
+.helper-here > .helper-here-terms { margin: 0; flex: 0 1 auto; max-width: 28ch; }
+.helper-here select.helper-ready { width: auto; max-width: 17ch; min-height: 32px; padding-block: 2px; }
+.scr-tell { margin: 4px 0; }
+.scr-tell .act { min-height: 26px; padding: 1px 8px; vertical-align: baseline; }
+.scr-mark { cursor: pointer; font: inherit; font-size: 14px; min-height: 28px; }
+.fit-col .is-short.is-trap .scr-pair > div { flex-wrap: nowrap; white-space: nowrap; }
+.fit-col .is-short.is-trap .scr-pair > div > .act { flex: none; }
+/* Out of combat: every check stays in sight, so the boxes beside them give way first. */
+.fit[data-fit='out'] .fit-col { display: flex; flex-direction: column; }
+.fit[data-fit='out'] .fit-col > * { flex: 0 1000 auto; }
+.fit[data-fit='out'] .fit-col > .scr-checks { flex: 0 1 auto; }
+/* What came back is never cut: the checks under it scroll while a check is out. */
+.fit[data-fit='out'] .fit-col > .scr-asked-host { flex: none; overflow: visible; }
+.scr-ask-bar > .lvl { white-space: nowrap; }
+:root .fit[data-fit='out'] .fit-col > .scr-checks { padding-block: 6px; }
+.fit[data-fit='out'] .scr-who select { height: 24px; padding-block: 0; }
+.fit[data-fit='out'] .scr-ask-bar { min-height: 26px; }
+.fit[data-fit='out'] .fit-col .is-short.is-trap .scr-pair { gap: 0 24px; }
+.fit[data-fit='out'] .fit-col .is-short.is-trap .scr-pair > div { line-height: 1.25; min-height: 22px; }
+:root .fit[data-fit='out'] .scr-ask-bar button.act { font-size: 13px; }
+.scr-foes-head { display: flex; align-items: center; gap: 8px; }
+.scr-foes-head .fine { flex: 1; margin: 0; }
+.scr-foe { display: flex; align-items: baseline; gap: 8px; padding: 3px 0; }
+.scr-foe .grow { flex: 1; min-width: 0; }
+.scr-foe-n { display: inline-flex; gap: 2px; }
+:root .scr-foe button.act { min-height: 26px; padding: 1px 8px; }
+/* The left side of Out of combat: the text to read gives way first, and no box is squeezed to its title. */
+.fit[data-fit='out'] .fit-col > .scr-foes { flex-shrink: 1; min-height: 96px; }
+.fit[data-fit='out'] .fit-col > .scr-people { flex-shrink: 50000; min-height: 118px; }
+.fit[data-fit='out'] .fit-col > [aria-label='If they...'] { flex-shrink: 1; min-height: 74px; }
+.fit[data-fit='out'] .fit-col > [aria-label='Read aloud'] { flex-shrink: 100000; min-height: 88px; }
+.fit[data-fit='out'] .scr-who select { max-width: 104px; }
+:root .fit[data-fit='out'] .scr-ask-bar button.act { padding-inline: 6px; }
+.fit[data-fit='out'] .scr-ask-bar { gap: 4px; }

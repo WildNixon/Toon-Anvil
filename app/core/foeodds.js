@@ -29,7 +29,7 @@
 import { askOf } from './casting.js';
 import { derive } from './derive.js';
 import { flankGives, foeEdge } from './fight.js';
-import { attackToHit, blowKey, checkChance, landsOn, needs, saveKey, shown, spellToHit } from './forecast.js';
+import { attackToHit, behindCover, blowKey, checkChance, landsOn, needs, saveKey, shown, spellToHit } from './forecast.js';
 import { planSpell } from './spellcast.js';
 import { howItWorks } from './spellwork.js';
 
@@ -56,19 +56,21 @@ function spellsOf(d, spells) {
 /**
  * What one hero can ask of a foe: { hits: [toHit], saves: [{ save, dc, spell }] }.
  * `numbers` is spell-mechanics.json's part of that name. Without it there are no spells yet.
+ * `cover`: on the stage, where what is shot or thrown may meet Half Cover.
  */
-export function blowsOf(d, { spells = null, numbers = null, flank = null } = {}) {
+export function blowsOf(d, { spells = null, numbers = null, flank = null, cover = false } = {}) {
   const hits = [];
+  const far = (toHit) => (cover ? [toHit, behindCover(toHit)] : [toHit]);
   const saves = [];
   for (const atk of d.attacks || []) {
     for (const by of flank && melee(atk) ? [null, flank] : [null]) {
-      for (const lean of LEANS) hits.push(attackToHit(atk, d, { ...lean, flank: by }));
+      for (const lean of LEANS) hits.push(...(by ? [attackToHit(atk, d, { ...lean, flank: by })] : far(attackToHit(atk, d, lean))));
     }
   }
   for (const spell of numbers ? spellsOf(d, spells) : []) {
     const mech = howItWorks(spell, numbers);
     const plan = planSpell(spell, mech, d);
-    if (plan?.kind === 'attack') for (const lean of LEANS) hits.push(spellToHit(plan, d, lean));
+    if (plan?.kind === 'attack') for (const lean of LEANS) hits.push(...far(spellToHit(plan, d, lean)));
     const ask = askOf(spell, mech, plan, null, { d });
     if (ask) saves.push({ save: ask.save, dc: ask.dc, spell: spell.id });
   }
@@ -171,11 +173,11 @@ export function oddsDesk() {
   let last = null;
   let mine = null;
 
-  const blowsNow = (hero, { sources: s, spells, numbers }) => {
-    const of = [s.srdEffects, s.equipment, s.homebrew, s.tableRules, spells, numbers];
+  const blowsNow = (hero, { sources: s, spells, numbers, cover }) => {
+    const of = [s.srdEffects, s.equipment, s.homebrew, s.tableRules, spells, numbers, Boolean(cover)];
     const had = heroes.get(hero);
     if (had && had.of.every((x, i) => x === of[i])) return had.blows;
-    const blows = blowsOf(derive(hero, s), { spells, numbers, flank: flankGives(s.tableRules) });
+    const blows = blowsOf(derive(hero, s), { spells, numbers, flank: flankGives(s.tableRules), cover });
     heroes.set(hero, { of, blows });
     return blows;
   };

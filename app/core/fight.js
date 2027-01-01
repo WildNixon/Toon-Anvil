@@ -1086,11 +1086,12 @@ export function openHits(events, fight, now = Date.now()) {
  * sum), `inAura`, and `from`, the cast that asks: { event, spellId,
  * characterId }, and `puts`, the conditions on whoever fails: { names, ends }.
  * `lays` is the effect whoever fails gets: { key, name, conds, act, by, level,
- * gave }, and `again` the one of savesDueAgain() this save is for.
+ * gave }, and `again` the one of savesDueAgain() this save is for. `cover` is
+ * who has Half Cover from it, on the stage: 2 more on a Dexterity save.
  * None of these is ever sent to a player.
  */
 export function newCall({ ability, dc, targets, label = '', showDc = false, damage = null, type = null, half = true,
-  parts = null, inAura = null, from = null, puts = null, lays = null, again = null, naturals = false }) {
+  parts = null, inAura = null, from = null, puts = null, lays = null, again = null, naturals = false, cover = null }) {
   const kinds = parts && parts.map((p) => ({ amount: Math.floor(Number(p?.amount)) || 0, type: p?.type || null }))
     .filter((p) => p.amount > 0);
   const n = kinds ? kinds.reduce((sum, p) => sum + p.amount, 0) : Math.floor(Number(damage));
@@ -1101,13 +1102,17 @@ export function newCall({ ability, dc, targets, label = '', showDc = false, dama
     targets: [...new Set(targets)], answers: {}, ...(naturals ? { naturals: true } : {}),
     ...(kinds ? { parts: kinds } : {}), ...(inAura ? { inAura: [...new Set(inAura)] } : {}), ...(from ? { from: { ...from } } : {}),
     ...(puts?.names?.length ? { puts: { names: [...new Set(puts.names)], ends: puts.ends || null, ...(puts.again ? { again: puts.again } : {}) } } : {}),
-    ...(lays ? { lays } : {}), ...(again ? { again } : {}) };
+    ...(lays ? { lays } : {}), ...(again ? { again } : {}), ...(cover?.length && ability === 'dex' ? { cover: [...new Set(cover)] } : {}) };
 }
 
 /** A total came in. The first one stands: a second is not a second try. */
 export function answerCall(call, id, { total, nat = null, by = 'app', faces = null, why = null }) {
   if (!call.targets.includes(id) || call.answers[id] || !Number.isFinite(total)) return false;
-  call.answers[id] = { total, nat, by, pass: makesIt({ total, nat }, call.dc, call.naturals), ...(faces ? { faces } : {}), ...(why ? { why } : {}) };
+  // Half Cover is the app's to add: whoever rolled knew nothing of it, on a phone as with real dice.
+  const half = call.cover?.includes(id);
+  const sum = total + (half ? 2 : 0);
+  const words = [why, half && 'Half Cover +2'].filter(Boolean).join(', ');
+  call.answers[id] = { total: sum, nat, by, pass: makesIt({ total: sum, nat }, call.dc, call.naturals), ...(faces ? { faces } : {}), ...(words ? { why: words } : {}) };
   return true;
 }
 
