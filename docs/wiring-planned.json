@@ -63,15 +63,15 @@
       "to": "tools/world_history.py",
       "file": "app/core/world-history.js",
       "how": "Repeats are folded, the great events come first, and the settings stay on the campaign in a field that no player gets (campaign.worldHistory). The years are worked in a process of their own.",
-      "ready": "The door and the panel are there. The plan: docs/ACTION-PLAN-WORLD.md."
+      "ready": "Built. The plan: docs/ACTION-PLAN-WORLD.md."
     },
     {
       "name": "World W2: wars that make sense",
       "from": "worldengine/",
       "to": "relations.py and campaign.py",
-      "file": null,
+      "file": "tools/world_grade.py",
       "how": "Peace reads the battles and the sieges. A grader counts first. All changes to the engine come before W3.",
-      "ready": "The battles and sieges are in the year's state already. The plan: docs/ACTION-PLAN-WORLD.md."
+      "ready": "Built. The plan: docs/ACTION-PLAN-WORLD.md."
     },
     {
       "name": "World W3: a history of my regions",

@@ -1,6 +1,7 @@
 # Action plan: the world engine, from a made-up history to your own world
 
-Written 2027-01-01, against 3.34.0. **Nothing here is built.** Four readers went through the engine and the app and ran
+Written 2027-01-01, against 3.34.0. **W1 and W2 are built. W3 to W7 are not.** Sections 1 to 3 say how it was before them.
+Four readers went through the engine and the app and ran
 them, and two more tried to prove them wrong. What is said here is what stood. Where a number comes from invented
 campaigns and not from a real one, it says so.
 
@@ -80,6 +81,10 @@ Each is of use by itself.
 
 ### W1. The history panel, put right
 
+**Built.** 16 to 21 rows for seeds 1 to 4. A phone's request takes about 4 thousandths of a second while 1,600 years are
+worked. At least 900 years are always worked and the last ones shown, in place of 600 years before the ones asked for: so a
+longer asking changes no date. The price is about five seconds for any history.
+
 | | |
 |---|---|
 | The DM gets | About 20 lines in place of 70, the great ones first. An old world with grudges in place of a new one: the engine works the early centuries and shows the last ones. The list is still there after a reload. A secret says that it is one |
@@ -87,6 +92,11 @@ Each is of use by itself.
 | It is done when | A browser test makes, keeps and reloads, and the line still says Kept after a year has passed. 25 rows or fewer for seeds 1 to 4. A war in at least 9 of 12 seeds (10 of 12 when tried). A phone's request stays under 50 thousandths of a second while 1,600 years are worked. A player's copy has no trace of it |
 
 ### W2. Wars that make sense
+
+**Built.** Peace against the field in 19 of 238 wars (53 of 135 before). One to four wars in all of 40 seeds tried. A war is no
+longer drawn year by year: each 120 years have one, in a year drawn for it, because no yearly chance got past eight worlds
+in ten. Not met everywhere: eight different pairs at war in ten seeds is the most this map allows, and some tens of seeds
+have six. `python tools/world_grade.py` measures it.
 
 | | |
 |---|---|
@@ -153,13 +163,13 @@ goes into [WIRING.html](WIRING.html) in the same change: the seven steps stand t
 
 ## 7. For you to decide
 
-1. **Where to start.** Planned: W1 and W2 together, then W3.
-2. **How much war.** Planned: one to four in 300 years. More makes a grim world, fewer a quiet one.
+1. **Where to start.** Decided: W1 and W2 together. Planned next: W3.
+2. **How much war.** Built: two or three in 300 years, sometimes four. More makes a grim world, fewer a quiet one.
 3. **Guesses.** Planned: the app guesses who touches whom and how big a region is, and you put it right on one page. The
    other way is to ask you for everything first.
 
 ## 8. Not known yet
 
 - No real campaign and no real imported map was run. The campaigns in the trials were invented, on a plain grid.
-- The trial of the fairer peace was a quick patch, not the change as it should be written.
-- The engine's 600 or so numbers are first guesses. The grader of W2 is the first thing that measures them.
+- The engine's 600 or so numbers are first guesses. The grader of W2 measures the wars. Nothing measures the rest yet.
+- W1 was not run on Windows or a Mac by hand. The tests on GitHub do that.

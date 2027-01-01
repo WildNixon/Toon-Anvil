@@ -88,13 +88,32 @@ and are left as they are.
   stands beside. A player who aimed at nobody is asked "At whom?" before the roll.
 
 ### Changed
+- **"A history for this world", put right** (Story). It gives the last years of an old world and not the first ones of a
+  young one, so there are old wrongs and wars in it. The great events come first, and what comes often is one row that
+  opens, such as "12 marriages between houses": about 20 rows in place of more than a hundred lines. Up to 900 years,
+  asking for more changes no line and no date that was there. Past 900 the lines stand earlier, and the panel says by how
+  much. Any history now takes about five seconds the first time.
+- **The history is there again after a reload.** The years, the last year, the seed and your names stay on the campaign,
+  and no line gets another date when the campaign's day moves on. A line you kept still says Kept, also when you changed
+  its words. No player is sent any of it, and a line that only you should know says so and asks before it is shown. A
+  backup with a history in it cannot be opened by versions before 3.18, which would send it to the phones.
+- **Wars that make sense.** The side that wins in the field usually gets the better peace, and the line says why. About
+  four peaces in ten went to the side that had lost; now it is about one in ten, and the line says what helped it. Each
+  seed has its own enemies, claims and friends, where it was always the same three pairs, and only realms whose armies
+  can reach each other fall out. Two or three wars in 300 years, sometimes four. The same seed gives another history than
+  before. Lines you have kept stay as they are. `python tools/world_grade.py` measures it.
 - **The wiring diagram shows more** (docs/WIRING.html): the living maps on their way to the phones, the second screen, the
   pause and the world engine. It missed the parts of the server that are loaded at the start, and where some of them keep
-  their files. What is planned for the world engine stands in it, out of docs/ACTION-PLAN-WORLD.md. None of that plan is built.
+  their files. What is planned for the world engine stands in it, out of docs/ACTION-PLAN-WORLD.md.
 - On Campaign, Books and Campaigns share one button, "Books and campaigns". Campaigns has its key inside.
 - The note in Settings that no service reads your own text aloud is gone: with the switch for books, one may now.
 
 ### Fixed
+- **The phones no longer wait while a long history is worked.** It has a process of its own. During 1,600 years a phone's
+  request took about 4 thousandths of a second, and not 750.
+- **The seed of a history is drawn by chance.** It was the campaign's own, which every phone is sent for the weather, and
+  with it a player could have worked out the same history.
+- **Lines of the engine that you kept do not teach the app how you write**, until you change their words.
 - **Enter saves a line that the screen had just drawn again.** The words stood there, and were saved only when the field was left.
 - Undo in the Build tab, pressed twice quickly, takes two picks back. The second press used to do nothing.
 - **The roll is read before the damage.** On the DM's screen the number rolled stands first and large.
