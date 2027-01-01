@@ -54,8 +54,8 @@ export const markOf = (e, made) => ({ at: e.at, kind: e.kind, subject: e.subject
 
 const WHICH = ['at', 'kind', 'subject', 'other', 'seed', 'names'];
 
-/** Is this line on the timeline already? One kept before it had a mark is known by its words and year. */
-export const isKept = (pages, e, made) => pages.some((p) => (isObject(p.fromHistory)
+/** The page of this line, when it is on the timeline already. One kept before it had a mark is known by its words and year. */
+export const keptAs = (pages, e, made) => pages.find((p) => (isObject(p.fromHistory)
   ? WHICH.every((k) => same(p.fromHistory[k], k in made ? made[k] : e[k]))
   : p.year === yearOf(e, made) && lineOf(p) === e.line));
 
@@ -77,7 +77,7 @@ const counted = (one, many) => (n) => `${n} ${n === 1 ? one : many}`;
 
 /** What many great lines of one kind are called. Each kind is a row of its own. */
 const GREAT = {
-  war: counted('war began', 'wars began'), peace: counted('war ended', 'wars ended'), taking: counted('town was taken', 'towns were taken'),
+  war: counted('war began', 'wars began'), peace: counted('war ended', 'wars ended'), taking: counted('time a town was taken', 'times a town was taken'),
   'failed harvest': counted('harvest went on failing', 'harvests went on failing'), sickness: counted('great sickness', 'great sicknesses'),
   'house ends': counted('ruling house ended', 'ruling houses ended'), yard: counted('realm raised its first great shipyard', 'realms raised their first great shipyard'),
   'lesser craft': counted('realm found a craft that needs no Waste', 'realms found a craft that needs no Waste'),
@@ -85,9 +85,10 @@ const GREAT = {
 
 /** What many of the other lines are called, by what they are about: the engine has some forty kinds. */
 const BUILT = { walls: 'walls', academy: 'academies', yard: 'great shipyards', market: 'markets', granary: 'granaries', temple: 'temples', harbour: 'harbours', workshop: 'workshops' };
-const built = (towns, all) => (n, kinds) => {
+/** A town can lose its walls twice, and is one town. */
+const built = (towns, all) => (n, kinds, places) => {
   const what = [...kinds].map((k) => BUILT[k.split(' ')[0]] || 'other buildings');
-  return what.length === 1 ? `${n} towns ${towns} ${what[0]}` : `${n} ${all}: ${what.slice(0, 3).join(', ')}${what.length > 3 ? ' and more' : ''}`;
+  return what.length === 1 && places === n ? `${n} towns ${towns} ${what[0]}` : `${n} ${all}: ${what.slice(0, 3).join(', ')}${what.length > 3 ? ' and more' : ''}`;
 };
 const OTHER = {
   raised: built('raised', 'buildings were raised'), ruined: built('lost their', 'buildings fell to ruin'),
@@ -124,5 +125,5 @@ function rowsOf(lines, part, groupOf, wordsOf) {
 export const folded = (events) => ({
   great: rowsOf(events.filter((e) => e.rank === 1), 'great', (kind) => kind,
     (kind, all) => (Object.hasOwn(GREAT, kind) ? GREAT[kind](all.length) : `${all.length} great events of one kind`)),
-  rest: rowsOf(events.filter((e) => e.rank !== 1), 'rest', familyOf, (key, all) => OTHER[key](all.length, new Set(all.map((e) => e.kind)))),
+  rest: rowsOf(events.filter((e) => e.rank !== 1), 'rest', familyOf, (key, all) => OTHER[key](all.length, new Set(all.map((e) => e.kind)), new Set(all.map((e) => e.subject)).size)),
 });

@@ -501,8 +501,9 @@ realms year by year: harvests, sickness, towns, houses and wars. It is free and
 asks no service. The great events come first, and what comes often is one row
 that opens. **Keep** puts a line on the timeline, hidden from players; one that
 says "Only for you" asks before it is shown to them. What you asked for stays on
-the campaign, so the same list is there tomorrow, on the same dates. The phones
-go on while it works. Also `python tools/world_history.py`.
+the campaign, so the same list is there tomorrow, on the same dates. The seed is
+drawn by chance: whoever has it can work the same history, so keep it to
+yourself. The phones go on while it works. Also `python tools/world_history.py`.
 
 | | DM | Player |
 |---|---|---|

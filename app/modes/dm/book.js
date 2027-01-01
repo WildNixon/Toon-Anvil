@@ -977,6 +977,7 @@ function partField(page, part, label, more, say, host_) {
     if (who.value === 'dm' && openTo(live_, part).length) {
       if (!await askToHide(live_, part, host)) who.value = now;
     } else if (who.value === 'party' && live_.shown === true && box.savedText().trim()) await tellNow(live_, part, 'party', host);
+    else if (who.value === 'party' && shownTo(live_).length && !sureToShow(live_)) who.value = now;      // some heroes have the page: they would read it now
     else await press(() => amendPage(page.id, (p) => changePart(p, part.id, { who: who.value === 'some' ? part.who : who.value })));
   });
   box.append(el('div', { class: 'btnrow book-part' }, who, more ? el('button', { class: 'act ghost small',

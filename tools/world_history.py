@@ -49,6 +49,7 @@ ABOUT = {
 # What the DM alone should know of: it is kept with a mark, and showing it asks first. Nothing else is secret: the
 # engine's own `fit` says which lines name a family, and that is no secret.
 SECRET = ("old blood returns",)
+ANSWER = {"told", "faults", "check", "realms", "rules"}      # what _work() gives
 _one_at_a_time = threading.Lock()     # a history is all CPU: two at once would only be two slow ones
 _last: dict = {}                      # the last history made, so a second look at it costs nothing
 
@@ -85,9 +86,9 @@ def clean_names(names) -> list[str]:
             raise Refused(f"A realm's name cannot hold a colon: \"{name}\".")
         if name.lower() in (n.lower() for n in out):
             raise Refused(f"Two realms cannot share a name: \"{name}\".")
+        if len(out) == 8:                                # at once: this runs in the server, and a list can be long
+            raise Refused("The world has eight realms: give eight names at most.")
         out.append(name)
-    if len(out) > 8:
-        raise Refused(f"The world has eight realms: {len(out)} names are too many.")
     return out
 
 
@@ -192,7 +193,7 @@ def _start() -> subprocess.Popen:
         exe, env = base, {**os.environ, "__PYVENV_LAUNCHER__": exe}
     flags = [f for f, on in (("-S", sys.flags.no_site), ("-E", sys.flags.ignore_environment)) if on]
     return subprocess.Popen([exe, *flags, str(Path(__file__).resolve()), "--work"], env=env, stdin=subprocess.PIPE,
-                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                            stdout=subprocess.PIPE,             # its errors go to the server's own window
                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)
                             | getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0))
 
@@ -217,9 +218,18 @@ def _work_apart(seed: int, years: int, names: list[str]) -> dict:
         proc.stdin.write(json.dumps([seed, years, names]).encode("ascii") + b"\n")
         proc.stdin.flush()
         said = json.loads(proc.stdout.read())
-    except (OSError, ValueError):
-        raise NotMade("The history took too long on this computer and was stopped. Ask for fewer years." if late.is_set()
-                      else "The history could not be finished: its work ended too early. Try again.") from None
+        if not isinstance(said, dict) or not ("refused" in said or ANSWER <= set(said) and isinstance(said["told"], list)):
+            raise ValueError("not an answer")
+    except (OSError, ValueError) as e:
+        if late.is_set():
+            raise NotMade("The history took too long on this computer and was stopped. Ask for fewer years.") from None
+        try:
+            code = proc.wait(2)
+        except subprocess.TimeoutExpired:
+            code = "none yet"
+        print(f"  a world's history was not made: {type(e).__name__}: {e}. Exit code of its process: {code}", file=sys.stderr)
+        raise NotMade("The history could not be finished: its work ended too early. Try again. If it happens each time, "
+                      "the window of the server says why.") from None
     finally:
         clock.cancel()
         proc.kill()                                      # it has answered, or it never will
