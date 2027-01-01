@@ -41,7 +41,8 @@ class Casting(Screens):
     def caster(self, cls, level, prepared, **more):
         self.keep("characters", {**hero("kim", "Kim Ironhand"), "classes": [{"class": cls, "subclass": None, "level": level}],
                                  "abilities": {"str": 16, "dex": 10, "con": 14, "int": 16, "wis": 16, "cha": 16},
-                                 "spells": {"known": [], "prepared": prepared}, **more})
+                                 "spells": {"known": [], "prepared": prepared},
+                                 "inventory": [{"id": "pouch", "name": "Component Pouch", "qty": 1}], **more})
 
     def kim(self):
         return self.disk("characters", "kim")

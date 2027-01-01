@@ -1315,13 +1315,22 @@ export const FLOWS = [
         await waitUntilSettled(doc);
         return newest();
       };
+      // The hit first, and then the damage as a second press. A natural 1 has no second one.
+      const blowAfter = async (press) => {
+        const hit = await cardAfter(press);
+        const go = [...cards().at(-1).querySelectorAll('button')].find((b) => b.textContent === 'Roll the damage');
+        if (!go) return hit;
+        go.click();
+        await waitUntilSettled(doc);
+        return newest();
+      };
       const castOf = (name) => [...doc.querySelectorAll('main .spell')]
         .find((r) => r.querySelector('summary strong')?.textContent === name);
       const press = (name) => [...castOf(name).querySelectorAll('button')].find((b) => b.textContent === 'Cast')?.click();
       const left = () => ({ ...(getState().character.slotState || {}) });
       const tick = (name) => doc.querySelector(`main input[type=checkbox][aria-label="${name}"]`);
       try {
-        await become({ classes: [{ class: 'wizard', level: 9, subclass: null }],
+        await become({ classes: [{ class: 'wizard', level: 9, subclass: null }], inventory: [{ id: 'gym-pouch', name: 'Component Pouch', kind: 'gear', qty: 1 }],
           spells: { known: ['fire-bolt'], prepared: ['fireball', 'hold-person'] } });
         await tab('Spells');
         press('Fireball');
@@ -1359,7 +1368,7 @@ export const FLOWS = [
         c.ok(/1d8\+3\s*piercing\s*\+ 3d6/.test(mainText(doc)), 'ticked, the dice stand beside the weapon');
         const roll = () => doc.querySelector('main [aria-label="Roll Rapier"]').click();
         let stab = '';
-        for (let i = 0; i < 8 && !/Sneak Attack/.test(stab); i += 1) stab = await cardAfter(roll); // eslint-disable-line no-await-in-loop
+        for (let i = 0; i < 8 && !/Sneak Attack/.test(stab); i += 1) stab = await blowAfter(roll); // eslint-disable-line no-await-in-loop
         c.ok(/\(Sneak Attack\)/.test(stab), 'and are in the roll', stab);
         c.eq(tick('Sneak Attack')?.checked, false, 'once a turn: the box is empty again');
 
@@ -1373,7 +1382,7 @@ export const FLOWS = [
         const swing = () => doc.querySelector('main [aria-label="Roll Longsword"]').click();
         let blow = '';
         for (let i = 0; i < 8 && !/Smite/.test(blow); i += 1) {
-          blow = await cardAfter(swing); // eslint-disable-line no-await-in-loop
+          blow = await blowAfter(swing); // eslint-disable-line no-await-in-loop
           if (!/Smite/.test(blow)) c.eq(left(), {}, 'a natural 1 spends no slot');
         }
         c.ok(/radiant \(Divine Smite\)/.test(blow), 'the smite is in the roll', blow);
@@ -1422,7 +1431,7 @@ export const FLOWS = [
         await waitUntilSettled(doc);
       };
       try {
-        await become({ classes: [{ class: 'wizard', level: 5, subclass: null }], concentration: 'Bless',
+        await become({ classes: [{ class: 'wizard', level: 5, subclass: null }], concentration: 'Bless', inventory: [{ id: 'gym-pouch', name: 'Component Pouch', kind: 'gear', qty: 1 }],
           spells: { known: [], prepared: ['fly', 'detect-magic'] } });
         await tab('Spells');
         const before = JSON.stringify(now());

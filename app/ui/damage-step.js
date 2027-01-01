@@ -18,7 +18,7 @@ export function damageStep(card, { what, parts, written = null, at = 0, crit = f
     pressed = true;
     delete card.dataset.asks;
     const total = (got || []).reduce((n, p) => n + p.amount, 0);
-    box.replaceWith(el('div', { class: 'rc-extra', role: 'status' }, !got ? 'Missed' : `${total} damage${got.length > 1 ? `: ${got.map((p) => `${p.amount} ${p.type || ''}`.trim()).join(' + ')}` : got[0]?.type ? `, ${got[0].type}` : ''}${crit ? ', a critical hit' : ''}`));
+    box.replaceWith(el('div', { class: 'rc-extra', role: 'status' }, !got ? 'Missed' : `${total} damage${got.length > 1 ? `: ${got.map((p) => `${p.amount} ${p.type || ''}`.trim() + (p.source ? ` (${p.source})` : '')).join(' + ')}` : got[0]?.type ? `, ${got[0].type}` : ''}${crit ? ', a critical hit' : ''}`));
     done?.(got);
     const line = await written;
     if (line?.id) await logAfter('attack_damage', blowPayload(what, line.id, at, got), { characterId: hero });
