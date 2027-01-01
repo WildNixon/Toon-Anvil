@@ -13,6 +13,7 @@
  * be turned over before it is applied.
  */
 
+import { hitFirst } from '../../core/twostep.js';
 import { el, getState, inWords, sign, toast } from '../../core/store.js';
 import * as arena from '../../core/arena.js';
 import { derive } from '../../core/derive.js';
@@ -161,6 +162,16 @@ function aimedLine(hit, c, who, said, redraw) {
 /** "8 slashing, and 5 fire with Ember Edge" */
 const harmOf = (hit) => [kindWords(hit.parts), ...(hit.riders || []).map((r) => `${kindWords(r.parts)} with ${r.what}`)].join(', and ');
 
+/** The roll is in and the damage is not: the number, whom it gets past, and the word that it missed. */
+function waitingLine(hit, on, foes, said, reaches, redraw) {
+  const over = (on ? [on] : foes.slice(0, FOES_SHOWN)).filter((c) => reaches(c));
+  const named = (how) => over.filter((c) => reaches(c) === how).map((c) => `${c.name}, AC ${acFor(hit, c)}${coverIn(hit, c)}`).join('; ');
+  const says = [hit.crit ? 'a critical hit' : '', !hit.crit && named('hits') && `hits ${named('hits')}`, !hit.crit && named('misses') && `misses ${named('misses')}`].filter(Boolean).join(', and ');
+  return el('div', { class: `react-call cast-call hit-call is-waiting${on && reaches(on) === 'misses' ? ' is-short' : ''}`, role: 'group', 'aria-label': said, 'data-press': `hit|${hit.id}|waits` },
+    el('span', { class: 'cast-said', role: 'status' }, seen(hit.total), el('strong', {}, said), `: ${hit.total} to hit${says ? `, ${says}` : ''}. Say if it hits. They roll the damage next.`),
+    el('span', { class: 'btnrow' }, el('button', { type: 'button', class: 'act ghost small', 'data-press': `hit|${hit.id}|missed`, 'aria-label': `${said} missed`, onClick: () => { runner.answerHits(runner.hitIds(hit)); redraw(); } }, 'Missed')));
+}
+
 /** One line for each hit that waits: who was it for? One tap answers, and it lands if it hits them. */
 function hitLines({ characters, redraw }) {
   const all = runner.hitsWaiting();
@@ -172,6 +183,7 @@ function hitLines({ characters, redraw }) {
     // Whom the DM said it was for, or else the foe the player tapped.
     const told = short.get(hit.id);
     const on = told ? find(told.on) : foes.find((c) => c.id === hit.aim);
+    if (hit.waits) return waitingLine(hit, on, foes, said, reaches, redraw);
     if (on) return aimedLine(hit, on, who, said, redraw);
     return el('div', { class: 'react-call cast-call hit-call', role: 'group', 'aria-label': said, 'data-press': `hit|${hit.id}` },
       el('span', { class: 'cast-said' }, seen(hit.total), el('strong', {}, said),
@@ -863,6 +875,7 @@ function swing(c, act, monsters, passing = null) {
   const parts = act.parts.map((p) => ({ type: p.type, amount: Math.max(0, roll(p.dice, { crit: r.isCrit, crits, rng }).total) }));
   swingsNow().push({ id: Math.random().toString(36).slice(2), by: c.id, passing: passing?.id, cover, stood: stood && !edges.get(c.id) ? [...stood.up, ...stood.down].join(', ') : '', name: act.name, roll: r, parts, flank: passing ? undefined : flankOf(c, act)?.words, ticks: also?.said || [], spared: r.isCrit && crits === 'none', note: act.note, then: act.then,
     target: target?.id || null,
+    waits: hitFirst(getState().tableRules) && !r.isFumble,
     hit: r.isCrit ? true : r.isFumble ? false : target && !noAc(target) ? r.total >= runner.nowOf(target).ac + cover + (ward?.plus || 0) : null, ward: ward?.words });
   // A called shot is for one attack.
   for (const t of also ? ticksFor(getState().tableRules, [asHit(c, act, monsters)]) : []) if (t.once) ticks.get(c.id).delete(t.id);
@@ -925,10 +938,12 @@ function swingLine(s, redraw, notSaved) {
   const line = el('li', { class: `swing${s.hit === false ? ' is-miss' : ''}${s.roll?.isCrit && !s.spared ? ' is-crit' : ''}${s.done ? ' is-done' : ''}`, 'data-press': `swing|${s.id}` },
     el('span', {}, s.roll ? seen(s.roll.total) : null, el('strong', {}, s.name), s.roll ? ` ${s.roll.total} to hit` : ' hits without a roll', s.flank ? ` with Flanking (${s.flank})` : '', (s.ticks || []).map((t) => `, ${t}`).join(''), s.stood ? ` (${s.stood})` : '',
       target ? ` ${target.name}${s.roll ? `, AC ${noAc(target) ? 'not written down' : `${runner.nowOf(target).ac + (s.cover || 0)}${s.cover ? ' with half cover' : ''}${s.ward ? ` ${s.ward}` : ''}`}` : ''}` : '', how ? `: ${how}` : '',
-      s.hit === false ? '' : `. ${partsWords(s.parts)}${s.note ? `, ${s.note}` : ''}`));
+      s.hit === false || s.waits ? '' : `. ${partsWords(s.parts)}${s.note ? `, ${s.note}` : ''}`));
   const acts = el('span', { class: 'btnrow' });
   if (s.done) acts.append(el('span', { class: 'muted fine' }, s.done));
-  else if (target && s.hit) {
+  else if (s.waits && s.hit) {
+    acts.append(el('button', { class: 'act small', type: 'button', 'data-keep': `dmg:${s.id}`, 'aria-label': `Roll the damage of ${s.name}${target ? ` on ${target.name}` : ''}`, onClick: () => { s.waits = false; redraw(); } }, 'Roll the damage'));
+  } else if (target && s.hit) {
     acts.append(el('button', { class: 'act small', type: 'button',
       'aria-label': `Apply ${total} to ${target.name}`,
       onClick: async () => {

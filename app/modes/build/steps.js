@@ -290,7 +290,7 @@ export function stepsView(ch, t) {
   };
   const body = {
     class: () => [t.gallery(), t.classes(), lookAheadPanel(ch, t)],
-    background: () => [el('div', { class: 'panel rivets' }, backgroundCards(ch, lists.backgrounds, t)), choices('background')],
+    background: () => [el('div', { class: 'panel rivets' }, backgroundCards(ch, lists.backgrounds, t)), choices('background'), el('div', { class: 'panel rivets' }, t.tongues())],
     species: () => [el('div', { class: 'panel rivets' }, speciesCards(ch, lists.species, t)), choices('species')],
     scores: () => [suggestRow(ch, t), t.scores(), choices('scores')],
     skills: () => [t.skills(), choices('skills')],

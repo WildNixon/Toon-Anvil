@@ -163,7 +163,7 @@ export { heroesHere } from './session.js';
 // Not a number of its own: the features and the pack are where the numbers come from, and are not compared.
 const NOT_LEAVES = new Set(['id', 'key', 'back', 'says', 'use', 'wear', 'name', 'features', 'inventory', 'itemEffects', 'unmappedFeatures', 'text', 'effects', '_from', 'options',
   // Why a number is what it is. The number itself is compared.
-  'slowed', 'tilt', 'initiativeTilt', 'acOptions', 'acSource', 'parts', 'bonusFrom', 'extraToHit']);
+  'castGear', 'languages', 'slowed', 'tilt', 'initiativeTilt', 'acOptions', 'acSource', 'parts', 'bonusFrom', 'extraToHit']);
 const NAMES = { ac: 'Armor Class', 'hp.max': 'Most hit points', initiative: 'Initiative', attunementLimit: 'Items they may attune to',
   passivePerception: 'Passive Perception', capacity: 'The most they can carry', d20Penalty: 'Every d20 test', attacksPerAction: 'Attacks in an action',
   'speeds.walk': 'Speed', 'speeds.fly': 'Flying Speed', 'speeds.swim': 'Swimming Speed', 'speeds.climb': 'Climbing Speed',

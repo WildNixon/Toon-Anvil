@@ -3606,8 +3606,8 @@ def refuse_readers(events: list, profile: dict | None) -> str | None:
             if why:
                 return why
         # The DM's fight puts a hit on whoever it was for, in that hero's name.
-        if ev.get("type") in ("attack", "spell_cast") and isinstance(ev.get("payload"), dict) \
-                and (ev["payload"].get("parts") or ev["payload"].get("hits")) and str(ev.get("characterId")) in others:
+        if ev.get("type") in ("attack", "attack_damage", "spell_cast") and isinstance(ev.get("payload"), dict) \
+                and (ev["payload"].get("parts") or ev["payload"].get("hits") or ev["payload"].get("missed")) and str(ev.get("characterId")) in others:
             return "only the player of that hero rolls their hits"
         if ev.get("type") == READERS_CHANGED:
             line = ev.get("payload")

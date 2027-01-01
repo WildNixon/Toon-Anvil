@@ -2455,7 +2455,7 @@ export function ritualSeen(id) { seenRituals.add(id); }
 
 /** Take the casts in, and the lines of those that were taken back. True when what waits, or a Ritual to tell of, is not what it was. */
 export function takeCasts(events) {
-  const key = () => JSON.stringify([castsWaiting().map((x) => x.id), hitsWaiting().map(hitIds), ritualsHeard().map((x) => x.id), momentsWaiting().map((x) => x.id)]);
+  const key = () => JSON.stringify([castsWaiting().map((x) => x.id), hitsWaiting().map((x) => [hitIds(x), x.waits]), ritualsHeard().map((x) => x.id), momentsWaiting().map((x) => x.id)]);
   const was = key();
   // A Ritual from before this page was opened is in the Story. The clocks are
   // asked once, for the first read: what comes after that is new.
@@ -2487,7 +2487,7 @@ export async function hearCasts() {
   if (isShared() && !session.isDm()) return false;
   const newest = castTurn();
   const [cast, swung] = await Promise.all([query({ type: 'spell_cast', limit: rules3.ASKED_KEPT }).catch(() => null),
-    state.started ? query({ type: fumbleRule()?.on ? ['attack', 'fumble'] : 'attack', limit: 60 }).catch(() => null) : []]);
+    state.started ? query({ type: ['attack', 'attack_damage', ...(fumbleRule()?.on ? ['fumble'] : [])], limit: 120 }).catch(() => null) : []]);
   if (!cast || !swung) return false;
   const casts = [...cast, ...swung];
   const fresh = cast.filter((ev) => hearCast(ev, listening ? Date.now() : 0));

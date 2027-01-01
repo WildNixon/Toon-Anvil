@@ -46,6 +46,11 @@ import { cardModel, pushRollCard } from '../../ui/components/rollcard.js';
 import { newTap, oneAtATime, secondTap } from '../../ui/taps.js';
 import { armed, onArmed, rollModeBar, takeRollMode } from './rollmode.js';
 import { giveSlotBack } from '../../core/casting.js';
+import { damageStep } from '../../ui/damage-step.js';
+import { openTray } from '../../ui/dice-tray.js';
+import { hitFirst, holdBlow } from '../../core/twostep.js';
+import { gearLack } from '../../core/materials.js';
+import { tonguesPart } from '../../ui/tongues.js';
 import { pointChoices, pointsLack, pointsOf, pointWords } from '../../core/spellcast.js';
 import { forgetTry } from './agree.js';
 import { handsButton } from './heal.js';
@@ -96,6 +101,7 @@ function tellTable(kind, label, r, extra = null, why = null, because = [], settl
   const card = showCard(cardModel({ ...said, roll: r }), hero);
   secondTry({ card, hero, kind, label, roll: r, settle, dc, floor, said, ...death }, draw);
   log('roll', rollPayload(kind, label, r, as), { characterId: hero });
+  return card;
 }
 
 function showCard(model, hero = getState().characterId) {
@@ -1226,15 +1232,25 @@ function skillsPanel(d) {
     `as ${ABILITY_NAMES[info.other.ability]} `, el('strong', {}, sign(other.mod)), leaning(other) && ` ${leaning(other)} `, ' ', chance(other))) : row);
   }
   panel.append(list);
-  panel.append(...toolLines(d));
-  panel.append(helpButton() || '');
+  panel.append(...toolLines(d), ...tongueLines(d));
+  panel.append(helpButton() || '', trayButton());
   showChances();
   return panel;
 }
 
+/** Any die, and the place for real ones. */
+const trayButton = () => el('button', { type: 'button', class: 'act ghost', 'data-keep': 'dice:tray', onClick: () => openTray(({ label, total, faces }) => {
+  showCard({ ...cardModel({ label, roll: { total } }), faces: faces.length > 12 ? [] : faces.map((v) => ({ v, used: true })) });
+  logAfter('roll', safeRollPayload({ kind: 'dice', label, total }));
+}) }, 'Dice');
+
 const helpButton = () => (getState().characters.length < 2 ? null : el('button', { type: 'button', class: 'act ghost help-out', 'data-keep': 'check:help',
   onClick: () => needEffects().then((m) => m.giveHelp(getState().character, getState().derived, fightNow())).then(draw)
     .catch((err) => toast(String(err.message || err), 'bad')) }, 'Help another hero'));
+
+/** What they speak, and the two that are chosen when a hero is made, for one made before the app asked. */
+const tongueLines = (d) => [el('h4', { class: 'sub-head' }, 'Languages'), tonguesPart(getState().character, d.languages,
+  async (turn) => { await saveWorked((c) => { c.languages = turn(c).languages; }); draw(); }, { fixed: true })];
 
 function toolLines(d) {
   const open = grouped(d.choices.filter((c) => c.tool && !c.value));
@@ -1667,7 +1683,10 @@ async function rollAttack(atk, d) {
   if (!res) return false;
   // The Story before the card, as with every other roll.
   // A line the Story misses must not cost the player the roll they paid for.
-  for (const ev of res.events) await logAfter(ev.type, ev.payload);
+  const hold = hitFirst(getState().tableRules) && !res.fumble;
+  const hero = getState().characterId;
+  let written = null;
+  for (const ev of hold ? holdBlow(res.events) : res.events) { const line = await logAfter(ev.type, ev.payload); if (ev.type === 'attack') written = line; }
   // The damage itemisation only earns its space when something other than
   // the weapon contributed - otherwise "9 damage" and "9 slashing" are the
   // same sentence twice.
@@ -1676,11 +1695,12 @@ async function rollAttack(atk, d) {
     attackWhy(atk, d),
     res.flank ? `Flanking: ${res.flank.words}` : '',
     ...(res.ticks?.said || []),
-    parts.length > 1
+    !hold && parts.length > 1
       ? parts.map((p) => `${p.amount} ${p.type} (${p.source})`).join(' + ')
       : '',
   ].filter(Boolean).join(' · ');
-  tellTable('attack', `${atk.name} to hit`, res.roll, acts.harmWords(res), why, tiltWords(atk.tilt));
+  const card = tellTable('attack', `${atk.name} to hit`, res.roll, hold ? null : acts.harmWords(res), why, tiltWords(atk.tilt));
+  if (hold) damageStep(card, { what: atk.name, parts, written, crit: res.crit, hero });
   await tell({ events: [], told: res.told });
   // The boxes that were used are empty again, and so is the slot.
   if (res.usedUp) draw();
@@ -2109,6 +2129,8 @@ function spellPanel(d) {
   // How it can be cast. A warlock with a second caster class has two kinds of
   // slot and either will do, so when both would the choice is theirs.
   const castButtons = (s, granted) => {
+    const gear = gearLack(s, d);
+    if (gear?.shut) return [el('button', { class: 'act small', type: 'button', disabled: true, 'data-keep': `cast:${s.id}:Cast`, title: gear.says }, 'Cast'), el('small', { class: 'fine is-warn' }, gear.says)];
     const add = (label, how, quiet = false) => el('button', {
       class: `act small${quiet ? ' ghost' : ''}`, 'data-keep': `cast:${s.id}:${label}`, onClick: () => cast(s, how),
       // Said plainly rather than left to fail: there is no slot for it.
@@ -2142,7 +2164,7 @@ function spellPanel(d) {
     for (const s of [...list].sort((a, b) => a.level - b.level || a.name.localeCompare(b.name))) {
       // The buttons stand in the row itself: the row is what names them.
       panel.append(el('div', { class: 'spell' }, spellName(s), dcChip(s), damageChip(s),
-        castButtons(s, granted.get(s.name)), ritualButton(d, s, cast)));
+        castButtons(s, granted.get(s.name)), gearLack(s, d)?.shut ? null : ritualButton(d, s, cast)));
     }
   };
   const named = (ids) => ids.map((id) => byId.get(id)).filter(Boolean);
@@ -2201,7 +2223,11 @@ const cast = (spell, how = {}) => castSpell(spell, how, {
 
 /** One thing a spell rolled, on the card and in the table's dice. */
 function tellSpell(one) {
-  if (one.d20) { tellTable('spell', one.label, one.d20, one.extra, one.why); return; }
+  if (one.d20) {
+    const card = tellTable('spell', one.label, one.d20, one.hold ? null : one.extra, one.why);
+    if (one.hold) damageStep(card, { what: one.label.replace(/ to hit$/, ''), crit: one.crit, hero: getState().characterId, ...one.hold });
+    return;
+  }
   // Damage is not a d20. Its faces stay off the record, where a 6 on a d6
   // would be counted among the d20s.
   const model = cardModel({ label: one.label, roll: { total: one.total ?? 'Save' }, extra: one.extra, why: one.why });

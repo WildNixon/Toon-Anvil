@@ -26,10 +26,12 @@ CORE = """const s = await import(app + 'core/screen.js'), a = await import(app +
 class Short(unittest.TestCase):
     def test_short_headings_go_in_with_the_scene_above(self):
         got = ask(CORE + """const show = (list) => list.map((p) => [p.id, (p.joined || []).map((x) => x.id)]); const out = s.joinShort(pages);
-          say([show(out), s.partsOf?.length ?? 0, out[1].parts.map((p) => p.text.slice(0, 12)), pages[1].parts.length, s.sceneWith(out, 'a2').id, s.sceneWith(out, 'nobody'), s.joinShort(pages)[1] === out[1]])""")
+          say([show(out), s.partsOf?.length ?? 0, out[1].parts.map((p) => p.text.slice(0, 12)), pages[1].parts.length, s.sceneWith(out, 'a2').id, s.sceneWith(out, 'nobody'), s.joinShort(pages)[1] === out[1],
+            ...['2. The Wheel', 'B4. Cellar', 'Area 7', '1793 and after'].map((name) => s.joinShort([pages[0], { ...pages[2], name, made: P.longHash(JSON.stringify([name, [pages[2].parts[0].text]])) }]).length)])""")
         self.assertEqual(got[0], [["c1", []], ["a", ["a1", "a2"]], ["b", ["b1"]], ["c2", ["d"]]])
         self.assertEqual(got[2], ["The road goe", "**The Well**", "It is dry.", "**The Shed**", "Rakes and du"])
-        self.assertEqual(got[3:], [1, "a", None, True])
+        self.assertEqual(got[3:7], [1, "a", None, True])
+        self.assertEqual(got[7:], [2, 2, 2, 1], "a numbered place of the map stands alone")
 
     def test_the_dm_says_otherwise_and_what_was_worked_on_stands(self):
         got = ask(CORE + """const show = (list) => list.map((p) => p.id); const but = (id, fn) => show(s.joinShort(pages.map((p) => (p.id === id ? fn(p) : p))));

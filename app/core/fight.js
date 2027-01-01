@@ -1103,7 +1103,8 @@ function byKind(parts) {
  * with `ifHit` it goes with an attack and counts only if that one hit. `aim` is
  * the foe it was for, as far as anybody said, and `riders` the extra dice that
  * go with that very attack: [{ id, what, parts }]. Missed, they go with it. A natural 1 is not
- * among them: it missed whoever it was for.
+ * among them: it missed whoever it was for. One that `waits` has its roll and no
+ * damage yet: the player rolls that next (core/twostep.js).
  */
 const FLANKS = ['Advantage', '+2', '+1'];
 const RIDES_MS = 90 * 1000;      // as long as extra dice look for their attack: lastBlow in core/events.js
@@ -1114,16 +1115,20 @@ export function openHits(events, fight, now = Date.now()) {
   const swung = (events || []).filter((ev) => ev?.type === 'attack' && ev.fightId === fight.fightId && ev.payload && !ev.payload.target);
   const back = takenBack(events);
   const out = [];
+  const dealt = new Map((events || []).filter((ev) => ev?.type === 'attack_damage' && ev.payload).map((ev) => [`${ev.payload.of}:${ev.payload.at || 0}:${ev.characterId}`, ev.payload]));
   for (const ev of events || []) {
     const p = ev?.payload;
     if (!p || ev.fightId !== fight.fightId || typeof ev.id !== 'string' || !ev.id || !(now - Date.parse(ev.ts) < HIT_KEEPS_MS)) continue;
     const swing = ev.type === 'attack' && !p.target && p.hit !== false;
     const hits = swing ? [p] : ev.type === 'spell_cast' && Array.isArray(p.hits) && !back(ev) ? p.hits.slice(0, 20) : [];
-    hits.forEach((h, i) => {
+    hits.forEach((hit, i) => {
       const id = swing ? ev.id : `${ev.id}:${i}`;
-      if (done.has(id) || !soundParts(h?.parts) || (h.total !== null && !isWhole(h.total, -20, 99))) return;
+      const then = hit?.waits === true ? dealt.get(`${ev.id}:${swing ? 0 : i}:${ev.characterId}`) : null;
+      const waits = hit?.waits === true && !then;
+      const h = then ? { ...hit, parts: then.parts } : hit;
+      if (done.has(id) || then?.missed || (!waits && !soundParts(h?.parts)) || (h.total !== null && !isWhole(h.total, -20, 99))) return;
       out.push({ id, at: ev.ts, characterId: ev.characterId || null, what: String((swing ? p.weapon : p.spell) || 'An attack').slice(0, 60),
-        total: h.total, crit: h.crit === true, parts: byKind(h.parts), ...(h.ifHit === true ? { ifHit: true } : {}),
+        total: h.total, crit: h.crit === true, parts: waits ? [] : byKind(h.parts), ...(waits ? { waits: true } : {}), ...(h.ifHit === true ? { ifHit: true } : {}),
         ...(FLANKS.includes(p.flank) ? { flank: p.flank } : {}), ...(tickNames(p.ticks).length ? { ticks: tickNames(p.ticks) } : {}),
         ...(typeof p.aim === 'string' ? { aim: p.aim } : {}),
         ...(h.ifHit === true && typeof p.rides === 'string' ? { rides: p.rides } : {}) });

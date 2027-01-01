@@ -25,3 +25,8 @@
 .give-pair { display: grid; gap: 0 10px; grid-template-columns: 1fr 1fr; }
 .rc-offers { pointer-events: auto; display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .rc-offers button, .given-hands button, .given-mine button { min-height: 44px; }
+.rc-damage input { width: 6.5em; min-height: 44px; }
+.tray-out strong { font-size: 28px; margin-right: 6px; }
+.tray-how, .tray-own { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; margin: 10px 0; }
+.tray-how input, .tray-own input { width: 5em; }
+.react-call.is-waiting { border-style: dashed; }

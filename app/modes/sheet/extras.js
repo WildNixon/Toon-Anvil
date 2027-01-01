@@ -7,6 +7,8 @@
  * not know who stands beside whom.
  */
 
+import { defaultRng } from '../../core/rng.js';
+import { takeFace } from '../../ui/dice-tray.js';
 import { el, getState, inTurn, inWords, toast, watch } from '../../core/store.js';
 import { logAfter } from '../../core/events.js';
 import * as acts from '../../core/heroacts.js';
@@ -507,7 +509,8 @@ async function swingNow(atk, d, what) {
   const yes = smite && await askFirst(spell, smite.how);
   if (smite && !yes) return null;
   const { extras, flank, ticks, how } = swingTerms(atk, d);
-  const res = acts.rollAttack(atk, d, how);
+  const face = takeFace();
+  const res = acts.rollAttack(atk, d, face ? { ...how, rng: { ...defaultRng, die: (sides) => (sides === 20 ? face : defaultRng.die(sides)) } } : how);
   if (smite && !res.fumble) {
     const paid = await payCast(spell, smite.how, undefined, yes);
     if (!paid) return null;

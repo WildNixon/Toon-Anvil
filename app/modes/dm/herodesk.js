@@ -19,6 +19,7 @@ import { countOf } from '../../core/trade.js';
 import { isSeated } from '../../core/words.js';
 import { showSheet } from '../../ui/kit.js';
 import { pips, spellFacts } from '../../ui/forecast.js';
+import { tonguesPart } from '../../ui/tongues.js';
 import { write } from '../../ui/words.js';
 import { attackLines, speedOf } from './fighter.js';
 import { fits, isLarge, tuck, work } from './desk-fit.js';
@@ -148,6 +149,16 @@ function spellBox(S, h, d) {
     el('div', { class: 'hero-line' }, el('datalist', { id: 'hero-spells' }, (spells || []).map((s) => el('option', { value: s.name }))), name, btn('Add it', add, { kind: 'small', keep: `hero:addspell:${h.id}` })));
 }
 
+/* ---- what a spell needs, and what they speak ---- */
+
+function needs(S, h, d) {
+  const gear = d.castGear;
+  if (!d.spellcasting || !gear?.lack) return null;
+  return box('What a spell needs', el('p', {}, `They have no ${gear.lack.replace(/^an? /, '').replace(/ or an? /g, ', no ').replace(/ or /g, ', no ')}. ${gear.how === 'shut' ? 'Spells with a material are shut.' : 'The app asks at each spell with a material.'}`),
+    el('div', { class: 'btnrow' }, btn(gear.pass ? 'The next one goes through' : 'Let the next one through', () => S.act(() => change(S, h.id, (c) => { const { castPass, ...rest } = c; return castPass ? rest : { ...rest, castPass: true }; })), { kind: 'small', keep: `hero:pass:${h.id}`, pressed: gear.pass })));
+}
+const tongues = (S, h, d) => box('Languages', tonguesPart(h, d.languages, (turn) => S.act(() => change(S, h.id, turn)), { any: true }));
+
 /* ---- what is read ---- */
 
 function numbers(d) {
@@ -173,7 +184,7 @@ export function partyTab(S) {
     return el('button', { type: 'button', class: 'act ghost small', 'aria-pressed': String(x.id === h.id), 'data-keep': `hero:tab:${x.id}`, onClick: () => { who = x.id; S.redraw(); } }, x.name || 'Unnamed', now ? el('small', {}, ` ${now.hp.current}/${now.hp.max}`) : null);
   })), el('div', { class: 'hero-head' }, el('h3', {}, r.name), el('span', { class: 'muted' }, `${r.classes} \u00b7 AC ${d.ac} \u00b7 Speed ${speedOf(null, d)} \u00b7 Initiative ${sign(d.initiative)}`), writeTo(h.id, r.name, { keep: 'hero:write' }))];
   const left = [hitPoints(S, h, d), conditions(S, h, d), pools(S, h, d)].filter(Boolean);
-  const right = [pack(h), spellBox(S, h, d)].filter(Boolean);
+  const right = [pack(h), needs(S, h, d), spellBox(S, h, d), tongues(S, h, d)].filter(Boolean);
   if (fits(S)) return work('party', { about: h.id, top, left, right: [...right, ...(isLarge() ? [numbers(d)] : [])], folds: isLarge() ? [] : [tuck('numbers', 'Numbers', 'Saves, skills and attacks', numbers(d))] });
   return el('div', {}, ...top, el('div', { class: 'cockpit' }, el('div', { class: 'cockpit-main' }, ...left), el('div', { class: 'cockpit-rail' }, ...right, numbers(d))));
 }

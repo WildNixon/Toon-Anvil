@@ -2039,3 +2039,8 @@ body.sandbox #view { padding-bottom: 86px; }
 .count-step { display: inline-flex; align-items: center; gap: 8px; flex: none; }
 .count-step .act { min-width: 44px; min-height: 44px; font-size: 18px; }
 .count-step .count-at { min-width: 62px; text-align: center; }
+
+/* The languages of a hero: chips, and the way to one more. */
+.tongues { display: grid; gap: 6px; }
+.tongue-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.tongue-off { border: 0; background: none; color: inherit; font: inherit; cursor: pointer; min-width: 24px; min-height: 24px; margin: -4px -8px -4px 2px; }

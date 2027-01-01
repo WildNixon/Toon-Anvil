@@ -49,6 +49,7 @@ export const EVENT_TYPES = {
   // reader of this type.
   roll:               { cat: 'combat', label: 'Rolled the dice' },
   attack:             { cat: 'combat', label: 'Attacked' },
+  attack_damage:      { cat: 'combat', label: 'Rolled damage' },
   crit:               { cat: 'combat', label: 'Critical hit', notable: true },
   fumble:             { cat: 'combat', label: 'Natural 1' },
   damage_dealt:       { cat: 'combat', label: 'Dealt damage' },
@@ -413,6 +414,7 @@ export function describe(type, p = {}) {
         + (p.standing ? `, ${plural(p.standing, 'foe')} still standing` : '');
     }
     case 'kill':        return `Defeated ${p.target || 'a foe'}`;
+    case 'attack_damage': return p.missed ? `${p.weapon || 'The attack'} missed` : `${p.damage} damage with ${p.weapon || 'an attack'}`;
     case 'damage_dealt':return `Dealt ${p.amount} ${p.damageType || ''} damage to ${p.target || 'a foe'}`.replace(/\s+/g, ' ');
     case 'damage_taken':return `Took ${p.amount} ${p.damageType || ''} damage${p.from ? ` from ${p.from}` : ''}`.replace(/\s+/g, ' ');
     case 'healed':      return `Healed ${p.amount}${p.from ? `, by ${p.from}` : ''}${p.with ? ` with ${p.with}` : ''}`;

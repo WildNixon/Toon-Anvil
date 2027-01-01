@@ -84,7 +84,7 @@ ui/vendor/qrcodegen.js homebrew/adapters.js data/compendium/glossary.json
 data/compendium/magic-items.json data/compendium/monsters.json data/dm-tables.json`
 :`modes/now/now.js modes/sheet/sheet.js modes/fight/phone.js ui/counts.js modes/sheet/rollmode.js
 modes/sheet/agree.js modes/sheet/heal.js modes/sheet/cast.js modes/sheet/phone.js
-modes/sheet/extras.js modes/sheet/use.js modes/sheet/marks.js modes/sheet/craft.js ui/checks.js
+modes/sheet/extras.js ui/damage-step.js ui/dice-tray.js modes/sheet/use.js modes/sheet/marks.js modes/sheet/craft.js ui/checks.js
 ui/commands.js ui/frame.js modes/fight/room.js modes/fight/stage.js core/sorcery.js core/commands.js
 ui/forecast.js core/charges.js ui/fight-begins.js data/compendium/spells.json`;
 list.split(/\s+/).forEach(function(f){
@@ -122,6 +122,10 @@ document.head.append(l)})})()</script>
 <link rel="modulepreload" href="./core/ripples.js">
 <link rel="modulepreload" href="./modes/shop/pricing.js">
 <link rel="modulepreload" href="./core/derive.js">
+<link rel="modulepreload" href="./core/castgear.js">
+<link rel="modulepreload" href="./core/twostep.js">
+<link rel="modulepreload" href="./core/tongues.js">
+<link rel="modulepreload" href="./ui/tongues.js">
 <link rel="modulepreload" href="./core/items.js">
 <link rel="modulepreload" href="./core/conditions.js">
 <link rel="modulepreload" href="./core/tilts.js">

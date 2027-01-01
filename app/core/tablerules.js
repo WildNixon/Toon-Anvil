@@ -41,7 +41,7 @@
  */
 
 /** The version of the file. A campaign founded now starts from the book as of this one. */
-export const RULES_VERSION = 8;
+export const RULES_VERSION = 9;
 export const RULE_FILE = 'table-rules.json';
 
 /** How far the app carries a rule or a setting, the furthest first. */
@@ -131,7 +131,7 @@ function joinOne(rule, laid, seen, more = {}) {
     goes: FAR[Math.max(...words.map((w) => FAR.indexOf(w)))] || 'later',
     mayTurn,
     mayPress: mayTurn || settings.some((s) => s.press),
-    differs: rule.waits || offer ? false : own ? on : on !== book.on || settings.some((s) => s.differs),
+    differs: rule.waits || offer || (old && !set) ? false : own ? on : on !== book.on || settings.some((s) => s.differs),
     ...more,
   };
 }

@@ -598,7 +598,9 @@ const MANY = 700;
 const wordsOn = (page) => partsOf(page).reduce((n, p) => n + (p.text.match(/\S+/g) || []).length, 0);
 /** What the DM did with it, or what stands in it, makes it a scene. */
 const holdsNothing = (page) => { const s = sceneOf(page); return ![s.aloud, s.checks, s.traps, s.ifs, s.foes, s.waves, s.ways, s.shut, s.people].some((x) => x.length) && !s.road && !s.looks; };
-const untouched = (page) => !page.run && !draftsOf(page).length && !list(page.noticed).length && !page.mapId && !list(page.foes).length && !wasChanged(page);
+/** "2. The Wheel", "Area B4": a place of the map, which the book sends people to by its number. */
+const NUMBERED = /^(?:area |room )?[A-Z]{0,2}\d{1,3}[a-z]?(?:[.:)]|\s*$|\s+-)/i;
+const untouched = (page) => !NUMBERED.test(page.name || '') && !page.run && !draftsOf(page).length && !list(page.noticed).length && !page.mapId && !list(page.foes).length && !wasChanged(page);
 
 const joinedOf = new WeakMap();      // head -> { parts, page }: the same pages give the same scene, for much goes by that
 function withParts(head, parts) {

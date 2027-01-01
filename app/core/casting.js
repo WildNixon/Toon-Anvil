@@ -16,7 +16,7 @@
 
 import { endConcentration, startConcentration } from './engine.js';
 import { castingFor } from './heroacts.js';
-import { loadMaterials, materialsFor, takeMaterials, worthOf } from './materials.js';
+import { gearLack, loadMaterials, materialsFor, takeMaterials, worthOf } from './materials.js';
 import { heldNow } from './owed.js';
 import { payFor, planWords } from './spellcast.js';
 
@@ -83,7 +83,7 @@ const slotsThisTurn = (hero, turn) => (
  * have the material that is only shown and do not want to be asked again.
  * `alone(level)`: from this slot the spell lasts without Concentration.
  *
- * { ok, reason: 'ok' | 'ask' | 'ritual' | 'no slot' | 'pool', questions, hero,
+ * { ok, reason: 'ok' | 'ask' | 'ritual' | 'no slot' | 'pool' | 'gear', questions, hero,
  *   level, paid: 'slot' | 'pact' | 'pool' | 'free' | 'ritual' | 'cantrip' |
  *   null, n, minutes, targets, used, took, without, events }, `n` of how many a pool
  *   gave, and `say` with a refusal: why, in words
@@ -98,6 +98,8 @@ export function castNow(hero, d, spell, how = {}, { turn = null, agreed = [], re
   if (pay.error) return { ...no(how.pool ? 'pool' : 'no slot'), say: pay.error };
   const paid = how.ritual ? 'ritual' : how.pool ? 'pool' : !spell.level ? 'cantrip' : how.free ? 'free'
     : 'pactUsed' in pay.patch ? 'pact' : 'slot';
+  const gear = gearLack(spell, d);
+  if (gear?.shut) return { ...no('gear'), say: `${spell.name} needs ${gear.what}. There is none in your pack.` };
   const fromSlot = paid === 'slot' || paid === 'pact';
 
   const questions = [];
@@ -117,6 +119,10 @@ export function castNow(hero, d, spell, how = {}, { turn = null, agreed = [], re
   const taken = takeMaterials(hero.inventory, parts);
   const waved = Array.isArray(hero.hasMaterials) && hero.hasMaterials.includes(spell.id);
   const without = [];
+  if (gear && !gear.pass) {
+    if (!remember) without.push(gear.what);
+    questions.push({ kind: 'gear', key: 'gear', what: gear.what });
+  }
   let shown = false;      // something that is only shown is missing
   parts.forEach((part, i) => {
     const hit = taken.found[i];
@@ -141,8 +147,10 @@ export function castNow(hero, d, spell, how = {}, { turn = null, agreed = [], re
       : endConcentration(next, 'cast', { to: spell.name }));
   }
   if (fromSlot && turn) next = { ...next, slotTurn: { turn, spells: [...before, spell.name] } };
+  if (gear?.pass) { next = { ...next }; delete next.castPass; }
+  if (remember && gear && !gear.pass) next = { ...next, hasMaterials: [...(next.hasMaterials || []), 'focus'] };
   if (taken.used.length) next = { ...next, inventory: taken.pack };
-  if (remember && shown) next = { ...next, hasMaterials: [...(hero.hasMaterials || []), spell.id] };
+  if (remember && shown) next = { ...next, hasMaterials: [...(next.hasMaterials || []), spell.id] };
   return { ok: true, reason: 'ok', questions: [], hero: next, level: pay.level, paid, ...(pay.n ? { n: pay.n } : {}), minutes: how.ritual ? ritualMinutes(spell) : null,
     targets: targetsAt(spell, pay.level), used: taken.used, took: taken.took, without, events };
 }
@@ -185,6 +193,7 @@ export function questionWords(q, spell) {
   if (q.kind === 'slot') {
     return `You cast ${listed(q.spells)} with ${q.spells.length > 1 ? 'slots' : 'a slot'} this turn. The 2024 rule is one spell slot a turn.`;
   }
+  if (q.kind === 'gear') return `${spell.name} has a material. For that you need ${q.what}, and there is none in your pack.`;
   if (q.state === 'missing') {
     return `${spell.name} asks for ${q.part.what}${q.part.used ? ', which the spell uses up' : ''}. There is none in your pack.`;
   }
