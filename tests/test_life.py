@@ -512,7 +512,9 @@ class Row(Bell):
                 self.assertLessEqual(box["height"], 48)
                 if width > 720:
                     self.assertEqual(box["height"], 44)
-                got = page.evaluate("""() => { const r = document.querySelector('#life'), b = r.querySelector('.life-go').getBoundingClientRect();
+                # A chart is drawn anew for its width one frame after it is shown (ui/charts/frame.js).
+                got = page.evaluate("""async () => { for (let i = 0; i < 3; i += 1) await new Promise(requestAnimationFrame);
+                  const r = document.querySelector('#life'), b = r.querySelector('.life-go').getBoundingClientRect();
                   return [document.documentElement.scrollWidth - innerWidth, r.scrollWidth - r.clientWidth, b.right <= innerWidth, b.height >= 24, r.querySelectorAll('.act').length]; }""")
                 self.assertLessEqual(max(got[:2]), 0, (width, place))
                 self.assertEqual(got[2:], [True, True, 1], (width, place))
