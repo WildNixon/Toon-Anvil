@@ -92,6 +92,8 @@ export const ODDS = ['numbers', 'words', 'hidden'];
 /** What asks a foe: one key for one blow, so a phone finds the answer to its own. */
 export const blowKey = (toHit) => ['hit', toHit.mod, toHit.critFrom || 20, leanOf(toHit),
   ...(toHit.dice || []).map((x) => `${x.less ? '-' : '+'}${x.dice}`).sort()].join(' ');
+/** The same blow at somebody with Half Cover. */
+export const behindCover = (toHit) => ({ ...toHit, mod: toHit.mod - 2 });
 export const saveKey = (save, dc) => `save ${save} ${dc}`;
 
 /** One chance as this table shows it: { p, need } or { word }, or null for nothing at all. */

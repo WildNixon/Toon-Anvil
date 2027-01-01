@@ -273,8 +273,9 @@ export async function log(type, payload = {}, opts = {}) {
     const mine = lastBlow && ev.fightId && lastBlow.fight === ev.fightId && lastBlow.who === ev.characterId && Date.now() - lastBlow.at < RIDES_MS;
     ev.payload = { ...rest, ...(mine ? { rides: lastBlow.id } : {}) };
   }
-  await db.appendEvents([ev]);
+  // Before it is saved: on a slow line the extra dice may be pressed while the attack is still on its way.
   if (type === 'attack' && ev.fightId && ev.characterId) lastBlow = { id: ev.id, who: ev.characterId, fight: ev.fightId, at: Date.now() };
+  await db.appendEvents([ev]);
   for (const fn of subscribers) {
     try { fn(ev); } catch (err) { console.error('[events] subscriber threw', err); }
   }

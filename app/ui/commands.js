@@ -17,6 +17,7 @@ import { castHow, castPlan, otherTime, spellNumbers } from '../modes/sheet/cast.
 import { addedDice, swingTerms } from '../modes/sheet/extras.js';
 import { atWhom } from '../modes/fight/stage.js';
 import { wouldAsk } from '../modes/sheet/agree.js';
+import { reachWord, spellFar, standing, weaponFar } from '../modes/fight/stage.js';
 import { arm, armed, takeRollMode } from '../modes/sheet/rollmode.js';
 import { forecastPanel, isFree, pips, spellCard, waysRow, workOut } from './forecast.js';
 import { art } from './art.js';
@@ -68,7 +69,7 @@ function wayOf(c) {
 /** What stands under its name while it is not ready. */
 function under(c, d) {
   if (c.off) return c.off;
-  if (c.kind === 'attack') return `${sign(c.atk.attackBonus)}, ${c.atk.damage}${c.atk.damageBonus ? sign(c.atk.damageBonus) : ''}${addedDice(c.atk, d)}`;
+  if (c.kind === 'attack') return [`${sign(c.atk.attackBonus)}, ${c.atk.damage}${c.atk.damageBonus ? sign(c.atk.damageBonus) : ''}${addedDice(c.atk, d)}`, reachWord(weaponFar(c.atk))].filter(Boolean).join(', ');
   if (c.kind === 'spell') {
     const [way] = c.ways;
     const reach = areaOf(c.spell) || (c.spell.range || '').replace(' feet', ' ft');
@@ -80,9 +81,9 @@ function under(c, d) {
 }
 
 function termsOf(c, d, way) {
-  if (c.kind === 'attack') return { atk: c.atk, d, how: swingTerms(c.atk, d).how };
+  if (c.kind === 'attack') { const { how, place } = swingTerms(c.atk, d); return { atk: c.atk, d, how, place }; }
   const { plan, ask, targets } = castPlan(c.spell, d, way?.level ?? c.spell.level);
-  return { plan, ask, targets, d, how: castHow(plan, () => ({ advantage: armed() === 'adv', disadvantage: armed() === 'dis' })) };
+  return { plan, ask, targets, d, place: plan?.kind === 'attack' ? standing(spellFar(c.spell)) : null, how: castHow(plan, () => ({ advantage: armed() === 'adv', disadvantage: armed() === 'dis' }), c.spell) };
 }
 const wordsFor = (c, d) => (w) => { const t = termsOf(c, d, w); return castWords(t.plan, t.targets) || 'as its text says'; };
 const warnOf = (c, way, does) => wouldAsk(c.spell, way.how, null, { alone: (level) => does.alone(c.spell.id, level) }).join(' ');

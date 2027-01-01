@@ -14,6 +14,7 @@
  */
 
 import { el, getState, inWords, sign, toast } from '../../core/store.js';
+import * as arena from '../../core/arena.js';
 import { derive } from '../../core/derive.js';
 import { average, roll, rollOwn } from '../../core/dice.js';
 import { cryptoRng } from '../../core/rng.js';
@@ -98,13 +99,16 @@ function strike(hit, c, who, redraw) {
 /** The number rolled, large and first, so that it is read before the damage. The words say it again, so a screen reader passes it. */
 const seen = (total) => (total === null ? null : el('b', { class: 'roll-seen', 'aria-hidden': 'true' }, String(total)));
 
+/** Half Cover they had from that hit counts with their Armor Class, on the stage. */
+const acFor = (hit, c) => runner.nowOf(c).ac + lanes.coverWas(hit.id, c.id);
+const coverIn = (hit, c) => (lanes.coverWas(hit.id, c.id) ? ', half cover' : '');
 /** Nobody wrote down their Armor Class. */
 const acOf = (c) => (noAc(c) ? '?' : runner.nowOf(c).ac);
 const noAc = (c) => !Number.isFinite(c.ac) && !(runner.nowOf(c).ac > 0);
 /** Does that roll need it? A dart rolls nothing, and a critical hit always lands. */
 const sure = (hit) => hit.total === null || hit.crit;
 /** Does that roll get past their Armor Class? What rides on an attack nobody knows of is the DM's to say, and so is one on somebody with no Armor Class. */
-const gets = (hit, c) => !hit.ifHit && (sure(hit) || (!noAc(c) && hit.total >= runner.nowOf(c).ac));
+const gets = (hit, c) => !hit.ifHit && (sure(hit) || (!noAc(c) && hit.total >= acFor(hit, c)));
 // What the DM said of a hit that did not land by it: hit id -> { on: whom it was for, or null for the list of names, at: when }.
 const short = new Map();
 const SAME_PRESS_MS = 400;     // a double press on a name answers nothing
@@ -120,7 +124,7 @@ function aimedAt(hit, c, who, redraw) {
 function whyNot(hit, c) {
   if (hit.ifHit) return `: did the attack it goes with hit ${c.name}?`;
   if (noAc(c)) return `: ${hit.total} to hit. What is the Armor Class of ${c.name}? Nobody wrote one down.`;
-  return `: ${hit.total} to hit misses ${c.name}, AC ${runner.nowOf(c).ac}. No damage.`;
+  return `: ${hit.total} to hit misses ${c.name}, AC ${acFor(hit, c)}${coverIn(hit, c)}. No damage.`;
 }
 
 /** The field for an Armor Class that nobody wrote down. With it the roll is read again. */
@@ -145,7 +149,7 @@ function aimedLine(hit, c, who, said, redraw) {
   const total = runner.hitParts(hit).reduce((n, p) => n + p.amount, 0);
   return el('div', { class: `react-call cast-call hit-call${lands ? '' : ' is-short'}`, role: 'group', 'aria-label': said, 'data-press': `hit|${hit.id}|at|${c.id}` },
     el('span', { class: 'cast-said', role: 'status' }, seen(hit.total), el('strong', {}, said), lands
-      ? `: ${hit.total === null ? '' : `${hit.total} to hit${hit.crit ? ', a critical hit' : `, hits AC ${runner.nowOf(c).ac}`}${hit.flank ? `, with Flanking (${hit.flank})` : ''}. `}${harmOf(hit)}` : whyNot(hit, c)),
+      ? `: ${hit.total === null ? '' : `${hit.total} to hit${hit.crit ? ', a critical hit' : `, hits AC ${acFor(hit, c)}${coverIn(hit, c)}`}${hit.flank ? `, with Flanking (${hit.flank})` : ''}. `}${harmOf(hit)}` : whyNot(hit, c)),
     el('span', { class: 'btnrow' }, asks ? acField(hit, c, who, redraw) : null,
       lands ? el('button', { type: 'button', class: 'act', 'data-press': `hit|${hit.id}|${c.id}`, 'data-keep': `land:${hit.id}`, 'aria-label': `Land ${total} on ${c.name}: ${said}`, onClick: press(() => strike(hit, c, who, redraw)) }, `Land ${total} on ${c.name}`) : null,
       el('button', { type: 'button', class: `act small${lands ? ' ghost' : ''}`, 'data-press': `hit|${hit.id}|missed`, 'aria-label': `${said} missed`, onClick: press(() => { runner.answerHits(runner.hitIds(hit)); redraw(); }) }, 'Missed'),
@@ -174,7 +178,7 @@ function hitLines({ characters, redraw }) {
       el('span', { class: 'btnrow' },
         foes.slice(0, FOES_SHOWN).map((c) => el('button', { type: 'button',
           class: `act small${reaches(c) === 'misses' ? ' ghost' : ''}`, 'aria-label': `${said} ${reaches(c) === 'misses' ? 'was for' : 'lands on'} ${c.name}${reaches(c) === 'misses' ? ', and misses' : ''}`, 'data-press': `hit|${hit.id}|${c.id}`,
-          onClick: () => aimedAt(hit, c, who, redraw) }, c.name, reaches(c) ? el('small', {}, ` ${reaches(c)}`) : null)),
+          onClick: () => aimedAt(hit, c, who, redraw) }, c.name, reaches(c) ? el('small', {}, ` ${reaches(c)}${coverIn(hit, c)}`) : null)),
         el('button', { type: 'button', class: 'act ghost small', 'aria-label': `${said} is for somebody else`, onClick: async () => {
           const others = fight.combatants.filter((c) => !foes.slice(0, FOES_SHOWN).includes(c));
           const id = await actionSheet({ title: `Who was ${said} for?`,
@@ -293,7 +297,9 @@ function askFor(open, redraw) {
   const foes = fight.combatants.filter((c) => !isDown(c) && sideOf(c) === 'enemy');
   const { save, dc, half, damage = [], targets } = open.ask;
   const aimed = foes.filter((c) => c.id === open.aim).map((c) => c.id);
-  ask({ open, ability: save, dc: String(dc), half: half === true, label: open.spell,
+  const caster = fight.combatants.find((c) => c.kind === 'pc' && c.characterId === open.characterId);
+  const spell = (spellBook.spells || getState().compendium?.spells || []).find((s) => s.id === open.ask.spellId);
+  ask({ open, ...(caster && spell ? { burst: { by: caster.id, text: spell.text, range: arena.spellFeet(spell.range) } } : {}), ability: save, dc: String(dc), half: half === true, burstAt: aimed[0] || '', label: open.spell,
     parts: damage.map((p) => ({ damage: String(p.amount), type: p.type || '' })),
     targets: new Set(targets && foes.length <= targets ? foes.map((c) => c.id) : aimed) }, redraw);
 }
@@ -307,7 +313,7 @@ function askFor(open, redraw) {
 let draft = null;
 let drafts = 0;               // each form has fields of its own: what was typed in one is not for the next
 const newDraft = (more = {}) => ({ n: (drafts += 1), fight: fight.fightId, ability: 'dex', targets: new Set(), dc: '', parts: null, typed: {}, puts: [''], ends: '', by: null,
-  half: true, label: '', said: false, open: null, cast: null, lay: true, repeats: false, next: null, ...more });
+  half: true, label: '', said: false, open: null, cast: null, lay: true, repeats: false, next: null, burst: null, burstAt: '', cover: true, ...more });
 const MOST_KINDS = 3;
 
 /** When a condition ends, as the form has it: "end|self|10". `by` is whoever lays it. */
@@ -323,6 +329,8 @@ function ask(more = {}, redraw) {
     return;
   }
   draft = newDraft(more);
+  const inside = draft.burst && lanes.blast(draft.burst, draft.burstAt || null);
+  if (inside) draft.targets = new Set(inside.ids);
   redraw();
   queueMicrotask(() => document.querySelector('.call-form [data-keep^="call:dc"]')?.focus());
 }
@@ -337,15 +345,20 @@ const keepersOf = (c, monsters) => {
   const all = auraKeepers(fight.combatants, (x) => statOf(x, monsters), runner.lain);
   return all.some((k) => k.id === c.id) ? [] : all.filter((k) => k.side === sideOf(c));
 };
+// On the stage the feet say it, until the DM does. NOT_NEAR is a word no row has for an id: near nobody, whatever the feet say.
+const NOT_NEAR = 'none';
+const besideKeeper = (id, monsters) => Boolean(find(id)) && keepersOf(find(id), monsters).some((k) => lanes.besideNow(find(id), find(k.id)));
 function nearNow(monsters) {
-  return Object.entries(fight.near).filter(([id, was]) => {
+  const said = Object.entries(fight.near).filter(([id, was]) => {
     const now = find(id) && keepersOf(find(id), monsters).map((k) => k.id);
     return now && was.every((k) => now.includes(k));
   }).map(([id]) => id);
+  return [...said, ...fight.combatants.map((c) => c.id).filter((id) => !fight.near[id] && besideKeeper(id, monsters))];
 }
 function turnNear(id, monsters) {
   const { [id]: was, ...others } = fight.near;
-  fight.near = nearNow(monsters).includes(id) ? others : { ...others, [id]: keepersOf(find(id), monsters).map((k) => k.id) };
+  fight.near = !nearNow(monsters).includes(id) ? { ...others, [id]: keepersOf(find(id), monsters).map((k) => k.id) }
+    : besideKeeper(id, monsters) ? { ...others, [id]: [NOT_NEAR] } : others;
 }
 
 const sideOf = (c) => (c.side === 'enemy' ? 'enemy' : 'ally');
@@ -380,7 +393,7 @@ runner.oddsBy({
   forget: chances.forget,
   work(now, { monsters, ...about }) {
     readSpells();
-    return chances.work(now, { ...about, spells: spellBook.spells, numbers: spellBook.numbers, inAura: nearNow(monsters),
+    return chances.work(now, { ...about, spells: spellBook.spells, numbers: spellBook.numbers, inAura: nearNow(monsters), cover: lanes.isOn(),
       ready: Boolean(spellBook.numbers && monsters?.length), lain: runner.lain, acOf: (c) => runner.nowOf(c).ac,
       statOf: (c) => statOf(c, monsters), modOf: saveMod });
   },
@@ -390,6 +403,40 @@ runner.oddsBy({
 function openSave(spec, monsters) {
   const stat = (c) => statOf(c, monsters);
   runner.openCall(spec, (c) => saveMod(stat(c), spec.ability), (c, call) => foeEdge(c, call, { rows: fight.combatants, statOf: stat, lain: runner.lain }));
+}
+
+/** Who of those ticked has Half Cover from what asks for this save: ids. Only a Dexterity save has any use of it. */
+function coveredNow() {
+  const { burst, burstAt, targets } = draft;
+  if (!burst || draft.ability !== 'dex') return [];
+  const it = lanes.blast(burst, burstAt || null);
+  return it ? [...targets].filter((id) => find(id) && it.coverFor(id)) : lanes.covered(burst.by, burst.text, [...targets]);
+}
+const listed = (ids) => inWords(ids.map((id) => find(id)?.name).filter(Boolean));
+/** On the stage: where it bursts, who stands in it, and who of them is a friend of whoever makes it. */
+function burstLines(redraw) {
+  const { burst, burstAt } = draft;
+  const it = burst && lanes.blast(burst, burstAt || null);
+  const cover = coveredNow();
+  if (!it && !cover.length) return null;
+  const box = el('div', { class: 'call-burst', role: 'group', 'aria-label': 'Where it bursts' });
+  if (it) {
+    const { shape, ft, range } = it.area;
+    const where = el('select', { 'aria-label': range ? 'Where it bursts' : 'Which way it goes', 'data-keep': `call:burst:${draft.n}`,
+      onChange: (e) => { draft.burstAt = e.target.value; draft.targets = new Set(lanes.blast(burst, e.target.value || null)?.ids || []); redraw(); } },
+    el('option', { value: '' }, 'where it does best'),
+    fight.combatants.filter((c) => c.id !== burst.by && !isDown(c)).map((c) => el('option', { value: c.id, selected: c.id === burstAt || null }, `${range ? 'at' : 'towards'} ${c.name}`)));
+    const safe = it.friends.length ? lanes.sparing(burst.by) : [];
+    box.append(el('label', {}, `${ft}-foot ${shape[0].toUpperCase()}${shape.slice(1)}`, where),
+      el('p', { class: 'fine' }, it.ids.length ? `In it, from where they stand: ${listed(it.ids)}.` : 'Nobody it is meant for stands in reach of it.',
+        it.far ? ` That is farther than its ${range} feet.` : ''),
+      it.friends.length ? el('p', { class: 'fine is-bad' }, el('strong', {}, `Friends inside: ${listed(it.friends)}.`), safe.length ? ` ${inWords(safe)} may keep some of them safe: untick those.` : '') : null);
+  }
+  if (cover.length) {
+    box.append(el('label', { class: 'check' }, el('input', { type: 'checkbox', checked: draft.cover || null, 'data-keep': `call:cover:${draft.n}`, onChange: (e) => { draft.cover = e.target.checked; } }),
+      `Half Cover, +2 on the save: ${listed(cover)}`));
+  }
+  return box;
 }
 
 function callForm({ characters, monsters, redraw }) {
@@ -479,6 +526,9 @@ function callForm({ characters, monsters, redraw }) {
         redraw();
       } }, fallen.includes(c) ? `${c.name}, down` : c.name))));
 
+  const burst = burstLines(redraw);
+  if (burst) box.append(burst);
+
   // An aura helps whoever stands near, and the board has no scale.
   const stat = (c) => statOf(c, monsters);
   const beside = up.filter((c) => keepersOf(c, monsters).length);
@@ -507,6 +557,7 @@ function callForm({ characters, monsters, redraw }) {
           lays: draft.lay ? laysOf(draft, redraw) : null,
           ...(draft.again ? { again: draft.again } : {}),
           ...(draft.parts ? { parts } : { damage: parts[0].amount || null, type: parts[0].type }) };
+        if (draft.cover) spec.cover = coveredNow();
         openSave(spec, monsters);
         if (draft.spends) spend(draft.spends);
         draft = null;
@@ -714,6 +765,7 @@ export function phoneLines({ characters }) {
 
 /** What stands above the order: calls from players, and the save. */
 export function top(ctx) {
+  lanes.know({ ...ctx, statOf });
   // Another window may have asked for it, or the fight has ended.
   if (draft?.open && !runner.castsWaiting().some((x) => x.id === draft.open.id)) draft = null;
   // Who left the fight is not asked, and a form does not outlive its fight.
@@ -721,7 +773,7 @@ export function top(ctx) {
     draft.targets = new Set([...draft.targets].filter(find));
     if (draft.fight && draft.fight !== fight.fightId) draft = null;
   }
-  const out = [...phoneLines(ctx), ...shockLines(ctx.redraw), ...momentLines(ctx.redraw), ...reactionLines(ctx.redraw), ...hitLines(ctx), ...againLines(ctx), ...castLines(ctx), ...owedLines(ctx)];
+  const out = [...passingLines(ctx), ...phoneLines(ctx), ...shockLines(ctx.redraw), ...momentLines(ctx.redraw), ...reactionLines(ctx.redraw), ...hitLines(ctx), ...againLines(ctx), ...castLines(ctx), ...owedLines(ctx)];
   if (runner.callShown()) out.push(callPanel(ctx));
   else if (draft) out.push(callForm(ctx));
   else {
@@ -746,7 +798,8 @@ function targetOf(c) {
   return lanes.isOn() ? (c.on || []).map(find).find((x) => x && !isDown(x) && sideOf(x) !== sideOf(c)) || null : null;
 }
 const edges = new Map();      // and whether with advantage or disadvantage
-const flanks = new Set();     // and who of them has a foe between them and an ally
+const flanks = new Map();     // and who of them has a foe between them and an ally, as the DM ticked it
+const isFlanking = (c) => flanks.get(c.id) ?? lanes.flanksNow(c, targetOf(c)) ?? false;
 // By who is up and not by their place: that moves when somebody comes in.
 const turnKey = () => `${fight.fightId}|${fight.round}|${fight.started ? fight.combatants[fight.turn]?.id : ''}`;
 const swingsNow = () => {
@@ -758,24 +811,25 @@ const swingsNow = () => {
  * How it rolls by the rules: { mode, words }, from its own traits, what
  * hampers it and what others laid on it. No words: nothing bends its attacks.
  */
-function ruleOf(c, monsters, more = []) {
+function ruleOf(c, monsters, more = [], act = null) {
+  const stood = act ? lanes.tilt(c, targetOf(c), act) : { up: [], down: [] };
   const { attacks, attacksUp } = conditionRules(runner.nowOf(c).conditions);
   const laid = bends(runner.lain(c), 'attack');
-  const up = [...traitEdge(c, { rows: fight.combatants, statOf: (x) => statOf(x, monsters), inAura: nearNow(monsters), lain: runner.lain }).attack, ...attacksUp, ...laid.up, ...more];
-  const down = [...attacks, ...laid.down];
+  const up = [...traitEdge(c, { rows: fight.combatants, statOf: (x) => statOf(x, monsters), inAura: nearNow(monsters), lain: runner.lain }).attack, ...attacksUp, ...laid.up, ...stood.up, ...more];
+  const down = [...attacks, ...laid.down, ...stood.down];
   if (!up.length && !down.length) return { mode: '', words: null };
   const mode = down.length ? (up.length ? '' : 'dis') : 'adv';
   return { mode, words: `by the rules: ${{ adv: 'advantage', dis: 'disadvantage', '': 'one d20' }[mode]} (${[...up, ...down].join(', ')})` };
 }
 /** What a tick on Flanking gives this attack of theirs, or null. */
 const isMelee = (act) => /_Melee[^_]*Attack Roll/i.test(act.text || '');
-const flankOf = (c, act) => (act && flanks.has(c.id) && isMelee(act) ? flankGives(getState().tableRules) : null);
+const flankOf = (c, act) => (act && isFlanking(c) && isMelee(act) ? flankGives(getState().tableRules) : null);
 
 /** The DM's own choice in the box holds until they put it back. Flanking may turn that of one attack. */
 const modeOf = (c, monsters, act = null) => {
   const chosen = edges.get(c.id) || '';
   if (chosen) return chosen === 'one' ? '' : chosen;
-  return ruleOf(c, monsters, flankOf(c, act)?.advantage ? ['Flanking'] : []).mode;
+  return ruleOf(c, monsters, flankOf(c, act)?.advantage ? ['Flanking'] : [], act).mode;
 };
 
 /** The bonus and the dice of one attack. Whether two d20 are rolled is modeOf()'s to say. */
@@ -784,19 +838,43 @@ const plainly = (c, act) => ({ ...runner.ownRoll(c, act.bonus + (flankOf(c, act)
 /** What a critical hit of theirs on that one does, by the rules of the table. */
 const critsBy = (c, target) => critsOn(settingsOf(getState().tableRules, 'critical-hits'), c, target);
 
-function swing(c, act, monsters) {
-  const target = targetOf(c);
-  const mode = modeOf(c, monsters, act);
+function swing(c, act, monsters, passing = null) {
+  const target = passing ? passing.on : targetOf(c);
+  // As it stands before the roll. A strike in passing is made as they go by: nobody walks, and nobody is in the way.
+  const at = passing ? null : lanes.look(c, target, act);
+  const cover = at?.half ? 2 : 0;
+  const stood = at ? lanes.tilt(c, target, act) : null;
+  const mode = modeOf(c, monsters, passing ? null : act);
   const rng = cryptoRng('monster');
-  const r = rollOwn(plainly(c, act), { advantage: mode === 'adv', disadvantage: mode === 'dis' }, rng);
+  const r = rollOwn(passing ? runner.ownRoll(c, act.bonus, 'attack') : plainly(c, act), { advantage: mode === 'adv', disadvantage: mode === 'dis' }, rng);
   if (r.isFumble) runner.foeFumbled(c, act.name);
   const crits = critsBy(c, target);
   const parts = act.parts.map((p) => ({ type: p.type, amount: Math.max(0, roll(p.dice, { crit: r.isCrit, crits, rng }).total) }));
-  swingsNow().push({ id: Math.random().toString(36).slice(2), by: c.id, name: act.name, roll: r, parts, flank: flankOf(c, act)?.words, spared: r.isCrit && crits === 'none', note: act.note, then: act.then,
+  swingsNow().push({ id: Math.random().toString(36).slice(2), by: c.id, passing: passing?.id, cover, stood: stood && !edges.get(c.id) ? [...stood.up, ...stood.down].join(', ') : '', name: act.name, roll: r, parts, flank: passing ? undefined : flankOf(c, act)?.words, spared: r.isCrit && crits === 'none', note: act.note, then: act.then,
     target: target?.id || null,
-    hit: r.isCrit ? true : r.isFumble ? false : target && !noAc(target) ? r.total >= runner.nowOf(target).ac : null });
+    hit: r.isCrit ? true : r.isFumble ? false : target && !noAc(target) ? r.total >= runner.nowOf(target).ac + cover : null });
   // On the stage it walks up to whoever it attacks, hit or miss.
-  lanes.foeSwung(c, target, act);
+  if (at) lanes.foeSwung(c, target, at);
+}
+
+/** Who was left or run past: each may strike, for a Reaction. The DM says for each, and nobody does by themselves. */
+function passingLines({ monsters, redraw, notSaved = (err) => toast(String(err?.message || err), 'bad') }) {
+  const rolled = swingsNow().filter((s) => s.passing);
+  return [...lanes.offers().map((o) => {
+    const hero = o.by.kind === 'pc';
+    const act = hero ? null : readActions(statOf(o.by, monsters)).filter((a) => a.kind === 'attack' && isMelee(a))
+      .sort((a, b) => b.parts.reduce((n, p) => n + average(p.dice), 0) - a.parts.reduce((n, p) => n + average(p.dice), 0))[0];
+    const said = `${o.on.name} ${o.left ? 'leaves' : 'runs past'} ${o.by.name}`;
+    return el('div', { class: 'react-call passing-call', role: 'group', 'aria-label': `${said}: a strike in passing`, 'data-press': `passing|${o.id}` },
+      el('span', {}, el('strong', {}, `${said}.`), ` ${o.by.name} may strike, for a Reaction${act ? `: ${act.name}` : ''}.`, o.slips ? el('small', {}, ` ${o.on.name} can Disengage: then there is none.`) : null),
+      el('span', { class: 'btnrow' },
+        el('button', { class: 'act small', type: 'button', 'aria-label': `${o.by.name} strikes ${o.on.name} in passing`, onClick: () => {
+          lanes.answerOffer(o, true);
+          if (act) swing(o.by, act, monsters, o); else toast(`${o.by.name} rolls one melee attack at ${o.on.name}`, 'ok');
+          redraw();
+        } }, hero ? 'They strike' : 'Strike'),
+        el('button', { class: 'act ghost small', type: 'button', 'aria-label': `No strike by ${o.by.name}`, onClick: () => { lanes.answerOffer(o, false); redraw(); } }, 'Not this time')));
+  }), rolled.length ? el('ul', { class: 'swings', 'aria-label': 'Strikes in passing' }, rolled.map((s) => swingLine(s, redraw, notSaved))) : null].filter(Boolean);
 }
 
 /** The switch of the stage, for the fight's own row of buttons: lanes.js. */
@@ -832,8 +910,8 @@ function swingLine(s, redraw, notSaved) {
   const how = !s.roll ? null : s.spared ? 'a natural 20, and a plain hit against a hero of that level' : s.roll.isCrit ? 'a critical hit' : s.roll.isFumble ? 'a natural 1, misses'
     : s.hit === null ? null : s.hit ? 'hits' : 'misses';
   const line = el('li', { class: `swing${s.hit === false ? ' is-miss' : ''}${s.roll?.isCrit && !s.spared ? ' is-crit' : ''}${s.done ? ' is-done' : ''}`, 'data-press': `swing|${s.id}` },
-    el('span', {}, s.roll ? seen(s.roll.total) : null, el('strong', {}, s.name), s.roll ? ` ${s.roll.total} to hit` : ' hits without a roll', s.flank ? ` with Flanking (${s.flank})` : '',
-      target ? ` ${target.name}${s.roll ? `, AC ${noAc(target) ? 'not written down' : runner.nowOf(target).ac}` : ''}` : '', how ? `: ${how}` : '',
+    el('span', {}, s.roll ? seen(s.roll.total) : null, el('strong', {}, s.name), s.roll ? ` ${s.roll.total} to hit` : ' hits without a roll', s.flank ? ` with Flanking (${s.flank})` : '', s.stood ? ` (${s.stood})` : '',
+      target ? ` ${target.name}${s.roll ? `, AC ${noAc(target) ? 'not written down' : `${runner.nowOf(target).ac + (s.cover || 0)}${s.cover ? ' with half cover' : ''}`}` : ''}` : '', how ? `: ${how}` : '',
       s.hit === false ? '' : `. ${partsWords(s.parts)}${s.note ? `, ${s.note}` : ''}`));
   const acts = el('span', { class: 'btnrow' });
   if (s.done) acts.append(el('span', { class: 'muted fine' }, s.done));
@@ -878,9 +956,11 @@ function oddsWords(c, act, target, mode) {
   const own = plainly(c, act);
   const m = { advantage: mode === 'adv', disadvantage: mode === 'dis', crits: critsBy(c, target) };
   const bonus = Math.round(own.mod + own.dice.reduce((n, x) => n + average(x.dice) * (x.less ? -1 : 1), 0));
-  const { ac } = runner.nowOf(target);
-  if (!Number.isFinite(ac)) return `about ${Math.round(usual)}`;
-  return `${pct(hitChance(bonus, ac, m).hit)} to hit, about ${usualDamage({ ...act, bonus }, ac, m).toFixed(1)} a swing`;
+  const from = lanes.tag(c, target, act);
+  const far = from ? `, ${from}` : '';
+  if (noAc(target)) return `about ${Math.round(usual)}${far}`;
+  const ac = runner.nowOf(target).ac + lanes.coverOf(c, target, act);
+  return `${pct(hitChance(bonus, ac, m).hit)} to hit, about ${usualDamage({ ...act, bonus }, ac, m).toFixed(1)} a swing${far}`;
 }
 
 /* ---------- what it costs, and its spells ---------- */
@@ -925,18 +1005,19 @@ function spellsOf(c, stat, redraw) {
 /** A press on one of its spells: the save is asked for, or the attack is rolled. Any other is its words, and is counted. */
 function castFoe(c, { one, spell, work, cost }, { monsters, redraw }) {
   const by = c.id;
+  const burst = spell ? { by, text: spell.text, range: arena.spellFeet(spell.range) } : null;
   if (work.kind === 'save') {
     const parts = damageOf(work).map((p) => ({ damage: String(p.amount), type: p.type || '' }));
     // A spell whose failed save is the effect is laid as one, held by its caster's Concentration.
     const cast = { spellId: spell.id, by, level: work.level };
     const puts = laysOf({ cast }, redraw) ? null : spellPuts(spell);
-    ask({ ability: work.save, dc: String(work.dc), parts: parts.length ? parts : null, half: work.half, label: spell.name, by, spends: cost, targets: new Set([targetOf(c)?.id].filter(Boolean)),
+    ask({ ability: work.save, dc: String(work.dc), parts: parts.length ? parts : null, half: work.half, label: spell.name, by, spends: cost, targets: new Set([targetOf(c)?.id].filter(Boolean)), burst,
       cast, ...putsOf(puts, by) }, redraw);
     return;
   }
   if (work.kind === 'attack') {
     const { plan } = work;
-    const act = { name: one.name, bonus: plan.toHit, text: '', note: plan.note, parts: [plan, plan.also].filter(Boolean).map((p) => ({ dice: p.dice, type: p.type || 'untyped' })),
+    const act = { name: one.name, bonus: plan.toHit, text: '', far: lanes.spellFar(spell), note: plan.note, parts: [plan, plan.also].filter(Boolean).map((p) => ({ dice: p.dice, type: p.type || 'untyped' })),
       ...(plan.then ? { then: { always: true, ability: plan.then.save, dc: plan.then.dc, half: false, puts: null, parts: [{ dice: plan.then.dice, type: plan.then.type }] } } : {}) };
     for (let i = 0; i < plan.times; i += 1) swing(c, act, monsters);
   } else if (work.kind === 'sure') lands(c, one.name, work);
@@ -995,7 +1076,9 @@ export function actsRow(c, { monsters, redraw, notSaved }) {
         aims.set(c.id, picked === 'none' ? null : picked);
         redraw();
       } }, target ? `At ${target.name}, AC ${acOf(target)}` : 'Choose a target');
-    const rule = ruleOf(c, monsters).words;
+    const plainRule = ruleOf(c, monsters).words;
+    // On the stage each attack has a rule of its own, and says so on its button: the DM can still choose one for all.
+    const rule = plainRule || (attacks.some((a) => lanes.look(c, target, a)) ? 'by where they stand' : null);
     const chosen = !rule && edges.get(c.id) === 'one' ? '' : edges.get(c.id) || '';
     const edge = el('select', { 'aria-label': `How ${c.name} rolls`, 'data-keep': `edge:${c.id}` },
       [...(rule ? [['', rule], ['one', 'one d20']] : [['', 'one d20']]), ['adv', 'advantage'], ['dis', 'disadvantage']]
@@ -1006,8 +1089,8 @@ export function actsRow(c, { monsters, redraw, notSaved }) {
     const words = `within 10 feet of ${by.map((k) => k.name).join(' or ')}`;
     const stands = nearNow(monsters).includes(c.id);
     box.append(el('div', { class: 'acts-aim' }, aim, edge,
-      flanked ? el('label', { class: 'check' }, el('input', { type: 'checkbox', checked: flanks.has(c.id), 'aria-label': `${c.name} flanks`,
-        'data-keep': `flank:${c.id}`, onChange: (e) => { if (e.target.checked) flanks.add(c.id); else flanks.delete(c.id); redraw(); } }),
+      flanked ? el('label', { class: 'check' }, el('input', { type: 'checkbox', checked: isFlanking(c), 'aria-label': `${c.name} flanks`,
+        'data-keep': `flank:${c.id}`, onChange: (e) => { flanks.set(c.id, e.target.checked); redraw(); } }),
       `Flanking, ${flanked.words} in melee`) : null,
       by.length ? el('button', { class: `act ${stands ? '' : 'ghost '}small`, type: 'button', 'data-keep': `near:${c.id}`,
         'aria-pressed': String(stands), 'aria-label': `${c.name}: advantage ${words}`, title: 'Press it when they stand there. It holds until you press again, or until one of those named falls or cannot act.',
@@ -1040,18 +1123,18 @@ export function actsRow(c, { monsters, redraw, notSaved }) {
         const up = fight.combatants.filter((x) => x.id !== c.id && !isDown(x) && sideOf(x) !== sideOf(c));
         ask({ ability: a.ability, dc: String(a.dc), parts: parts.length ? parts : null,
           half: a.half || !a.parts.length, label: a.name, targets: new Set(up.map((x) => x.id)),
-          ...putsOf(a.puts, c.id), by: c.id,
+          ...putsOf(a.puts, c.id), by: c.id, burst: { by: c.id, text: a.text },
           spends: cost }, redraw);
       } }, `${a.name}, DC ${a.dc} ${ABILITY_NAMES[a.ability].slice(0, 3)}`,
     leftWords(c, cost) ? el('small', { class: 'acts-odds' }, leftWords(c, cost)) : null));
   }
   // A press on an attack is about who swings, at whom and how, and not about the numbers that stand around.
-  box.dataset.press = JSON.stringify(['acts', fight.fightId, c.id, target?.id || null, edges.get(c.id) || '', flanks.has(c.id), nearNow(monsters).includes(c.id)]);
+  box.dataset.press = JSON.stringify(['acts', fight.fightId, c.id, target?.id || null, edges.get(c.id) || '', isFlanking(c), nearNow(monsters).includes(c.id)]);
   if (stat.written) buttons.append(writes());
   if (buttons.children.length) box.append(buttons);
   if (spells.length) box.append(spellRow(c, spells, { monsters, redraw }));
 
-  const mine = swingsNow().filter((s) => s.by === c.id);
+  const mine = swingsNow().filter((s) => s.by === c.id && !s.passing);
   if (mine.length) {
     box.append(el('ul', { class: 'swings', 'aria-label': `What ${c.name} rolled` },
       mine.map((s) => swingLine(s, redraw, notSaved))));

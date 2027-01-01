@@ -579,7 +579,7 @@ export function inPlainWords(voice, { aloud = true } = {}) {
  * what changed, reading for holes, the trial of a key.
  */
 export const MANNER = { dm_screen_draft: 'scene', dm_chapter_draft: 'scene', dm_scene_idea: 'idea', npc_voice: 'person', small_things: 'line', three_ways: 'scene', three_ways_book: 'scene',
-  session_recap: 'recap', campaign_fates: 'recap', campaign_check: 'recap', dm_ask: 'ask', social_cue: 'talk', npc_portrait: 'picture', dm_scene_picture: 'picture', dm_scene_map: 'map' };
+  session_recap: 'recap', campaign_fates: 'recap', campaign_check: 'recap', dm_ask: 'ask', dm_ask_book: 'ask', social_cue: 'talk', npc_portrait: 'picture', dm_scene_picture: 'picture', dm_scene_map: 'map' };
 const ALOUD = ['scene', 'idea', 'ask'];
 
 const HEAD = 'HOW TO WRITE\nThis campaign comes out of a book. Write as this book does. Take its manner, not its events, names or sentences.';

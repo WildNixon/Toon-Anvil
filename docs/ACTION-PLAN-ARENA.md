@@ -2,8 +2,8 @@
 
 Written 2026-12-29, against 3.15.2 (`d928533`), and brought up to 3.29.0 on 2026-12-31. It starts
 from your arena notes of 28 December: four places in a line, real feet underneath, people moved by
-the attacks they make, and a screen of its own for talks. **The stage is built, in 3.30.0. The rest
-is a plan.** Section 0 says what is there, and section 0a what comes next. The drawings of the screens, the flow
+the attacks they make, and a screen of its own for talks. **The stage is built, in 3.30.0, and
+distance counts on it since. The rest is a plan.** Section 0 says what is there and section 0a what comes next. The drawings of the screens, the flow
 and the wiring are in [ARENA-DRAWINGS.html](ARENA-DRAWINGS.html). What joins to what, and how each
 turn goes on the screens, is in [ARENA-WIRING.html](ARENA-WIRING.html). **What to do next is in section 0a**, misses are in
 section 0b, and what is needed from you is in section 0c. What the DM said after playing is in section 0d.
@@ -26,8 +26,37 @@ photo; the DM sets up fights, talks and roles, and a role never changes a number
 | The server | `tools/table.py` | A foe's place goes out after initiative. `arenaDm` and a foe's `walked` never do |
 | Tests | `tests/test_stage.py` | The rules, what a phone is sent, the phone at 360 pixels, and a round on the DM's screen |
 
-**Nothing counts yet.** No attack is refused or changed. When a foe walks more than it had, the
-desk says by how much.
+In 3.30.0 nothing counted yet. Since then it does:
+
+### Built in 3.32.0: distance counts
+
+| Part | Where | What it does |
+|---|---|---|
+| The rules | `app/core/arena.js` | `aimAt`, `halfCover`, `strikesAt`, `flanks`, `areaIn`, `inBlast`, `bestSpot`, `sparedBy` |
+| A foe's roll | `app/modes/dm/lanes.js`, `fightdesk.js` | Long range, a foe on the shooter, Prone near and far, Pack Tactics, Flanking and 10-foot auras from the feet. Half Cover in the Armor Class. The DM's own choice wins |
+| Strikes in passing | the same two | Offered for a turn, to whoever was left or run past and has a Reaction. None for Flyby and its like. Who can Disengage is said |
+| Blasts | the same two, `app/core/fight.js` | Who stands inside is ticked, friends are named, the spot can be moved, Half Cover is 2 more on the Dexterity save |
+| A player's roll | `app/modes/fight/stage.js`, `app/modes/sheet/extras.js`, `cast.js` | The same rules for the foe they tapped, a small word on each button, and a box that takes it off |
+| The measuring | `app/sim/distance.js` | The fights of the written campaign twice, with the same dice: with places and without. The balancer does not use it |
+
+**What it does to fights.** 1,000 campaigns and 10,000 of each built fight, each way with the same dice. Four
+plain heroes, two in front and two in back:
+
+| Fights | Wins in 100, as before | With distance |
+|---|---|---|
+| The written test campaign, levels 1 to 20 | 83.0 | 83.7 |
+| Its whole days, without losing a fight | 69.8 | 72.1 |
+| Built at high difficulty, level 3, up to 3 foes | 91.7 | 93.1 |
+| Built at high difficulty, level 3, up to 5 foes | 54.7 | **60.7** |
+| Built at high difficulty, level 5, up to 5 foes | 94.7 | 96.9 |
+
+The campaign as a whole stays within the 5 points. The hardest small fights get easier by 6, because foes need a
+turn to get there. Single levels move more, both ways: level 6 from 68.6 to 93.4, level 10 from 68.3 to 60.4.
+What a free foe does is a guess (one in four goes for the back line). If none do, the campaign is at 80.1 and those
+small fights at 48.9. If all do, 87.5 and 72.7.
+
+**Not in it yet:** standing up for half the speed, Careful Spell and Sculpt Spells by themselves (the desk names
+them and the DM unticks), abilities that lengthen a range, and the aim of a feature's own button.
 
 ### What the versions since changed for this plan
 
@@ -35,7 +64,7 @@ desk says by how much.
 |---|---|
 | The phone got one fight screen with a scene, and a tap on a foe already aims at it | The stage is that scene in four places. The aim only had to be sent |
 | A talk has the whole screen of a phone, and features count in a talk (3.29) | Of section 4, the person in the middle is there. Left: whoever spoke last stepping forward, Take them aside, and setups and roles for talks |
-| Players see their chances against a foe | In the next step the attack buttons say "reaches" or "Disadvantage" in the same line |
+| Players see their chances against a foe | The attack buttons say "reaches" or "Disadvantage" in the same line |
 | Features from a book have buttons that send damage and saves to the fight desk (3.29) | They can carry the aim too. Not done yet |
 | The version numbers 3.16 to 3.20 were used for other work | Section 6 has no numbers any more, only the order |
 
@@ -113,16 +142,22 @@ as today. S, M and L are the sizes used in `docs/PROPOSAL-UNFINISHED.md`.
 |---|---|---|---|---|
 | **1. The app stops asking what it knows. Built** | A hit comes with the foe the player aimed at as the one big button, "Land 4 on Ogre", and the others behind "Somebody else". A spell that asks for a save ticks the foe aimed at. A foe that stands on somebody has that one picked as its target, and its next attack goes there unless the DM changes it. An attack with no aim says so on the phone before the roll: "At whom?" with the foes as buttons | H1, H4, P3 | M | A hit of a hero who aimed takes one press. A foe that is close needs three: attack, apply, next. Nothing lands without a press |
 | **2. One list on the DM's desk. Built** | With the stage on, the four lanes are the list, as in drawing 3: hit points, Armor Class, feet left and Reaction on each line, and the same small menu, keys and bar as the rows have. The separate rows go. The switch stands in the row with "Enemy HP", or in "More" where there is no room. "Front lines 30 feet apart" goes into one small menu with "Turn off". Key P puts the picked one in a place: P, then 1 to 4 | H2, H3, H6 | L | 4 heroes and 6 foes at 1366 by 768 with no scrolling, and all 10 hit points in sight. At 1366 by 680 whoever is up and their target are in sight. Every test of the rows passes on the lanes |
-| **3. The player sees what reaches, before the roll** | Each attack says one thing under its name: "reaches", "walk 25 ft", "15 ft short" or "Disadvantage: a foe is on you". The button names the foe: "Roll Shortbow at Archer". The line over it says the feet, and a pale figure shows where the hero will stand. Nothing is locked | P1, P8 | M | On a 360 pixel phone, every attack says whether it reaches with one foe tapped. The words are the same rules as the DM's page uses. The first time, one line says what the four places are, and it does not come again |
+| **3. The player sees what reaches, before the roll. Partly built, 3.32.0** | Each attack says one thing under its name: "reaches", "walk 25 ft", "15 ft short" or "Disadvantage: a foe is on you". The button names the foe: "Roll Shortbow at Archer". The line over it says the feet, and a pale figure shows where the hero will stand. Nothing is locked | P1, P8 | M | On a 360 pixel phone, every attack says whether it reaches with one foe tapped. The words are the same rules as the DM's page uses. The first time, one line says what the four places are, and it does not come again |
 | **4. The player can move** | "Move" opens a small sheet: Closer to the foe, Back to your line, Behind a friend, Dash, Disengage, each with its feet. The phone sends a wish. The DM's page moves the hero, notes it with Undo, and the phone says "Sent" until the new place is there. A tap on a friend aims a spell or a touch at them | P2, P4 | L | A hero can attack, and fall back with the feet that are left. The server takes a wish only for one's own hero, in their own turn. A healer walks to the friend. No player can write a place |
 | **5. A scene that can be read** | Three faces fit at 360 by 640, and a crowd opens as a list over the scene with its button in sight. A thin line joins those who trade blows. Names on a solid panel. On a wide screen the stage takes the place of the second row of faces. Foes get a shape by size, with no kind until the DM shows it | P5, P6, P7, B2 | M | Nothing is cut with 4 heroes and 8 foes at 360 by 640. Who is on you can be seen with no tap, and not by colour alone |
 | **6. Better backdrops** | The order in `docs/ART-HANDOFF.md`, part 7: one picture for each of the ten lands and six for fights indoors, made for this screen. The DM picks the place of a fight, and it starts with the land of the region. Waits only for the pictures, and can go beside any step | B1, B3 | M, and the order | No picture is shown at a broken scale. The names of fighters can be read on all 16 |
-| **7. Distance counts** | As planned before: speed, range, Disadvantage, half cover, strikes in passing. Now also Flanking, auras and Prone from the places. Each is a tick already set, which the DM can take off | H5 | L | The simulator shows fights within 5 points of today. Every ability is tested with a hero who has it and one who does not |
-| **8. Blasts and groups** | A blast ticks whom it likely catches, friends too, and the DM corrects it. Foes of one kind may take their turn together: one target, one roll each, one button for all that hit | H4, H5 | L | Six goblins take one turn with no more presses than two do. Each has its own d20 |
+| **7. Distance counts. Built, 3.32.0** | As planned before: speed, range, Disadvantage, half cover, strikes in passing. Now also Flanking, auras and Prone from the places. Each is a tick already set, which the DM can take off | H5 | L | The simulator shows fights within 5 points of today. Every ability is tested with a hero who has it and one who does not |
+| **8. Blasts and groups. Blasts built, 3.32.0** | A blast ticks whom it likely catches, friends too, and the DM corrects it. Foes of one kind may take their turn together: one target, one roll each, one button for all that hit | H4, H5 | L | Six goblins take one turn with no more presses than two do. Each has its own d20 |
 | **9. Setups, goals and roles. Then the talk screen. Then a real board by hand** | As in sections 4 and 6 | | L | As in section 6 |
 
 **H7** goes with step 1: Undo is offered until the next turn begins. Older moves stay in a short list, each
 with "Put back", which moves only that one. **Built.**
+
+**What 3.32.0 brought from the other side.** Step 7 and the blasts of step 8 were built beside steps 1 and 2, and the two are
+joined: "Rough" stands beside the feet between the front lines, and "Dash" on the row of whoever is up. A foe that goes on at
+whoever it stands beside has its reach, cover and flanking worked out for that one. A spell that bursts starts at the foe the
+player tapped. Of step 3 the words under each attack are there. The name of the foe on the button, the pale figure and the line
+for the first time are not. Of step 8 foes of one kind taking their turn together is not.
 
 **Where steps 1 and 2 left the plan.** The switch stands in the row "Hits on foes count for", because the row with
 "Enemy HP" is full at 1366 pixels. The feet between the front lines and Undo stand beside it, so there is no small menu.
@@ -175,7 +210,7 @@ sends both. That is quick, and it stays. But then the DM's page has to hold the 
 | No. | What | Why | Without an answer |
 |---|---|---|---|
 | 1 | Read the pull request and merge it | The mended misses reach the table only then. Afterwards, load every open page again | Misses go on doing damage |
-| 2 | Play one fight with the stage on, and say what is in the way | E and A of 0b and steps 1 and 2 of 0a are built. Step 3, what reaches before the roll, is next | Step 3 goes by what we measured |
+| 2 | Play one fight with the stage on, and say what is in the way | E and A of 0b and steps 1, 2 and 7 of 0a are built. What is left of step 3 is next, and then the player's own move | They go by what we measured |
 | 3 | Who orders the backdrops: you, from the list in [ART-HANDOFF.md](ART-HANDOFF.md), part 7, or the app's builder with your key in the secure form. Never put the key in a chat or a file | Nothing is bought without your word. Three first is about $3, all 16 about $17 at four tries each | Step 6 waits. No other step does |
 | 4 | Divine Smite on a miss: may the slot come back by itself, or should it be asked for after the hit? | Step D. Advised: ask after the hit, as the rules have it | D waits |
 | 5 | May a player's phone say "Hit" or "Missed"? | Step C. It tells them a little about the Armor Class, as a DM does aloud. Advised: yes | C and D wait |
@@ -221,7 +256,7 @@ Which version was played is not known.
 | T4 | Restrained in the app follows the rules: speed 0. The adventure had a kind that lets you walk | **Mended.** "Shackled" is there to start from: as Restrained, and they can walk | |
 | T5 | Conditions that the DM writes | **Built.** Start from a condition, change a tick, and keep it. From then on it is one press among the conditions of a row | |
 | T6 | The DM could roll nothing in a fight and used real dice | **Built.** "Dice", key Q: any die, and the checks and saves of a foe. A foe with no stat block can be given an attack | Play it |
-| T7 | Going into a fight and out of it was muddy. The DM did not know where to take the scene, and scenes want to be split up better | The scene is picked from a list over the desk, and a fight begins and ends by itself | Waits for the DM's notes of the whole night. Nothing is designed yet |
+| T7 | Going into a fight and out of it was muddy. The DM did not know where to take the scene, and scenes want to be split up better | **A part is built, in 3.32.0:** Out of combat shows the chapter, the scene, and the scenes of the chapter as steps to press. Going into a fight and out of it is as it was | Play that tab. The rest waits for the DM's notes of the whole night |
 
 **To ask the DM again:** how the gear was missing (T3), and the notes of the night (T7).
 

@@ -1004,7 +1004,7 @@ Each has a default the work goes by until you say otherwise.
 
 ## 9. What stays impossible
 
-- **Anything that needs squares.** Facing, diagonals, areas by shape, a hex map. Since 3.30 the app can know where creatures stand along one line, when the DM turns the stage on (`docs/ACTION-PLAN-ARENA.md`): feet between people, and who trades blows with whom. Flanking, cover and opportunity attacks are still a tick a person sets, until distance counts.
+- **Anything that needs squares.** Facing, diagonals, areas by shape, a hex map. Since 3.30 the app can know where creatures stand along one line, when the DM turns the stage on (`docs/ACTION-PLAN-ARENA.md`): feet between people, and who trades blows with whom. Flanking, Half Cover and strikes in passing come from there too. With the stage off they are a tick a person sets.
 - **Anything that needs a judge.** Plot points, mysteries, heists, alignment. A count and words.
 - **Another game underneath.** Armour that takes damage off, wounds in place of hit points, a proficiency die, skills with no ability, a seventh ability score that the sheet counts, the players rolling all the dice, levels past 20.
 - **A table rule that changes a score, a spell save DC or the most hit points.** Section 2 says why.

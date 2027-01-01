@@ -25,6 +25,7 @@ import { askFirst, fightRuns, paidAlready, payCast } from './agree.js';
 import { heal, healWho, reaches } from './heal.js';
 import { newTap, oneAtATime, secondTap, stillBusy, tapped } from '../../ui/taps.js';
 import { comeOut } from './extras.js';
+import { edgeOf, spellFar } from '../fight/stage.js';
 
 /**
  * What the spells do in numbers. A big file that only casting needs, so it is
@@ -51,7 +52,14 @@ export function castPlan(spell, d, level = spell.level) {
   return { plan, targets, ask: askOf(spell, mech, plan, null, { d, targets }), known: Boolean(numbersNow || spell.custom) };
 }
 /** What rollSpell() is given besides the plan. */
-export const castHow = (plan, mode) => (plan?.kind === 'attack' ? { ...mode(), crits: settingsOf(getState().tableRules, 'critical-hits')?.damage } : {});
+export function castHow(plan, mode, spell = null) {
+  if (plan?.kind !== 'attack') return {};
+  const chosen = mode();
+  // On the stage: how the caster stands to the foe they aim at.
+  const place = spell && edgeOf(spellFar(spell));
+  return { ...chosen, advantage: Boolean(chosen?.advantage || place?.advantage), disadvantage: Boolean(chosen?.disadvantage || place?.disadvantage), ...(place ? { stood: place.words } : {}),
+    crits: settingsOf(getState().tableRules, 'critical-hits')?.damage };
+}
 
 /**
  * Cast a CHOSEN spell: pays for it, names it in the chronicle, takes up
@@ -182,7 +190,7 @@ async function castIt(spell, pay, mech, yes, { numbers, screen, how, alone, owes
 
   const { was, level, targets } = done;
   const plan = planSpell(spell, mech, was, { slotLevel: level });
-  const res = plan && rollSpell(plan, was, castHow(plan, screen.rollMode));
+  const res = plan && rollSpell(plan, was, castHow(plan, screen.rollMode, spell));
   const ask = askOf(spell, mech, plan, res, { d: was, targets });
   sfx.spellIs(spell);
   const line = castEvent(done.hero, spell, done, { res, ask });

@@ -36,7 +36,7 @@ import { betweenTurns, leftPanel } from '../../ui/components/fightside.js';
 import { rollModeBar } from '../sheet/rollmode.js';
 import { grownLines } from '../sheet/marks.js';
 import { useRow } from '../sheet/use.js';
-import { closeWords, feetWords, onStage, setAim, strip } from './stage.js';
+import { betweenWords, closeWords, feetWords, onStage, setAim, strip } from './stage.js';
 
 let show = 'act';         // which of the hero's four panels a phone shows
 let aimAt = { fight: null, id: null };   // the foe a blow is meant for, on the stage
@@ -86,7 +86,7 @@ function closer(c, fight, list) {
   const conds = c.conditions || [];
   const against = againstWords(conds);
   const me = onStage(fight) ? list.find((x) => isMine(x) && x.characterId === getState().characterId) : null;
-  const where = onStage(fight) ? [feetWords(me, c), closeWords(c, list)].filter(Boolean).join(' ') : '';
+  const where = onStage(fight) ? [feetWords(me, c), closeWords(c, list), betweenWords(me, c, list)].filter(Boolean).join(' ') : '';
   return el('div', { class: 'room-closer', role: 'status' },
     el('strong', {}, c.name), ` ${is.said ? `${is.said.toLowerCase()}, ` : ''}${is.word}${is.said ? ' hit points' : ''}`,
     where ? el('span', { class: 'room-where' }, where) : null,
@@ -123,7 +123,7 @@ function stage(fight, redraw) {
   if (onStage(fight)) {
     const foes = list.filter((c) => c.side === 'enemy' && shape(c).part > 0);
     if (aimAt.fight !== fight.fightId || !foes.some((c) => c.id === aimAt.id)) aimAt = { fight: fight.fightId, id: foes.length === 1 ? foes[0].id : null };
-    setAim(list.some((c) => isMine(c) && c.characterId === getState().characterId) ? fight.fightId : null, aimAt.id, foes, (id) => { aimAt = { fight: fight.fightId, id }; picked = id; redraw(); });
+    setAim(list.some((c) => isMine(c) && c.characterId === getState().characterId) ? fight : null, aimAt.id, foes, (id) => { aimAt = { fight: fight.fightId, id }; picked = id; redraw(); });
     box.append(strip(fight, { isMine, aim: aimAt.id, onPick: (c) => { if (c.side === 'enemy' && shape(c).part > 0) aimAt = { fight: fight.fightId, id: c.id }; picked = c.id; redraw(); } }));
     if (foes.length > 1 && !aimAt.id) box.append(el('p', { class: 'room-tell room-whom' }, el('strong', {}, 'At whom? '), 'Tap a foe before you attack, and the DM sees who it is for.'));
   } else setAim(null);

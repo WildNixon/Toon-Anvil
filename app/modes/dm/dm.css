@@ -1025,3 +1025,7 @@ button.act.life-go { flex: none; min-height: 32px; padding: 4px 12px; margin: 0;
 .dm-dice-own { display: flex; align-items: center; gap: 6px; }
 .dm-dice-own > span { flex: 1; }
 .side-dice { margin: 0; }
+/* Where a blast bursts and who stands in it, in the form that asks for the save. */
+:where([data-seat='dm']) .call-burst { margin: 8px 0; padding: 6px 10px; border-left: 3px solid var(--accent); }
+:where([data-seat='dm']) .call-burst :is(p, label) { margin: 2px 0; }
+:where([data-seat='dm']) .call-burst .is-bad { color: var(--bad); }

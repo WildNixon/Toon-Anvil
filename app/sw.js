@@ -26,7 +26,7 @@
 //
 // History: this used to be a hand-bumped counter (it reached nine, when the
 // compendium went IMMUTABLE and spell-mechanics.json joined the shell).
-const VERSION = 'toon-anvil-v3.30.0';
+const VERSION = 'toon-anvil-v3.32.0';
 
 /** Immutable between releases: safe to serve from cache without asking. */
 const IMMUTABLE = new RegExp('/(data/fonts|data/compendium|icons|assets/sfx|assets/art|assets/logo)/');
@@ -335,6 +335,8 @@ const SHELL = [
   './modes/dm/wind-down.js',
   './modes/dm/campaign-acts.js',
   './modes/dm/next-form.js',
+  './modes/dm/screen-out.js',
+  './modes/dm/tell.js',
   './modes/dm/screen-scene.js',
   './modes/dm/screen-campaign.js',
   './modes/dm/screen.css',
@@ -347,6 +349,7 @@ const SHELL = [
   './core/book-works.js',
   './core/play-works.js',
   './core/fit.js',
+  './core/dice-asks.js',
   './core/screen.js',
   './core/scene-things.js',
   './modes/dm/screen-things.js',
@@ -376,6 +379,7 @@ const SHELL = [
   './core/fight.js',
   './core/arena.js',
   // The balance measure of the Homebrew screen fights with it.
+  './sim/distance.js',
   './sim/encounter.js',
   // "Measure balance & playstyle" in Homebrew, which has to work on a train too.
   './sim/campaign.js',

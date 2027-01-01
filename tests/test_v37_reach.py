@@ -253,6 +253,8 @@ class OnTheDesk(Fight):
         was = self.foe_hp()
         ann = self.phone(self.ann, "ann")
         ann.evaluate(FALLS, 0.9)
+        # A slow line: the extra dice are pressed before the phone has heard that the attack is saved.
+        ann.evaluate("() => { const real = window.fetch; window.fetch = async (u, o) => { const a = await real(u, o); if (o?.method === 'POST' && /events/.test(String(u))) await new Promise((r) => setTimeout(r, 1500)); return a; }; }")
         self.swing(ann)
         self.came(lambda: len(self.story("attack")), 1)
         ann.evaluate(self.EMBER)

@@ -956,7 +956,7 @@ def unsaid_fight(kind: str, was, now) -> bool:
 # block it is are all ways to its numbers, and so may be a field nobody thought of.
 # `at` and `on` are where it stands on the stage and whom it trades blows with (app/core/arena.js): everybody at
 # the table sees that. How far it walked this turn says its speed, and stays out.
-_FOE_SEEN = ("id", "kind", "side", "name", "init", "initBy", "ord", "hp", "hpMax", "temp", "conditions", "exhaustion",
+_FOE_SEEN = ("id", "kind", "side", "name", "size", "init", "initBy", "ord", "hp", "hpMax", "temp", "conditions", "exhaustion",
              "concentrating", "tell", "x", "y", "mapId", "at", "on")
 # What asks a foe, as blowKey() and saveKey() in app/core/forecast.js write it. A
 # save may have the id of a spell behind it: app/core/foeodds.js says when.
