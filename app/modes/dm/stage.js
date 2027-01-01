@@ -15,7 +15,7 @@
 
 import { deckDay, dueStrip, somethingDue } from './days.js';
 import * as sfx from '../../core/sfx.js';
-import { getState, el, toast, keeping } from '../../core/store.js';
+import { getState, el, toast, keeping, watch } from '../../core/store.js';
 import { db } from '../../core/db.js';
 import { go } from '../../app.js';
 import * as session from '../../core/session.js';
@@ -30,7 +30,7 @@ import {
   sendTrouble, onSendTrouble, ritualsHeard, ritualSeen, lain, hearCasts, hearSeenTo,
 } from './runner.js';
 import * as desk from './fightdesk.js';
-import { mapView } from '../../ui/map.js';
+import { mapIdle, mapView } from '../../ui/map.js';
 import { sheetPrompt } from '../../ui/kit.js';
 import { partyPanel } from './party.js';
 import { hiddenPanel } from './hidden.js';
@@ -142,6 +142,8 @@ onSendTrouble(() => {
 
 // Another window's fight took the place of this one's: show it.
 onFightMoved(() => { if (box?.isConnected) draw(); });
+// A rule switched on or off in another window is on this fight at once, or gone from it. The Screen does so itself.
+watch('tableRules', () => mapIdle().then(() => { if (box?.isConnected) draw(); }));
 
 // The DM's one screen has the Stage's tools at its side, and draws itself.
 let elsewhere = null;

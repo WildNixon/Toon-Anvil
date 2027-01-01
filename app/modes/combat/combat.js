@@ -720,7 +720,7 @@ async function rollAttack(a, d) {
   const res = await swing(a, d);
   if (!res) return;
   toast(`${a.name}: ${fmt(res.roll)} to hit · ${res.total} damage`
-    + `${res.crit ? ' (CRIT)' : ''}${res.flank ? ` · Flanking: ${res.flank.words}` : ''}${tiltWords(a.tilt).map((x) => ` · ${x}`).join('')}`, res.crit ? 'ok' : 'info');
+    + `${res.crit ? ' (CRIT)' : ''}${res.flank ? ` · Flanking: ${res.flank.words}` : ''}${(res.ticks?.said || []).map((x) => ` · ${x}`).join('')}${tiltWords(a.tilt).map((x) => ` · ${x}`).join('')}`, res.crit ? 'ok' : 'info');
   if (d.offers.length) {
     const label = `${a.name} to hit`;
     offerDice(pushRollCard(cardModel({ label, roll: res.roll, extra: `${res.total} damage` })), { kind: 'attack', label, total: res.roll.total }, draw);

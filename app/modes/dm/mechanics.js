@@ -37,6 +37,7 @@ import { countRows, press as pressCount } from './counting.js';
 import { draftOf as formOf, formPart, hasThing, recordFrom, wrongWith } from './rule-form.js';
 import { tablesPart } from './ruletables.js';
 import { clingPart } from './afflictions.js';
+import { dangerPart } from './dangers.js';
 import { alsoIn, anyBooks, booksPart, foundAt, foundPart, readBooks } from './rules-found.js';
 import { openAt, takeWanted } from './shared.js';
 
@@ -502,7 +503,7 @@ function rulePart(r) {
     still.length ? part('How the app does it', el('dl', { class: 'mech-still' }, ...still.flatMap((s) => [el('dt', {}, s.says), el('dd', {}, cap(valueSays(s, s.now)))])),
       says('Changing this is not built yet.', 'fine muted')) : null,
     !r.waits && r.switchWaits ? says('A switch for this is not built yet.', 'fine muted') : null,
-    canPress(r) ? tablesPart(page, r) || clingPart(page, r) : null,
+    canPress(r) ? tablesPart(page, r) || clingPart(page, r) || dangerPart(page, r) : null,
     // What the DM comes back for stands first: the counts and their buttons.
     canPress(r) && r.state.on && (isCount(r) || isGrowth(r)) ? nowPart(r) : null,
     r.own && (heights(recordOf(desk, r.id)).length || r.rules?.length) ? heightsPart(r) : null,
@@ -726,8 +727,9 @@ const overPart = (all, src) => overAttuned(all, src).map((h) => says(`${h.name} 
 function aboutPart(r, all, goesOff) {
   const about = whoItIsAbout(r, all, withRules(desk.rules));
   if (about?.heroes) {
-    return says(about.heroes.length ? `${many(about.heroes.length, 'hero has', 'heroes have')} a melee attack: ${inWords(about.heroes.map((h) => h.name))}.`
-      : 'No hero has a melee attack.');
+    const kind = { melee: 'a melee attack', ranged: 'a ranged attack' }[about.attack] || 'an attack';
+    return says(about.heroes.length ? `${many(about.heroes.length, 'hero has', 'heroes have')} ${kind}: ${inWords(about.heroes.map((h) => h.name))}.`
+      : `No hero has ${kind}.`);
   }
   if (!about?.features?.length) return about ? says('No feature of any hero speaks of it.') : null;
   const list = about.features.map((f) => `${f.feature} on ${f.hero.name}`);

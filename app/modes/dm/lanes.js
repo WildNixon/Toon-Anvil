@@ -127,12 +127,15 @@ function farOf(act) {
 }
 export const spellFar = arena.spellReach;
 
+/** Did the DM say a cover for this one? It is in its Armor Class and its saves by then, and the stage adds nothing to it. */
+export const coverSaid = (c) => Boolean(runner.ownOn(c, 'Cover'));
+
 function aim(c, to, far, what) {
   if (!isOn() || !fight.started || !c || !to || !far) return null;
   const it = arena.aimAt(fight.combatants, c.id, to.id, far, leftOf(c) ?? Infinity, hinders);
   if (!it) return null;
   const spared = arena.sparedBy(textsOf(c), what);
-  return { ...it, far: it.far && !spared.long, held: it.held && !spared.close, half: it.half && !spared.cover };
+  return { ...it, far: it.far && !spared.long, held: it.held && !spared.close, half: it.half && !spared.cover && !coverSaid(to) };
 }
 /** How an attack of this foe at that one stands, aimAt() of core/arena.js, or null when the stage is off. */
 export const look = (c, to, act) => aim(c, to, farOf(act), act && 'far' in act ? null : act?.name || '');
@@ -179,13 +182,13 @@ export function blast({ by, text, range = null }, at = null) {
   const from = area.range ? { at: got?.spot } : me;
   const ids = got ? [...got.foes, ...got.friends] : [];
   return { area, spot: got?.spot ?? null, foes: got?.foes || [], friends: got?.friends || [], ids, far: Boolean(to && area.range && Math.abs(to.at - me.at) > area.range),
-    coverFor: (id) => !NO_COVER.test(text || '') && Boolean(got) && arena.halfCover(fight.combatants, from, find(id)) };
+    coverFor: (id) => !NO_COVER.test(text || '') && Boolean(got) && !coverSaid(find(id)) && arena.halfCover(fight.combatants, from, find(id)) };
 }
 /** Who of these has Half Cover from one that makes a save of them, with no area to it. */
 export function covered(by, text, ids) {
   const me = find(by);
   if (!isOn() || !fight.started || !me || NO_COVER.test(text || '')) return [];
-  return ids.filter((id) => find(id) && sideOf(find(id)) !== sideOf(me) && arena.halfCover(fight.combatants, me, find(id)));
+  return ids.filter((id) => find(id) && sideOf(find(id)) !== sideOf(me) && !coverSaid(find(id)) && arena.halfCover(fight.combatants, me, find(id)));
 }
 /** What keeps a friend of this caster safe in a blast, by its name on their sheet. */
 export const sparing = (by) => { const hero = find(by) && heroOf(find(by)); return hero ? (sheetOf(hero).features || []).map((f) => f.name).filter((n) => /^(Careful Spell|Sculpt Spells)$/i.test(n)) : []; };
@@ -322,7 +325,7 @@ function heard(events) {
 /** Half Cover that row had against a hit of a player's that waits, as it was when they rolled: 0 or 2. */
 export function coverWas(hitId, rowId) {
   const shot = isOn() && (fight.arenaDm?.shots || []).find((x) => hitId === x.id || hitId.startsWith(`${x.id}:`));
-  return shot && shot.to === rowId ? shot.cover : 0;
+  return shot && shot.to === rowId && !coverSaid(find(rowId)) ? shot.cover : 0;
 }
 
 /** The DM tapped somebody and then a lane. */

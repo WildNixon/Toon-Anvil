@@ -210,6 +210,7 @@ class Lays(unittest.TestCase):
             out.append(r)
         for lays in ({"who": "all"}, {"time": {"rounds": 0}}, {"time": {"rounds": 5, "minutes": 5}}, {"time": {"rest": "long"}}, {"time": None}, {"rules": []},
                      {"rules": "x"}, {"rules": [{"type": "max_hp"}]}, {"rules": [None]}, {"says": "x" * 401}, {"rules": [{"type": "condition", "condition": "Exhaustion"}]},
+                     *({"rules": [{"type": "save_bonus", "value": 2, **of}]} for of in ({}, {"abilities": ["dex"]}, {"abilities": []}, {"abilities": ["luck"]}, {"abilities": "dex"}, {"abilities": ["str"] * 7})),
                      {"rules": [{"type": "resistance", "types": ["fire", "cold"]}]}, {"rules": [{"type": "speed_times", "value": 0.5}]},
                      {"rules": [{"type": "ac_bonus", "value": 1}] * 13}):
             r = copy.deepcopy(good)

@@ -82,11 +82,13 @@ raw JSON, and a play guide — every line tagged with where it came from:
 
 ---
 
-## Status: v3.32.0 (see [CHANGELOG.md](https://github.com/WildNixon/Toon-Anvil/blob/main/CHANGELOG.md))
+## Status: v3.33.0 (see [CHANGELOG.md](https://github.com/WildNixon/Toon-Anvil/blob/main/CHANGELOG.md))
 
-The newest version has a stage for fights with no board: four places in a line, and the
-app walks everybody to whoever they attack. The ones before it make buttons out of the
-features of your own books, in a fight and in a talk, add a whole book to the library in one press, check
+The newest version gives the DM a box of dangers and moves (falls, traps, poisons, what
+a place offers), and marks for cover, surprise and more on each line of the fight. The
+ones before it have a stage for fights with no board, where the app walks everybody to
+whoever they attack and distance counts, a tab for the time out of combat, make buttons out of the features of your own books, in a fight and
+in a talk, add a whole book to the library in one press, check
 the spelling of a campaign book and link its parts, have 47 more places for a sound of
 your own, keep track of sickness, poison, curses and other things that cling to a hero,
 build a hero one step at a time, and take a character out of a PDF sheet.

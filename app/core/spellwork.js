@@ -97,7 +97,7 @@ const said = (v) => typeof v === 'string' && v.length > 0 && v.length <= 80;
 /** OWN of tools/giving.py, field by field. */
 const OWN = {
   ac_bonus: { value: between(-10, 10) }, attack_bonus: { value: between(-10, 10) }, damage_bonus: { value: between(-20, 20) },
-  save_bonus: { value: between(-10, 10) }, check_bonus: { value: between(-10, 10) }, speed_bonus: { value: between(-120, 120) },
+  save_bonus: { value: between(-10, 10), abilities: (v) => v === undefined || (Array.isArray(v) && v.length > 0 && v.length <= 6 && v.every((a) => ABILITIES.includes(a))) }, check_bonus: { value: between(-10, 10) }, speed_bonus: { value: between(-120, 120) },
   speed_times: { value: (v) => [0, 0.5, 2].includes(v) }, hp_max: { value: between(1, 200) }, hp_less: { value: between(1, 999) }, temp_hp: { value: between(1, 500) },
   roll_die: { dice: (v) => /^[1-4]d(4|6|8|10|12)$/.test(v), on: said, less: (v) => v === undefined || typeof v === 'boolean' },
   advantage_rule: { mode: (v) => v === 'advantage' || v === 'disadvantage', on: said },

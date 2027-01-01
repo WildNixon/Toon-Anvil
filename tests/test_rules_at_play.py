@@ -218,7 +218,7 @@ class Dying(unittest.TestCase):
     def test_an_older_campaign_is_offered_instant_death_and_a_new_one_has_it(self):
         got = ask(DICE + """const at = (seen, set = {}) => { const r = lay(set, seen).get('instant-death'); return [r.state.on, r.offer]; };
           say([T.RULES_VERSION, book.version, at(0), at(1), at(2), at(1, { 'instant-death': { on: false } }), at(1, { 'instant-death': { on: true } }), T.isOn(null, 'instant-death')])""")
-        self.assertEqual(got[:2], [7, 7])
+        self.assertEqual(got[:2], [8, 8])
         self.assertEqual(got[2:7], [[False, True], [False, True], [True, False], [False, False], [True, False]])
         self.assertIs(got[7], False)
 
