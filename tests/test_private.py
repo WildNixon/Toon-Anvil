@@ -299,7 +299,8 @@ class PrivateLines(Seated):
             return self.get("/api/events?cursor=", token=self.bo).body["cursor"]
         size = str((self.sandbox.data / "events.jsonl").stat().st_size)
         one, same = at(), at()
-        self.assertNotIn(size, one)
+        # It is sealed, in hex: one of them may have those digits by chance, but not every one.
+        self.assertFalse(all(size in at() for _ in range(6)), "the size of the log can be read")
         self.assertNotEqual(one, same, "a different one would say that something was written")
         self.post_ok([line(5, **{"for": "me"}, note="x" * 5000)], self.ann)
         self.assertEqual(len(at()), len(one))

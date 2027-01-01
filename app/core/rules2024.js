@@ -103,6 +103,20 @@ export function scoreOrder(cls, entry, homebrew = []) {
     ...(cls.savingThrows || []), 'con', 'dex', 'str', 'wis', 'cha', 'int'])].filter((a) => ABILITIES.includes(a));
 }
 
+/**
+ * What a hero lacks of the 13 that a class asks for beside another one (SRD
+ * 5.2.1, "Multiclassing"): "Dexterity 13. You have 12.", or '' for nothing. A
+ * class of the table's own that names no main ability asks for none.
+ */
+export function lacks13(cls, scores) {
+  const said = String(cls?.primaryAbility || '');
+  const asked = ABILITIES.filter((a) => said.includes(ABILITY_NAMES[a]));
+  const short = asked.filter((a) => !(scores[a] >= 13));
+  const either = / or /.test(said);
+  if (!short.length || (either && short.length < asked.length)) return '';
+  return `${short.map((a) => ABILITY_NAMES[a]).join(either ? ' or ' : ' and ')} 13. You have ${short.map((a) => scores[a]).join(' and ')}.`;
+}
+
 /** At which level a class chooses its subclass; Infinity for one that never does. */
 export const subclassAt = (cls) => (cls?.custom ? cls.subclassLevel || 3
   : Math.min(...(cls?.subclasses || []).flatMap((s) => (s.features || []).map((f) => f.level))));

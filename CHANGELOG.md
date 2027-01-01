@@ -16,6 +16,15 @@ and are left as they are.
 ## [Unreleased]
 
 ### Added
+- **A subclass says what it is.** Pick one in Build or on the sheet, and a card shows its picture, what it says of
+  itself, and each thing it gives with its level.
+- **Two subclasses side by side.** "Compare two subclasses" sets two of one class next to each other, level by level,
+  with what each would change on your own sheet. Choose one there, or just look: also before the level is reached.
+- **Pictures for your homebrew.** Each subclass, class, species and background in your library has "Picture". You
+  say what to show, see it first, and keep it or throw it away. Players see it on the cards in Build. Only its name,
+  its kind and your words are sent, never its rules or text. It is drawn on your computer, or by a service you choose.
+- **A table with one class each.** "A second class" on Mechanics has its switch. Turned off, Build offers none and the
+  table refuses one that a phone sends anyway. Who has two classes keeps both.
 - **What a homebrew subclass is worth in a talk.** "Balance all" has a new line for each subclass, "In talks":
   how many talks of 100 the same hero wins with it and without, at levels 5, 11 and 17, and what training in
   Persuasion would give. "Measure balance" on the bench and the printed page say it too. It is not in the number
@@ -60,6 +69,9 @@ Reload any page that is still open: what a book gives your heroes can be pressed
 - The library counts a feature as live when it has a rule or a button, and says how many have a reminder.
 
 ### Fixed
+- **"+ Multiclass" asks which class.** It took Fighter, or the next one on the list, and at a table that spent the
+  level the DM had granted, with no way back. Now it shows the classes, says why one is closed (13 in the main ability
+  of each class, as the rules have it), and shows what the first level brings. Only "Take" saves it.
 - **A rest on a phone that is behind asks again.** A phone that had not heard of a hit took a short rest
   without asking about Hit Dice, and no hit points came back. A long rest left conditions it had not heard of.
   Now it says that something happened, shows the hero as they are, and asks.
