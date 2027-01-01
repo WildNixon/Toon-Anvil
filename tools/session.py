@@ -124,9 +124,8 @@ class Night:
         self.faults, self.wrong, self.errors = Counter(), [], []
         self.taps = 0
         self.inst = gym.build_instance()
-        port = gym.free_port()
+        self.proc, port = gym.serve(self.inst, self.inst / "server.log")
         self.base = f"http://127.0.0.1:{port}"
-        self.proc = gym.start_server(self.inst, port, self.inst / "server.log")
         self.browser = gym.launch(pw)
         self.phone = {k: v for k, v in pw.devices["iPhone 13"].items()
                       if k != "default_browser_type"}

@@ -126,3 +126,16 @@
 .moment-fight .act.ghost { color: #fff; border-color: #fff; background: none; }
 @keyframes fight-left { from { transform: translateX(-60vw) rotate(-90deg); } to { transform: none; } }
 @keyframes fight-right { from { transform: translateX(60vw) scaleX(-1) rotate(-90deg); } to { transform: scaleX(-1); } }
+
+/* The stage on a wide screen: the four places as lists of names. */
+.stage-strip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin: 8px 0 2px; }
+.stage-lane { min-width: 0; padding: 6px; border: 1px solid var(--line, rgba(255, 255, 255, .2)); border-radius: 8px; }
+.stage-lane:is(.is-their-front, .is-your-front) { background: rgba(255, 255, 255, .05); }
+.stage-lane h4 { margin: 0 0 4px; font-size: .8rem; }
+.stage-lane ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.stage-one { width: 100%; min-height: 32px; padding: 3px 6px; border: 1px solid currentColor; border-radius: 6px; background: transparent; color: inherit; font: inherit; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.stage-one.is-foe { border-radius: 2px; border-color: #a8432f; }
+.stage-one.is-me { border-color: #ffd873; font-weight: 700; }
+.stage-one.is-aim { outline: 3px solid currentColor; outline-offset: 1px; }
+.stage-one.is-down { opacity: .55; text-decoration: line-through; }
+.room-where { display: block; }

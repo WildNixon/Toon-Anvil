@@ -24,7 +24,7 @@ Words used here: **the Story** is the app's log of what happened. **A seat** is 
 3. **The page can be honest because of how the app is built.** It works each hero out twice, with the rule and without, and shows what differs, before you press. No tool the research found has this.
 4. **340 mechanics are listed.** Today the app has 59, has part of 97, and lacks 184. After every packet: 59 stay as they are, 49 would run by themselves, 107 by a press, 104 are tracked (the app keeps the words and the count; the table does the rest), 21 are not planned. 44 of the open ones belong to work already under way and are not redone here.
 5. **Seventeen packets, P0 to P16.** The first is the server's guard and nothing else, so that no secret can leak through a field the app starts to write. The second gives you the page.
-6. **Some things stay impossible**, and section 9 says so plainly: anything that needs to know where creatures stand, a secret that moves a number on a player's own sheet, and the server holding a phone to a rest or a critical hit.
+6. **Some things stay impossible**, and section 9 says so plainly: anything that needs squares on a board, a secret that moves a number on a player's own sheet, and the server holding a phone to a rest or a critical hit.
 
 ## 1. Where the app stands
 
@@ -1004,7 +1004,7 @@ Each has a default the work goes by until you say otherwise.
 
 ## 9. What stays impossible
 
-- **Anything that needs to know where creatures stand.** Facing, diagonals, hitting cover, areas by shape, a hex map. Flanking, cover and opportunity attacks are a tick a person sets.
+- **Anything that needs squares.** Facing, diagonals, areas by shape, a hex map. Since 3.30 the app can know where creatures stand along one line, when the DM turns the stage on (`docs/ACTION-PLAN-ARENA.md`): feet between people, and who trades blows with whom. Flanking, cover and opportunity attacks are still a tick a person sets, until distance counts.
 - **Anything that needs a judge.** Plot points, mysteries, heists, alignment. A count and words.
 - **Another game underneath.** Armour that takes damage off, wounds in place of hit points, a proficiency die, skills with no ability, a seventh ability score that the sheet counts, the players rolling all the dice, levels past 20.
 - **A table rule that changes a score, a spell save DC or the most hit points.** Section 2 says why.
