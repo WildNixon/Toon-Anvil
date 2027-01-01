@@ -58,6 +58,7 @@ let came = [];
 const KEPT = 6;
 let broken = [];                // things that are hit: { id, name, ac, hp, most, least, blow, type }
 const breathless = new Map();   // hero -> so many levels from having no air
+let tiring = Promise.resolve(); // the Exhaustion that is on its way to a sheet
 const used = new Set();         // the moves of a place that worked in this fight already
 
 function happen(campaign, danger, redraw) {
@@ -91,8 +92,12 @@ async function land(x, p, half, redraw) {
       p.did.lay = true;
     }
     if (danger.tired && !half && to.hero && !p.did.tired) {
-      p.did.tired = await runner.tireHero(to.hero, danger.tired) || true;
-      if (danger.eases) breathless.set(to.hero, (breathless.get(to.hero) || 0) + danger.tired);
+      const work = runner.tireHero(to.hero, danger.tired).then((now_) => {
+        if (danger.eases) breathless.set(to.hero, (breathless.get(to.hero) || 0) + danger.tired);
+        return now_;
+      });
+      tiring = Promise.allSettled([tiring, work]);
+      p.did.tired = await work || true;
     }
     const said = [p.did.hurt !== undefined ? `${p.did.hurt} landed` : '', p.did.lay ? x.lay.name : '', p.did.tired ? `Exhaustion ${p.did.tired}` : ''].filter(Boolean);
     p.said = said.join(', ') || 'Nothing happens to them';
@@ -102,9 +107,11 @@ async function land(x, p, half, redraw) {
 
 /** They breathe again: what the want of air gave them goes, and no more. */
 async function breathe(id, redraw) {
+  await tiring;      // or a level that is being written now would stay
   const n = breathless.get(id);
   if (!n) return;
   breathless.delete(id);
+  redraw();
   try { await runner.tireHero(id, -n); } catch (err) { breathless.set(id, n); toast(err.message || String(err), 'bad'); }
   redraw();
 }

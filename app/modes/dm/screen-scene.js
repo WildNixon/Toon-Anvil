@@ -126,6 +126,13 @@ export const noScene = (S) => box('No scene yet', fine('A scene is a part of an 
 /* Talk                                                                */
 /* ------------------------------------------------------------------ */
 
+/** Each language with the heroes who have it, the rarest first. What everybody speaks is one line. */
+function tongueWords(heroes) {
+  const names = [...new Set(heroes.flatMap((h) => h.languages.map((l) => l.name)))].map((n) => [n, heroes.filter((h) => h.languages.some((l) => l.name === n)).map((h) => h.name)]);
+  const all = names.filter(([, who]) => who.length === heroes.length).map(([n]) => n);
+  return [el('p', {}, el('strong', {}, 'Everybody: '), all.join(', ')), ...names.filter(([, who]) => who.length < heroes.length).sort((a, b) => a[1].length - b[1].length || a[0].localeCompare(b[0])).map(([n, who]) => el('p', {}, el('strong', {}, `${n}: `), who.join(', ')))];
+}
+
 export function talkTab(S) {
   const here = S.found.people.map((id) => S.people.find((p) => p.id === id)).filter(Boolean);
   const asks = S.found.checks.filter((c) => ['persuasion', 'deception', 'intimidation', 'insight', 'performance'].includes(c.ask.skill));
@@ -144,6 +151,7 @@ export function talkTab(S) {
     return p ? { key: `npc:${p.id}`, name: p.name, it: { name: p.name, role: p.role, about: (p.notes || []).slice(0, 4).join(' ') } } : { key: 'talk' };
   }));
   const book = asks.length ? box('What the book asks for', asks.map((c) => checkRow(S, c, true))) : null;
-  if (fits(S)) return work('talk', { about: S.scene?.id, left: [talkWeb(S), talk, isLarge() ? null : more], right: isLarge() ? [says, who, sideBySide(more, book)] : [says, who, book] });
-  return el('div', { class: 'cockpit' }, el('div', { class: 'cockpit-main' }, talkWeb(S), talk, more), el('div', { class: 'cockpit-rail' }, says, who, book));
+  const speaks = S.heroes.length ? box('Who speaks what', ...tongueWords(S.heroes)) : null;
+  if (fits(S)) return work('talk', { about: S.scene?.id, left: [talkWeb(S), talk, isLarge() ? null : more], right: isLarge() ? [says, who, sideBySide(more, book)] : [says, who, book], folds: [speaks && tuck('tongues', 'Who speaks what', 'The languages of the party', speaks)].filter(Boolean) });
+  return el('div', { class: 'cockpit' }, el('div', { class: 'cockpit-main' }, talkWeb(S), talk, more), el('div', { class: 'cockpit-rail' }, says, who, speaks, book));
 }

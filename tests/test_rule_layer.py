@@ -31,7 +31,8 @@ const party = forgeParty(8, bare, 7).map((h, i) => ({ ...(h.character || h), id:
 const lay = (set = {}, own = []) => T.joinRules(book, { v: 1, seen: T.RULES_VERSION, set, own });
 const by = (rules, ruleCounts) => ({ ...bare, tableRules: rules, ...(ruleCounts ? { ruleCounts } : {}) });
 const kim = { ...party[0], id: 'kim', inventory: [], effects: [] };
-const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+// What a spell needs is another thing for a table that never laid down a rule (castgear.js), and has its own test.
+const text = (x) => JSON.stringify(x, (k, v) => (k === 'castGear' ? undefined : v)); const same = (a, b) => text(a) === text(b);
 const say = (x) => console.log(JSON.stringify(x));
 """
 

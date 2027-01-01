@@ -38,6 +38,8 @@
   "/api/table/forge",
   "/api/table/giving",
   "/api/table/grant",
+  "/api/table/held",
+  "/api/table/pause",
   "/api/table/start",
   "/api/table/trading",
   "/api/table/words", "/api/world/history"

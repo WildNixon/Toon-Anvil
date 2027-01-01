@@ -324,6 +324,8 @@ export function pointChoices(d, spell) {
  */
 export function payFor(hero, d, spell, how = {}) {
   if (how.ritual) return { level: spell.level, patch: {} };
+  // Paid for when it was readied (core/ready.js).
+  if (how.held) return { level: how.level ?? spell.level, patch: {} };
   if (how.pool) {
     const left = d.resources.find((r) => r.name === how.pool)?.current || 0;
     const lack = how.level ? pointsLack(d, spell, how.level) : left < 1 ? `${how.pool} is used up` : null;

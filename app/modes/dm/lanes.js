@@ -412,6 +412,7 @@ runner.stage.begun = () => {
   for (const c of fight.combatants) if (arena.isPlaced(c)) c.walked = 0;
 };
 runner.stage.heard = heard;
+runner.stage.cover = coverWas;
 
 /* ---------- drawing ---------- */
 

@@ -236,7 +236,7 @@ class Heights(Screens):
         page.wait_for_selector(".scr-body[aria-label='Main']")
         page.evaluate("() => { location.hash = '#dm-deck'; }")
         self.stands(page, "The world", "world")
-        self.assertEqual(page.locator("#modes [data-place]").count(), 5)
+        self.assertEqual(page.locator("#modes [data-place]").count(), 6)
         self.assertEqual(page.get_attribute("#modes [data-place='campaign']", "aria-current"), "true")
 
     def test_a_region_that_is_gone_leads_to_one_there_is(self):

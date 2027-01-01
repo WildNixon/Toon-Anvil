@@ -6,6 +6,7 @@
  * Chronicle is only rich because the sheet is honest about what happened.
  */
 
+import { conditionLinks, spellLink } from '../../ui/spell-links.js';
 import { cap, getState, el, inWords, listsHere, NEW_KINDS, notHere, notHereLine, sign, sources, md, toast, keeping, whenTyped } from '../../core/store.js';
 import * as sfx from '../../core/sfx.js';
 import { log, logAfter, newFeatures, getContext } from '../../core/events.js';
@@ -43,16 +44,21 @@ import { CLASSES, classOf, crest, otherClasses } from '../../ui/classes.js';
 import { art, conditionArt, itemArt, scene } from '../../ui/art.js';
 import { castNeeds } from '../../ui/forecast.js';
 import { cardModel, pushRollCard } from '../../ui/components/rollcard.js';
-import { newTap, oneAtATime, secondTap } from '../../ui/taps.js';
+import { oneAtATime, secondTap } from '../../ui/taps.js';
 import { armed, onArmed, rollModeBar, takeRollMode } from './rollmode.js';
 import { giveSlotBack } from '../../core/casting.js';
+import { damageStep } from '../../ui/damage-step.js';
+import { openTray } from '../../ui/dice-tray.js';
+import { hitFirst, holdBlow } from '../../core/twostep.js';
+import { gearLack } from '../../core/materials.js';
+import { tonguesPart } from '../../ui/tongues.js';
 import { pointChoices, pointsLack, pointsOf, pointWords } from '../../core/spellcast.js';
 import { forgetTry } from './agree.js';
 import { handsButton } from './heal.js';
-import { castSpell, fontButton, otherTime, ritualButton } from './cast.js';
+import { castSpell, fontButton, holdSpell, otherTime, ritualButton } from './cast.js';
 import { isPhone } from '../../ui/layers.js';
 import { heroPhone } from './phone.js';
-import { addedDice, deathAfterAll, extrasBar, hasMind, rollPayload, secondTry, stand, swing } from './extras.js';
+import { addedDice, deathAfterAll, extrasBar, hasMind, rollPayload, secondTry, smiteAfter, stand, swing } from './extras.js';
 import { useRow } from './use.js';
 import { grownLines, wearWords, wearRow } from './marks.js';
 import { makeButton, makingPanel } from './craft.js';
@@ -96,6 +102,7 @@ function tellTable(kind, label, r, extra = null, why = null, because = [], settl
   const card = showCard(cardModel({ ...said, roll: r }), hero);
   secondTry({ card, hero, kind, label, roll: r, settle, dc, floor, said, ...death }, draw);
   log('roll', rollPayload(kind, label, r, as), { characterId: hero });
+  return card;
 }
 
 function showCard(model, hero = getState().characterId) {
@@ -227,7 +234,7 @@ function paint() {
     return;
   }
   if (room) {
-    container.append(room(parts));
+    container.append(room({ ...parts, does: hands }));
     redrawRail = draw;
     return;
   }
@@ -280,7 +287,7 @@ function paint() {
   // imported BY it, and a cycle between them is how a rail ends up rendering
   // a half-initialised sheet.
   const fillRail = () => {
-    rail.replaceChildren(...railPanels(draw, { act: actBar, now: screen === 'now' }));
+    rail.replaceChildren(...railPanels(draw, { act: actBar, now: screen === 'now', does: hands }));
     if (roomy && screen !== 'pack') rail.append(tonightFold(getState().derived, true));
     // While the turn is yours, or the DM waits for your save.
     cockpit.classList.toggle('turn-first', session.isOpen() && !session.isDm() && fightWantsYou());
@@ -596,7 +603,7 @@ function focusLine(d) {
   const ch = getState().character;
   if (!focus) {
     import('../combat/focus.js').then((m) => { focus = m; if (shown()) draw(); }, () => {});
-    return d.concentration ? el('p', { class: 'hero-note' }, 'Concentrating on ', el('strong', {}, d.concentration)) : '';
+    return d.concentration ? el('p', { class: 'hero-note' }, 'Concentrating on ', spellLink(d.concentration, 'held')) : '';
   }
   return focus.focusNote({ key: ch.id, name: d.name, held: ch, save: focus.saveOf(d), up: d.hp.current > 0,
     act: answerFocus }) || '';
@@ -1226,15 +1233,25 @@ function skillsPanel(d) {
     `as ${ABILITY_NAMES[info.other.ability]} `, el('strong', {}, sign(other.mod)), leaning(other) && ` ${leaning(other)} `, ' ', chance(other))) : row);
   }
   panel.append(list);
-  panel.append(...toolLines(d));
-  panel.append(helpButton() || '');
+  panel.append(...toolLines(d), ...tongueLines(d));
+  panel.append(helpButton() || '', trayButton());
   showChances();
   return panel;
 }
 
+/** Any die, and the place for real ones. */
+const trayButton = () => el('button', { type: 'button', class: 'act ghost', 'data-keep': 'dice:tray', onClick: () => openTray(({ label, total, faces }) => {
+  showCard({ ...cardModel({ label, roll: { total } }), faces: faces.length > 12 ? [] : faces.map((v) => ({ v, used: true })) });
+  logAfter('roll', safeRollPayload({ kind: 'dice', label, total }));
+}) }, 'Dice');
+
 const helpButton = () => (getState().characters.length < 2 ? null : el('button', { type: 'button', class: 'act ghost help-out', 'data-keep': 'check:help',
   onClick: () => needEffects().then((m) => m.giveHelp(getState().character, getState().derived, fightNow())).then(draw)
     .catch((err) => toast(String(err.message || err), 'bad')) }, 'Help another hero'));
+
+/** What they speak, and the two that are chosen when a hero is made, for one made before the app asked. */
+const tongueLines = (d) => [el('h4', { class: 'sub-head' }, 'Languages'), tonguesPart(getState().character, d.languages,
+  async (turn) => { await saveWorked((c) => { c.languages = turn(c).languages; }); draw(); }, { fixed: true })];
 
 function toolLines(d) {
   const open = grouped(d.choices.filter((c) => c.tool && !c.value));
@@ -1645,7 +1662,7 @@ const more = () => ({ classLine, attackFacts, slots: (sc) => [slotHead(sc), slot
 export const myNight = () => { const { character, derived } = getState(); return character && derived ? tonightFold(derived, true) : null; };
 
 /** What a hero does, for the screens of a phone: the same rolls, castings and checks as here. */
-export const hands = { rollAttack, cast: (spell, how) => cast(spell, how), useAction: useFeatureAction, stand,
+export const hands = { rollAttack, cast: (spell, how) => cast(spell, how), hold: holdSpell, useAction: useFeatureAction, stand,
   spend: (pool) => (pool.gives ? recover(pool) : pool.die || pool.most > 1 ? spendMany(pool) : spendResource(pool, 1)),
   // What a spell gives and how long it is held. Lost, the words say a little less.
   learn: () => needEffects().catch(() => null), alone: (id, level) => Boolean(fx?.lastsAlone(id, level)), spells: castable, lost: (d) => lostLines(spellsOf(d).lost), rollInitiative, rollCheck, abilityOwn, rollAbility, saveOwn, rollSave, toolLines, chart: scoreShape, help: () => helpButton() };
@@ -1667,7 +1684,10 @@ async function rollAttack(atk, d) {
   if (!res) return false;
   // The Story before the card, as with every other roll.
   // A line the Story misses must not cost the player the roll they paid for.
-  for (const ev of res.events) await logAfter(ev.type, ev.payload);
+  const hold = hitFirst(getState().tableRules) && !res.fumble;
+  const hero = getState().characterId;
+  let written = null;
+  for (const ev of hold ? holdBlow(res.events) : res.events) { const line = await logAfter(ev.type, ev.payload); if (ev.type === 'attack') written = line; }
   // The damage itemisation only earns its space when something other than
   // the weapon contributed - otherwise "9 damage" and "9 slashing" are the
   // same sentence twice.
@@ -1676,11 +1696,12 @@ async function rollAttack(atk, d) {
     attackWhy(atk, d),
     res.flank ? `Flanking: ${res.flank.words}` : '',
     ...(res.ticks?.said || []),
-    parts.length > 1
+    !hold && parts.length > 1
       ? parts.map((p) => `${p.amount} ${p.type} (${p.source})`).join(' + ')
       : '',
   ].filter(Boolean).join(' · ');
-  tellTable('attack', `${atk.name} to hit`, res.roll, acts.harmWords(res), why, tiltWords(atk.tilt));
+  const card = tellTable('attack', `${atk.name} to hit`, res.roll, hold ? null : acts.harmWords(res), why, tiltWords(atk.tilt));
+  if (hold) damageStep(card, { what: atk.name, parts, written, crit: res.crit, hero, after: smiteAfter(atk, d, res.crit) });
   await tell({ events: [], told: res.told });
   // The boxes that were used are empty again, and so is the slot.
   if (res.usedUp) draw();
@@ -2058,7 +2079,7 @@ function spellName(s) {
     box.append(el('div', { class: 'spell-text' },
       el('p', { class: 'fine' }, [s.castingTime, s.range, s.duration].filter(Boolean).join(' · ')),
       otherTime(s) ? el('p', { class: 'fine' }, otherTime(s)) : null,
-      el('p', { class: 'fine' }, `Casting needs: ${castNeeds(s)}`),
+      el('p', { class: 'fine' }, `Casting needs: ${castNeeds(s)}`), conditionLinks(s),
       el('div', { html: md(s.text || 'No text came with this spell.') }),
       s.higherLevel ? el('div', { html: md(`_At higher levels:_ ${s.higherLevel}`) }) : null));
   });
@@ -2109,6 +2130,8 @@ function spellPanel(d) {
   // How it can be cast. A warlock with a second caster class has two kinds of
   // slot and either will do, so when both would the choice is theirs.
   const castButtons = (s, granted) => {
+    const gear = gearLack(s, d);
+    if (gear?.shut) return [el('button', { class: 'act small', type: 'button', disabled: true, 'data-keep': `cast:${s.id}:Cast`, title: gear.says }, 'Cast'), el('small', { class: 'fine is-warn' }, gear.says)];
     const add = (label, how, quiet = false) => el('button', {
       class: `act small${quiet ? ' ghost' : ''}`, 'data-keep': `cast:${s.id}:${label}`, onClick: () => cast(s, how),
       // Said plainly rather than left to fail: there is no slot for it.
@@ -2142,7 +2165,7 @@ function spellPanel(d) {
     for (const s of [...list].sort((a, b) => a.level - b.level || a.name.localeCompare(b.name))) {
       // The buttons stand in the row itself: the row is what names them.
       panel.append(el('div', { class: 'spell' }, spellName(s), dcChip(s), damageChip(s),
-        castButtons(s, granted.get(s.name)), ritualButton(d, s, cast)));
+        castButtons(s, granted.get(s.name)), gearLack(s, d)?.shut ? null : ritualButton(d, s, cast)));
     }
   };
   const named = (ids) => ids.map((id) => byId.get(id)).filter(Boolean);
@@ -2201,7 +2224,11 @@ const cast = (spell, how = {}) => castSpell(spell, how, {
 
 /** One thing a spell rolled, on the card and in the table's dice. */
 function tellSpell(one) {
-  if (one.d20) { tellTable('spell', one.label, one.d20, one.extra, one.why); return; }
+  if (one.d20) {
+    const card = tellTable('spell', one.label, one.d20, one.hold ? null : one.extra, one.why);
+    if (one.hold) damageStep(card, { what: one.label.replace(/ to hit$/, ''), crit: one.crit, hero: getState().characterId, ...one.hold });
+    return;
+  }
   // Damage is not a d20. Its faces stay off the record, where a 6 on a d6
   // would be counted among the d20s.
   const model = cardModel({ label: one.label, roll: { total: one.total ?? 'Save' }, extra: one.extra, why: one.why });

@@ -31,6 +31,7 @@
  * the UI is still a number sitting in the payload.
  */
 
+import { readiedIn, readyOver } from '../../core/ready.js';
 import { el, getState, inWords, setState, sign, sources as sourcesNow, toast, watch } from '../../core/store.js';
 import { bringing, rulesNow } from '../../core/given.js';
 import { derive } from '../../core/derive.js';
@@ -1423,7 +1424,28 @@ export function prevTurn() {
 export async function turn(by = 1) {
   const did = by > 0 ? nextTurn() : prevTurn();
   await tellSheets(timedOn((by > 0 ? did?.ended : did?.back) || []), by < 0);
+  if (by > 0) await readyEnds(state.combatants[state.turn]);
   return did;
+}
+
+/* ---------- what a hero has ready (core/ready.js) ---------- */
+
+/** Everybody in this fight with something ready: [{ c, r }]. */
+export const readied = (characters) => state.combatants.filter(isLinked).map((c) => ({ c, r: readiedIn(heroOf(c, characters), state) })).filter((x) => x.r);
+
+/** Their next turn has begun: it did not happen, and is over. */
+async function readyEnds(c) {
+  if (!c || !isLinked(c) || !heroOf(c, getState().characters)?.readied) return;
+  let events = [];
+  await changeHero(c, (hero) => { const out = readyOver(hero); events = out.events; return out.hero; });
+  await tellEnds(c, events);
+}
+
+/** It happens now: their Reaction is spent, and their own screen has the press. */
+export async function readyGoes(c, r) {
+  setReacted(c.id, true);
+  await changeHero(c, (hero) => (hero.readied ? { ...hero, readied: { ...hero.readied, now: true } } : hero));
+  await logAfter('ready_goes', { who: c.name, what: r.what }, { characterId: c.characterId });
 }
 
 /**
@@ -1625,6 +1647,23 @@ export async function hurt(to, parts) {
   return out.landed;
 }
 
+/** Healing for a hero in the fight or out of it, which is nobody's spell. */
+export async function mend(hero, amount) {
+  const c = inFight({ hero });
+  if (c) { await blow(c.id, amount, null, { from: null }); return; }
+  const who = awayHero(hero);
+  await changeHero(who, (h) => strikeHero(h, sourcesNow(), amount).hero);
+  sfx.play('heal');
+  await logAfter('healed', { target: who.name, amount, via: 'dm' }, { characterId: hero });
+}
+/** Temporary hit points for a hero in the fight or out of it: the higher number stays, and 0 takes them away. */
+export const tempHero = (hero, amount) => giveTemp(inFight({ hero }) || awayHero(hero), amount);
+/** One condition on a hero or off it, in the fight or out of it. */
+export async function markHero(hero, condition, on) {
+  const c = inFight({ hero });
+  if (c) await setHeroCondition(c.id, condition, on); else await heroCondition(awayHero(hero), condition, on);
+}
+
 /** So many levels of Exhaustion more or less, for a hero in the fight or out of it. Resolves to the level they have. */
 export const tireHero = (hero, by) => tire(inFight({ hero }) || awayHero(hero), by);
 
@@ -1712,9 +1751,11 @@ async function tire(c, by) {
  */
 export async function setTemp(id, amount) {
   const c = state.combatants.find((x) => x.id === id);
-  if (!c) return null;
+  return c ? giveTemp(c, amount) : null;
+}
+async function giveTemp(c, amount) {
   const give = (who) => (amount > 0 ? gainTemp(who, amount) : { ...who, hp: { ...who.hp, temp: 0 } });
-  if (!isLinked(c)) { c.temp = give({ hp: { temp: c.temp } }).hp.temp; return c.temp; }
+  if (!isLinked(c) && c.id) { c.temp = give({ hp: { temp: c.temp } }).hp.temp; return c.temp; }
   const hero = await changeHero(c, give);
   return hero.hp.temp;
 }
@@ -2383,7 +2424,37 @@ export const castsOwed = () => rules3.owedCasts(castLines || [], state, getState
 export function putCastAway(id) { state.casts = { ...state.casts, [id]: { ...state.casts[id], away: true } }; }
 
 /** What the players rolled that nobody has taken yet: openHits() in core/fight.js. */
-export const hitsWaiting = () => rules3.openHits(castLines || [], state);
+export function hitsWaiting() {
+  const told = rules3.toldHits(castLines);
+  return rules3.openHits(castLines || [], state).flatMap((hit) => {
+    const t = toldNow.get(hit.id) || told.get(hit.id);
+    // A miss that was told needs no answer: its line stands until the turn goes on, for a DM who sees it otherwise.
+    if (t && !t.hit && hit.waits && t.turn !== turnKey()) return [];
+    return [t ? { ...hit, told: { hit: t.hit, on: t.on } } : hit];
+  });
+}
+// hit id -> what the phone of its player was told from this page, and in which turn.
+const toldNow = new Map();
+const TELL_MS = 2 * 60 * 1000;       // an older roll was settled by voice
+/** Their phone says "Hit" or "Missed". It gets that word and the name they see anyway, and never the Armor Class. */
+export function tellHit(hit, c, lands) {
+  const was = toldNow.get(hit.id);
+  toldNow.set(hit.id, { hit: lands, on: c?.id || null, turn: turnKey() });
+  const seen = c && c.side === 'enemy' && !c.hidden;
+  log('hit_told', { of: hit.id, weapon: hit.what, hit: lands, ...(seen ? { on: c.id, name: c.name } : {}) }, { characterId: hit.characterId })
+    .catch(() => { if (was) toldNow.set(hit.id, was); else toldNow.delete(hit.id); });
+}
+/** A roll for the foe its player tapped is answered at once, where the table has it so. */
+function tellHits() {
+  const rule = settingsOf(sourcesNow().tableRules, 'hit-first');
+  if (!isShared() || !session.isDm() || !state.started || (rule && (!rule.on || rule.says === 'dm'))) return;
+  for (const hit of hitsWaiting()) {
+    if (!hit.waits || hit.told || !hit.aim || !hit.characterId || !(Date.now() - Date.parse(hit.at) < TELL_MS)) continue;
+    const c = find(hit.aim);
+    const ac = c && nowOf(c).ac;
+    if (c && (hit.crit || ac > 0)) tellHit(hit, c, hit.crit || hit.total >= ac + (stage.cover?.(hit.id, c.id) || 0));
+  }
+}
 
 /** These are seen to: they landed on that row, or they missed. Extra dice that go with one of them read it from here. */
 export function answerHits(ids, on = '') {
@@ -2436,14 +2507,16 @@ export function ritualSeen(id) { seenRituals.add(id); }
 
 /** Take the casts in, and the lines of those that were taken back. True when what waits, or a Ritual to tell of, is not what it was. */
 export function takeCasts(events) {
-  const key = () => JSON.stringify([castsWaiting().map((x) => x.id), hitsWaiting().map(hitIds), ritualsHeard().map((x) => x.id), momentsWaiting().map((x) => x.id)]);
+  const key = () => JSON.stringify([castsWaiting().map((x) => x.id), hitsWaiting().map((x) => [hitIds(x), x.waits, x.told?.hit]), ritualsHeard().map((x) => x.id), momentsWaiting().map((x) => x.id)]);
   const was = key();
   // A Ritual from before this page was opened is in the Story. The clocks are
   // asked once, for the first read: what comes after that is new.
   if (!castLines) for (const ev of events || []) if (!(Date.parse(ev.ts) >= openedAt)) seenRituals.add(ev.id);
   castLines = events || [];
   momentsIn(castLines);
-  return Boolean(stage.heard?.(castLines)) || key() !== was;
+  const moved = Boolean(stage.heard?.(castLines));
+  tellHits();
+  return moved || key() !== was;
 }
 
 /**
@@ -2468,7 +2541,7 @@ export async function hearCasts() {
   if (isShared() && !session.isDm()) return false;
   const newest = castTurn();
   const [cast, swung] = await Promise.all([query({ type: 'spell_cast', limit: rules3.ASKED_KEPT }).catch(() => null),
-    state.started ? query({ type: fumbleRule()?.on ? ['attack', 'fumble'] : 'attack', limit: 60 }).catch(() => null) : []]);
+    state.started ? query({ type: ['attack', 'attack_damage', 'hit_told', ...(fumbleRule()?.on ? ['fumble'] : [])], limit: 120 }).catch(() => null) : []]);
   if (!cast || !swung) return false;
   const casts = [...cast, ...swung];
   const fresh = cast.filter((ev) => hearCast(ev, listening ? Date.now() : 0));

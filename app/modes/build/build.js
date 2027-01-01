@@ -5,6 +5,7 @@
  * a subclass is just another source; nothing here special-cases it.
  */
 
+import { tonguesPart } from '../../ui/tongues.js';
 import { cap, classNamed, getState, listsHere, NEW_KINDS, notHere, notHereLine, saveJson, setState, el, sign, toast, keeping, giveBack, sources, whenTyped } from '../../core/store.js';
 import { db, compendiumWithCustom } from '../../core/db.js';
 import { log, newFeatures } from '../../core/events.js';
@@ -22,7 +23,7 @@ import {
   answer, choiceChanges, levelChanges, openQuestions, pickBackground, pickSpecies,
 } from '../../core/levelup.js';
 import { askSecondClass, whyNotClass } from './second-class.js';
-import { lookAhead, remember, stepsView, takenBack, undone, wayOf, wayRow } from './steps.js';
+import { before, lookAhead, remember, stepsView, takenBack, undone, wayOf, wayRow } from './steps.js';
 import { isOn, reaches } from '../../core/tablerules.js';
 import { saveCharacter, selectCharacter, go } from '../../app.js';
 import * as session from '../../core/session.js';
@@ -138,11 +139,24 @@ function forSteps(ch, compendium, homebrew) {
     },
     gallery: () => galleryPanel(ch, compendium, true),
     classes: () => el('div', { class: 'panel rivets' }, el('h3', {}, 'Level and subclass'), classesPart(ch, compendium, homebrew)),
-    name: () => nameField(ch), scores: () => abilitiesPanel(ch), skills: () => skillsPanel(ch, compendium),
+    name: () => nameField(ch), tongues: () => tonguesField(ch), scores: () => abilitiesPanel(ch), skills: () => skillsPanel(ch, compendium),
     choiceBoxes, spells: () => spellsPanel(ch, compendium, true), gear: () => equipmentPanel(ch, compendium), features: () => featuresPanel(),
     openSheet: () => go('sheet'),
-    undo: (was) => saveCharacter((c) => takenBack(c, was)).then(() => { undone(was); draw(); }, () => {}),
+    undo: () => takeBackLast(ch.id),
   };
+}
+
+let takingBack = Promise.resolve();
+/** One pick back for each press. A second press that comes while the first is being saved waits for it: it used to take the same pick back again. */
+function takeBackLast(id) {
+  takingBack = takingBack.then(async () => {
+    const now = getState().character;
+    const was = now?.id === id ? before(now) : null;
+    if (!was) return;
+    await saveCharacter((c) => takenBack(c, was));
+    undone(was);
+    draw();
+  }).catch(() => {});       // saveCharacter() said why
 }
 
 /**
@@ -791,6 +805,9 @@ function nameField(ch) {
   return field('Name', name, 'name');
 }
 
+/** Common, and two more that are chosen. */
+const tonguesField = (ch) => field('Languages', tonguesPart(ch, getState().derived?.languages || [], (turn) => update((c) => ({ languages: turn(c).languages }))));
+
 function identityPanel(ch, compendium, homebrew) {
   const panel = el('div', { class: 'panel rivets' });
   panel.append(el('h3', {}, 'Who they are'));
@@ -826,6 +843,8 @@ function identityPanel(ch, compendium, homebrew) {
   for (const c of getState().derived?.choices || []) {
     if (c.panel !== 'feats') grid.append(choiceField(c));
   }
+
+  grid.append(tonguesField(ch));
 
   grid.append(field('Campaign', el('input', {
     type: 'text', value: ch.campaignId || '', placeholder: 'e.g. curse-of-strahd',

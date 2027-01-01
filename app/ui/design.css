@@ -2039,3 +2039,32 @@ body.sandbox #view { padding-bottom: 86px; }
 .count-step { display: inline-flex; align-items: center; gap: 8px; flex: none; }
 .count-step .act { min-width: 44px; min-height: 44px; font-size: 18px; }
 .count-step .count-at { min-width: 62px; text-align: center; }
+
+/* The languages of a hero: chips, and the way to one more. */
+.tongues { display: grid; gap: 6px; }
+.tongue-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.tongue-off { border: 0; background: none; color: inherit; font: inherit; cursor: pointer; min-width: 24px; min-height: 24px; margin: -4px -8px -4px 2px; }
+.ready-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; padding: 8px 10px; border: 1px dashed currentColor; border-radius: 8px; }
+.ready-row.is-now { border-style: solid; border-width: 2px; }
+.ready-form { display: grid; gap: 10px; }
+.ready-form label { display: grid; gap: 4px; }
+.ready-form label[hidden] { display: none; }
+/* On a roll card: what is pressed next. Here and not in effects.css, which not every page has read. */
+.rc-offers { pointer-events: auto; display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.rc-offers button { min-height: 44px; }
+.rc-damage input { width: 6.5em; min-height: 44px; }
+.rc-damage[hidden], .rc-told[hidden] { display: none; }
+.rc-told { margin-top: 6px; font-size: 20px; font-weight: 700; }
+.rc-told.is-hit { color: var(--ok); }
+.rc-told.is-miss { color: var(--muted); }
+.rc-added-on { align-self: center; font-size: 14px; font-weight: 600; }
+.tray-out strong { font-size: 28px; margin-right: 6px; }
+.tray-how, .tray-own { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; margin: 10px 0; }
+.tray-how input, .tray-own input { width: 5em; }
+.react-call.is-waiting { border-style: dashed; }
+.spell-link { min-height: 24px; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 700; text-align: left; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.spell-conds { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 6px 0; }
+.spell-cond > summary { min-height: 32px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.spell-cond[open] { flex-basis: 100%; }
+:where([data-seat='player']) :is(.spell-link, .spell-cond > summary) { min-height: 44px; }
+@media (max-width: 720px), (pointer: coarse) { .spell-link, .spell-cond > summary { min-height: 44px; } }

@@ -22,7 +22,7 @@ import { at, healsNow, inSight, leftField, mark, pick, pickedIn, rowsOf } from '
 
 export { mark };
 
-const PLACES = { 1: 'main', 2: 'combat', 3: 'out', 4: 'talk', 5: 'campaign' };
+const PLACES = { 1: 'main', 2: 'combat', 3: 'out', 4: 'talk', 5: 'campaign', 6: 'party' };
 
 const click = (n) => { if (!n || n.disabled) return false; n.click(); return true; };
 const button = (sel) => ({ here }) => click(here.querySelector(sel));
@@ -65,7 +65,7 @@ const forPicked = (run) => ({ here }) => { const who = pickedIn(here); return Bo
 
 /** { group, keys: as the browser names them, shows?, says, run? or by }. `run` answers whether there was something to do. */
 export const KEYS = [
-  { group: 'On every tab', keys: Object.keys(PLACES), shows: '1 to 5', says: 'The five tabs', run: ({ key, go }) => { if (!(PLACES[key] in TABS)) return false; go(PLACES[key]); return true; } },
+  { group: 'On every tab', keys: Object.keys(PLACES), shows: '1 to 6', says: 'The six tabs', run: ({ key, go }) => { if (!(PLACES[key] in TABS)) return false; go(PLACES[key]); return true; } },
   { group: 'On every tab', keys: [' '], shows: 'Space', says: 'The next thing: the button in the row at the top', by: 'ui/life-row.js' },
   { group: 'On every tab', keys: ['['], says: 'The scene before', run: button('[data-keep="scr:step:-1"]') },
   { group: 'On every tab', keys: [']'], says: 'The next scene', run: button('[data-keep="scr:step:1"]') },

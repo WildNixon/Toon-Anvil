@@ -226,7 +226,9 @@ class Flask(Screens):
         page = self.open("sheet")
         page.set_viewport_size({"width": 390, "height": 844})
         page.evaluate("async () => (await import('/app.js')).selectCharacter('kim')")
-        page.evaluate("async () => (await import('/app.js')).startSandbox()")
+        # It goes to another address, and a page that has gone cannot answer: the press is made, and the new page is waited for.
+        with page.expect_navigation(url="**storage=memory**"):
+            page.evaluate("() => { import('/app.js').then((m) => m.startSandbox()); }")
         page.wait_for_selector("#sandbox-bar")
         page.evaluate("""async (h) => { await (await import('/core/db.js')).db.put('characters', h);
           const app = await import('/app.js'); await app.refreshChrome(); await app.selectCharacter(h.id); }""", hero("tmp", "Sandy Sand"))
@@ -250,9 +252,11 @@ class SetUpAndRun(screen.Bell):
             page.click("[data-keep='scr:setup']")
             self.tab(page, name)
             self.shows(page, "Setting up.")
+            self.assertEqual(page.locator(".scr-switch").count(), 0)
             before = self.words(page)
             page.click("[data-keep='scr:run']")
-            self.shows(page, "Running.")
+            page.wait_for_selector(".scr-switch")                       # the scene and its fight, at the top while it runs
+            self.assertEqual(page.get_attribute("[data-keep='scr:run']", "aria-pressed"), "true")
             self.assertNotEqual(before, self.words(page), name)
         self.tab(page, "Main")
         self.shows(page, "Playing now")
@@ -266,9 +270,9 @@ class SetUpAndRun(screen.Bell):
         page = self.open("dm-world", role="dm")
         page.click("[data-keep='scr:run']")
         page.wait_for_selector("main [data-rendered='dm-screen']")
-        self.shows(page, "Running.")
+        page.wait_for_selector(".scr-switch")
         page.reload()
-        self.shows(page, "Running.")
+        page.wait_for_selector(".scr-switch")
         self.assertEqual(page.get_attribute("[data-keep='scr:run']", "aria-pressed"), "true")
         page.set_viewport_size({"width": 360, "height": 740})
         self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth - innerWidth"), 0)

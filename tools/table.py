@@ -297,6 +297,24 @@ def close_table() -> dict:
     return {"ok": True, "closed": True}
 
 
+def held_path(campaign_id: str | None) -> Path:
+    """Where the fight waits that was on when the table closed for the night. It is no record of any kind, so no seat can ask for it."""
+    return TABLE.parent / "held-fights" / f"{campaign_id or 'no-campaign'}.json"
+
+
+def held_fight(campaign_id: str | None) -> dict | None:
+    """What the DM reads of that fight: its name, its round, how many foes stand."""
+    try:
+        fight = read_record(held_path(campaign_id))
+    except (Damaged, OSError):
+        return None
+    if not isinstance(fight, dict):
+        return None
+    rows = [c for c in fight.get("combatants") or [] if isinstance(c, dict)]
+    return {"id": fight.get("fightId"), "name": str(fight.get("name") or "")[:120], "round": fight.get("round") or 1,
+            "foes": sum(1 for c in rows if c.get("side") == "enemy" and (c.get("hp") or 0) > 0)}
+
+
 def forget_evening(campaign_id: str) -> None:
     """That campaign was deleted: the next table does not go on with its session."""
     with _lock:
@@ -456,6 +474,7 @@ def status(token: str | None = None, seat: dict | None = None) -> dict:
         # Public, like forgeOpen: every seat's lobby watches this to know
         # when to stop waiting. It is not a secret and it is not a permission.
         "started": bool(data.get("started")),
+        "paused": bool(data.get("open") and data.get("started") and data.get("paused")),
         # For every seat: the queue tells them what the room is playing.
         # Nobody without one learns it, and the id is made of the name.
         # The rest of the campaign record never rides the table status.
@@ -467,7 +486,7 @@ def status(token: str | None = None, seat: dict | None = None) -> dict:
         "rules": _shown(data.get("open") and campaign_marked() or data.get("campaignId"))[1],
         "grants": visible_grants,
         # For the DM, who is told when a recap opens (app/core/recap.js).
-        **({"sessionId": session_now(data)} if me and me.get("role") == "dm" else {}),
+        **({"sessionId": session_now(data), "heldFight": held_fight(campaign_marked() or data.get("campaignId"))} if me and me.get("role") == "dm" else {}),
         # With no table open, the session that goes on if the same campaign is
         # opened again now. Whoever is not at this computer reads no such status.
         **({"sessionId": (_evening(data) or {}).get("sessionId")} if not data.get("open") else {}),
@@ -645,8 +664,21 @@ def set_started(started: bool) -> dict:
         if not data.get("open"):
             return {"ok": False, "error": "no table is open"}
         data["started"] = bool(started)
+        data["paused"] = False
         _write(data)
         return {"ok": True, "started": data["started"]}
+
+
+def set_paused(paused: bool) -> dict:
+    """The DM says "one moment", and every seat reads it. Nothing else changes:
+    the fight, whose turn it is and what runs out stay as they are."""
+    with _lock:
+        data = read()
+        if not data.get("open") or not data.get("started"):
+            return {"ok": False, "error": "no session is on"}
+        data["paused"] = bool(paused)
+        _write(data)
+        return {"ok": True, "paused": data["paused"]}
 
 
 def set_grant(character_id: str, max_total_level: int) -> dict:
@@ -3573,9 +3605,12 @@ def refuse_readers(events: list, profile: dict | None) -> str | None:
             why = _refuse_ask(ev, others)
             if why:
                 return why
+        # Said by the DM's screen, which has the Armor Class. A phone is told the word and never the number.
+        if ev.get("type") == "hit_told" and profile is not None and profile.get("role") != "dm":
+            return "only the DM says if it hits"
         # The DM's fight puts a hit on whoever it was for, in that hero's name.
-        if ev.get("type") in ("attack", "spell_cast") and isinstance(ev.get("payload"), dict) \
-                and (ev["payload"].get("parts") or ev["payload"].get("hits")) and str(ev.get("characterId")) in others:
+        if ev.get("type") in ("attack", "attack_damage", "spell_cast") and isinstance(ev.get("payload"), dict) \
+                and (ev["payload"].get("parts") or ev["payload"].get("hits") or ev["payload"].get("missed")) and str(ev.get("characterId")) in others:
             return "only the player of that hero rolls their hits"
         if ev.get("type") == READERS_CHANGED:
             line = ev.get("payload")

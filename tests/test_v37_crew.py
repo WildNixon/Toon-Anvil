@@ -151,6 +151,7 @@ class OnePressOneBlow(Fight):
         row.locator("button:text-is('Choose a target')").click()
         dm.click(".action-sheet button:has-text('Kim Ironhand, AC 11')")
         row.locator(".acts-list button.ghost").first.click()
+        row.locator(".swing button:text-is('Roll the damage')").click()
         dm.route("**/api/characters/*", lambda r: (dm.wait_for_timeout(200), r.continue_()))
         row.locator(".swing button:text-matches('^Apply')").dblclick()
         self.sees(row, "landed on Kim Ironhand")

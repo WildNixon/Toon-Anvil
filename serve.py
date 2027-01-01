@@ -3869,9 +3869,14 @@ class Handler(SimpleHTTPRequestHandler):
                 fight = kind_dir("encounters") / "current.json"
                 with _write_lock:
                     together.mend(DATA)
+                    was = fight_kept() if fight.exists() else None
+                    # Stopped for the night in the middle of a fight: it waits where no seat can ask for it.
+                    if payload.get("hold") is True and giving.running(was):
+                        kept = mod.held_path(mod.campaign_marked() or mod.read().get("campaignId"))
+                        kept.parent.mkdir(parents=True, exist_ok=True)
+                        patiently(shutil.copyfile, fight, kept)
                     out = mod.close_table()
                     if fight.exists():
-                        was = fight_kept()
                         patiently(fight.unlink)
                         bump("encounters", "current", self._client(), unseen=table.unsaid_fight("encounters", was, None))
                         settle_effects(mod, who, None, was)
@@ -3953,6 +3958,38 @@ class Handler(SimpleHTTPRequestHandler):
                 out = mod.set_started(bool(payload.get("started", True)))
                 bump("table", None, self._client())
                 return self._send_json(out)
+
+            if action == "held":
+                # The fight that was on when the table closed: go on with it, or let it go.
+                if not self._dm_token(mod, "only the DM goes on with the fight"):
+                    return None
+                kept, fight = mod.held_path(mod.campaign_marked() or mod.read().get("campaignId")), kind_dir("encounters") / "current.json"
+                with _write_lock:
+                    together.mend(DATA)
+                    try:
+                        held = read_record(kept)
+                    except (Damaged, OSError):
+                        return self._send_json({"error": "no fight is waiting"}, 404)
+                    if payload.get("do") == "bring":
+                        now = fight_kept() if fight.exists() else None
+                        if now and now.get("combatants") and now.get("fightId") != held.get("fightId"):
+                            return self._send_json({"error": "Another fight is there. Clear it first, then go on with this one"}, 409)
+                        # The same one, that the DM's own screen had kept and sent again: that is the newer.
+                        if not (now and now.get("combatants")):
+                            fight.parent.mkdir(parents=True, exist_ok=True)
+                            write_whole(fight, json.dumps(held, ensure_ascii=False, indent=1))
+                            bump("encounters", "current", self._client())
+                            settle_effects(mod, mod.whoami(self._token()), held, None)
+                    patiently(kept.unlink)
+                bump("table", None, self._client())
+                return self._send_json({"ok": True})
+
+            if action == "pause":
+                if not self._dm_token(mod, "only the DM pauses the session"):
+                    return None
+                out = mod.set_paused(payload.get("paused") is not False)
+                bump("table", None, self._client())
+                return self._send_json(out, 200 if out.get("ok") else 409)
 
             if action == "grant":
                 # Permit a character (or every player's character) to level.
@@ -4577,6 +4614,7 @@ class Handler(SimpleHTTPRequestHandler):
         together.sweep(DATA, secrets.token_hex(8), new, gone)
         if mod:
             mod.forget_evening(cid)
+            mod.held_path(cid).unlink(missing_ok=True)
         # What is remembered of the log is of another log now, and so is every place in it a browser holds.
         _SEAL = secrets.token_bytes(32)
         with _spent_lock:

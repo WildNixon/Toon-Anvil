@@ -275,7 +275,7 @@ class OnThePhone(doors.Doors, screens.Table):
         fight = {**self.disk("encounters", "current"), "edit": 5}
         self.keep("encounters", fight)
         spells = ["stoneskin", "hold-person", "bless", "bane"]
-        self.keep("characters", {**self.disk("characters", "ann"), "classes": [{"class": "wizard", "level": 9}], "inventory": [DUST],
+        self.keep("characters", {**self.disk("characters", "ann"), "classes": [{"class": "wizard", "level": 9}], "inventory": [DUST], "hasMaterials": ["focus"],
                                  "spells": {"known": spells, "prepared": spells}, **more})
 
     def asked(self, page):
@@ -348,7 +348,7 @@ class OnThePhone(doors.Doors, screens.Table):
         """The look after the lost answer is lost too: the page has the old hero, so the second press
         is a new act. What is given is what the first one paid for."""
         self.table()
-        self.keep("characters", {**self.disk("characters", "ann"), "spells": {"known": ["longstrider"], "prepared": ["longstrider"]},
+        self.keep("characters", {**self.disk("characters", "ann"), "hasMaterials": ["focus"], "spells": {"known": ["longstrider"], "prepared": ["longstrider"]},
                                  "slotState": {}, "toGive": None})
         self.keep("characters", {**self.disk("characters", "bob"), "effects": []})
         ann = self.phone("ann", self.ann)

@@ -160,6 +160,18 @@ class Steps(Screens):
         page.wait_for_selector("[data-keep='build:undo']:disabled")
         self.assertEqual(page.crashed, [])
 
+    def test_two_quick_presses_take_two_picks_back(self):
+        page = self.fresh()
+        page.wait_for_selector(".build-by-steps")
+        for name in ("Rogue", "Bard"):
+            page.click(f".gallery-card:has-text('{name}')")
+            self.came(lambda: self.kim()["classes"][0]["class"], name.lower())
+        page.wait_for_selector("[data-keep='build:undo']:enabled")
+        page.evaluate("() => { const b = document.querySelector(\"[data-keep='build:undo']\"); b.click(); b.click(); }")
+        self.came(lambda: self.kim()["classes"][0]["class"], "fighter")
+        page.wait_for_selector("[data-keep='build:undo']:disabled")
+        self.assertEqual(page.crashed, [])
+
     def test_a_screen_drawn_while_a_pick_is_saved_keeps_the_way_back(self):
         page = self.fresh()
         page.wait_for_selector(".build-by-steps")

@@ -453,6 +453,8 @@ class TheDesk(Table):
         shoot(dm, "acts", ".acts")
         row.locator(".acts-list button.ghost").first.click()
         self.shows(dm, "Kim Ironhand, AC 11: hits", ".swings")
+        self.assertEqual(row.locator(".swing button:text-matches('^Apply')").count(), 0, "the roll first, and the damage when it is asked for")
+        row.locator(".swing button:text-is('Roll the damage')").click()
         row.locator(".swing button:has-text('Apply 6 to Kim Ironhand')").click()
         self.shows(dm, "landed on Kim Ironhand", ".swings")
         self.came(lambda: self.disk("characters", "kim")["hp"]["current"], 22)

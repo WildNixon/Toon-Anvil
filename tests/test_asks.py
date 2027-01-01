@@ -33,7 +33,8 @@ def cast(eid, spell, ask, who="kim", **more):
 
 def wizard(hid="kim", name="Kim Ironhand", level=5, best=16, **more):
     return {**hero(hid, name), "classes": [{"class": "wizard", "subclass": None, "level": level}],
-            "abilities": {"str": 8, "dex": 12, "con": 14, "int": best, "wis": 10, "cha": 10}, **more}
+            "abilities": {"str": 8, "dex": 12, "con": 14, "int": best, "wis": 10, "cha": 10},
+            "inventory": [{"id": "pouch", "name": "Component Pouch", "qty": 1}], **more}      # what most spells need
 
 
 class AtTheServer(unittest.TestCase):
