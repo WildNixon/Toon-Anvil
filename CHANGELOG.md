@@ -15,6 +15,21 @@ and are left as they are.
 
 ## [Unreleased]
 
+### Added
+- **The heroes' packs in the DM's hand.** Under the party, on every tab of the Screen and on the Stage, stands a button for
+  each hero: "Open a pack, to give, take or change things". Until now a fold at the foot showed what they carry, and
+  nothing there could be changed. In the window you
+  - give a thing by its name, as many as you like, as itself or veiled. What no book has can be given as a plain thing,
+  - give and take coins, with change made,
+  - take one or all of a thing, and put it back if it was a slip,
+  - change a thing: its name, how many, your own words about it, in use, attuned, and the charges it has left,
+  - go from one hero to the next, hand a thing on, or go to Treasure and the drawer.
+  The player has it at once. The Story says what was given and taken, unless you untick that. A hero's numbers, Find,
+  Treasure, Trades and "What they carry" lead to the same window.
+
+### Fixed
+- Going to Treasure from another screen no longer throws away a hoard you have rolled, unless it brings a reward along.
+
 ### Planned
 - **The rest of the arena.** The stage is built (3.30.0). Still a plan: distance that counts (speed, range,
   Disadvantage, strikes in passing, half cover, blasts), setups, goals and roles for fights, a real board copied

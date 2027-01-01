@@ -627,6 +627,34 @@
   :where([data-seat='dm']) .shelf-draft input[type='number'] { width: 100%; }
 }
 :where([data-seat='dm']) [data-shelf-desk] input[type='text'] { min-width: min(260px, 70vw); }
+/* The packs: the way in under the party, and the window (modes/dm/packdesk.js). */
+:where([data-seat='dm']) .party-open { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 8px 0; }
+:where([data-seat='dm']) .party-open > span { flex-basis: 100%; font-size: 14px; color: var(--muted); }
+.action-sheet:has(.packdesk) { width: min(760px, 100vw); max-height: 92vh; }
+.packdesk { font-family: var(--ui); }
+.packdesk h4 { margin: 16px 0 6px; }
+.packdesk .pd-who, .packdesk .pd-line { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+.packdesk .pd-sum { margin: 12px 0 0; }
+.packdesk .pd-give .pd-line > div:first-child, .packdesk .pd-form .pd-line > div:first-child { flex: 1 1 220px; }
+.packdesk .pd-line input:is([type='text'], [type='number']), .packdesk textarea { width: 100%; }
+.packdesk .pd-line > div:has(> input[type='number']) { flex: 0 1 110px; }
+.packdesk .trade-coins { flex: 1 1 320px; grid-template-columns: repeat(5, minmax(52px, 1fr)); margin: 0; }
+.packdesk .pd-has ul { margin: 0; padding: 0; list-style: none; }
+.packdesk .pd-has li { padding: 8px 0; border-top: 1px solid var(--etch); }
+.packdesk .pd-thing { display: flex; align-items: center; gap: 10px; }
+.packdesk .pd-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.packdesk .pd-name small { display: block; color: var(--muted); }
+.packdesk .pd-folds { display: flex; flex-wrap: wrap; gap: 0 24px; }
+.packdesk .pd-folds > details:not([open]) { flex: 0 0 auto; margin: 0; }
+.packdesk .pd-folds > details[open] { flex: 1 1 100%; min-width: 0; }
+.packdesk .pd-folds summary { padding: 4px 0; }
+.packdesk .pd-form { display: grid; gap: 8px; padding: 6px 0 10px; }
+.packdesk .pd-tick { display: inline-flex; align-items: center; gap: 8px; width: auto; min-height: 36px; margin-right: 12px; white-space: nowrap; }
+.packdesk .pd-tick input { flex: none; width: 18px; height: 18px; margin: 0; }
+.packdesk .pd-has + .pd-tick { margin-top: 12px; }
+.packdesk .pd-ask { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 8px 0; padding: 8px 12px; border-left: 4px solid var(--accent-2); }
+.packdesk .pd-ask p { flex: 1 1 260px; margin: 0; }
+@media (max-width: 620px) { .packdesk .act { min-height: 44px; } .packdesk .pd-folds summary { padding: 11px 0; } }
 :where([data-seat='dm']) .party-packs h4 { margin: 12px 0 4px; font-size: 16px; }
 :where([data-seat='dm']) .party-packs h4 small { font-weight: 400; color: var(--muted); }
 :where([data-seat='dm']) .party-pack { margin: 0; padding: 0; list-style: none; }

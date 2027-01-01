@@ -93,6 +93,8 @@ export const wantedInBook = () => takeWanted('dm-book');
 /** Open World at one monster ('bestiary'), one rule ('reference'), a reward in words ('loot'), or a spell ('spells': `from` says what for, and
  *  'record' brings the `record` a reader of PDFs made, with what it is `missing`). */
 export const openInWorld = (tab, { id, name, from, record, missing }) => openAt('dm-world', { tab, id, name, from, record, missing });
+/** The heroes' packs, at one of them: to give, take and change. Read when it is asked for. */
+export const openPack = (id = null) => import('./packdesk.js').then((m) => m.openPack(id), () => toast('That did not open. Check the connection, then try again.', 'bad'));
 export const wantedInWorld = () => takeWanted('dm-world');
 
 /** Open the Deck at one map, and at a pin on it. */

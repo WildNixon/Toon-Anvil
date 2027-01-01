@@ -27,6 +27,7 @@ import { along, lookLine } from './voice.js';
 import { toCopper } from '../../core/rules2024.js';
 import { CHEST, trade } from '../../core/trade.js';
 import { homeOf } from './trades.js';
+import { openPack } from './shared.js';
 
 /** Label + control, matching the layout dm.js uses elsewhere. */
 function field(label, control) {
@@ -162,7 +163,8 @@ function giftByName({ loot, redraw, saveCharacter }) {
     'One thing out of the books, or one of your own, with no hoard rolled. The name as the book spells it. '
     + 'Veiled, the hero gets what it looks like, and nobody is told what it is until you say so in the drawer.'),
   el('div', { class: 'loot-line' }, field('Its name', name), names,
-    giveTo('the thing named', loot.giftTo, (id) => { loot.giftTo = id; }, give, { veil })));
+    giveTo('the thing named', loot.giftTo, (id) => { loot.giftTo = id; }, give, { veil })),
+  el('div', { class: 'btnrow' }, el('button', { type: 'button', class: 'act ghost small', 'data-keep': 'loot:packs', onClick: () => openPack(loot.giftTo || null) }, 'Open a pack, to take or change things')));
   return box;
 }
 

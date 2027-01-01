@@ -411,6 +411,8 @@ const SHELL = [
   './modes/dm/fightdesk.js',
   './modes/dm/lanes.js',
   './modes/dm/party.js',
+  './modes/dm/packdesk.js',
+  './core/packhand.js',
   './modes/dm/callit.js',
   './modes/dm/hidden.js',
   './modes/dm/loot.js',
