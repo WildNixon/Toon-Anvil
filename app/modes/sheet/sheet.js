@@ -41,6 +41,7 @@ import { countNotes, countsPanel } from '../../ui/counts.js';
 import { abilityShape, bars, draw as chart, flask, gems } from '../../ui/charts/index.js';
 import { CLASSES, classOf, crest, otherClasses } from '../../ui/classes.js';
 import { art, conditionArt, itemArt, scene } from '../../ui/art.js';
+import { castNeeds } from '../../ui/forecast.js';
 import { cardModel, pushRollCard } from '../../ui/components/rollcard.js';
 import { newTap, oneAtATime, secondTap } from '../../ui/taps.js';
 import { armed, onArmed, rollModeBar, takeRollMode } from './rollmode.js';
@@ -2056,7 +2057,7 @@ function spellName(s) {
     box.append(el('div', { class: 'spell-text' },
       el('p', { class: 'fine' }, [s.castingTime, s.range, s.duration].filter(Boolean).join(' · ')),
       otherTime(s) ? el('p', { class: 'fine' }, otherTime(s)) : null,
-      s.material ? el('p', { class: 'fine' }, `Materials: ${s.material}`) : null,
+      el('p', { class: 'fine' }, `Casting needs: ${castNeeds(s)}`),
       el('div', { html: md(s.text || 'No text came with this spell.') }),
       s.higherLevel ? el('div', { html: md(`_At higher levels:_ ${s.higherLevel}`) }) : null));
   });

@@ -425,7 +425,7 @@ const block = (id, name, crText, cr, xp, ac, hp, mods, actions) => ({
     .map((ab, i) => [ab, { mod: mods[i], save: mods[i] }])),
   actions, bonusActions: [], reactions: [], legendaryActions: [], traits: [],
 });
-const strike = (name, bonus, avg, dice, type, reach = 'reach 5 ft.') => ({ name,
+export const strike = (name, bonus, avg, dice, type, reach = 'reach 5 ft.') => ({ name,
   text: `_${/range/.test(reach) ? 'Ranged' : 'Melee'} Attack Roll:_ +${bonus}, ${reach} _Hit:_ ${avg} (${dice}) ${type} damage.` });
 export const QUICK_FOES = [
   block('weak', 'Weakling', '1/8', 0.125, 25, 12, 9, [0, 1, 0, 0, 0, 0],

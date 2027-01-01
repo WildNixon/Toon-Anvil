@@ -2002,6 +2002,8 @@ def redact_campaign(record: dict, profile: dict | None) -> dict:
     # campaign record precisely BECAUSE kinds are read-open to seated
     # players - a new "templates" kind would have leaked by default.
     out.pop("encounterTemplates", None)
+    # Conditions the DM wrote and keeps: what nobody has met yet would be in there.
+    out.pop("ownEffects", None)
     # What a map maker's file was made into (app/core/world-file.js): every town
     # and faction of it, with those that nobody has heard of.
     out.pop("fromWorlds", None)

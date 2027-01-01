@@ -94,11 +94,22 @@ const fact = (k, v) => el('div', {}, el('dt', {}, k), el('dd', {}, v));
 const ORDER = ['', '1st', '2nd', '3rd'];
 const levelWords = (s) => (s.level ? `${ORDER[s.level] || `${s.level}th`} level` : 'Cantrip');
 
-/** The six facts of a spell. */
+/** What casting it asks for, in words: "Words, a gesture, and a pinch of sand". */
+export function castNeeds(s) {
+  const asks = String(s.components || '').replace(/\(.*/s, '');
+  const has = (x) => new RegExp(`(^|[^A-Za-z])${x}([^A-Za-z]|$)`).test(asks);
+  const thing = s.material || /\((.*)\)/s.exec(String(s.components || ''))?.[1];
+  const said = [has('V') && 'spoken words', has('S') && 'a gesture with a free hand', has('M') && (thing ? `this: ${thing}` : 'a material, which is not named')].filter(Boolean);
+  const words = said.join(', ');
+  return words ? words[0].toUpperCase() + words.slice(1) : 'Not written down for this spell';
+}
+
+/** The facts of a spell, and under them what casting it asks for. */
 export const spellFacts = (s) => el('dl', { class: 'f-facts' },
   fact('Level', `${levelWords(s)}, ${String(s.school || '').toLowerCase()}`), fact('Takes', String(s.castingTime || '').split(',')[0] || 'Not said'), fact('Range', s.range || 'Not said'),
   fact('Area', areaOf(s) || 'One target or its text'), fact('Lasts', String(s.duration || '').replace(/^Concentration, /i, '') || 'Not said'),
-  fact('Concentration', s.concentration ? 'Yes' : needsFocus(s) ? 'While you cast it' : 'No'));
+  fact('Concentration', s.concentration ? 'Yes' : needsFocus(s) ? 'While you cast it' : 'No'),
+  el('div', { class: 'f-needs' }, el('dt', {}, 'Casting needs'), el('dd', {}, castNeeds(s))));
 
 /** Does this way cost no slot and no points? */
 export const isFree = ({ how, words }) => Boolean(how.free) || (Boolean(how.pool) && words === 'Free');

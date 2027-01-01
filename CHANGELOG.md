@@ -32,6 +32,13 @@ and are left as they are.
   to a roll in a talk is counted. What waits for a tick, or changes no roll, is named and not counted.
 - **How to lay out a book so that the app reads all of it**: `docs/PDF-HANDOFF.md`, for player options, a campaign,
   people and talks, with two sample books to copy. It lists sentences that work and sentences that do not.
+- **Dice for the DM.** "Dice" in the bar of a fight, or key Q on any tab, rolls any die, with a number to add and
+  advantage. For a foe it has each check and save. Only the DM sees it. Before, there was one d20, two folds deep.
+- **An attack for a foe with no stat block.** "Write its attack" asks for a name, the bonus and the dice, and then it
+  rolls and lands like any other.
+- **Conditions of your own.** In "Give an effect", start from a condition and change what it does: "Shackled" is
+  Restrained with the feet free. Kept, it stands among the conditions of each row, and is one press. No player is sent the list.
+- **A spell says what casting it needs.** The card names the words, the gesture and the material.
 - **With the stage on, the four places are the list.** The DM had two lists of the same fighters, and the lower one was
   mostly out of sight. Now each row stands in its place, with hit points, Armor Class, feet, the same menu and the same keys.
   Four heroes and six foes fit a laptop. Key P and then 1 to 4 puts the picked one in a place. "Undo" is there until the
@@ -41,6 +48,7 @@ and are left as they are.
   stands beside. A player who aimed at nobody is asked "At whom?" before the roll.
 
 ### Fixed
+- **The roll is read before the damage.** On the DM's screen the number rolled stands first and large.
 - **Extra dice go with their attack.** The DM answered twice, once for the attack and once for the 1d8 "when you hit". Now
   it is one line and one press, and a miss clears both.
 - **A foe with no Armor Class is not hit by everything.** The DM is asked for the number, and the roll is read again.

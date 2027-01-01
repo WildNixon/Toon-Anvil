@@ -15,7 +15,7 @@
 
 import { el, getState, inWords, sign, toast } from '../../core/store.js';
 import { derive } from '../../core/derive.js';
-import { average, d20, roll, rollOwn } from '../../core/dice.js';
+import { average, roll, rollOwn } from '../../core/dice.js';
 import { cryptoRng } from '../../core/rng.js';
 import { CONDITIONS } from '../../core/rules2024.js';
 import { DAMAGE_TYPES } from '../../core/engine.js';
@@ -36,6 +36,7 @@ import {
 import { castsOf, damageOf, dayUses, resists, spellNamed, spellPuts, sureOf, usesLeft, workOf } from '../../core/foemagic.js';
 import * as runner from './runner.js';
 import * as lanes from './lanes.js';
+import { openDice, rollHidden, rolledList, writeAttack } from './dm-dice.js';
 import { momentLines } from './ruletables.js';
 
 const fight = runner.state;
@@ -94,6 +95,9 @@ function strike(hit, c, who, redraw) {
   redraw();
 }
 
+/** The number rolled, large and first, so that it is read before the damage. The words say it again, so a screen reader passes it. */
+const seen = (total) => (total === null ? null : el('b', { class: 'roll-seen', 'aria-hidden': 'true' }, String(total)));
+
 /** Nobody wrote down their Armor Class. */
 const acOf = (c) => (noAc(c) ? '?' : runner.nowOf(c).ac);
 const noAc = (c) => !Number.isFinite(c.ac) && !(runner.nowOf(c).ac > 0);
@@ -140,7 +144,7 @@ function aimedLine(hit, c, who, said, redraw) {
   const asks = !lands && !hit.ifHit && noAc(c);
   const total = runner.hitParts(hit).reduce((n, p) => n + p.amount, 0);
   return el('div', { class: `react-call cast-call hit-call${lands ? '' : ' is-short'}`, role: 'group', 'aria-label': said, 'data-press': `hit|${hit.id}|at|${c.id}` },
-    el('span', { class: 'cast-said', role: 'status' }, el('strong', {}, said), lands
+    el('span', { class: 'cast-said', role: 'status' }, seen(hit.total), el('strong', {}, said), lands
       ? `: ${hit.total === null ? '' : `${hit.total} to hit${hit.crit ? ', a critical hit' : `, hits AC ${runner.nowOf(c).ac}`}${hit.flank ? `, with Flanking (${hit.flank})` : ''}. `}${harmOf(hit)}` : whyNot(hit, c)),
     el('span', { class: 'btnrow' }, asks ? acField(hit, c, who, redraw) : null,
       lands ? el('button', { type: 'button', class: 'act', 'data-press': `hit|${hit.id}|${c.id}`, 'data-keep': `land:${hit.id}`, 'aria-label': `Land ${total} on ${c.name}: ${said}`, onClick: press(() => strike(hit, c, who, redraw)) }, `Land ${total} on ${c.name}`) : null,
@@ -165,7 +169,7 @@ function hitLines({ characters, redraw }) {
     const on = told ? find(told.on) : foes.find((c) => c.id === hit.aim);
     if (on) return aimedLine(hit, on, who, said, redraw);
     return el('div', { class: 'react-call cast-call hit-call', role: 'group', 'aria-label': said, 'data-press': `hit|${hit.id}` },
-      el('span', { class: 'cast-said' }, el('strong', {}, said),
+      el('span', { class: 'cast-said' }, seen(hit.total), el('strong', {}, said),
         `: ${hit.total === null ? '' : `${hit.total} to hit${hit.crit ? ', a critical hit' : ''}${hit.flank ? `, with Flanking (${hit.flank})` : ''}, `}${harmOf(hit)}${hit.ifHit ? ', only if the attack hit' : ''}`),
       el('span', { class: 'btnrow' },
         foes.slice(0, FOES_SHOWN).map((c) => el('button', { type: 'button',
@@ -797,6 +801,8 @@ function swing(c, act, monsters) {
 
 /** The switch of the stage, for the fight's own row of buttons: lanes.js. */
 export const stageSwitch = (redraw) => lanes.stageSwitch(redraw);
+/** The dice of the DM, for the one that is picked. */
+export const dice = (c, monsters) => openDice(c, c && c.kind !== 'pc' ? statOf(c, monsters) : null);
 /** The rows of the fight in their lanes, or null when the stage is off. */
 export const asLanes = (rowOf, ctx) => lanes.list(rowOf, { ...ctx, statOf });
 
@@ -826,7 +832,7 @@ function swingLine(s, redraw, notSaved) {
   const how = !s.roll ? null : s.spared ? 'a natural 20, and a plain hit against a hero of that level' : s.roll.isCrit ? 'a critical hit' : s.roll.isFumble ? 'a natural 1, misses'
     : s.hit === null ? null : s.hit ? 'hits' : 'misses';
   const line = el('li', { class: `swing${s.hit === false ? ' is-miss' : ''}${s.roll?.isCrit && !s.spared ? ' is-crit' : ''}${s.done ? ' is-done' : ''}`, 'data-press': `swing|${s.id}` },
-    el('span', {}, el('strong', {}, s.name), s.roll ? ` ${s.roll.total} to hit` : ' hits without a roll', s.flank ? ` with Flanking (${s.flank})` : '',
+    el('span', {}, s.roll ? seen(s.roll.total) : null, el('strong', {}, s.name), s.roll ? ` ${s.roll.total} to hit` : ' hits without a roll', s.flank ? ` with Flanking (${s.flank})` : '',
       target ? ` ${target.name}${s.roll ? `, AC ${noAc(target) ? 'not written down' : runner.nowOf(target).ac}` : ''}` : '', how ? `: ${how}` : '',
       s.hit === false ? '' : `. ${partsWords(s.parts)}${s.note ? `, ${s.note}` : ''}`));
   const acts = el('span', { class: 'btnrow' });
@@ -964,9 +970,12 @@ function spellRow(c, spells, ctx) {
 
 export function actsRow(c, { monsters, redraw, notSaved }) {
   const stat = statOf(c, monsters);
-  if (!stat) return null;
-  const acts = readActions(stat);
-  if (!acts.length) return null;
+  const acts = stat ? readActions(stat) : [];
+  const writes = () => el('button', { type: 'button', class: 'act ghost small', 'data-keep': `write-attack:${c.id}`, onClick: () => writeAttack(c, redraw) }, acts.length ? 'Another attack' : 'Write its attack');
+  if (!acts.length) {
+    return el('div', { class: 'acts', role: 'group', 'aria-label': `What ${c.name} can do` },
+      el('div', { class: 'btnrow acts-list' }, el('span', { class: 'fine' }, 'No attack is written down for this one.'), writes()));
+  }
   const box = el('div', { class: 'acts', role: 'group', 'aria-label': `What ${c.name} can do` });
 
   const attacks = acts.filter((a) => a.kind === 'attack');
@@ -1038,6 +1047,7 @@ export function actsRow(c, { monsters, redraw, notSaved }) {
   }
   // A press on an attack is about who swings, at whom and how, and not about the numbers that stand around.
   box.dataset.press = JSON.stringify(['acts', fight.fightId, c.id, target?.id || null, edges.get(c.id) || '', flanks.has(c.id), nearNow(monsters).includes(c.id)]);
+  if (stat.written) buttons.append(writes());
   if (buttons.children.length) box.append(buttons);
   if (spells.length) box.append(spellRow(c, spells, { monsters, redraw }));
 
@@ -1199,18 +1209,13 @@ export function row(c, ctx) {
 /* out of nowhere                                                      */
 /* ------------------------------------------------------------------ */
 
-// Rolls nobody else sees: not in the Story, not on a phone, gone on reload.
-const hidden = [];
-
 function behindScreen(redraw) {
   const mod = el('input', { type: 'number', value: '0', 'data-keep': 'behind:mod', 'aria-label': 'Bonus for the hidden roll' });
   const what = el('input', { type: 'text', placeholder: 'Stealth, Perception...', 'data-keep': 'behind:what',
     'aria-label': 'What the hidden roll is for' });
   const go = (mode, words) => el('button', { class: 'act ghost small', type: 'button', 'aria-label': `Hidden roll, ${words}`,
     onClick: () => {
-      const r = d20({ mod: Number(mod.value) || 0, advantage: mode === 'adv', disadvantage: mode === 'dis', rng: cryptoRng('hidden') });
-      hidden.unshift({ what: what.value.trim(), r });
-      hidden.length = Math.min(hidden.length, 6);
+      rollHidden(what.value.trim(), mod.value, mode);
       redraw();
     } }, words);
   const box = el('details', { class: 'behind', 'data-keep': 'fold:behind', 'data-opened': 'false' },
@@ -1218,11 +1223,8 @@ function behindScreen(redraw) {
     el('p', { class: 'muted fine' }, 'A d20 that no player and no Story sees.'),
     el('div', { class: 'builder-line' }, el('label', { class: 'grow' }, 'For', what), el('label', {}, 'Bonus', mod)),
     el('div', { class: 'btnrow' }, go('', 'd20'), go('adv', 'advantage'), go('dis', 'disadvantage')));
-  if (hidden.length) {
-    box.append(el('ul', { class: 'behind-list', 'aria-live': 'polite' }, hidden.map(({ what: w, r }, i) => el('li', { class: i ? 'muted' : '' },
-      el('strong', { class: 'mono' }, String(r.total)),
-      ` ${w ? `${w}: ` : ''}d20 ${r.faces.length > 1 ? `${r.faces.join(' and ')}, took ${r.nat}` : r.nat}${r.mod ? ` ${sign(r.mod)}` : ''}`))));
-  }
+  const last = rolledList();
+  if (last) box.append(last);
   return box;
 }
 

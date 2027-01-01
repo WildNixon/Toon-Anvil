@@ -72,6 +72,7 @@ export const KEYS = [
   { group: 'On every tab', keys: ['t'], says: 'Move the clock, out of a fight', by: 'ui/clock-row.js' },
   { group: 'On every tab', keys: ['/'], says: 'Find anything', run: () => click(document.querySelector('#find')) },
   { group: 'On every tab', keys: ['a'], says: 'Ask the helper', run: helper },
+  { group: 'On every tab', keys: ['q'], says: 'Roll dice that only you see', run: ({ here }) => click(here.querySelector('[data-keep="bar:dice"]') || here.querySelector('[data-keep="side:dice"]')) },
   { group: 'On every tab', keys: ['b'], says: 'Fold the side column, or bring it back', run: () => columns.toggle() },
   { group: 'On every tab', keys: ['v'], says: 'Hold it and speak a note, where whisper.cpp runs on this computer', run: ({ key }) => holdKey(key) },
   { group: 'On every tab', keys: ['?'], says: 'All the keys', run: () => { keySheet(); return true; } },

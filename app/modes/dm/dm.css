@@ -1014,3 +1014,14 @@ button.act.life-go { flex: none; min-height: 32px; padding: 4px 12px; margin: 0;
   .lane.is-empty { flex: none; }
   .desk .lanes .c-act :is(input, select, .act) { min-height: 44px; }
 }
+
+/* The DM's own dice: dm-dice.js. And the number of a roll, which is read before the damage. */
+.roll-seen { display: inline-block; min-width: 1.6em; margin-right: 8px; padding: 0 4px; border-radius: 6px; background: var(--ink); color: var(--panel); font: 700 20px/1.35 var(--ui); text-align: center; }
+.dm-dice-out { min-height: 84px; }
+.dm-dice-how, .dm-dice-write { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; margin-bottom: 8px; }
+.dm-dice-all { margin: 8px 0; }
+.dm-dice-all .act { min-width: 56px; }
+.dm-dice-owns { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 4px 16px; }
+.dm-dice-own { display: flex; align-items: center; gap: 6px; }
+.dm-dice-own > span { flex: 1; }
+.side-dice { margin: 0; }

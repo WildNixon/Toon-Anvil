@@ -215,14 +215,15 @@ Which version was played is not known.
 
 | No. | What was said | What the app does now | What could follow |
 |---|---|---|---|
-| T1 | An attack took one press, and that was almost too fast. The DM wants to see the roll before anything lands | The mended line shows the roll, the Armor Class and the damage, and waits for "Land 4 on Ogre" | Play it again with this version. If it is still too fast: the roll first, and the damage after a second press, as a choice of the table |
+| T1 | The damage was there before the DM saw the roll | **Mended.** Nothing lands without a press, and the number rolled stands first and large | Play it again. If it is still too fast: the roll first, and the damage after a second press, as a choice of the table |
 | T2 | Whose turn it is, and the hit points, read clear | The turn strip and the rows | Keep both as they are |
-| T3 | Something confused the players about their turn or whom they can reach. What it was is lost | The phone asks "At whom?" It does not say what reaches | Ask again. Step 3 of 0a is about this |
-| T4 | Restrained in the app follows the rules: speed 0. The adventure had a kind that lets you walk | A foe or hero can be given "My own effect" with a name, a line of words and numbers | See T5 |
-| T5 | Conditions that the DM writes | "Give an effect", then "My own effect" makes one for that moment. It is not among the conditions, and it has to be written again the next time | Keep it under its name, so that it is in the list for the next fight. Start from a condition of the rules and change one thing |
+| T3 | The heroes did not begin with all of their gear, and some spells did not say what casting them asks for | **Spells mended**: each card says "Casting needs", with the material. Gear is open | Ask how the gear was missing: by the story, or by the app |
+| T4 | Restrained in the app follows the rules: speed 0. The adventure had a kind that lets you walk | **Mended.** "Shackled" is there to start from: as Restrained, and they can walk | |
+| T5 | Conditions that the DM writes | **Built.** Start from a condition, change a tick, and keep it. From then on it is one press among the conditions of a row | |
+| T6 | The DM could roll nothing in a fight and used real dice | **Built.** "Dice", key Q: any die, and the checks and saves of a foe. A foe with no stat block can be given an attack | Play it |
+| T7 | Going into a fight and out of it was muddy. The DM did not know where to take the scene, and scenes want to be split up better | The scene is picked from a list over the desk, and a fight begins and ends by itself | Waits for the DM's notes of the whole night. Nothing is designed yet |
 
-**To ask the DM again:** what felt too fast, the damage or the whole turn? What confused the players (T3)? What was the other
-thing that muddled the night?
+**To ask the DM again:** how the gear was missing (T3), and the notes of the night (T7).
 
 ## 1. What I checked, and what it changed
 

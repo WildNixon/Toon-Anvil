@@ -40,7 +40,7 @@ import {
 } from '../../core/engine.js';
 import { activeCampaign, rulesWait } from '../../core/campaign.js';
 import { actionSheet, sheetPrompt } from '../../ui/kit.js';
-import { addedWords, rollOwn } from '../../core/dice.js';
+import { addedWords, average, rollOwn } from '../../core/dice.js';
 import { counted, laidOn } from '../../core/laid.js';
 import { againstWords } from '../../core/conditions.js';
 import { asHolder, fromHolder, instantiate } from '../../core/combatant.js';
@@ -1751,6 +1751,16 @@ export function useUp(id, { key, max, lair = 0 }, by = 1) {
   c.used = { ...c.used, [key]: n };
 }
 
+/** An attack the DM writes for one that came with none. It is a stat block of its own from then on, and no player is sent it. */
+export function writeAttack(id, { name, bonus, dice, type, far }) {
+  const c = find(id);
+  if (!c || c.kind === 'pc') return;
+  const made = rules3.strike(name, bonus, Math.round(average(dice)), dice.replace(/([+-])/, ' $1 '), title(type), far ? 'range 80/320 ft.' : 'reach 5 ft.');
+  made.text = made.text.replace('+-', '-');
+  const was = c.stat || { id: `own-${id}`, name: c.name, speed: '30 ft.', actions: [], bonusActions: [], reactions: [], legendaryActions: [], traits: [] };
+  c.stat = { ...was, written: true, actions: [...(was.actions || []).filter((a) => a.name !== name), made] };
+}
+
 /** Their reaction is spent until their own turn begins. */
 export function setReacted(id, on) {
   const c = find(id);
@@ -2502,6 +2512,7 @@ function heldNote(c, characters, redraw, notSaved) {
 /* ---------- effects ---------- */
 
 let fx = null;      // ui/components/effects.js, for the first who needs it
+let keptFor = null; // the fight that the DM's own conditions were read for
 let redrawFight = () => {};
 const needEffects = () => import('../../ui/components/effects.js').then(async (m) => { await m.ready(); fx = m; return m; });
 
@@ -2667,6 +2678,11 @@ export function runnerPanel({ characters = [], sources, monsters = [], redraw,
   followHeroes(characters, sources);
   redrawFight = redraw;
   if (!fx && anyEffects()) needEffects().then(redraw, () => {});
+  // The conditions that the DM wrote stand with the others. Asked for once in each fight.
+  if (!readOnly && state.combatants.length && keptFor !== (state.fightId || 'next')) {
+    keptFor = state.fightId || 'next';
+    activeCampaign().then((c) => (c?.ownEffects?.length ? needEffects().then((m) => m.readKept()).then(redraw) : null)).catch(() => {});
+  }
   if (fx && !readOnly) for (const c of state.combatants) if (!isLinked(c)) fx.rowHp(c, state.effects?.[c.id]);
   // Once per render, before any row: which row just became active, and
   // whether the round has turned.
@@ -3237,6 +3253,19 @@ function combatantRow(c, index, redraw, { readOnly = false, mine = null, charact
         toggleCondition(c.id, name); redraw();
       },
     }, from.length ? `${name}, from ${inWords(from.map((e) => e.name))}` : name));
+  }
+  for (const own of fx?.keptEffects() || []) {
+    const on = fx.keptOn(own, laid).length > 0;
+    const who = linked ? { hero: c.characterId } : { row: c.id };
+    conds.append(el('button', { class: `act ${on ? '' : 'ghost '}small`, type: 'button', 'aria-pressed': String(on), title: own.says || null, 'data-keep': `own:${c.id}:${own.name}`,
+      onClick: async () => {
+        try {
+          if (isShared()) await publish();
+          await (on ? fx.endKept(own, who, laid, ownRows()) : fx.giveKept(own, who, ownRows()));
+          if (isShared()) await hearFight();
+          redraw();
+        } catch (err) { notSaved(err); }
+      } }, own.name));
   }
   conds.append(el('span', { class: 'c-gap' }), el('button', {
     class: 'act ghost small',
