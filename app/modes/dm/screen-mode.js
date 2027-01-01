@@ -60,6 +60,7 @@ import * as columns from './columns.js';
 import { comesBack, fits, leaves, onKind } from './desk-fit.js';
 import { deskRead, reads, tellRead } from './desk-read.js';
 import { tellNames } from './pointing.js';
+import { mapRoomStands } from './map-room.js';
 import { readSuggested } from './suggested.js';
 import { endedPanel } from '../lobby/close.js';
 import { awayNotice } from './wind-down.js';
@@ -402,6 +403,7 @@ function paint({ news = false } = {}) {
   S.board = boardOf(S);
   tellNames(S);
   tellRead(S);
+  mapRoomStands(S);
   const fit = fits(S);
   const at = mine.tab === 'campaign';
   if (at) S.height = heightNow(campaign, S);

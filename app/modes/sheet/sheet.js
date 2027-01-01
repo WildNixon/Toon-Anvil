@@ -7,7 +7,7 @@
  */
 
 import { conditionLinks, spellLink } from '../../ui/spell-links.js';
-import { cap, getState, el, inWords, listsHere, NEW_KINDS, notHere, notHereLine, sign, sources, md, toast, keeping, whenTyped } from '../../core/store.js';
+import { cap, getState, el, inWords, listsHere, NEW_KINDS, notHere, notHereLine, sign, sources, md, toast, keeping, watch, whenTyped } from '../../core/store.js';
 import * as sfx from '../../core/sfx.js';
 import { log, logAfter, newFeatures, getContext } from '../../core/events.js';
 import { carry } from '../shop/stock.js';
@@ -36,6 +36,7 @@ import { byFace, isOn, settingsOf, shownRules } from '../../core/tablerules.js';
 import { craftsOf, skillLines, title as titled, toolFacts } from '../../core/feats.js';
 import { saveCharacter, saveWorked, go } from '../../app.js';
 import * as session from '../../core/session.js';
+import { castScene } from '../../ui/cast-live.js';
 import { tradesOf } from '../../ui/trade.js';
 import { actionSheet, tabs, askSheet } from '../../ui/kit.js';
 import { countNotes, countsPanel } from '../../ui/counts.js';
@@ -239,7 +240,7 @@ function paint() {
     return;
   }
   if (!character || !derived) {
-    container.append(el('div', { class: 'empty' }, scene('empty', 'no-hero'),
+    container.append(castPanel(), el('div', { class: 'empty' }, scene('empty', 'no-hero'),
       'No character selected. Build one first.'));
     container.append(el('div', { class: 'btnrow' },
       el('button', { class: 'act', onClick: () => go('build') }, 'Go to Build')));
@@ -331,10 +332,18 @@ function restButtons(heroId, look = 'act ghost') {
   return [short, el('button', { type: 'button', class: look, onClick: () => rest('long') }, 'Long rest'), most ? restsLeft(heroId, most, short) : null];
 }
 
+/** The map the DM shows, while one is shown. Also for who has no hero yet. */
+function castPanel() {
+  const map = screen === 'now' ? castScene() : null;
+  return map ? el('div', { class: 'cast-panel' }, map) : '';
+}
+watch('cast', () => { if (screen === 'now' && drawn && drawn === container) draw(); });
+
 /** Your turn and the fight are in the rail. This is the rest: what a hero can do now, and what is on them. */
 function paintNow(main, character, d) {
   const fighting = session.isOpen() && !session.isDm() && Boolean(liveRecord()?.combatants?.length);
   if (fighting && liveRecord().started) main.append(el('button', { type: 'button', class: 'act to-room', onClick: () => go('fight') }, 'To the encounter room'));
+  main.append(castPanel());
   main.append(grantPanel(character));
   if (d.hp.max > 0) main.append(el('div', { class: 'panel rivets hero-hp is-now' }, hpFlask(d), ...lowered()));
   if (d.hp.current === 0 && d.hp.max > 0) main.append(el('div', { class: 'panel rivets' }, deathPanel(d)));

@@ -205,8 +205,8 @@ export function joined(rows, i) {
 const NUMBERS = ['two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];
 const safe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/['\u2019]/g, "['\u2019]").replace(/[-\s]+/g, '[-\\s]+');
 
-/** A name and its plural. */
-function forms(name) {
+/** A name and its plural, as the inside of a regular expression. */
+export function forms(name) {
   const all = [`${safe(name)}(?:e?s)?`];
   if (/fe?$/i.test(name)) all.push(`${safe(name.replace(/fe?$/i, ''))}ves`);
   if (/[^aeiou]y$/i.test(name)) all.push(`${safe(name.slice(0, -1))}ies`);
@@ -240,6 +240,17 @@ export function linker(own, srd = []) {
   }).join('');
 }
 
+const MORE = { dozen: 12, pair: 2, couple: 2, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20 };
+/** How many the words before a name speak of, or 0: "three wary", "a dozen", "a pair of", and of dice the middle. At most 20. */
+export function countSaid(words) {
+  const all = String(words).toLowerCase().split(/\s+/);
+  const one = (w, i) => {
+    const dice = /^(\d)d(\d{1,2})$/.exec(w);
+    return dice ? Math.round((Number(dice[1]) * (Number(dice[2]) + 1)) / 2) : /^\d{1,2}$/.test(w) ? Number(w) : w === 'dozen' && /^half/.test(all.slice(Math.max(0, i - 2), i).join(' ')) ? 6 : w === 'dozen' && NUMBERS.includes(all[i - 1]) ? 20 : Object.hasOwn(MORE, w) ? MORE[w] : NUMBERS.indexOf(w) + 2;
+  };
+  return Math.min(20, all.map(one).reverse().find((c) => c > 1) || 0);
+}
+
 /**
  * The stat blocks of a page, with how many the text speaks of: [{ id, count,
  * named }]. `named` is true for one that is only spoken of: not printed with
@@ -251,8 +262,8 @@ export function foesOn(page) {
   const here = new Set(found.keys());
   for (const part of partsOf(page)) {
     // "Three wary [thugs]": the number is one of the two words before the name.
-    for (const m of part.text.matchAll(/((?:[\w-]+\s+){0,2})\[[^[\]\n]*\]\(monsters\/([^()[\] \n]+)\)/g)) {
-      const said = m[1].toLowerCase().split(/\s+/).map((w) => (/^\d{1,2}$/.test(w) ? Number(w) : NUMBERS.indexOf(w) + 2)).reverse().find((c) => c > 1);
+    for (const m of part.text.matchAll(/((?:half\s+a\s+|(?:[\w-]+\s+)?)(?:[\w-]+\s+)?)\[[^[\]\n]*\]\(monsters\/([^()[\] \n]+)\)/g)) {
+      const said = countSaid(m[1]);
       if (said || /\b(?:an?|one|another|single|lone)\s+(?:[\w-]+\s+)?$/i.test(m[1])) here.add(m[2]);
       found.set(m[2], Math.max(found.get(m[2]) || 1, Math.min(said || 1, 20)));
     }

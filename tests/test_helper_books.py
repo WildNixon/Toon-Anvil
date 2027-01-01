@@ -198,7 +198,7 @@ class TheSwitch(Books, LiveServer):
         self.give("anthropic")
         self.switch()
         self.assertEqual([(self.will(j)["service"], self.will(j)["rung"]) for j in connectors.BOOK_JOBS],
-                         [("anthropic", r) for r in ("steady", "steady", "deep", "steady", "quick", "steady", "quick", "steady")])
+                         [("anthropic", r) for r in ("steady", "steady", "deep", "steady", "quick", "steady", "quick", "steady", "steady")])
         # The DM's other words are not a book.
         self.assertIsNone(self.will("social_cue").get("service"))
         self.assertIsNone(self.will("session_recap").get("service"))

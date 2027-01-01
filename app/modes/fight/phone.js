@@ -24,6 +24,7 @@ import * as session from '../../core/session.js';
 import { go, selectCharacter } from '../../app.js';
 import { art, conditionArt, fightScene as backdrop } from '../../ui/art.js';
 import { lookAgain } from '../../ui/cards.js';
+import { castScene } from '../../ui/cast-live.js';
 import { checksBoard } from '../../ui/checks.js';
 import { commandRows, isReady, unready } from '../../ui/commands.js';
 import { frame, liveSheet, scroller, sheetToo } from '../../ui/frame.js';
@@ -141,6 +142,9 @@ function stageScene(box, fight, list, up, token, asks, redraw) {
 
 /** No fight: the place, and who is on the road together. */
 function campScene(heroes, asks, on, openYou) {
+  // The map the DM shows takes the place of the camp. What the table asks of this player still lies on it.
+  const shown = castScene();
+  if (shown) return el('div', { class: 'scene is-cast' }, shown, asks || '');
   const world = worldNow();
   const box = el('div', { class: 'scene is-camp' }, backdrop(null, world?.terrain));
   box.append(el('ul', { class: 'scene-party', 'aria-label': 'The party' }, heroes.map((h) => {

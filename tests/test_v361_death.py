@@ -34,6 +34,9 @@ class DeathSaves(Screens):
         self.down()
         page = self.open("sheet")
         page.set_viewport_size({"width": 390, "height": 844})
+        # Two 20s, once in 400, bring the hero back up, and then the bar for the next roll is rightly gone.
+        page.evaluate("""() => { Math.random = () => 0.5; crypto.getRandomValues = (a) => {
+          for (let i = 0; i < a.length; i += 1) a[i] = Math.floor(0.5 * (2 ** (8 * a.BYTES_PER_ELEMENT) - 1)); return a; }; }""")
         page.click("#rollmode button:text-is('Disadvantage')")
         page.click("main button:text-is('Death save')")
         self.came(self.rolled, [(2, False, True)])

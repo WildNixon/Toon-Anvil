@@ -11,16 +11,20 @@ import { generateImage, onTerms } from './providers.js';
 
 const EDGE = 256;
 
-function shrink(src) {
+/** The middle of a picture as a square, no bigger than `edge`. */
+export function squared(src, edge = EDGE) { return shrink(src, edge); }
+
+function shrink(src, edge = EDGE) {
   return new Promise((resolve, reject) => {
     const img = new Image();
     img.onload = () => {
       const side = Math.min(img.naturalWidth, img.naturalHeight);
       const canvas = document.createElement('canvas');
-      canvas.width = EDGE; canvas.height = EDGE;
+      const out = edge === EDGE ? EDGE : Math.min(edge, side);      // a large one is not blown up
+      canvas.width = out; canvas.height = out;
       canvas.getContext('2d').drawImage(img,
         (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side,
-        0, 0, EDGE, EDGE);
+        0, 0, out, out);
       resolve(canvas.toDataURL('image/jpeg', 0.82));
     };
     img.onerror = () => reject(new Error('what came back is not a picture'));
