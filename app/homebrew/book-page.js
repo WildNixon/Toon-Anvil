@@ -107,8 +107,13 @@ async function unplayable(saved, document) {
   return out;
 }
 
+/** Which reading of the book this is, in one text: one that was read again is another, whatever it was before. */
+const readingOf = (doc) => JSON.stringify([doc.stale, doc.gone, (doc.subclasses || []).map((s) => [s.id, s.name, s.class, s.features, s.pages]), ORDER.map((k) => (doc.other?.[k] || []).map((r) => [r.title, r.page, r.chars]))]);
+
 async function work(doc, of) {
-  const mine = { of, steps: known.get(doc.document)?.steps || null, busy: true };
+  const was = known.get(doc.document);
+  // What was said of another reading is not shown while this one is counted.
+  const mine = { of, steps: was?.of[0] === of[0] ? was.steps : null, busy: true };
   known.set(doc.document, mine);
   try {
     const report = await app.readFrom(`/library/extracted/${encodeURIComponent(doc.document)}/_report.json`).then((r) => r.json()).catch(() => ({}));
@@ -128,7 +133,7 @@ const LOOK = { done: 'ok', you: 'warn', cannot: '', not: '' };
  * `waits`: a book is being added, and the library changes at every thing of it, so it is counted when that is over.
  */
 export function bookPage(doc, own, waits = false) {
-  const of = [getState().homebrew, own, doc.added?.at, doc.stale];
+  const of = [readingOf(doc), getState().homebrew, own, doc.added?.at];
   const had = known.get(doc.document);
   // One count at a time: when it ends the screen is drawn, and what has changed since is seen then.
   if (!waits && !had?.busy && !had?.of.every((x, i) => x === of[i])) work(doc, of);

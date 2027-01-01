@@ -208,6 +208,15 @@ class ThePage(AddAll):
         self.assertEqual(self.step(page, "back")[0], "not")
         self.assertIn("It was not added yet.", self.step(page, "library")[1])
 
+    def test_a_book_that_was_read_again_is_counted_again(self):
+        page = self.trapped()
+        self.open(page, trap_book.NAME)
+        self.assertIn("8 things in", self.step(page, "read")[1])
+        self.book(page, {"feat": trap_book.FEATS})
+        self.press(page, "Hide library")
+        self.press(page, "Open library")
+        self.until(page, "() => document.querySelector('.hb-stands [data-step=read]')?.innerText.includes('2 things in 1 list')")
+
     def test_a_count_that_failed_can_be_asked_for_again(self):
         page = self.trapped()
         page.route("**/feat.json", lambda r: r.abort())
