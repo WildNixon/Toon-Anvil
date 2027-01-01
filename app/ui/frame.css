@@ -121,6 +121,17 @@ button.f-row { cursor: pointer; }
 .scene { position: absolute; inset: 0; display: flex; justify-content: space-between; align-items: flex-end; gap: 6px; padding: 4px 6px; overflow: hidden; background: #1b1410; color: #fff; }
 .scene > .art-scene { position: absolute; inset: 0; width: 100%; max-width: none; height: 100%; margin: 0; border-radius: 0; }
 .scene > .art-scene > img { width: 100%; height: 100%; object-fit: cover; image-rendering: pixelated; }
+/* The pictures made for a fight (384 by 256) are shown at whole multiples and never stretched: held at the middle, and with the
+   lowest lines under the edge, so that the ground is where the fighters are. --sink is how many lines may go under. */
+:is(.scene, .room-stage) > .art-scene.is-fights { container-type: size; }
+:is(.scene, .room-stage) > .art-scene.is-fights > img { object-fit: cover; object-position: 50% 85%; }
+@container (min-width: 0) {
+  :is(.scene, .room-stage) > .art-scene.is-fights > img { --times: 2; position: absolute; left: 50%; transform: translateX(-50%); object-fit: fill;
+    width: calc(384px * var(--times)); min-width: 0; max-width: none; height: calc(256px * var(--times));
+    bottom: calc(-1 * max(0px, min(var(--sink, 24) * var(--times) * 1px, 256px * var(--times) - 100cqh))); }
+}
+@container (min-width: 769px) or (min-height: 513px) { :is(.scene, .room-stage) > .art-scene.is-fights > img { --times: 3; } }
+@container (min-width: 1153px) or (min-height: 769px) { :is(.scene, .room-stage) > .art-scene.is-fights > img { --times: 4; } }
 .scene::before { content: ''; position: absolute; inset: 0; z-index: 1; background: linear-gradient(rgba(16, 10, 6, .15), rgba(16, 10, 6, .55)); }
 .scene > :not(.art-scene) { position: relative; z-index: 2; }
 .scene ul { list-style: none; margin: 0; padding: 0; }

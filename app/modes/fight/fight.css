@@ -13,6 +13,9 @@
 .room-stage > .art-scene { position: absolute; inset: 0; width: 100%; max-width: none; margin: 0; border-radius: 0; opacity: .5; align-items: center; }
 .room-stage > .art-scene > img { width: auto; height: 100%; min-width: 100%; object-fit: cover; }
 .room-stage::before { content: ''; position: absolute; inset: 0; z-index: 1; background: linear-gradient(rgba(16, 10, 6, .72), rgba(16, 10, 6, .5) 45%, rgba(16, 10, 6, .85)); }
+/* A picture made for it is dark where the words stand, and is there to be seen. */
+.room-stage > .art-scene.is-fights { --sink: 56; opacity: 1; }
+.room-stage:has(> .art-scene.is-fights)::before { background: linear-gradient(rgba(16, 10, 6, .68), rgba(16, 10, 6, .3) 45%, rgba(16, 10, 6, .55)); }
 .room-stage > :not(.art-scene) { position: relative; z-index: 2; }
 .room-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; padding: 0 12px; }
 .room-round { font: 700 14px/1.3 var(--ui); letter-spacing: .08em; text-transform: uppercase; color: #ffd873; }

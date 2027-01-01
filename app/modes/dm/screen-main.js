@@ -328,7 +328,7 @@ export function combatTab(S) {
       isLarge() ? null : tuck('turns', 'When it turns', saysNothing ? 'Nothing is written down' : listed([...waves, ...ways, ...kept], 2), whenItTurns),
       tuck('goes', 'How the fight goes', goesWords(S), fightLine(S)),
       foes && foes !== first && tuck('foes', 'Foes of this scene', listed(foesHere(S).map((f) => (f.count > 1 ? `${f.count} ${f.m.name}` : f.m.name))), foes),
-      first?.contains(builder) ? null : tuck('add', 'Add to the fight', 'A hero, a monster, or somebody who is in no book', builder),
+      first?.contains(builder) ? null : tuck('add', 'Add to the fight', fight.started ? 'A hero, a monster, or somebody who is in no book. And where it is' : 'A hero, a monster, or somebody who is in no book', builder),
       tuck('things', 'Monsters of your own', listed(thingsOf(S.scene || {}, 'foe').map((x) => x.name)), thingsBox(S, 'foe')),
       tuck('board', 'Board', 'Who stands where on the map', board),
       S.prepared && tuck('prepared', 'Prepared fights', 'Fights you built before tonight', S.prepared()),
