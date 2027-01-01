@@ -22,6 +22,7 @@
   "/api/sfx/generate",
   "/api/sfx/search",
   "/api/shelf",
+  "/api/shelf/adding",
   "/api/shelf/book",
   "/api/shelf/reading",
   "/api/shelf/refile",
