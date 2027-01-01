@@ -193,7 +193,7 @@ not built.
 | PU-90 | no test | The two faces for each species in Build have code and no test of their own | S | **open** |
 | PU-91 | no test | The same for "Always do this after an import" | S | **open** |
 | PU-92 | no test | The same for the line that says how many lines the DM's export left out | S | **open** |
-| PU-93 | new | The arena: four places in a line, real feet underneath, and a screen for talks. Designed, not built: `docs/ACTION-PLAN-ARENA.md` on `claude/bold-franklin-o752iv` | L | **elsewhere** (another session) |
+| PU-93 | new | The arena: four places in a line, real feet underneath, and a screen for talks. The stage is built (3.30.0): places, and people walking by their attacks. Distance that counts, setups and a real board are still a plan: `docs/ACTION-PLAN-ARENA.md` | L | **partly built** |
 
 ## What was said, and is true only in part
 

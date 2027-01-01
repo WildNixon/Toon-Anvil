@@ -51,6 +51,7 @@ import { standingAt } from '../../core/trackers.js';
 import { CONDITIONS, CR_XP, SKILLS, encounterBudget, fightDifficulty } from '../../core/rules2024.js';
 import { title } from '../../core/feats.js';
 import * as rules3 from '../../core/fight.js';
+import * as arena from '../../core/arena.js';
 import { changedKeys, changeRecord, db, CLIENT_ID } from '../../core/db.js';
 import { bare, hand, newAct, readHeroes } from '../../core/hand.js';
 import * as session from '../../core/session.js';
@@ -103,6 +104,10 @@ export const state = {
   // Who the DM says stands near one with an aura: { [row]: [rows with the aura] }.
   // In the fight, so that every window of the DM's rolls and shows the same. No phone is sent it.
   near: {},
+  // The stage: { on, gap } when the app keeps where everybody stands (core/arena.js), and what it keeps for the
+  // DM alone: { moves: [{ id, words, before }], heard: [event id] }. No phone is sent the second.
+  arena: null,
+  arenaDm: null,
 };
 
 /** The one shared encounter. A table runs one fight at a time. */
@@ -133,6 +138,8 @@ export function reset() {
   state.effects = null;
   state.odds = null;
   state.near = {};
+  state.arena = null;
+  state.arenaDm = null;
   lastBands.clear();
   openRows.clear();
   foeChecks.clear();
@@ -225,13 +232,15 @@ export function snapshot() {
     ...(state.effects ? { effects: state.effects } : {}),
     ...(state.odds ? { odds: state.odds } : {}),
     ...(Object.keys(state.near).length ? { near: state.near } : {}),
+    ...(state.arena ? { arena: state.arena } : {}),
+    ...(state.arenaDm ? { arenaDm: state.arenaDm } : {}),
     combatants: state.combatants.map(({ stat, ...rest }) => rest),
   };
 }
 
 /** Every field snapshot() can have. A new one goes in here too, or it is never taken away again. */
 const FIELDS = ['round', 'turn', 'started', 'showMonsterHp', 'showMonsterAc', 'fightId', 'gone', 'timers', 'call', 'notes', 'asked', 'early', 'casts', 'odds', 'near',
-  'heard', 'struck', 'effects', 'combatants'];
+  'arena', 'arenaDm', 'heard', 'struck', 'effects', 'combatants'];
 
 /** Replace local state with what the server has. */
 export function adopt(record) {
@@ -257,6 +266,8 @@ export function adopt(record) {
   state.effects = record.effects || null;
   state.odds = record.odds || null;
   state.near = record.near && typeof record.near === 'object' ? record.near : {};
+  state.arena = record.arena && typeof record.arena === 'object' ? record.arena : null;
+  state.arenaDm = record.arenaDm && typeof record.arenaDm === 'object' ? record.arenaDm : null;
   // Keep the id counter ahead of whatever arrived, or the next combatant
   // added collides with one already in the list.
   for (const c of state.combatants) {
@@ -451,6 +462,8 @@ export async function publish({ quiet = false } = {}) {
   // the fight everybody was in the middle of.
   if (unread) return { ok: false, error: trouble };
   state.odds = oddsNow();
+  // Whoever fell or left trades blows with nobody.
+  if (arena.isOn(state)) placeRows(arena.tidy(state.combatants));
   // Skip a write that would change nothing. Callers publish after every redraw
   // - including tab switches - and each redundant write bumps the revision and
   // wakes every client at the table for no reason.
@@ -1069,6 +1082,7 @@ export function rollInitiative() {
   state.casts = {};
   begun = { fight: state.fightId, saved: isShared() ? 0 : Date.now() };
   steps = [];
+  stage.begun?.();
   syncFightMood();
 }
 
@@ -1211,8 +1225,24 @@ export function moveInOrder(id, by) {
   return moved;
 }
 
+/**
+ * The stage. What draws it and moves people on it is lanes.js, which no phone has, and which says here what it
+ * wants to be told: begun() as initiative is rolled, heard(events) when the players' rolls come in.
+ */
+export const stage = {};
+/** Take places from rows that core/arena.js answered. The rows of the fight stay the objects they are. */
+export function placeRows(next) {
+  next.forEach((n, i) => {
+    const c = state.combatants[i];
+    if (!c || c === n || c.id !== n.id || !arena.isPlaced(n)) return;
+    Object.assign(c, { at: n.at, on: Array.isArray(n.on) ? n.on : [], walked: Number(n.walked) || 0 });
+  });
+}
+
 // The last turns, so that each Back takes one of them back as it was.
 let steps = [];
+/** The lines of the stage moved: Back still takes a turn back, and leaves everybody where they stand. */
+export function forgetPlaces() { steps = steps.map((s) => ({ ...s, places: null })); }
 const STEPS_KEPT = 20;
 const placeKey = () => `${state.fightId}|${state.round}|${upId()}|${state.combatants.length}`;
 const nameOf = (id) => state.combatants.find((c) => c.id === id)?.name || null;
@@ -1327,10 +1357,14 @@ export function nextTurn() {
   // would take off the next one like it.
   if (!tellings) rules3.dropTimers(state, isLeftover);
   const { kept, again = [] } = state.notes || {};
+  const places = arena.isOn(state) ? arena.placesOf(state.combatants) : null;
   const did = rules3.step(state, { rng: cryptoRng('turn') });
   if (!did) return null;
   noteStep(did);
-  steps = [...steps, { at: placeKey(), undo: did.undo, kept, again }].slice(-STEPS_KEPT);
+  // Whoever is up has all their feet again.
+  const up = arena.isOn(state) && state.combatants[state.turn];
+  if (up && arena.isPlaced(up)) up.walked = 0;
+  steps = [...steps, { at: placeKey(), undo: did.undo, kept, again, places }].slice(-STEPS_KEPT);
   return did;
 }
 
@@ -1353,6 +1387,11 @@ export function prevTurn() {
   const last = steps.pop();
   if (last?.at === placeKey()) {
     const back = rules3.stepBack(state, last.undo);
+    if (last.places && arena.isOn(state)) {
+      placeRows(arena.putBack(state.combatants, last.places));
+      // The moves of the turn that is taken back are gone with it: there is nothing of them left to undo.
+      if (state.arenaDm) state.arenaDm = { ...state.arenaDm, moves: [] };
+    }
     noted([], last.kept, waits, last.again);
     return { back };
   }
@@ -2309,7 +2348,7 @@ export function takeCasts(events) {
   if (!castLines) for (const ev of events || []) if (!(Date.parse(ev.ts) >= openedAt)) seenRituals.add(ev.id);
   castLines = events || [];
   momentsIn(castLines);
-  return key() !== was;
+  return Boolean(stage.heard?.(castLines)) || key() !== was;
 }
 
 /**
@@ -2750,6 +2789,9 @@ function builder({ characters, sources, monsters, redraw, desk }) {
   const make = el('div', { class: 'builder-make' });
   box.append(make, el('div', { class: 'builder-gauge' }, difficultyGauge(characters, sources)));
   make.append(el('h3', {}, 'Add'));
+  // The switch of the stage is here and not among the buttons of the turn: that row has no room to spare on a laptop.
+  const stageRow = desk?.stageSwitch && isShared() && state.combatants.length
+    ? el('p', { class: 'builder-stage' }, desk.stageSwitch(redraw), el('span', { class: 'muted fine' }, 'Keeps where everybody stands, in four places with no board.')) : null;
 
   const addRow = el('div', { class: 'btnrow' });
   const out = characters.filter((ch) => !state.combatants.some((c) => c.characterId === ch.id));
@@ -2820,6 +2862,7 @@ function builder({ characters, sources, monsters, redraw, desk }) {
       },
     }, 'Add')));
   if (desk) make.append(...desk.build({ characters, sources, monsters, redraw }));
+  if (stageRow) make.append(stageRow);
   return box;
 }
 

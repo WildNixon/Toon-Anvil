@@ -251,11 +251,20 @@ export async function setReaders(line, to) {
  *   `for` says who reads it, on the few types that have readers (READERS).
  *   `unmet`: the effect it tells of was laid by a foe no player has met.
  */
+const AIMED = ['attack', 'spell_cast'];
+let aimFor = null;
+/** Who says whom this player's next roll is for, in the fight with that id: modes/fight/stage.js. */
+export function aimsWith(fn) { aimFor = fn; }
+
 export async function log(type, payload = {}, opts = {}) {
   if (!EVENT_TYPES[type]) {
     console.warn(`[events] unknown type "${type}" - add it to EVENT_TYPES`);
   }
   const ev = makeEvent(type, payload, opts);
+  // On the stage an attack says whom it is for, hit or miss: the foe the player tapped. `target` is another thing:
+  // an attack that has one is settled, and the DM is not asked about it.
+  const aim = AIMED.includes(type) && ev.fightId && ev.payload && !ev.payload.target ? aimFor?.(ev.fightId) : null;
+  if (aim) ev.payload = { ...ev.payload, aim };
   await db.appendEvents([ev]);
   for (const fn of subscribers) {
     try { fn(ev); } catch (err) { console.error('[events] subscriber threw', err); }

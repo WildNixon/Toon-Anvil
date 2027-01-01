@@ -4352,6 +4352,7 @@ class Handler(SimpleHTTPRequestHandler):
                     return self._send_json(
                         {"error": "only the DM writes what the world does",
                          "refused": [e.get("type") for e in forged]}, 403)
+                mod.own_aims(events, who)
 
         if mod is not None:
             seats = mod.read().get("open")

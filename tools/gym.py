@@ -98,6 +98,24 @@ def health(base: str) -> dict | None:
         return None
 
 
+class PortTaken(SystemExit):
+    """Another server had the port first, and ours never got it."""
+
+
+def serve(inst: Path, log_path: Path, tries: int = 5) -> tuple[subprocess.Popen, int]:
+    """A server for this instance on a free port. Between asking for a free port and
+    the server taking it, another one can: then ours stops by itself and this asks again.
+    A server of ours that answers from another folder is still refused."""
+    for left in range(tries, 0, -1):
+        port = free_port()
+        try:
+            return start_server(inst, port, log_path), port
+        except PortTaken:
+            if left == 1:
+                raise
+    raise AssertionError("unreachable")
+
+
 def start_server(inst: Path, port: int, log_path: Path) -> subprocess.Popen:
     log = log_path.open("a", encoding="utf-8")
     proc = subprocess.Popen(
@@ -111,6 +129,13 @@ def start_server(inst: Path, port: int, log_path: Path) -> subprocess.Popen:
             got = Path(h.get("dataDir", "")).resolve()
             want = (inst / "data").resolve()
             if got != want:
+                # Ours could not take the port and has stopped, or is about to: who answers is another server.
+                try:
+                    proc.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    pass
+                if proc.poll() is not None:
+                    raise PortTaken(f"port {port} was taken by the server of {got}")
                 proc.terminate()
                 raise SystemExit(
                     f"ISOLATION BROKEN - refusing to continue.\n"
@@ -130,10 +155,9 @@ class Instance:
         self.path = build_instance()
         self.server_log = self.path / "gym-server.log"
         self.console_log = self.path / "gym-console.log"
-        port = free_port()
+        self.proc, port = serve(self.path, self.server_log)
         self.base = f"http://127.0.0.1:{port}"
         print(f"instance {self.path}")
-        self.proc = start_server(self.path, port, self.server_log)
         print(f"serving  {self.base}  (dataDir is isolated)")
 
     def alive(self) -> bool:
