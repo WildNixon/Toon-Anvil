@@ -1988,7 +1988,7 @@ body.sandbox #view { padding-bottom: 86px; }
 .pixel-art { flex: none; image-rendering: pixelated; max-width: none; user-select: none; -webkit-user-drag: none; }
 .art-scene { display: flex; justify-content: center; overflow: hidden; max-width: 100%; border-radius: 6px; }
 .art-scene > .pixel-art { display: block; }
-.art-scene:is(.is-lands, .is-shops, .is-first, .is-moments) { width: fit-content; margin: 0 auto 12px; }
+.art-scene:is(.is-lands, .is-fights, .is-shops, .is-first, .is-moments) { width: fit-content; margin: 0 auto 12px; }
 .empty > .art-scene, .art-none > .art-scene { width: fit-content; margin: 0 auto 10px; }
 .art-none { text-align: center; }
 .chip > .pixel-art, .hero-state .pixel-art { vertical-align: middle; margin: -2px 4px -2px -4px; }

@@ -16,6 +16,9 @@ and are left as they are.
 ## [Unreleased]
 
 ### Added
+- **Backdrops made for a fight.** Swamp, town and dungeon hall have a large picture of their own behind the fighters, never stretched, with
+  empty ground where they stand. "Where it is", over the list before initiative and in "Add to the fight" after it, picks the place;
+  left alone it is the land of the region. The phones hear of it when initiative is rolled. The other lands keep the strip they had, until theirs is drawn.
 - **A spell for one subclass.** A spell that says "Cleric: Life Domain" among its classes is offered in Build to who has that subclass,
   and to nobody else. It is cast with the numbers of that class. A book that writes "Life Domain" or "Cleric (Life Domain)" is
   understood when it is added. Where the subclass is not here, or picks no spells, the book's page says that nobody can choose the spell.
