@@ -9,7 +9,7 @@
  * Pure: the class review asks it without loading the simulator.
  */
 
-import { ABILITIES, ABILITY_NAMES, CASTER_PROGRESSION } from '../core/rules2024.js';
+import { ABILITIES, ABILITY_NAMES, CASTER_PROGRESSION, ownSlotsAt } from '../core/rules2024.js';
 import { inWords } from '../core/store.js';
 
 /** How much each trait counts. How a class fights is three of them, 5 of 13. */
@@ -39,6 +39,8 @@ function magicOf(cls) {
     const pool = (cls.features || []).flatMap((f) => f.effects || []).find((e) => e.type === 'resource' && e.name === points.pool);
     return pool && pool.recharge !== 'short' ? 'full' : 'short';
   }
+  const top = cls.custom && ownSlotsAt(cls.casting?.slots, 20);
+  if (top) return top.length > 5 ? 'full' : top.length ? 'half' : 'none';
   const as = cls.custom ? castsAsOf(cls) : cls.id;
   if (as === 'warlock') return 'short';
   const rate = CASTER_PROGRESSION[as];

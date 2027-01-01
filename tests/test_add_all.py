@@ -269,8 +269,8 @@ class OnTheScreen(Balance):
         self.shows(page, "The app read the numbers of 2 spells out of their words", ".hb-added")
         page.click("summary:has-text('What needs you')")
         said = page.locator("[data-keep^='added:']").inner_text()
-        for words in ("Kettle Song (spell): The book says it is for Copper Circle, and no class here has that name. It was not added.", "Warm Hands (spell): The book does not say which class",
-                      "Lid Rattle (spell): The book says it is for Copper Circle, and no class here has that name. It was added for Sorcerer.", "Spout Riddle (spell): It was added, but its words ask for a roll"):
+        for words in ("Kettle Song (spell): The book says it is for Copper Circle, and no class or subclass here has that name. It was not added.", "Warm Hands (spell): The book does not say which class",
+                      "Lid Rattle (spell): The book says it is for Copper Circle, and no class or subclass here has that name. It was added for Sorcerer.", "Spout Riddle (spell): It was added, but its words ask for a roll"):
             self.assertIn(words, said)
         copy = re.search(r"data/copies/before \S+ \d+ Kettle Almanac", page.locator(".hb-library").inner_text())
         self.assertTrue(copy and (self.sandbox.dir / copy[0]).is_dir(), "the page says where the copy is, and it is there")

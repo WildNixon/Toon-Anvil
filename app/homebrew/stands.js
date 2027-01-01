@@ -130,6 +130,7 @@ const step = (key, title, state, say, rows = []) => ({ key, title, state, say, r
  *   was      that the last "Add all" had it in the library: then it is lost when it is not there now
  *   cannot   of a saved subclass, why the measure of balance cannot play it, or null
  *   unseen   that this is only because no fight shows what it does: nobody can mend that
+ *   nobody   of a saved spell, why no hero can choose it, or null
  *   noMain   of a saved class, that it does not say its main ability
  * → [{ key, title, state, say, rows: [{ name, kind, index, id, why }] }]
  */
@@ -199,6 +200,7 @@ function works(saved) {
     for (const x of spells) {
       if (how.get(x) === 'unsure') tell(x, 'Its words ask for a roll that the app could not read, so it is cast as its words.');
       if (!x.saved.classes?.length) tell(x, 'It is for no class, so it is on the list of every class.');
+      if (x.nobody) tell(x, x.nobody);
     }
   }
   const classes = of('class');

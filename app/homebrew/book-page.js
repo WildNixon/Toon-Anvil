@@ -17,7 +17,7 @@ import { balancedNumbers } from './rules.js';
 import { inShort, standing, STATES } from './stands.js';
 
 let app = null;
-/** { draw, readFrom, readBook, savedOf, asSaved, withOwn, open(doc, { kind, index, name, id }) } */
+/** { draw, readFrom, readBook, savedOf, nobodyFor, asSaved, withOwn, open(doc, { kind, index, name, id }) } */
 export const useBookPage = (tools) => { app = tools; };
 
 const STORES = { spell: ['custom-spells', 'spells'], monster: ['custom-monsters', 'monsters'], magic_item: ['custom-items', 'magic-items'] };
@@ -67,7 +67,8 @@ async function thingsOf(doc) {
         const r = parsed.record;
         if (parsed.container) continue; // the heading over several, and none itself
         const why = !parsed.ok || !r ? `Not found in its words: ${(parsed.missing || []).join(', ') || 'what it is'}.` : null;
-        into(kind, block.title || r?.name || 'One without a name', i, block, r && own.get(r.id), false, why);
+        const had = r && own.get(r.id);
+        into(kind, block.title || r?.name || 'One without a name', i, block, had, false, why, had && kind === 'spell' ? { nobody: app.nobodyFor(had) } : {});
       }
     } else {
       const lists = listsHere()[ORIGINS[kind]] || [];

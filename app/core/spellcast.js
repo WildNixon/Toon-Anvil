@@ -17,7 +17,7 @@
 import { tiltWords } from './tilts.js';
 import { parse, roll } from './dice.js';
 import { moreDice, pickSlot, resolveAttack, spellDice, useSlot } from './engine.js';
-import { castingFor, natTriggers } from './heroacts.js';
+import { castingFor, listedBy, natTriggers } from './heroacts.js';
 
 /** Played from their text: nothing is rolled at the moment of casting. */
 const LATER = new Set(['antipathy-sympathy', 'arcane-hand', 'conjure-celestial', 'conjure-elemental',
@@ -280,13 +280,18 @@ export function slotChoices(sc, spell, pact = null) {
 
 /**
  * How a spell from a class that pays with points is paid for: { pool, left,
- * most, die, cost(level) }, or null. A spell with a pool of its own goes by that
+ * most, die, cost(level) }, or null. It is a spell that the class gives them, or
+ * one that they picked from its list. A spell with a pool of its own goes by that
  * one, and one that is free is free.
  */
 export function pointsOf(d, spell) {
   const granted = (d.grantedSpells || []).find((s) => s.name === spell.name);
-  if (!spell.level || !granted || granted.pool || granted.atWill) return null;
-  const points = (d.saveDcs || []).find((x) => x.points && x.name === granted.className)?.points;
+  if (!spell.level || granted?.pool || granted?.atWill) return null;
+  const casters = (d.saveDcs || []).filter((x) => x.spells);
+  // One that is on nobody's list is anybody's.
+  const picked = Boolean(d.spellcasting?.prepared?.includes(spell.id));
+  const points = casters.find((x) => x.points && ((granted && x.name === granted.className)
+    || (picked && (listedBy(x, spell) || (!spell.classes?.length && !casters.some((y) => listedBy(y, spell)))))))?.points;
   const pool = points && d.resources.find((r) => r.name === points.pool);
   if (!pool) return null;
   const table = points.cost && typeof points.cost === 'object' ? points.cost : null;

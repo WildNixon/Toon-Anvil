@@ -401,7 +401,7 @@ function spellsPanel(ch, compendium, browse = false) {
   const spells = spellPool || compendium.spells || [];
   // What a subclass, a lineage or a Book of Shadows brings is on top.
   const granted = new Set((getState().derived?.grantedSpells || []).map((s) => s.name));
-  const problems = spellbookProblems(ch, compendium.classes || [], spells, [...granted]);
+  const problems = spellbookProblems(ch, compendium.classes || [], spells, [...granted], compendium.homebrew);
   if (!problems.caster) {
     if (!granted.size) return null;    // nobody who casts nothing sees a spellbook
     // A feat or a species brought these. There is nothing to pick here.
@@ -543,7 +543,7 @@ function spellsPanel(ch, compendium, browse = false) {
             update((c) => {
               const key = isCantrip ? 'known' : 'prepared';
               c.spells = c.spells || { prepared: [], known: [] };
-              const now = spellbookProblems(c, compendium.classes || [], spells, [...granted]);
+              const now = spellbookProblems(c, compendium.classes || [], spells, [...granted], compendium.homebrew);
               if (!loose && now.count[isCantrip ? 'cantrips' : 'prepared'] >= now.budget[isCantrip ? 'cantrips' : 'prepared']) return c;
               if (!c.spells[key].includes(s.id)) c.spells[key].push(s.id);
               return c;

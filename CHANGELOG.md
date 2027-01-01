@@ -16,6 +16,14 @@ and are left as they are.
 ## [Unreleased]
 
 ### Added
+- **A spell for one subclass.** A spell that says "Cleric: Life Domain" among its classes is offered in Build to who has that subclass,
+  and to nobody else. It is cast with the numbers of that class. A book that writes "Life Domain" or "Cleric (Life Domain)" is
+  understood when it is added. Where the subclass is not here, or picks no spells, the book's page says that nobody can choose the spell.
+- **A class with its own spell slots.** The slot table of a page is kept, where it was thrown away for that of the Wizard or the
+  Paladin. It can be looked over and changed under "Magic". Beside another class with slots the rules for several classes count, and
+  the hero never has fewer than the class's own table gives.
+- **Points pay for a spell that a player picked**, not only for one that a feature gives. A class that pays with points and says how
+  many spells are known has a spellbook in Build, up to the level its points can pay for.
 - **"Hit" or "Missed" on the phone.** The DM's screen compares the roll with the foe the player tapped and sends the phone the one
   word, never the Armor Class. With nobody tapped the DM presses whom it was for, and can change any answer. Mechanics has "Who says
   if it hits", for a DM who wants to say it.

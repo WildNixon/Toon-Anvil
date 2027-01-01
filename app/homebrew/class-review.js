@@ -8,7 +8,7 @@ import { cap, el, listsHere } from '../core/store.js';
 import { ABILITIES, ABILITY_NAMES, SKILLS } from '../core/rules2024.js';
 import { afterPress, field, select, typed } from './correct.js';
 import { partRow, placeOf, small, title } from './origin.js';
-import { CASTS_AS, GREAT, MIND, benchedPart, cell, classWarns, columnsOn, countedOn, newColumn, newEntry, newFeature, newList, newPool, poolProblem } from './class.js';
+import { CASTS_AS, GREAT, MIND, borrowedSlots, benchedPart, cell, classWarns, columnsOn, countedOn, newColumn, newEntry, newFeature, newList, newPool, poolProblem } from './class.js';
 
 const LEVELS = Array.from({ length: 20 }, (_, i) => i + 1);
 const FEATS_AT = [4, 6, 8, 10, 12, 14, 16];
@@ -130,11 +130,14 @@ export function classReview(o, hooks) {
   const levelsFrom = (from) => [['', 'It does not'], ...LEVELS.filter((l) => l >= from).map((l) => [l, `From level ${l}`])];
   const magic = box('Magic', null, el('div', { class: 'hb-head' }, said('cast', field('How it casts', pick(HOW, c.how, 'cast:how', (v) => { c.how = v; delete o._guess.cast; }))),
     c.how === 'as' ? hint(field('It casts as', pick(classes.filter((x) => CASTS_AS.includes(x.id)).map((x) => [x.id, x.name]), c.as, 'cast:as', (v) => { c.as = v; delete o._guess.cast; })), 'Pact Magic, the Warlock\'s way, cannot be borrowed.') : null,
+    c.how === 'as' ? field('Its spell slots are', pick([['', `Those of the ${classes.find((x) => x.id === c.as)?.name || 'class'}`], ['own', 'Its own']], c.slots === null ? '' : 'own', 'cast:own-slots', (v) => { c.slots = v ? borrowedSlots(c.as) : null; })) : null,
     c.how === 'as' ? mind(`${ABILITY_NAMES[MIND[c.as]]}, as that class does`) : null,
     ...(c.how === 'points' ? [field('It pays with', pick([['', 'Choose one'], ...o.pools.map((p) => [p.uid, p.name || 'No name yet'])], c.pool, 'cast:pool', (v) => { c.pool = v; })),
       field('A spell costs', pick([['', 'As many as its level'], ['own', 'Something else']], c.cost ? 'own' : '', 'cast:cost', (v) => { c.cost = v ? { 1: 1, 2: 2, 3: 3, 4: 4, 5: 5 } : null; })), ...(costs || []),
       field('The most a spell may take', pick([['', 'No limit'], ...numbers.slice(1)], c.most, 'cast:most', (v) => { c.most = v; })), mind('Choose one')] : []),
     pickStyle(o, pick)),
+  c.how === 'as' && c.slots !== null ? hint(field('Its own spell slots', el('textarea', { rows: '6', 'data-keep': `${at}:cast:slots`, onInput: typed((e) => { c.slots = e.target.value; }), onChange: later }, c.slots), true),
+    'A class level, then how many slots of spell level 1, 2, 3 and so on, as "3: 4, 2". A level that is left out has what the one before it has.') : null,
   area('Its own spell list', 'spells', '4', `One level to a line, as "Cantrips: Light" or "3: Fly, Haste".${c.how === 'as' ? ` Left empty, it is the ${classes.find((x) => x.id === c.as)?.name || 'class'}'s.` : ''}`),
   el('details', { class: 'hb-feature', 'data-keep': `${at}:great`, open: Object.values(o.great).some(Boolean) }, el('summary', {}, 'A high spell, cast once a long rest without a slot'),
     el('div', { class: 'hb-head' }, GREAT.map((n) => field(`One of level ${n}`, pick(levelsFrom(1), o.great[n] || '', `great:${n}`, (v) => { o.great[n] = v; }))))));

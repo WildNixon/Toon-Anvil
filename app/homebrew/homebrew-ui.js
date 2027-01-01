@@ -48,6 +48,7 @@ import { cautionsOf, classTitle, doubtsOf, isClassGuess, isConfirmed, isThatClas
 import { askFeature, askRest, atWork, beginAsk, changing, chipOf, doubts, forgetAsked, hasKept, keptIsSaved, layAsked, proposals, toFirst, useAsk } from './ask-ui.js';
 import { talkLines, talkScore } from './talk-score.js';
 import { columnsOn } from './class.js';
+import { listNames, namesList, slug, spellBudget } from '../core/rules2024.js';
 import { byOf, inPoints, nameOf, namedBy, STANDARD } from '../sim/measured.js';
 import { recompute, go } from '../app.js';
 import { mainAbilities } from '../sim/closest.js';
@@ -620,10 +621,27 @@ let unended = '';
 
 /** The names of the classes that are here, and of those this book brings. */
 const classNames = (rows = []) => [...listsHere().classes.map((c) => c.name), ...rows.map((r) => r.title)].filter(Boolean);
+/** The subclasses that are here, and those of this book, each with the name of its class: a spell may be for one of them alone. */
+function subclassNames(doc) {
+  const { classes } = listsHere();
+  const nameOf = (id) => classes.find((c) => c.id === slug(id || ''))?.name || (doc?.other?.class || []).find((r) => slug(r.title || '') === slug(id || ''))?.title;
+  return [...classes.flatMap((c) => (c.subclasses || []).map((x) => ({ class: c.name, name: x.name }))),
+    ...[...(getState().homebrew || []).filter((h) => h && !h._error && (h.kind || 'subclass') === 'subclass'), ...(doc?.subclasses || [])].map((h) => ({ class: nameOf(h.class), name: h.name }))].filter((x) => x.class && x.name);
+}
+/** Why nobody can choose this spell, in words, or null: what it is for is not here, or picks no spells. One for no class is anybody's. */
+function nobodyFor(spell) {
+  if (!spell.classes?.length) return null;
+  const its = listsHere().classes.flatMap((c) => [{ c, n: c.name }, ...[...(c.subclasses || []), ...(getState().homebrew || []).filter((h) => h && !h._error && (h.kind || 'subclass') === 'subclass' && h.class === c.id)]
+    .flatMap((x) => listNames({ subclass: x.id }, { ...c, subclasses: [x] }).slice(1).map((n) => ({ c, n })))]).filter(({ n }) => namesList(spell, [n]));
+  const who = inWords(spell.classes);
+  return !its.length ? `It is for ${who}, and no class or subclass here has that name, so nobody can choose it.`
+    : its.some(({ c }) => spellBudget(c, 20)) ? null : `It is for ${who}, who picks no spells, so nobody can choose it.`;
+}
+const listedDoc = (document) => dropListing?.documents?.find((d) => d.document === document);
 
 /** Spells for no class of this app: for everybody, or left? Asked once for a whole book. → 'all', 'leave', or null for neither. */
 const askWhose = (n) => askSheet(n === 1 ? 'One spell of this book is for no class that is here' : `${n} spells of this book are for no class that is here`, (done) => [
-  el('p', {}, `${n === 1 ? 'It' : 'Each of them'} says none, or names something that is no class, such as a subclass. Kept like that, ${n === 1 ? 'it is' : 'they are'} on the list of every class.`),
+  el('p', {}, `${n === 1 ? 'It' : 'Each of them'} says none, or names something that is no class and no subclass here. Kept like that, ${n === 1 ? 'it is' : 'they are'} on the list of every class.`),
   el('button', { type: 'button', class: 'act sheet-act', onClick: () => done('leave') }, 'Leave them for me'),
   el('button', { type: 'button', class: 'act sheet-act', onClick: () => done('all') }, 'For everybody'),
 ]);
@@ -694,7 +712,7 @@ async function addWhole(document) {
 
     // Asked before anything is taken, and only for spells that are not here yet.
     const have = new Set((await db.list('custom-spells').catch(() => [])).map((r) => r.id));
-    const nobodys = (kinds.spell || []).map((b) => parse('spell', b).record).filter((r) => r && !have.has(r.id) && !plainClasses(r.classes, classNames(kinds.class)).classes.length);
+    const nobodys = (kinds.spell || []).map((b) => parse('spell', b).record).filter((r) => r && !have.has(r.id) && !plainClasses(r.classes, classNames(kinds.class), subclassNames(listed)).classes.length);
     const asked = new Set(nobodys.map((r) => r.id));
     const whose = nobodys.length ? await askWhose(nobodys.length) : 'leave';
     if (!whose) { show(was); return; }
@@ -724,8 +742,8 @@ async function addWhole(document) {
     keep.spell = async (block) => {
       const parsed = parsedOf('spell', block);
       if (have.has(parsed.record.id)) return 'here';
-      const { classes, odd } = plainClasses(parsed.record.classes, classNames());
-      const names = odd.length ? `The book says it is for ${inWords(odd)}, and no class here has that name.` : '';
+      const { classes, odd } = plainClasses(parsed.record.classes, classNames(), subclassNames(listed));
+      const names = odd.length ? `The book says it is for ${inWords(odd)}, and no class or subclass here has that name.` : '';
       if (!classes.length && !(whose === 'all' && asked.has(parsed.record.id))) throw new Error(`${names || 'The book does not say which class it is for.'} It was not added. Open it in the spell maker, in the list of this book, and tick who has it.`);
       const { record, works } = spellForLibrary(parsed.record, parsed.missing, classes);
       const did = await putIn('custom-spells', record);
@@ -786,7 +804,7 @@ async function spellsOfBook(document) {
   const { parseBlock } = await import('./parse-content.js');
   return (await res.json()).map((block) => {
     const parsed = parseBlock('spell', block, { source: { document, page: block.page } });
-    const { classes, odd } = plainClasses(parsed.record?.classes, classNames());
+    const { classes, odd } = plainClasses(parsed.record?.classes, classNames(), subclassNames(listedDoc(document)));
     if (parsed.record) parsed.record.classes = classes;
     return { block, parsed, odd };
   });
@@ -829,7 +847,7 @@ async function keepAllSpells(document) {
     const notes = [];
     for (const { record, state, say } of rows) {
       const odd = oddOf.get(record.name) || [];
-      const names = odd.length ? `The book says it is for ${inWords(odd)}, and no class here has that name.` : '';
+      const names = odd.length ? `The book says it is for ${inWords(odd)}, and no class or subclass here has that name.` : '';
       if (state === 'new' && !record.classes?.length && whose !== 'all') left.push(`${record.name}: ${names || 'The book does not say which class it is for.'} Open it in the spell maker and tick who has it.`);
       else if (state === 'no') left.push(`${record.name}: ${say}`);
       else if (state !== 'new' || !(await db.add(KIND, record)).made) here.push(record.name); // eslint-disable-line no-await-in-loop
@@ -837,7 +855,7 @@ async function keepAllSpells(document) {
     }
     const say = [kept ? `${many(kept)} kept. You find ${kept === 1 ? 'it' : 'them'} among the spells. ${kept === 1 ? 'It is' : 'Each is'} cast as its words until you say how it works, in World, "Spells".` : 'No spell was kept.',
       here.length ? `${many(here.length)} ${here.length === 1 ? 'is' : 'are'} here already and stayed as ${here.length === 1 ? 'it is' : 'they are'}: ${inWords(here)}.` : '',
-      notes.length ? `No class here has these names, so they were left out: ${notes.join('; ')}.` : '',
+      notes.length ? `No class or subclass here has these names, so they were left out: ${notes.join('; ')}.` : '',
       left.length ? `${many(left.length)} could not be kept:` : ''].filter(Boolean).join(' ');
     spellsKept.set(document, { say, left });
     if (kept) await readOwn();
@@ -852,8 +870,9 @@ async function keepAllSpells(document) {
 function allSpellsRow(doc, n) {
   const was = spellsKept.get(doc.document) || {};
   const known = classNames(doc.other?.class);
+  const subs = subclassNames(doc);
   const here = new Set((own?.find((x) => x.store === 'custom-spells')?.rows || []).map((s) => String(s.name).toLowerCase()));
-  const nobodys = (doc.other?.spell || []).filter((r) => Array.isArray(r.classes) && !here.has(String(r.title).toLowerCase()) && !plainClasses(r.classes, known).classes.length).length;
+  const nobodys = (doc.other?.spell || []).filter((r) => Array.isArray(r.classes) && !here.has(String(r.title).toLowerCase()) && !plainClasses(r.classes, known, subs).classes.length).length;
   return [nobodys ? el('p', { style: 'font-size:13px', 'data-nobodys': nobodys }, `${nobodys === 1 ? '1 spell is' : `${nobodys} spells are`} for no class that is here. You are asked what to do with ${nobodys === 1 ? 'it' : 'them'} when you add all.`) : null,
     el('div', { class: 'btnrow' }, el('button', { type: 'button', class: 'act small', 'data-keep-spells': doc.document, disabled: Boolean(was.busy),
     onClick: () => keepAllSpells(doc.document) }, was.busy ? 'Keeping them...' : n === 1 ? 'Keep this spell' : `Keep all ${n} spells`)),
@@ -1120,7 +1139,7 @@ async function keepItem(item, books = new Map()) {
 
 useBookPage({
   draw: () => { if (container?.isConnected) draw(); },
-  readFrom, readBook, asSaved,
+  readFrom, readBook, asSaved, nobodyFor,
   withOwn: (items, siblings) => withOwn(items, getState().homebrew, siblings),
   savedOf, open: openThing,
 });

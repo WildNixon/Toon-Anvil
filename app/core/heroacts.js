@@ -14,6 +14,7 @@ import {
 import { roll } from './dice.js';
 import { resolveFormula } from './formula.js';
 import { ridesOnHit, waitsForHit } from './featurecards.js';
+import { namesList } from './rules2024.js';
 
 /**
  * What one attack roll is made of: [the attack, how it is rolled], as resolveAttack
@@ -285,6 +286,9 @@ export function turnDeathSave(hero) {
   return { counted: true, hero: { ...hero, deathSaves: { ...ds, failures: ds.failures - 1, successes: Math.min(3, (ds.successes || 0) + 1) } } };
 }
 
+/** Is this spell on the list of this class of the hero, or of the subclass they have in it? `x` is one of `saveDcs`. */
+export const listedBy = (x, spell) => Boolean(x.on?.includes(spell.name)) || namesList(spell, x.lists || [x.name]);
+
 /**
  * The class a spell is cast as, with its save DC and attack bonus.
  *
@@ -305,7 +309,7 @@ export function castingFor(d, spell) {
     if (gift) return gift;
   }
   const mine = casters.filter((x) => x.name === from);
-  const listed = mine.length ? mine : casters.filter((x) => (spell.classes || []).includes(x.name) || x.on?.includes(spell.name));
+  const listed = mine.length ? mine : casters.filter((x) => listedBy(x, spell));
   return listed.sort((a, b) => b.saveDc - a.saveDc)[0] || d.spellcasting;
 }
 

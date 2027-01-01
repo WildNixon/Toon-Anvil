@@ -150,6 +150,27 @@ class ThePage(AddAll):
         page.wait_for_selector(".hb-review")
         self.assertEqual(page.crashed, [])
 
+    def test_a_spell_for_one_subclass(self):
+        circle = {"id": "copper-circle", "kind": "subclass", "name": "Copper Circle", "class": "druid", "ruleset": "2024", "features": [{"id": "c", "level": 3, "name": "Copper", "text": "It is copper.", "effects": []}]}
+        folder = self.sandbox.data / "homebrew"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "copper-circle.json").write_text(json.dumps(circle), encoding="utf-8")
+        page = self.trapped()
+        self.open(page, trap_book.NAME)
+        self.add(page, trap_book.NAME, "Leave them for me")
+        self.assertEqual(self.disk("custom-spells", "kettle-song")["classes"], ["Druid: Copper Circle"])
+        self.assertEqual(self.disk("custom-spells", "lid-rattle")["classes"], ["Sorcerer", "Druid: Copper Circle"])
+        self.assertNotIn("nobody can choose it", self.step(page, "works")[1])
+        # The circle is taken out again: the spell is for nobody now, and the page says so.
+        (folder / "copper-circle.json").unlink()
+        page.reload()
+        self.library(page)
+        self.open(page, trap_book.NAME)
+        said = self.step(page, "works")[1]
+        self.assertIn("Kettle Song (spell): It is for Druid: Copper Circle, and no class or subclass here has that name, so nobody can choose it.", said)
+        self.assertNotIn("Lid Rattle (spell): It is for", said)
+        self.assertEqual(page.crashed, [])
+
     def test_what_was_lost_afterwards_is_found(self):
         page = self.bench(books={"Rime Almanac": book_of(sub("Hot One", "fighter", plate(14)))})
         self.book(page, {"feat": [FEAT]})

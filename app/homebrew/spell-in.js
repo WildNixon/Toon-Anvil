@@ -7,23 +7,38 @@
  * as the reader of PDFs took it.
  */
 import { recordForm, sourceLine } from '../core/spellread.js';
+import { oneSubclass, slug } from '../core/rules2024.js';
 import { recordOf, spellProblems } from '../core/spellwork.js';
 
 const flat = (s) => String(s).trim().toLowerCase();
 
 /**
- * The classes by the names the app has for them: "Wizards" is the Wizard.
+ * The classes by the names the app has for them: "Wizards" is the Wizard. A
+ * spell for one subclass is kept as "Cleric: Life Domain", and only who has that
+ * subclass may take it. `subs` are the subclasses that are here, as
+ * { class: 'Cleric', name: 'Life Domain' }; a book writes "Life Domain", "Cleric
+ * (Life Domain)", "Life Domain Cleric" or "Cleric: Life Domain".
  * → { classes, odd: [what is no class here, as the book has it] }
  */
-export function plainClasses(said, known) {
+export function plainClasses(said, known, subs = []) {
   const names = new Map(known.map((n) => [flat(n), n]));
+  const bare = (s) => slug(String(s).replace(/^\s*the\s+/i, ''));
+  const ofSub = (raw) => {
+    const two = oneSubclass(raw) || (([, a, b] = []) => a && { class: a, subclass: b })(/^(.+?)\s*\((.+)\)\s*$/.exec(raw) || undefined);
+    const inClass = (s, name) => [bare(s.class), `${bare(s.class)}s`].includes(bare(name));
+    return subs.filter((s) => (two ? inClass(s, two.class) && bare(s.name) === bare(two.subclass)
+      : [bare(s.name), `${bare(s.name)}-${bare(s.class)}`, `${bare(s.class)}-${bare(s.name)}`].includes(bare(raw))));
+  };
   const classes = new Set();
   const odd = new Set();
   for (const raw of Array.isArray(said) ? said : []) {
     const at = flat(raw).replace(/^the /, '');
     if (!at) continue;
     const name = names.get(at) || names.get(at.replace(/s$/, ''));
-    if (name) classes.add(name); else odd.add(String(raw).trim());
+    const its = name ? [] : ofSub(String(raw).trim());
+    if (name) classes.add(name);
+    else if (its.length) its.forEach((s) => classes.add(`${s.class}: ${s.name}`));
+    else odd.add(String(raw).trim());
   }
   return { classes: [...classes], odd: [...odd] };
 }

@@ -1,6 +1,6 @@
 # Action plan: the prep and repair work becomes part of the app
 
-**Status: the first two groups of section 5 are built, the rest is a plan.** Written 2027-01-01, against Toon Anvil
+**Status: the first three groups of section 5 are built, the rest is a plan.** Written 2027-01-01, against Toon Anvil
 3.34.0, and added to the same day when a newer handoff brought four more changes to the app's code (part I).
 
 A whole library went in by hand: about 150 PDFs were sorted, read, repaired, printed again, read back, imported and
@@ -49,8 +49,8 @@ What is **not** there, and cost the most hand work:
 | A spell gets no working numbers at import. The reader for them runs only in the spell maker, one spell at a time | All 2,000 spells had to be run through it by script | After 2 |
 | "Wizards" is kept as a class name, and the app compares names exactly | Spells offered to nobody | After 2 |
 | "Cleric: Tempest Domain" means nothing to the app | Needed a change to the app's code | After 2 |
-| A class cannot have a slot table of its own. It borrows one, with a warning | Needed a change to the app's code | After 5 |
-| A picked spell could not be paid from a class's points in every case | Needed a change to the app's code | After 5 |
+| A class could not have a slot table of its own. It borrowed one, with a warning | Needed a change to the app's code | Done, with A5 |
+| A picked spell could not be paid from a class's points in every case | Needed a change to the app's code | Done, with A5 |
 | "Add all" keeps no report, makes no backup, and cannot be tried on a copy | The copy found faults in 13 of 38 books that nothing else showed | Before 7, 8 |
 | Nothing reads a saved record back against the book | Entries were lost without a word | Before 6 |
 | A class saves without its main ability, and then none of its subclasses can be measured | 22 of 23 classes | Before 3 |
@@ -197,7 +197,7 @@ Many social spells are words only and change no roll in a talk. That is for a la
 
 1. **A1, A2, A4, B1, B2, B5.** Built, apart from one piece: A2 is done where things are saved, and the reader itself still hands over "Wizards" on some of its ways. Spells read with an older reader come out right as well. The book with every trap is `tests/trap_book.py`.
 2. **C1 and D1.** Built. The page stands where a book is opened in the library, and says whole, partly, lost. "Lost" is only what the last "Add all" had in the library and is not there now. A saved magic item has no button there, because nothing in the app opens one.
-3. **A3 and A5.** The two code changes go into the app, with a review for `derive.js`.
+3. **A3 and A5.** Built. A spell for one subclass says so among its classes, as "Cleric: Life Domain", with no new field: packs, the spell maker and libraries that have it in this form need no change. Twenty rows of slots stand in `casting.slots` of a class. A page with "Spell Slots" and "Slot Level" in two columns, as the Warlock has, is not read that way yet.
 4. **A6, A7, A8, D4.** Classes and names.
 5. **B3, B4, D2.** Try first, take back, and repairs that are put on again. D2 is the large one, and it is what makes a second import safe.
 6. **C2, C3, C4, D3.**
