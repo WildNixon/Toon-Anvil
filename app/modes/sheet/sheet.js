@@ -44,7 +44,7 @@ import { CLASSES, classOf, crest, otherClasses } from '../../ui/classes.js';
 import { art, conditionArt, itemArt, scene } from '../../ui/art.js';
 import { castNeeds } from '../../ui/forecast.js';
 import { cardModel, pushRollCard } from '../../ui/components/rollcard.js';
-import { newTap, oneAtATime, secondTap } from '../../ui/taps.js';
+import { oneAtATime, secondTap } from '../../ui/taps.js';
 import { armed, onArmed, rollModeBar, takeRollMode } from './rollmode.js';
 import { giveSlotBack } from '../../core/casting.js';
 import { damageStep } from '../../ui/damage-step.js';

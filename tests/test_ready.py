@@ -48,6 +48,18 @@ class AtTheTable(Table):
         lines = res.body if isinstance(res.body, list) else res.body.get("events", [])
         return [e["payload"] for e in lines if e.get("type") == kind]
 
+    def test_the_fight_on_a_wide_screen_has_it_too(self):
+        dm = self.desk()
+        self.fight(dm, ("Ogre", 1))
+        page = self.open("fight", token=self.kim)
+        page.set_viewport_size({"width": 1200, "height": 900})
+        page.reload()
+        page.click("[data-keep='ready:ask']")
+        page.fill("[data-keep='ready:when']", "the ogre steps in")
+        page.click("[data-keep='ready:keep']")
+        self.shows(page, "the ogre steps in", ".ready-row")
+        self.assertEqual(page.crashed, [])
+
     def test_ready_then_the_hit_and_then_the_damage(self):
         dm = self.desk()
         self.fight(dm, ("Ogre", 1))

@@ -78,7 +78,7 @@ export function readyPart(fight, { does, mine, redraw }) {
   if (!r) {
     if (!mine || !isOn(getState().tableRules, 'ready', true)) return null;
     const used = usedNow(fight, character.id).has('action');
-    return el('button', { type: 'button', class: 'f-link ready-ask', 'data-keep': 'ready:ask', 'aria-haspopup': 'dialog', disabled: used, title: used ? 'Your action is used' : null, onClick: () => askReady(fight, does, redraw) }, 'Ready an action');
+    return el('button', { type: 'button', class: 'f-link ready-ask', 'data-keep': 'ready:ask', 'aria-haspopup': 'dialog', disabled: used, title: used ? 'Your action is used' : null, 'aria-label': 'Ready an action', onClick: () => askReady(fight, does, redraw) }, 'Ready');
   }
   const gone = el('button', { type: 'button', class: 'act ghost small', 'data-keep': 'ready:drop', onClick: async () => { await letGo(); redraw(); } }, r.lost ? 'Put it away' : 'Let it go');
   if (r.lost) return el('div', { class: 'ready-row', role: 'status' }, el('span', {}, `${r.spell.name} is lost: your Concentration broke.`), gone);

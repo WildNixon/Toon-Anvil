@@ -10,7 +10,7 @@
 
 import { readSpell } from '../../ui/spell-links.js';
 import { el, getState, sign, toast } from '../../core/store.js';
-import { changeRecord, compendiumWithCustom, db, notSaved } from '../../core/db.js';
+import { changeRecord, compendiumWithCustom, db } from '../../core/db.js';
 import { derive } from '../../core/derive.js';
 import { DAMAGE_TYPES } from '../../core/engine.js';
 import { ABILITIES, ABILITY_NAMES, CONDITIONS, SKILLS, fromCopper, toCopper } from '../../core/rules2024.js';
