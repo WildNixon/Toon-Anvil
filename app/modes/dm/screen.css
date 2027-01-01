@@ -570,3 +570,15 @@
 .hero-spells li > .act { margin-left: auto; }
 .hero-abilities { display: grid; grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); gap: 6px; margin: 4px 0; }
 .hero-abilities > div { text-align: center; } .hero-abilities dd { margin: 0; } .hero-abilities small { display: block; }
+
+/* The scene and its fight, one switch on every tab; and the list of all scenes. */
+.scr-switch { display: inline-flex; border: 1px solid var(--etch); border-radius: 6px; overflow: hidden; flex: none; }
+.scr-switch > button { border: 0; border-radius: 0; background: none; color: var(--ink); font: inherit; font-size: 15px; min-height: 30px; padding: 2px 10px; cursor: pointer; white-space: nowrap; }
+.scr-switch > button + button { border-left: 1px solid var(--etch); }
+.scr-switch > button[aria-pressed='true'] { background: var(--accent); color: var(--on-accent, #fff); }
+.scr-switch small { font-size: 14px; }
+.scene-list ul { list-style: none; margin: 0 0 8px; padding: 0; }
+.scene-list ul ul { margin: 0 0 4px; padding-left: 20px; }
+.scene-row { display: flex; align-items: center; gap: 8px; padding: 2px 0; }
+.scene-row .act.small { min-height: 28px; }
+:is(.scr-held, .scr-after) > p { margin: 0 0 6px; }

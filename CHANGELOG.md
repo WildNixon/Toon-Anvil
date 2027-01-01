@@ -15,14 +15,16 @@ and are left as they are.
 
 ## [Unreleased]
 
-### From the notes of the night: pause, the party, a word to one player
-
+### Added
 - **Pause** stands at the top of every tab of the DM's Screen. The phones say "Paused"; the fight, whose turn it is and what runs out stay as they are. "Stop for tonight" stands beside it, and a line says when something was last saved.
 - **A fight is not lost when you stop.** Closing the table used to throw away a fight that was on. It waits now, and the next session offers "Go on with the fight" or "Let it go".
 - **Party**, a sixth tab for the DM (key 6): a hero at a press. Hit points, temporary hit points, conditions, Exhaustion, slots and other uses, the pack and the spells are changed there, in a fight or out of one.
 - **Write to them**: on that page, as an envelope beside each name of the party, in the small menu of a row of the fight, and beside a hero's numbers. Find and links to a hero open their page.
-
-### Added
+- **Fewer, fuller scenes.** A book has a heading every few lines, and each became a scene. A short one with nothing in it
+  to play is now a part of the scene above it. "All", beside the scene, has the whole list, and there the DM puts one in
+  with the scene above or lets it stand alone. The pages of the book are not changed.
+- **The scene and its fight are one switch**, at the top of every tab while the screen runs. "Fight" brings the foes of the
+  scene in and says how it stands. When it is over the DM is asked where it goes: back to the scene, or on to the next.
 - **Dice for the DM.** "Dice" in the bar of a fight, or key Q on any tab, rolls any die, with a number to add and
   advantage. For a foe it has each check and save. Only the DM sees it. Before, there was one d20, two folds deep.
 - **An attack for a foe with no stat block.** "Write its attack" asks for a name, the bonus and the dice, and then it

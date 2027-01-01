@@ -32,7 +32,7 @@ import { derive } from '../../core/derive.js';
 import { allPages, changePage, keepPages, pagesOf } from '../../core/pages.js';
 import { heightPath } from '../../core/heights.js';
 import { goHeight, heightNow } from './heights.js';
-import { TABS, chapterOf, draftsOf, isTab, openGaps, opensOn, scenesIn, sceneOf, screenOf } from '../../core/screen.js';
+import { TABS, chapterOf, draftsOf, isTab, openGaps, opensOn, scenesIn, sceneOf, sceneWith, screenOf } from '../../core/screen.js';
 import { recover, hearFight, hearTable, followHeroes, onFightMoved, publish, state as fight } from './runner.js';
 import { loadSheet } from '../../ui/kit.js';
 import { mapIdle } from '../../ui/map.js';
@@ -65,6 +65,7 @@ import { endedPanel } from '../lobby/close.js';
 import { awayNotice } from './wind-down.js';
 import { partyTab } from './herodesk.js';
 import { heldNotice, pauseRow } from './pause.js';
+import { afterFight, joinedNotice, openScenes, sceneSwitch } from './scene-list.js';
 import * as life from '../../ui/life-row.js';
 import { keepVoice } from './voice.js';
 import { forgetShelf, listenForBooks, lookThrough, openWork } from './bring-in.js';
@@ -250,8 +251,8 @@ function stand(at = null) {
   const pages = campaign ? pagesOf(kept.all(), campaign) : [];
   const { root: opened, scene: on } = standsIn();
   const { root, scenes } = scenesIn(pages, opened);
-  const chosen = scenes.find((p) => p.id === on) || null;
-  const scene = (at && pages.find((p) => p.id === at)) || chosen || scenes[0] || null;
+  const chosen = on ? sceneWith(scenes, on) : null;
+  const scene = (at && (sceneWith(scenes, at) || pages.find((p) => p.id === at))) || chosen || scenes[0] || null;
   const heroes = (getState().characters || []).map((ch) => Object.assign(derive(ch, ctx.sources()), { name: ch.name || 'Unnamed' }));   // a copy would lose checkFor()
   const read = scene ? sceneOf(scene) : EMPTY;
   // Monsters the DM added stand with the book's.
@@ -262,6 +263,7 @@ function stand(at = null) {
     people: castOf(everybody.filter((p) => !p._error), campaign),
     gaps: scene ? openGaps(scene, read) : [], drafts: scene ? draftsOf(scene) : [], draftsOf,
     opensBy: scene ? opensOn({ ...scene, run: null }, read) : 'main',
+    tab: mine.tab, fresh: () => stand(),
     chapter: { top, scenes: top ? scenes.filter((p) => chapterOf(scenes, p.id) === top) : scene ? [scene] : [] },
     redraw: (how) => { if (!left()) draw(how); }, go, act, save, adopt, write, put: (page) => { kept.put(page); if (!left()) draw(); },
     // A draft on the page asks for another one of itself.
@@ -305,7 +307,9 @@ async function pickScene(id) {
   const was = stood?.id;            // the first one, when none was ever chosen
   // A page that is not of the open adventure: the one it is of opens with it, or else it would be no scene at all.
   const { scenes } = scenesIn(pagesOf(kept.all(), campaign), standsIn().root);
-  const root = scenes.some((p) => p.id === id) ? {} : { root: page.within || 'own' };
+  const inside = sceneWith(scenes, id);
+  if (inside && inside.id !== id) { await pickScene(inside.id); return; }
+  const root = inside ? {} : { root: page.within || 'own' };
   // It opens now, and so does what goes along with it. The save comes later, when the DM may be somewhere else.
   const saved = openAs({ ...root, scene: id });
   // Campaign was at the place of the last one, so it goes along.
@@ -313,7 +317,7 @@ async function pickScene(id) {
   const deep = getState().deep;
   if (mine.tab === 'campaign' && ((was !== id && deep === heightPath({ h: 'place', id: was })) || (!onStage && deep === 'world'))) goHeight('place', id);
   // While it runs, a scene opens on the tab it is played on. A fight that is on stays in sight.
-  if (getState().run && !fight.started) go(opensOn(page));
+  if (getState().run && !fight.started) go(opensOn(inside || page));
   await saved;
 }
 
@@ -401,7 +405,7 @@ function paint({ news = false } = {}) {
   const fit = fits(S);
   const at = mine.tab === 'campaign';
   if (at) S.height = heightNow(campaign, S);
-  const notices = el('div', { class: 'desk-notices' }, ...[awayNotice(S), heldNotice(S), mine.tab === 'main' ? endedPanel(campaign, draw) : null, sendNotice(), campaign && !isAway(campaign) ? dueStrip(() => ({ campaign, keep: adopt })) : null,
+  const notices = el('div', { class: 'desk-notices' }, ...[awayNotice(S), heldNotice(S), afterFight(S), joinedNotice(S), mine.tab === 'main' ? endedPanel(campaign, draw) : null, sendNotice(), campaign && !isAway(campaign) ? dueStrip(() => ({ campaign, keep: adopt })) : null,
     helperDrafts(S, mine.tab), !S.scene && campaign && mine.tab === 'main' && !S.board ? noScene(S) : null].filter(Boolean));
   const side = deskSide(S, mine.tab, tools);
   const read = reads(S) ? deskRead(S, mine.tab, keys.allKeys()) : null;
@@ -441,9 +445,9 @@ function sceneBar(S) {
   const at = S.scenes.indexOf(S.scene);
   const step = (n, words) => btn(words, () => pickScene(S.scenes[at + n].id), { off: !S.scenes[at + n], name: `${words} scene`, keep: `scr:step:${n}` });
   return el('div', { class: 'scr-bar' },
-    el('p', { class: `scr-stands${S.run ? ' is-run' : ''}`, role: 'status' }, el('strong', {}, S.run ? 'Running. ' : 'Setting up. '),
-      !S.scene ? (S.run ? 'There is no scene to run yet.' : 'A scene comes first.') : S.run ? 'Only what you kept is here.' : S.gaps.length ? `${S.gaps.length} still open in this scene.` : 'Nothing is open in this scene.'),
+    S.run && S.scene ? sceneSwitch(S) : el('p', { class: `scr-stands${S.run ? ' is-run' : ''}`, role: 'status' }, el('strong', {}, S.run ? 'Running. ' : 'Setting up. '),
+      !S.scene ? (S.run ? 'There is no scene to run yet.' : 'A scene comes first.') : S.gaps.length ? `${S.gaps.length} still open in this scene.` : 'Nothing is open in this scene.'),
     S.scenes.length ? el('div', { class: 'scr-scene' }, step(-1, 'Before'), el('select', { 'aria-label': 'The scene', 'data-keep': 'scr:scene', onChange: (e) => pickScene(e.target.value) },
-      S.scenes.map((p) => el('option', { value: p.id, selected: p === S.scene || null }, `${'\u2003'.repeat(Math.min(Math.max((p.depth || 1) - 1, 0), 3))}${p.name || 'No name'}`))), step(1, 'Next')) : null,
+      S.scenes.map((p) => el('option', { value: p.id, selected: p === S.scene || null }, `${'\u2003'.repeat(Math.min(Math.max((p.depth || 1) - 1, 0), 3))}${p.name || 'No name'}`))), step(1, 'Next'), S.scenes.length > 1 ? btn('All', () => openScenes(S), { name: 'All the scenes', keep: 'scr:scenes' }) : null) : null,
     S.chapter.top && S.chapter.top !== S.scene ? el('span', { class: 'muted fine' }, S.chapter.top.name) : null, pauseRow(S), columns.foldButton());
 }

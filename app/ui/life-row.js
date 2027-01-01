@@ -149,7 +149,7 @@ onLot(() => draw());
 // So that a fight that was fought is not offered again. For this tab of the browser.
 const FOUGHT = 'toonanvil.fought';
 let fought = null;         // { fight, scene }
-function doneScene(scene) {
+export function doneScene(scene) {
   if (!fought) { try { fought = JSON.parse(sessionStorage.getItem(FOUGHT)); } catch { /* none yet */ } }
   if (fight.started && scene && fought?.fight !== (fight.fightId || 'here')) {
     fought = { fight: fight.fightId || 'here', scene };
