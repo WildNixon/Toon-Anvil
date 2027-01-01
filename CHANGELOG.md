@@ -23,7 +23,7 @@ and are left as they are.
 - **A shopping list for sounds.** `docs/SFX-SHOPPING-LIST.md`: 130 sounds with the words to paste, what
   they cost, and which the app can play. Since 3.27 that is all but the 25 of set E.
 
-## [3.30.0] - 2026-12-31
+## [3.30.0] - 2027-01-01
 
 Reload any page that is still open. The stage is off until the DM turns it on, and a fight with it off is as it was.
 

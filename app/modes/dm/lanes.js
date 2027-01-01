@@ -161,11 +161,12 @@ function heard(events) {
   const done = new Set(fight.arenaDm.heard || []);
   const now = Date.now();
   const since = Math.max(fight.arenaDm.since || 0, now - OLD_MS);
-  // Once each: a line that comes twice in one read, or with a time that is still to come, is no second walk.
+  // Once each: a line that comes twice in one read is no second walk. The clock of a phone may run ahead, so a
+  // time that is still to come is taken as it is: what was heard is kept by its id, and more ids than a read holds.
   const fresh = (events || []).filter((ev) => {
     if (!ev || typeof ev.id !== 'string' || ev.fightId !== fight.fightId || !['attack', 'spell_cast'].includes(ev.type) || typeof ev.payload?.aim !== 'string') return false;
     const at = Date.parse(ev.ts);
-    if (done.has(ev.id) || !(at >= since) || at > now + 60000) return false;
+    if (done.has(ev.id) || !(at >= since)) return false;
     done.add(ev.id);
     return true;
   }).sort((a, b) => (a.ts < b.ts ? -1 : a.ts > b.ts ? 1 : 0));
@@ -213,9 +214,9 @@ function turn(on) {
 function setGap(next) {
   const by = next - gap();
   if (!by || !arena.GAPS.includes(next)) return;
-  remember({ gap: next });
   // Their half of the line moves: whoever stands past the middle, and whoever trades blows with one of those.
   const middle = arena.LINE + gap() / 2;
+  remember({ gap: next });
   const moving = new Set(fight.combatants.filter((c) => arena.isPlaced(c) && (c.at > middle || (c.at === middle && sideOf(c) === 'enemy'))).map((c) => c.id));
   for (let grew = true; grew;) {
     grew = false;
@@ -225,8 +226,9 @@ function setGap(next) {
   }
   fight.arena = { on: isOn(), gap: next };
   runner.placeRows(fight.combatants.map((c) => (moving.has(c.id) ? { ...c, at: c.at + by } : c)));
-  // What stood under Undo was measured with the lines as they were.
+  // What stood under Undo was measured with the lines as they were, and so were the places Back would put back.
   if (fight.arenaDm) fight.arenaDm = { ...fight.arenaDm, moves: [] };
+  runner.forgetPlaces();
   save();
 }
 

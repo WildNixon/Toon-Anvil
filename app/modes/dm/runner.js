@@ -1241,6 +1241,8 @@ export function placeRows(next) {
 
 // The last turns, so that each Back takes one of them back as it was.
 let steps = [];
+/** The lines of the stage moved: Back still takes a turn back, and leaves everybody where they stand. */
+export function forgetPlaces() { steps = steps.map((s) => ({ ...s, places: null })); }
 const STEPS_KEPT = 20;
 const placeKey = () => `${state.fightId}|${state.round}|${upId()}|${state.combatants.length}`;
 const nameOf = (id) => state.combatants.find((c) => c.id === id)?.name || null;

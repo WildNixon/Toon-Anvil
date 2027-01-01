@@ -315,6 +315,17 @@ class Desk(menu.Fight):
         page.select_option("[data-keep='stage:gap']", "30")
         self.came(lambda: [self.rows()[k]["at"] for k in ("p0", "p1", "p2", "f3", "f4", "f0")], [30, 30, 55, 35, 60, 60])
         self.until(page, "() => !document.querySelector('.lanes-last')")
+        # A turn taken back after that leaves everybody on the new lines.
+        page.evaluate(PRESS, "[data-keep='fight:next']")
+        self.came(lambda: self.disk("encounters", "current")["turn"], 1)
+        page.select_option("[data-keep='stage:gap']", "90")
+        self.came(lambda: self.rows()["f0"]["at"], 120)
+        page.evaluate(PRESS, "[data-keep='fight:back']")
+        self.came(lambda: self.disk("encounters", "current")["turn"], 0)
+        page.wait_for_timeout(600)
+        self.assertEqual([self.rows()[k]["at"] for k in ("f0", "f4", "p2", "p0")], [120, 120, 115, 30])
+        page.select_option("[data-keep='stage:gap']", "30")
+        self.came(lambda: self.rows()["f0"]["at"], 60)
         # And off again: the places stay in the fight, and the desk is as it was.
         page.evaluate(PRESS, "[data-keep='stage:switch']")
         self.until(page, "() => !document.querySelector('.lanes')")
@@ -380,12 +391,13 @@ class Desk(menu.Fight):
             self.assertEqual(self.request("POST", "/api/events", {**line, **more, "id": f"ev-no-{len(json.dumps(more))}"}, token=self.dm).status, 200)
         page.wait_for_timeout(1500)
         self.assertEqual((self.rows()["p0"]["at"], self.rows()["p0"]["on"]), (30, []))
-        # The same line twice in one post, and one with a time that is still to come, walk nobody twice.
+        # The same line twice in one post walks nobody twice. A phone whose clock runs ahead is heard all the same, and once.
         twice = {**line, "id": "ev-kim-2", "characterId": "kim", "payload": {**line["payload"], "aim": "f0"}}
-        self.assertEqual(self.request("POST", "/api/events", [twice, twice, {**twice, "id": "ev-kim-3", "ts": "2999-01-01T00:00:00.000Z", "characterId": "ada"}], token=self.dm).status, 200)
-        self.came(lambda: (self.rows()["p0"]["at"], self.rows()["p0"]["walked"]), (55, 25))
+        self.assertEqual(self.request("POST", "/api/events", [twice, twice, {**twice, "id": "ev-ada-3", "ts": "2999-01-01T00:00:00.000Z", "characterId": "ada"}], token=self.dm).status, 200)
+        self.came(lambda: (self.rows()["p0"]["at"], self.rows()["p0"]["walked"], self.rows()["p2"]["walked"]), (55, 25, 25))
+        self.assertEqual(self.request("POST", "/api/events", {**line, "id": "ev-wake", "characterId": "stranger"}, token=self.dm).status, 200)
         page.wait_for_timeout(1200)
-        self.assertEqual((self.rows()["p0"]["walked"], self.rows()["p2"]["at"]), (25, 30))
+        self.assertEqual((self.rows()["p0"]["walked"], self.rows()["p2"]["walked"]), (25, 25))
         # Another window of the DM's that opens now does not walk him again.
         other = self.second()
         other.wait_for_selector(".lanes")
