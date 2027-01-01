@@ -3,8 +3,11 @@ from __future__ import annotations
 
 import json
 import os
+import unittest
 
 import tests.test_words as words
+from tests.test_checks_core import START
+from tests.test_items import NODE, ask
 from tests.test_link import hero
 from tests.test_table import KIM, WithTable, table
 from tests.test_words import CAMPAIGN, Screens
@@ -45,6 +48,7 @@ class Taking(Screens):
         page.wait_for_selector("button:text-is('Take Rogue 1')")
         self.shoot(page, "second-look")
         self.shows(page, "Sneak Attack", ".second-class")
+        self.shows(page, "Trains you in: Light armor.", ".second-class")
         self.shows(page, "This takes a level your DM granted", ".second-class")
         self.assertEqual(self.classes(), [("wizard", 4)], "looking takes nothing")
         page.click(".second-class button:text-is('Another class')")
@@ -72,6 +76,7 @@ class Taking(Screens):
             self.assertIn(why, card(closed).inner_text())
         self.assertTrue(card("fighter").is_enabled(), "Dexterity will do")
         self.assertTrue(card("rogue").is_enabled())
+        self.assertIn("medium armour", card("fighter").inner_text(), "the heavy ones are for who starts as one")
 
     def test_the_class_they_have_asks_for_it_too(self):
         self.wizard(scores={**SCORES, "int": 11})
@@ -106,6 +111,51 @@ class Taking(Screens):
         page = self.open("build")
         self.shows(page, "Heroes at this table have one class each.")
         self.assertEqual(page.locator("button:text-is('+ Multiclass')").count(), 0)
+
+
+# SRD 5.2.1, "As a Multiclass Character" of each class.
+BRINGS = {"barbarian": "martial shield", "bard": "light", "cleric": "light medium shield", "druid": "light shield",
+          "fighter": "martial light medium shield", "monk": "", "paladin": "martial light medium shield",
+          "ranger": "martial light medium shield", "rogue": "light", "sorcerer": "", "warlock": "light", "wizard": ""}
+TRAIN = START + """
+const names = { simple: 'Mace', martial: 'Longsword', light: 'Leather Armor', medium: 'Chain Shirt', heavy: 'Plate Armor', shield: 'Shield' };
+const thing = (k) => { const x = [...equipment.weapons, ...equipment.armor].find((i) => i.name === names[k]);
+  return { ...x, kind: 'simple martial'.includes(k) ? 'weapon' : 'armor', equipped: true, qty: 1 }; };
+const trained = (classes, more = {}, lent = {}) => Object.keys(names).filter((k) => {
+  const d = sheet({ classes: classes.map((c) => ({ class: c, level: 1 })), inventory: [thing(k)], ...more }, lent);
+  return 'simple martial'.includes(k) ? d.attacks.find((a) => a.name === names[k]).proficient : !d.untrained.length;
+}).join(' ');
+"""
+
+
+@unittest.skipUnless(NODE, "node is needed to ask the shipped modules")
+class Trained(unittest.TestCase):
+    def test_what_each_class_brings_as_a_second_one(self):
+        # A wizard has the simple weapons and no more, so whatever else there is came with the other class.
+        got = ask(TRAIN + f"say(Object.fromEntries({json.dumps(list(BRINGS))}.map((c) => [c, trained(['wizard', c])])))")
+        self.assertEqual(got, {c: f"simple {more}".strip() for c, more in BRINGS.items()})
+
+    def test_the_first_class_counts_in_full_in_whatever_order(self):
+        got = ask(TRAIN + "say([['fighter'], ['fighter', 'wizard'], ['wizard', 'fighter'], ['wizard', 'rogue', 'paladin'], ['rogue', 'wizard']].map((c) => trained(c)))")
+        everything = "simple martial light medium heavy shield"
+        self.assertEqual(got, [everything, everything, "simple martial light medium shield",
+                               "simple martial light medium shield", "simple light"])
+
+    def test_plate_on_a_wizard_who_took_fighter_hampers(self):
+        got = ask(TRAIN + "const d = sheet({ classes: [{ class: 'wizard', level: 5 }, { class: 'fighter', level: 1 }], inventory: [thing('heavy')] }); say([d.untrained, d.saves.dex.disadvantage])")
+        self.assertEqual(got, [["Plate Armor"], True])
+
+    def test_what_else_trains_them_still_does(self):
+        drill = {"customFeatures": [{"name": "Drill", "level": 1, "text": "You gain training with Heavy armor."}]}
+        got = ask(TRAIN + f"say([trained(['wizard', 'fighter'], {json.dumps(drill)}), trained(['wizard', 'cleric'], {{ choices: {{ 'divine-order': 'protector' }} }})])")
+        everything = "simple martial light medium heavy shield"
+        self.assertEqual(got, [everything, everything])
+
+    def test_a_class_of_the_tables_own_counts_in_full(self):
+        own = {"id": "blade", "name": "Blade", "custom": True, "hitDie": 8, "savingThrows": [], "features": [], "subclasses": [], "spellList": [],
+               "weaponProficiencies": "Simple and Martial weapons", "armorTraining": "Light, Medium, and Heavy armor and Shields"}
+        got = ask(TRAIN + f"say(trained(['wizard', 'blade'], {{}}, {{ classes: [...sources.classes, {json.dumps(own)}] }}))")
+        self.assertEqual(got, "simple martial light medium heavy shield")
 
 
 class Held(WithTable):

@@ -117,6 +117,17 @@ export function lacks13(cls, scores) {
   return `${short.map((a) => ABILITY_NAMES[a]).join(either ? ' or ' : ' and ')} 13. You have ${short.map((a) => scores[a]).join(' and ')}.`;
 }
 
+/**
+ * The weapons and the armour that a class trains a hero in, as its book says
+ * them. A class taken beside another one (`second`) brings fewer: a fighter no
+ * heavy armour, a wizard nothing. One of the table's own has no such list and
+ * counts in full: a warning that is wrong is worse than one that is missing.
+ */
+export const trainingSaid = (cls, second = false) => {
+  const from = (second && cls?.asSecond) || cls;
+  return { weapons: from?.weaponProficiencies || '', armour: from?.armorTraining || '' };
+};
+
 /** At which level a class chooses its subclass; Infinity for one that never does. */
 export const subclassAt = (cls) => (cls?.custom ? cls.subclassLevel || 3
   : Math.min(...(cls?.subclasses || []).flatMap((s) => (s.features || []).map((f) => f.level))));

@@ -69,6 +69,10 @@ Reload any page that is still open: what a book gives your heroes can be pressed
 - The library counts a feature as live when it has a rule or a button, and says how many have a reminder.
 
 ### Fixed
+- **A second class trains you in less.** Each class counted in full, so a wizard who took one level of Fighter wore
+  plate. Now a second class brings the weapons and armour that the rules give beside another one, and "+ Multiclass"
+  says which before you take it. A hero who has two classes may find that their armour hampers them: with heavy armour,
+  the class they began with has to bring it, or a feature. A class of your own still counts in full.
 - **"+ Multiclass" asks which class.** It took Fighter, or the next one on the list, and at a table that spent the
   level the DM had granted, with no way back. Now it shows the classes, says why one is closed (13 in the main ability
   of each class, as the rules have it), and shows what the first level brings. Only "Take" saves it.
