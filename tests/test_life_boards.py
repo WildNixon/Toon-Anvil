@@ -411,8 +411,9 @@ class GetReady(Bell):
         board(page, "ready")
         page.click("[data-chapter='ch2']")
         self.came(lambda: self.disk("campaigns", "c")["screen"]["scene"], "ch2")
+        # It is on the disk a moment before the page goes there.
+        self.until(page, "() => { const at = document.querySelector('.scr-body')?.getAttribute('aria-label'); return at && at !== 'Main'; }")
         self.assertEqual(page.get_attribute("[data-keep='scr:setup']", "aria-pressed"), "true", "Run hides what is open")
-        self.assertNotEqual(page.get_attribute(".scr-body", "aria-label"), "Main")
         self.assertEqual(page.crashed, [])
 
     def test_the_numbers_go_with_what_is_filled(self):
