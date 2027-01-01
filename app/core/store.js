@@ -473,6 +473,8 @@ export function whenTyped(field, save) {
   const tell = () => queueMicrotask(() => { if (field.isConnected) send(); });
   field.addEventListener('change', tell);
   field.addEventListener('blur', tell);
+  // Of words that the code put back the browser tells no change, so Enter in a line is heard by itself.
+  if (held && field.tagName === 'INPUT') field.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) tell(); });
 }
 
 /** Save what is typed under `root` now, because nobody will leave the field. */

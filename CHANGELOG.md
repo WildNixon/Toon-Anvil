@@ -92,6 +92,7 @@ and are left as they are.
 - The note in Settings that no service reads your own text aloud is gone: with the switch for books, one may now.
 
 ### Fixed
+- **Enter saves a line that the screen had just drawn again.** The words stood there, and were saved only when the field was left.
 - Undo in the Build tab, pressed twice quickly, takes two picks back. The second press used to do nothing.
 - **The roll is read before the damage.** On the DM's screen the number rolled stands first and large.
 - **Extra dice go with their attack.** The DM answered twice, once for the attack and once for the 1d8 "when you hit". Now
