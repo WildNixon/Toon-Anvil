@@ -94,26 +94,52 @@ function strike(hit, c, who, redraw) {
   redraw();
 }
 
-/** One line for each hit that waits: who was it for? One tap answers, and it lands. */
+/** Does that roll get past their Armor Class? A dart rolls nothing, a critical hit always lands, and with no Armor Class written down nobody can say no. */
+const gets = (hit, c) => { const { ac } = runner.nowOf(c); return hit.total === null || hit.crit || !Number.isFinite(ac) || hit.total >= ac; };
+const short = new Map();       // the hits that fell short of whoever the DM said: hit id -> { on, at }
+const SAME_PRESS_MS = 400;     // a double press on a name answers nothing
+
+/** The DM said who it was for. It lands when the roll hits them, and otherwise the line says that it missed. */
+function aimedAt(hit, c, who, redraw) {
+  if (gets(hit, c)) { strike(hit, c, who, redraw); return; }
+  short.set(hit.id, { on: c.id, at: performance.now() });
+  redraw();
+}
+
+/** A hit that misses whoever it was for: no damage, unless the DM says that it hits after all. */
+function shortLine(hit, c, who, said, redraw) {
+  // The second half of a double press on the name lands on one of these, and is no answer.
+  const press = (work) => () => { if (performance.now() - (short.get(hit.id)?.at || 0) < SAME_PRESS_MS) return; short.delete(hit.id); work(); };
+  return el('div', { class: 'react-call cast-call hit-call is-short', role: 'group', 'aria-label': said, 'data-press': `hit|${hit.id}|short` },
+    el('span', { class: 'cast-said', role: 'status' }, el('strong', {}, said), `: ${hit.total} to hit misses ${c.name}, AC ${runner.nowOf(c).ac}. No damage.`),
+    el('span', { class: 'btnrow' },
+      el('button', { type: 'button', class: 'act small', 'data-press': `hit|${hit.id}|missed`, 'aria-label': `${said} missed`, onClick: press(() => { runner.answerHits([hit.id]); redraw(); }) }, 'Missed'),
+      el('button', { type: 'button', class: 'act ghost small', 'data-press': `hit|${hit.id}|after-all`, 'aria-label': `${said} hits ${c.name} after all`, onClick: press(() => strike(hit, c, who, redraw)) }, 'It hits after all'),
+      el('button', { type: 'button', class: 'act ghost small', 'aria-label': `${said} is for somebody else`, onClick: press(redraw) }, 'Somebody else')));
+}
+
+/** One line for each hit that waits: who was it for? One tap answers, and it lands if it hits them. */
 function hitLines({ characters, redraw }) {
   const all = runner.hitsWaiting();
   const foes = fight.combatants.filter((c) => !isDown(c) && sideOf(c) === 'enemy');
   const out = all.slice(0, HITS_SHOWN).map((hit) => {
     const who = heroCalled(hit.characterId, characters);
     const said = `${who}'s ${hit.what}`;
-    const reaches = (c) => (hit.total === null ? '' : hit.crit || hit.total >= runner.nowOf(c).ac ? 'hits' : 'misses');
+    const reaches = (c) => (hit.total === null ? '' : gets(hit, c) ? 'hits' : 'misses');
+    const on = find(short.get(hit.id)?.on);
+    if (on && !gets(hit, on)) return shortLine(hit, on, who, said, redraw);
     return el('div', { class: 'react-call cast-call hit-call', role: 'group', 'aria-label': said, 'data-press': `hit|${hit.id}` },
       el('span', { class: 'cast-said' }, el('strong', {}, said),
         `: ${hit.total === null ? '' : `${hit.total} to hit${hit.crit ? ', a critical hit' : ''}${hit.flank ? `, with Flanking (${hit.flank})` : ''}, `}${kindWords(hit.parts)}`),
       el('span', { class: 'btnrow' },
         foes.slice(0, FOES_SHOWN).map((c) => el('button', { type: 'button',
-          class: `act small${reaches(c) === 'misses' ? ' ghost' : ''}`, 'aria-label': `${said} lands on ${c.name}`, 'data-press': `hit|${hit.id}|${c.id}`,
-          onClick: () => strike(hit, c, who, redraw) }, c.name, reaches(c) ? el('small', {}, ` ${reaches(c)}`) : null)),
+          class: `act small${reaches(c) === 'misses' ? ' ghost' : ''}`, 'aria-label': `${said} ${reaches(c) === 'misses' ? 'was for' : 'lands on'} ${c.name}${reaches(c) === 'misses' ? ', and misses' : ''}`, 'data-press': `hit|${hit.id}|${c.id}`,
+          onClick: () => aimedAt(hit, c, who, redraw) }, c.name, reaches(c) ? el('small', {}, ` ${reaches(c)}`) : null)),
         el('button', { type: 'button', class: 'act ghost small', 'aria-label': `${said} is for somebody else`, onClick: async () => {
           const others = fight.combatants.filter((c) => !foes.slice(0, FOES_SHOWN).includes(c));
-          const id = await actionSheet({ title: `Who does ${said} land on?`,
-            actions: others.map((c) => ({ id: c.id, label: `${c.name}${isDown(c) ? ', down' : ''}` })) });
-          if (id && find(id)) strike(hit, find(id), who, redraw);
+          const id = await actionSheet({ title: `Who was ${said} for?`,
+            actions: others.map((c) => ({ id: c.id, label: `${c.name}${isDown(c) ? ', down' : ''}${reaches(c) === 'misses' ? ', misses' : ''}` })) });
+          if (id && find(id)) aimedAt(hit, find(id), who, redraw);
         } }, 'Somebody else'),
         el('button', { type: 'button', class: 'act ghost small', 'aria-label': `${said} missed`,
           onClick: () => { runner.answerHits([hit.id]); redraw(); } }, 'Missed')));

@@ -719,11 +719,11 @@ async function tell({ events, told }) {
 async function rollAttack(a, d) {
   const res = await swing(a, d);
   if (!res) return;
-  toast(`${a.name}: ${fmt(res.roll)} to hit · ${res.total} damage`
+  toast(`${a.name}: ${fmt(res.roll)} to hit · ${acts.harmWords(res)}`
     + `${res.crit ? ' (CRIT)' : ''}${res.flank ? ` · Flanking: ${res.flank.words}` : ''}${tiltWords(a.tilt).map((x) => ` · ${x}`).join('')}`, res.crit ? 'ok' : 'info');
   if (d.offers.length) {
     const label = `${a.name} to hit`;
-    offerDice(pushRollCard(cardModel({ label, roll: res.roll, extra: `${res.total} damage` })), { kind: 'attack', label, total: res.roll.total }, draw);
+    offerDice(pushRollCard(cardModel({ label, roll: res.roll, extra: acts.harmWords(res) })), { kind: 'attack', label, total: res.roll.total }, draw);
   }
   await tell(res);
   if (res.usedUp) draw();

@@ -46,6 +46,9 @@ export function rollAttack(atk, d, how = {}) {
   return { ...res, told: set.told, events: [...res.events, ...set.events] };
 }
 
+/** What a swing did, for the card of whoever rolled it. Their phone does not know the foe's Armor Class, so it never says that the damage landed. */
+export const harmWords = (res) => (res.hit === false ? 'Misses: a natural 1' : `${res.total} damage${res.hit ? '' : ' if it hits'}`);
+
 const weapon = (a) => a.kind === 'weapon';
 
 /**

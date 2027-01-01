@@ -34,6 +34,10 @@ and are left as they are.
   people and talks, with two sample books to copy. It lists sentences that work and sentences that do not.
 
 ### Fixed
+- **A roll that misses does no damage.** When a player's hit waited on the DM's screen, pressing a foe landed it even
+  where the button said "misses". Now the line says that it misses, with the foe's Armor Class, and nobody is hurt.
+  "It hits after all" is there for a die that was added late. A player's card says "8 damage if it hits", because
+  their phone does not know the foe's Armor Class.
 - **A second class trains you in less.** Each class counted in full, so a wizard who took one level of Fighter wore
   plate. Now a second class brings the weapons and armour that the rules give beside another one, and "+ Multiclass"
   says which before you take it. It also brings its tool, which was missing: a Rogue Thieves' Tools, a Bard one

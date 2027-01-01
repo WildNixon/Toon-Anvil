@@ -1678,7 +1678,7 @@ async function rollAttack(atk, d) {
       ? parts.map((p) => `${p.amount} ${p.type} (${p.source})`).join(' + ')
       : '',
   ].filter(Boolean).join(' · ');
-  tellTable('attack', `${atk.name} to hit`, res.roll, `${res.total} damage`, why, tiltWords(atk.tilt));
+  tellTable('attack', `${atk.name} to hit`, res.roll, acts.harmWords(res), why, tiltWords(atk.tilt));
   await tell({ events: [], told: res.told });
   // The boxes that were used are empty again, and so is the slot.
   if (res.usedUp) draw();

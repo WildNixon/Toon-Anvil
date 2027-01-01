@@ -190,6 +190,39 @@ class OnTheDesk(Fight):
         dm.wait_for_timeout(600)
         self.assertEqual(dm.locator(".hit-call").count(), 0, "another page of the DM does not ask again")
 
+    def test_a_roll_that_misses_hurts_nobody_until_the_dm_says_it_hits_after_all(self):
+        dm = self.dm_page
+        self.fight(dm, ("Ogre", 1))
+        was = self.foe_hp()
+        ann = self.phone(self.ann, "ann")
+        ann.evaluate(FALLS, 0.1)                 # a 3 on the die
+        self.swing(ann)
+        self.shows(ann, "damage if it hits", "#rollcards")
+        self.shows(dm, "Ogre misses", ".hit-call")
+        swing = self.story("attack")[-1]["payload"]
+        self.assertLess(swing["total"], 11)
+        # Who it was for, even pressed twice, is no blow.
+        dm.dblclick(".hit-call button:has-text('Ogre')")
+        self.shows(dm, f"{swing['total']} to hit misses Ogre, AC 11. No damage.", ".hit-call")
+        dm.wait_for_timeout(500)
+        self.assertEqual((self.foe_hp(), self.story("damage_dealt")), (was, []))
+        # It was for another: the names are back.
+        self.press(dm, "Somebody else", ".hit-call")
+        self.shows(dm, "Ogre misses", ".hit-call")
+        dm.click(".hit-call button:has-text('Ogre')")
+        dm.wait_for_timeout(450)
+        self.press(dm, "It hits after all", ".hit-call")
+        self.came(self.foe_hp, was - swing["damage"])
+        self.until(dm, "() => !document.querySelector('.hit-call')")
+        # And one that is let go is seen to.
+        self.swing(ann)
+        dm.click(".hit-call button:has-text('Ogre')")
+        dm.wait_for_timeout(450)
+        self.press(dm, "Missed", ".hit-call.is-short")
+        self.until(dm, "() => !document.querySelector('.hit-call')")
+        self.came(lambda: len(self.shared()["struck"]), 2)
+        self.assertEqual(self.foe_hp(), was - swing["damage"])
+
     def test_a_hit_that_missed_and_many_at_once(self):
         dm = self.dm_page
         self.fight(dm, ("Ogre", 1))
