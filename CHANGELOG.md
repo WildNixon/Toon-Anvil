@@ -22,6 +22,14 @@ and are left as they are.
 - **A shopping list for sounds.** `docs/SFX-SHOPPING-LIST.md`: 130 sounds with the words to paste, what
   they cost, and which the app can play. Since 3.27 that is all but the 25 of set E.
 
+## [3.34.1] - 2027-01-01
+
+Reload any page that is still open.
+
+### Fixed
+- A tick, or a press of Space, is no longer lost when the screen is drawn again at the very moment you press. Until now only
+  a button that was pressed with the mouse or a finger was safe from that. The words beside a tick could be saved without it.
+
 ## [3.34.0] - 2027-01-01
 
 Reload any page that is still open. The DM can open a hero's pack from the Screen and the Stage, to give, take and change things.
