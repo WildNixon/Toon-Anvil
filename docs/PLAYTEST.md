@@ -346,3 +346,5 @@ of the steps to this table, and this table to the code.
 | Balance all | `app/homebrew/balance-ui.js` | `balanceButton` |
 | Stop | `app/homebrew/balance-ui.js` | `paint` |
 | How good this measure is | `app/homebrew/balance-ui.js` | `howGoodFold` |
+| Only write the words | `app/modes/dm/studio.js` | `inside` |
+| Make everything | `app/modes/dm/studio.js` | `inside` |

@@ -486,6 +486,8 @@ function inside(mine, S) {
   const limits = mine.spend?.limits;
   const room = limits ? limits.eveningCents - limits.eveningSpent : Infinity;
   const run = going;
+  const all = `(${many(jobs.length, 'thing')}, ${costs(sum)})`;
+  const words = `(${inCents(writeSum(mine, writes).cents)})`;
   return [intro,
     writerLine(mine),
     tops.length > 1 ? pick('studio:scope', 'For', [['all', 'The whole campaign'], ...tops.map((p) => [p.id, p.name || 'No name'])], mine.scope, (v) => { mine.scope = v; paint(); }) : null,
@@ -493,8 +495,8 @@ function inside(mine, S) {
     mine.desk ? fine(`${count(mine.desk.left)} ElevenLabs credits are left in your plan.${sum.credits > mine.desk.left ? ' That is too few for all of it: it stops when they are used up.' : ''}`) : null,
     sum.cents === null ? fine('One of the services gives no price, so the sum is not known.') : sum.cents > room ? el('div', { class: 'strip' }, el('span', { class: 'grow' }, `Your limit for one evening has ${inCents(Math.max(0, room)).replace('about ', '')} left, so it stops there. Settings, under Helpers, can raise it.`), toSettings('Change the limit')) : null,
     run ? el('div', { class: 'strip', role: 'status' }, el('span', { class: 'grow' }, `${Math.min(run.done + 1, run.of)} of ${run.of}. ${run.now}. You can go on, but keep the app open.`), btn(run.stop ? 'Stopping...' : 'Stop', () => { run.stop = true; paint(); }, { off: run.stop, keep: 'studio:stop' }))
-      : el('div', { class: 'btnrow' }, btn(jobs.length ? `Make everything: ${many(jobs.length, 'thing')}, ${costs(sum)}` : 'Nothing to make', () => start(S), { kind: '', off: asking || !jobs.length, keep: 'studio:all' }),
-        writes.length ? btn(`Only write the words (${inCents(writeSum(mine, writes).cents)})`, () => start(S, { only: true }), { off: asking, keep: 'studio:words' }) : null,
+      : el('div', { class: 'btnrow' }, btn(jobs.length ? `Make everything ${all}` : 'Nothing to make', () => start(S), { kind: '', off: asking || !jobs.length, keep: 'studio:all' }),
+        writes.length ? btn(`Only write the words ${words}`, () => start(S, { only: true }), { off: asking, keep: 'studio:words' }) : null,
         btn('Look again', () => look(mine, S.campaign), { keep: 'studio:look-again' })),
     mine.trouble ? el('div', { class: 'strip is-trouble', role: 'alert' }, mine.trouble) : null,
     mine.ended && !run ? el('p', { class: 'fine', role: 'status' }, mine.ended) : null,

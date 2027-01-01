@@ -289,7 +289,7 @@ function arrive() {
 
 const pair = (...sides) => el('div', { class: 'desk-pair' }, sides.map((inside) => el('div', {}, inside)));
 
-const roomKeys = (rooms) => el('div', { class: 'heights-rooms', role: 'group', 'aria-label': 'More of the world' }, rooms.filter(([key]) => key !== 'moves').map(([key, words]) => unfold(key, key === 'quests' && openQuests(campaign) ? `${words} (${openQuests(campaign)})` : words, draw)));
+const roomKeys = (rooms) => el('div', { class: 'heights-rooms', role: 'group', 'aria-label': 'More of the world' }, rooms.filter(([key]) => key !== 'moves' && (key !== 'campaigns' || isOpen(key))).map(([key, words]) => unfold(key, key === 'quests' && openQuests(campaign) ? `${words} (${openQuests(campaign)})` : words, draw)));
 /** What the world waits for: an answer to its lines, or the turn whose days are over. */
 function movesWait() {
   const { open, over } = waitsOf(campaign);
@@ -311,7 +311,8 @@ function world(S) {
     ['studio', 'Art, voices and sounds', () => [studioBox(S)]],
     ['charts', 'Charts', () => [el('div', { 'data-board': '' }, theBoard()), pair(coinPanel(), standingsPanel())]],
     ['house', 'House rules', () => [houseBox(S)]],
-    ['books', 'Books', () => (bench() ? [] : [ingestPanel()])],
+    // Campaigns has its key in here while it is shut: the list at the top changes from one to another, and a row holds seven.
+    ['books', 'Books and campaigns', () => [bench() ? null : ingestPanel(), isOpen('campaigns') ? null : el('div', { class: 'btnrow' }, unfold('campaigns', 'Campaigns', draw))].filter(Boolean)],
     ['campaigns', 'Campaigns', () => [campaignPanel()]],
   ];
   // A part that is open, or a book that is filed, is the work then, and takes the length it needs.

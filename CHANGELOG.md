@@ -30,6 +30,7 @@ and are left as they are.
     lie in `data/studio/`, which is not in git.
 
 ### Changed
+- On Campaign, Books and Campaigns share one button, "Books and campaigns". Campaigns has its key inside.
 - The note in Settings that no service reads your own text aloud is gone: with the switch for books, one may now.
 
 ### Planned
