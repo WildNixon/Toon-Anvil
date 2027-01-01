@@ -36,6 +36,7 @@ import {
 import { questFields } from './quests.js';
 import { personFields } from './social.js';
 import { eventFields } from './timeline.js';
+import { sureToShow } from './days.js';
 import { lineOf } from '../../core/timeline.js';
 import { questStart, stateOf, STATES } from '../../core/quests.js';
 import { asKind, heroName, hideAgain, openTo, pageItem, tell } from '../../core/reveal.js';
@@ -901,7 +902,7 @@ function pagePane(p, text, say) {
     !open && isShownPage(p) ? el('p', { class: 'fine' }, `Only ${heroNames(shownTo(p))} can see that there is such a page.`) : null,
     shownSwitch({ open: isShownPage(p) ? open || null : false, yes: 'Players can see this page',
       // The same act as "Reveal": a line in their Story, and a word on their phones.
-      set: (on) => amendPage(p.id, async (now) => (on ? (await tell(now, ['page'], 'party')).page : hideAgain(now, 'page'))) }),
+      set: (on) => (!on || sureToShow(p)) && amendPage(p.id, async (now) => (on ? (await tell(now, ['page'], 'party')).page : hideAgain(now, 'page'))) }),
     p.kind === 'quest' ? revealRow(p, pageItem(p), { ...revealHost(), label: p.name || 'this quest' }) : null,
     open && !parts.some((x) => x.who !== 'dm') && !(p.picture && p.pictureWho && p.pictureWho !== 'dm')
       ? el('p', { class: 'fine' }, p.kind === 'handout' ? 'Nothing in it is for the players yet, so they do not see it.'

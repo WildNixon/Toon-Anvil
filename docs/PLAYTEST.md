@@ -214,6 +214,9 @@ table does not use. Put back what you changed: "What changed" on Mechanics has "
    the phone goes to Now and shows the map, and neither it nor the television shows the foes, the trap or a person you have
    not shown. Under "What happens" press the line of a person, then the trap. "Sound" has what was recorded for this
    scene. **World map** is the same for the whole campaign.
+15. Story, "A history for this world": **Make the history**. The great events stand first, and a row such as
+   "12 marriages between houses" opens. Press **Keep** on one line, put the day on by a year and load the
+   page again: the list is there by itself, on the same years, and the line says Kept.
 
 *Look for:* a sentence you had to read twice. A number on the phone that is not the one on your
 screen. Anything you could not take back.
@@ -358,3 +361,5 @@ of the steps to this table, and this table to the code.
 | Put it on a screen | `app/modes/dm/map-room.js` | `topRow` |
 | Open a second window | `app/modes/dm/map-room.js` | `screensSheet` |
 | Play | `app/modes/dm/map-room.js` | `topRow` |
+| Make the history | `app/modes/dm/worldhistory.js` | `asking` |
+| Keep | `app/modes/dm/worldhistory.js` | `lineRow` |

@@ -61,8 +61,8 @@
       "name": "World W1: the history panel, put right",
       "from": "Story: a history for this world",
       "to": "tools/world_history.py",
-      "file": null,
-      "how": "Repeats are folded, the great events come first, and the settings stay on the campaign in a field that no player gets.",
+      "file": "app/core/world-history.js",
+      "how": "Repeats are folded, the great events come first, and the settings stay on the campaign in a field that no player gets (campaign.worldHistory). The years are worked in a process of their own.",
       "ready": "The door and the panel are there. The plan: docs/ACTION-PLAN-WORLD.md."
     },
     {

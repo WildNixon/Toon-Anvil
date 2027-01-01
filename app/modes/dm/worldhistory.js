@@ -2,34 +2,38 @@
  * A HISTORY FOR THE WORLD - an offer the DM keeps lines of.
  *
  * The server works eight made-up realms year by year (worldengine/, asked by
- * tools/world_history.py): harvests, sickness, towns, houses, wars. Nothing of
- * it is saved, and nothing is asked of any service. What comes back is a list
- * of sentences with their years. A line the DM keeps becomes an event of the
- * timeline (core/timeline.js), hidden from players like any other, and from
- * then on it is the DM's own: changed, shown and removed in the World book.
+ * tools/world_history.py): harvests, sickness, towns, houses, wars. Nothing is
+ * asked of any service. What comes back is a list of sentences with their
+ * years. A line the DM keeps becomes an event of the timeline
+ * (core/timeline.js), hidden from players like any other, and from then on it
+ * is the DM's own: changed, shown and removed in the World book.
+ *
+ * WHAT IS REMEMBERED is what was asked for, on the campaign
+ * (core/world-history.js). The same asking gives the same history on any
+ * computer, so the list comes back by itself when the Story is opened.
  *
  * THE YEARS. The engine counts from 1. The DM says which year of the campaign
  * the history ends in, and every line is dated back from there, so that a
- * history of 300 years that ends in 999 begins in 700.
+ * history of 300 years that ends in 999 begins in 700. That last year stays
+ * when the campaign's day moves on.
  *
- * The same seed, years and names give the same history, on any computer: a
- * line kept last week is found again and still says Kept.
+ * FEW ROWS. The great events come first. What comes often is one row that opens.
  */
 
 import { el, toast } from '../../core/store.js';
 import { authHeaders, serverBase } from '../../core/db.js';
+import { changeCampaign } from '../../core/campaign.js';
 import { calendarOf, dateOf } from '../../core/calendar.js';
-import { addEvent, lineOf } from '../../core/timeline.js';
+import { addEvent } from '../../core/timeline.js';
+import { askedOf, folded, isKept, markOf, MOST_DATE, MOST_SEED, MOST_YEARS, toKeep, yearOf } from '../../core/world-history.js';
 import { eventsOf, keepEvent, once, repaintDays, dayPanel } from './days.js';
 
-export const MOST_YEARS = 1600;
-export const MOST_SEED = 2 ** 31 - 1;
-const STEP = 30;
+const STEP = 30;             // lines of an open row, before "Later"
 const ABOUT = { all: 'Everything', war: 'Wars', land: 'Harvests and sickness', realm: 'Realms and towns', house: 'Houses' };
 
-/** What the DM has asked for, and what came back. It outlives a repaint, not a reload. */
-const view = { campaignId: null, years: '300', seed: '', ends: '', realms: '', small: false, about: 'all', shown: STEP,
-  made: null, busy: false, said: '' };
+/** What the DM has asked for, what came back, and how it is looked at. It outlives a repaint. `was` is what the campaign remembers. */
+const view = { campaignId: null, years: '300', seed: '', ends: '', realms: '', small: false, about: 'all',
+  open: new Map(), made: null, was: null, busy: false, said: '' };
 
 const whole = (text, least, most) => {
   const n = Number(String(text).trim());
@@ -37,17 +41,9 @@ const whole = (text, least, most) => {
 };
 
 /** The year the history ends in, when the DM has not said: the year before this one, or its own last year. */
-export function lastYearOf(campaign, years) {
+function lastYearOf(campaign, years) {
   const cal = calendarOf(campaign);
   return cal ? dateOf(cal, Number(campaign.day) || 1).year - 1 : years;
-}
-
-/** The campaign's year of a line: the history's last year is `ends`. */
-export const yearOf = (line, made, ends) => ends - made.years + line.year;
-
-/** Is this line on the timeline already? The same words in the same year. */
-export function isKept(pages, text, year) {
-  return pages.some((p) => p.year === year && lineOf(p) === text);
 }
 
 async function ask(body) {
@@ -69,8 +65,12 @@ export function worldHistoryPanel(story) {
     const { campaign } = story();
     if (!campaign) return [];
     if (view.campaignId !== campaign.id) {
-      Object.assign(view, { campaignId: campaign.id, made: null, said: '', shown: STEP, about: 'all',
-        seed: String((Number(campaign.seed) >>> 0) % (MOST_SEED + 1)), ends: '', realms: '' });
+      const was = askedOf(campaign);
+      Object.assign(view, { campaignId: campaign.id, made: null, was, busy: false, said: '', small: false, about: 'all', open: new Map(),
+        years: String(was?.years ?? 300), ends: String(was?.ends ?? ''), realms: was?.names.join(', ') ?? '',
+        seed: String(was?.seed ?? (Number(campaign.seed) >>> 0) % (MOST_SEED + 1)) });
+      // After this paint, and once: what it is that comes back is asked for again only by the DM.
+      if (was) { view.busy = true; view.said = 'Bringing your history back.'; setTimeout(() => work('back', campaign, was)); }
     }
     return [el('span', { class: 'lvl' }, 'A history for this world'),
       el('p', { class: 'muted fine' }, 'Eight made-up realms, worked year by year: harvests, sickness, towns, houses and wars. '
@@ -78,6 +78,10 @@ export function worldHistoryPanel(story) {
       asking(campaign), ...answer(campaign)];
   }, { class: 'panel rivets world-history-panel' });
 }
+
+/** A button that stays where the keyboard is when it can do nothing: a disabled one would lose it at the next redraw. */
+const button = (keep, label, press, { off = false, ...more } = {}) => el('button', { class: 'act ghost small', type: 'button',
+  'data-keep': `worldhistory:${keep}`, 'aria-disabled': off ? 'true' : null, onClick: () => { if (!off) press(); }, ...more }, label);
 
 function asking(campaign) {
   const field = (key, label, attrs) => el('label', { class: 'world-history-field' }, el('span', { class: 'fine' }, label),
@@ -92,30 +96,49 @@ function asking(campaign) {
     field('seed', 'Seed: the same number gives the same history', { type: 'text', inputmode: 'numeric', maxlength: '10' }),
     field('realms', 'Your names for the realms, with commas between', { type: 'text', maxlength: '400',
       placeholder: 'Up to eight. Left empty: Amber, Birch, Cedar...' }),
-    el('button', { class: 'act', type: 'button', disabled: view.busy, 'data-keep': 'worldhistory:make',
-      onClick: () => make(campaign) }, view.busy ? 'Working the years...' : view.made ? 'Make it again' : 'Make the history'),
+    button('make', view.busy ? 'Working the years...' : view.made ? 'Make it again' : 'Make the history', () => make(campaign),
+      { off: view.busy, class: 'act' }),
     el('p', { class: 'muted fine', role: 'status' }, view.said));
 }
 
-async function make(campaign, small = view.small) {
+/** What stands in the fields, made and remembered. */
+async function make(campaign) {
   if (view.busy) return;
   const years = whole(view.years, 1, MOST_YEARS);
   const seed = whole(view.seed === '' ? '1' : view.seed, 0, MOST_SEED);
-  const ends = view.ends.trim() === '' ? lastYearOf(campaign, years || 0) : whole(view.ends, -99999, 99999);
+  const ends = view.ends.trim() === '' ? lastYearOf(campaign, years || 0) : whole(view.ends, -MOST_DATE, MOST_DATE);
   const wrong = years === null ? `Write how many years, from 1 to ${MOST_YEARS.toLocaleString('en')}`
     : seed === null ? `The seed is a whole number from 0 to ${MOST_SEED.toLocaleString('en')}`
       : ends === null ? 'Write the year it ends in as a whole number' : '';
   if (wrong) { toast(wrong, 'warn'); return; }
-  Object.assign(view, { busy: true, said: years > 600 ? 'Working the years. A long history takes a few seconds.' : 'Working the years.' });
+  view.busy = true;
+  view.said = `Working the years. ${years > 900 ? 'A long history takes longer' : 'It takes a few seconds'}.`;
   repaintDays();
+  await work('made', campaign, { years, ends, seed, names: view.realms });
+}
+
+/** Ask for one and show it. Only one that is 'made' is remembered: what comes 'back', or with the 'small' things, is on the campaign already. */
+async function work(why, campaign, { years, ends, seed, names }, small = view.small) {
+  const here = () => view.campaignId === campaign.id;
   try {
-    const made = await ask({ seed, years, realms: view.realms, small });
-    Object.assign(view, { made: { ...made, ends }, small, shown: STEP, said: '' });
+    const made = { ...await ask({ seed, years, realms: names, small }), ends };
+    if (here()) {
+      // Another history has other rows: none of them is open yet.
+      if (why === 'made') view.open = new Map();
+      Object.assign(view, { made, small, said: '', ends: why === 'made' ? String(ends) : view.ends });
+    }
+    if (why === 'made') {
+      const keep = toKeep(made);
+      campaign.worldHistory = (await changeCampaign(campaign, (c) => { c.worldHistory = keep; })).worldHistory;
+      if (here()) view.was = keep;
+    }
   } catch (err) {
-    view.said = '';
-    toast(err.message || String(err), 'bad');
+    const said = err.message || String(err);
+    // Nobody pressed anything for one that comes back, so it says it where it stands.
+    if (here()) view.said = why === 'back' ? `Your history did not come back. ${said}` : '';
+    if (why !== 'back') toast(said, 'bad');
   }
-  view.busy = false;
+  if (here()) view.busy = false;
   repaintDays();
 }
 
@@ -125,42 +148,67 @@ function why(e) {
   return causes.length ? el('span', { class: 'muted fine' }, ` Because: ${causes.join(', ')}.`) : null;
 }
 
+const count = (n, one, many) => `${n.toLocaleString('en')} ${n === 1 ? one : many}`;
+const onlyYou = () => el('span', { class: 'chip' }, 'Only for you');
+
+/** One line of the history, with its Keep. */
+function lineRow(campaign, kept, e) {
+  const { made } = view;
+  const year = yearOf(e, made);
+  const done = isKept(kept, e, made);
+  const id = [e.at, e.kind, e.subject, e.other].join(':');
+  return el('li', {},
+    el('span', { class: 'timeline-when' }, `Year ${year}`),
+    el('span', { class: 'grow' }, e.secret ? [onlyYou(), ' '] : null, e.line, why(e)),
+    button(`keep:${id}`, done ? 'Kept' : 'Keep', () => once(`worldhistory:${id}`, async () => {
+      keepEvent(await addEvent(campaign, e.line, { year, fromHistory: markOf(e, made) }));
+    }, 'Kept on the timeline, hidden from players'),
+    { off: done, 'aria-label': `${done ? 'Kept' : 'Keep'}: year ${year}, ${e.line.slice(0, 60)}` }));
+}
+
+/** Many lines of one sort: a button that opens them. */
+function foldRow(campaign, kept, { key, lines, words }) {
+  const { made, open } = view;
+  const [from, to] = [lines[0], lines.at(-1)].map((e) => yearOf(e, made));
+  const when = from === to ? `year ${from}` : `years ${from} to ${to}`;
+  const shown = open.get(key) || 0;
+  const have = lines.filter((e) => isKept(kept, e, made)).length;
+  const set = (n) => { if (n) open.set(key, n); else open.delete(key); repaintDays(); };
+  return el('li', { class: 'world-history-fold' },
+    button(`fold:${key}`, [`${words}, ${when}`, el('span', { 'aria-hidden': 'true' }, shown ? '\u00a0\u25b4' : '\u00a0\u25be')], () => set(shown ? 0 : STEP),
+      { 'aria-expanded': String(Boolean(shown)) }),
+    lines.every((e) => e.secret) ? onlyYou() : null,
+    have ? el('span', { class: 'muted fine' }, `${have} kept`) : null,
+    shown ? el('ol', { class: 'timeline-rows world-history-rows' }, lines.slice(0, shown).map((e) => lineRow(campaign, kept, e)),
+      lines.length > shown ? el('li', {}, button(`more:${key}`, `Later: ${(lines.length - shown).toLocaleString('en')} more`, () => set(shown + STEP * 3))) : null) : null);
+}
+
 function answer(campaign) {
-  const made = view.made;
+  const { made, was } = view;
   if (!made) return [];
   const kept = eventsOf(campaign);
-  const list = view.about === 'all' ? made.events : made.events.filter((e) => e.about === view.about);
-  const count = (n, one, many) => `${n.toLocaleString('en')} ${n === 1 ? one : many}`;
+  const { great, rest } = folded(view.about === 'all' ? made.events : made.events.filter((e) => e.about === view.about));
+  const part = (name, rows) => (rows.length ? [el('h3', { class: 'world-history-part' }, name),
+    el('ol', { class: 'timeline-rows world-history-rows' }, rows.map((r) => (r.line ? lineRow(campaign, kept, r.line) : foldRow(campaign, kept, r))))] : []);
   const chips = el('div', { class: 'btnrow', role: 'group', 'aria-label': 'Which lines' },
-    Object.entries(ABOUT).map(([about, label]) => el('button', { class: 'act ghost small', type: 'button',
-      'aria-pressed': String(view.about === about), 'data-keep': `worldhistory:about:${about}`,
-      onClick: () => { Object.assign(view, { about, shown: STEP }); repaintDays(); } }, label)),
-    el('button', { class: 'act ghost small', type: 'button', 'aria-pressed': String(view.small), disabled: view.busy,
-      'data-keep': 'worldhistory:small', onClick: () => make(campaign, !view.small) }, 'The small things too'));
-  const rows = list.slice(0, view.shown).map((e) => {
-    const year = yearOf(e, made, made.ends);
-    const done = isKept(kept, e.line, year);
-    return el('li', {},
-      el('span', { class: 'timeline-when' }, `Year ${year}`),
-      el('span', { class: 'grow' }, e.line, why(e)),
-      el('button', { class: 'act ghost small', type: 'button', disabled: done,
-        'data-keep': `worldhistory:keep:${e.year}:${e.kind}:${e.line.slice(0, 40)}`,
-        'aria-label': `${done ? 'Kept' : 'Keep'}: year ${year}, ${e.line.slice(0, 60)}`,
-        onClick: () => once(`worldhistory:${year}:${e.line}`, async () => {
-          keepEvent(await addEvent(campaign, e.line, { year }));
-        }, 'Kept on the timeline, hidden from players') }, done ? 'Kept' : 'Keep'));
-  });
+    Object.entries(ABOUT).map(([about, label]) => button(`about:${about}`, label, () => { view.about = about; repaintDays(); },
+      { 'aria-pressed': String(view.about === about) })),
+    // Of the history that is here, whatever stands in the fields by now.
+    button('small', 'The small things too', () => {
+      Object.assign(view, { busy: true, said: '' });
+      repaintDays();
+      work('small', campaign, made, !view.small);
+    }, { off: view.busy, 'aria-pressed': String(view.small) }));
   return [
     el('p', { class: 'fine' }, `${count(made.years, 'year', 'years')} of ${made.realms.join(', ')}, from year ${made.ends - made.years + 1} to ${made.ends}. `
       + `${count(made.events.length, 'line', 'lines')}${made.left_out ? `; ${count(made.left_out, 'small one is', 'small ones are')} left out` : ''}.`),
+    was && was.rules !== made.rules ? el('p', { class: 'fine' },
+      'The world engine has changed since you made this history, so its lines may differ now. The lines you kept stay as they are.') : null,
     made.faults ? el('p', { class: 'warn fine', role: 'alert' },
       `The engine's own checker found ${count(made.faults, 'fault', 'faults')} in this history. Its lines can still be kept, but try another seed.`) : null,
-    chips,
-    rows.length ? el('ol', { class: 'timeline-rows world-history-rows' }, rows)
-      : el('p', { class: 'muted fine' }, view.about === 'war'
-        ? 'No war in these years. Realms take centuries to fall out: a history of 900 years or more usually has some.'
-        : 'No line of that kind in these years.'),
-    list.length > view.shown ? el('button', { class: 'act ghost small', type: 'button', 'data-keep': 'worldhistory:more',
-      onClick: () => { view.shown += STEP * 3; repaintDays(); } }, `Later: ${(list.length - view.shown).toLocaleString('en')} more`) : null,
+    chips, ...part('The great events', great), ...part('What else happened', rest),
+    great.length || rest.length ? null : el('p', { class: 'muted fine' }, view.about === 'war'
+      ? 'No war in these years. Another seed, or more years, may have one.'
+      : 'No line of that kind in these years.'),
   ];
 }

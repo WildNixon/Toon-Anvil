@@ -13,6 +13,7 @@ import { changeCampaign } from '../../core/campaign.js';
 import { changePage, keepPages, pagesOf } from '../../core/pages.js';
 import { calendarOf, dayWords } from '../../core/calendar.js';
 import { dueOf, hear, isOut, lineOf } from '../../core/timeline.js';
+import { isSecret } from '../../core/world-history.js';
 import { named } from './shared.js';
 
 const kept = keepPages({ kind: 'event' });
@@ -59,10 +60,14 @@ export async function once(key, work, said = '') {
   return did;
 }
 
+/** Before the players are shown a line that the world engine gave the DM alone. */
+export const sureToShow = (page) => !isSecret(page)
+  || window.confirm('Show this to the players?\n\nThe history gave you this line as only for you: nobody in the world is meant to know it yet.');
+
 export const showButton = (page) => el('button', {
   class: 'act ghost small', type: 'button', 'aria-pressed': String(isOut(page)), 'data-keep': `event:show:${page.id}`,
   'aria-label': `${isOut(page) ? 'Shown to players' : 'Show to players'}: ${plainLinks(lineOf(page)).slice(0, 60)}`,
-  onClick: () => once(page.id, async () => { kept.put(await changePage(page, (n) => ({ ...n, shown: !isOut(page) }))); },
+  onClick: () => (isOut(page) || sureToShow(page)) && once(page.id, async () => { kept.put(await changePage(page, (n) => ({ ...n, shown: !isOut(page) }))); },
     isOut(page) ? 'Hidden from players' : 'Players can see it'),
 }, isOut(page) ? 'Shown to players' : 'Show to players');
 

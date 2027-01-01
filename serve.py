@@ -4400,7 +4400,9 @@ class Handler(SimpleHTTPRequestHandler):
 
         if parsed.path == "/api/world/history":
             # A made-up history from the world engine. Nothing is asked of any
-            # service and nothing is saved: the DM keeps lines of it as events.
+            # service and nothing is saved here: the page keeps what was asked
+            # on the campaign, and the DM keeps lines of it as events. It is
+            # worked in a process of its own, so that the phones do not wait.
             payload = self._read_json()          # drain before judging
             allowed, err = self._dm_or_solo("only the DM can make a world's history")
             if not allowed:
@@ -4410,9 +4412,11 @@ class Handler(SimpleHTTPRequestHandler):
             import world_history
             try:
                 made = world_history.make(payload.get("seed", 1), payload.get("years", 300),
-                                          payload.get("realms"), payload.get("small") is True)
+                                          payload.get("realms"), payload.get("small") is True, apart=True)
             except world_history.Refused as e:
                 return self._send_json({"error": str(e)}, 400)
+            except world_history.NotMade as e:
+                return self._send_json({"error": str(e)}, 503)
             return self._send_json(made)
 
         if parsed.path == "/api/sim":

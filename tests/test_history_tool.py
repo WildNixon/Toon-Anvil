@@ -3,21 +3,58 @@
 The engine under it has its own tests in tests/worldengine. These hold what
 Toon Anvil adds: the DM's own names for the realms, plain refusals, the same
 history for the same asking, and a route that only the DM's side may call.
+
+Then the panel: what the campaign remembers, how a kept line is known again,
+few rows, and that none of it reaches a player. In the browser the engine is
+not run: made_lines() stands in its place, so that a screen is not tested by
+what the engine's numbers happen to give.
 """
 from __future__ import annotations
 
+import json
+import os
 import re
+import statistics
+import subprocess
+import sys
+import threading
+import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
-from tests._harness import LiveServer, serve
+import tests.test_words as words
+from tests._harness import LiveServer, serve, table
+from tests.test_words import CAMPAIGN, Screens
 import world_history
 
+setUpModule, tearDownModule = words.setUpModule, words.tearDownModule
 ROOT = Path(__file__).resolve().parent.parent
+APP = ROOT / "app"
 YEARS = 60
 
 
+def young(case):
+    """No old world behind the years: the engine then works 60 years and not 900."""
+    got = mock.patch.object(world_history, "LEAST_WORKED", 1)
+    got.start()
+    case.addCleanup(got.stop)
+    case.addCleanup(world_history._last.clear)
+
+
+def node(body, **given):
+    code = (f"const g = {json.dumps(given)}; const app = {json.dumps(APP.as_uri())}; const h = await import(app + '/core/world-history.js');\n"
+            f"console.log(JSON.stringify(await (async () => {{ {body} }})() ?? null));")
+    got = subprocess.run(["node", "--input-type=module", "-"], input=code, capture_output=True, text=True, encoding="utf-8", timeout=90)
+    if got.returncode:
+        raise AssertionError(got.stderr[-2000:])
+    return json.loads(got.stdout.splitlines()[-1])
+
+
 class TheTool(unittest.TestCase):
+    def setUp(self):
+        young(self)
+
     def test_the_same_asking_gives_the_same_history(self):
         one, two = world_history.make(7, YEARS), world_history.make(7, YEARS)
         self.assertEqual(one, two)
@@ -29,7 +66,7 @@ class TheTool(unittest.TestCase):
         made = world_history.make(3, YEARS, small=True)
         self.assertEqual(made["left_out"], 0)
         for e in made["events"]:
-            self.assertEqual(set(e), {"year", "rank", "kind", "about", "line", "causes"})
+            self.assertEqual(set(e), {"year", "at", "rank", "kind", "about", "subject", "other", "secret", "line", "causes"})
             self.assertIn(e["rank"], (1, 2, 3))
             self.assertIn(e["about"], ("war", "land", "house", "realm"))
             self.assertTrue(e["line"].strip())
@@ -67,8 +104,149 @@ class TheTool(unittest.TestCase):
                 self.assertTrue(said and "Traceback" not in said and len(said) < 200, said)
 
 
+class AnOldWorld(unittest.TestCase):
+    """These work the full 900 years, each seed once."""
+
+    def test_more_years_change_nothing_of_those_that_were_there(self):
+        short, long = world_history.make(2, 300, small=True), world_history.make(2, 400, small=True)
+        self.assertEqual((min(e["at"] for e in short["events"]) > 600, max(e["at"] for e in short["events"]) <= 900), (True, True))
+        # The same line on the same date, which the screen counts back from the last year.
+        dated = lambda made: [({**e, "year": None}, e["year"] - made["years"]) for e in made["events"]]
+        later = [x for x in dated(long) if x[0]["at"] > 600]
+        self.assertEqual(dated(short), later)
+        self.assertLess(len(later), len(long["events"]))
+        self.assertTrue(all(1 <= e["year"] <= 300 for e in short["events"]))
+        self.assertEqual(short["rules"], long["rules"])
+        self.assertTrue(short["rules"])
+
+    def test_only_the_old_blood_is_secret_and_no_two_lines_are_one(self):
+        made = world_history.make(2, 900, small=True)
+        self.assertEqual({e["kind"] for e in made["events"] if e["secret"]}, {"old blood returns"})
+        self.assertTrue(all(e["secret"] for e in made["events"] if e["kind"] == "old blood returns"))
+        which = [(e["at"], e["kind"], e["subject"], e["other"]) for e in made["events"]]
+        self.assertEqual(len(which), len(set(which)), "a kept line is known by these four")
+
+    def test_few_rows_at_first_sight(self):
+        for seed in (1, 2, 3, 4):
+            with self.subTest(seed):
+                made = world_history.make(seed, 300)
+                got = node("const f = h.folded(g.events); return [f.great, f.rest];", events=made["events"])
+                great, rest = got
+                self.assertLessEqual(len(great) + len(rest), 25)
+                inside = [e for r in great + rest for e in (r.get("lines") or [r["line"]])]
+                self.assertEqual(sorted(json.dumps(e) for e in inside), sorted(json.dumps(e) for e in made["events"]), "no line is lost")
+                self.assertTrue(all(e["rank"] == 1 for r in great for e in (r.get("lines") or [r["line"]])))
+                for rows in got:
+                    first = [(r.get("lines") or [r["line"]])[0]["at"] for r in rows]
+                    self.assertEqual(first, sorted(first))
+                for r in great + rest:
+                    self.assertNotRegex(r.get("words", ""), "undefined|other line|of one kind", "each kind has a name")
+
+
+class Apart(unittest.TestCase):
+    """The work in a process of its own."""
+
+    def setUp(self):
+        young(self)
+
+    def test_it_is_the_same_history_with_any_name(self):
+        names = ["\u00d6sel", "\u5c71", "Low Marches"]
+        here = world_history.make(4, YEARS, names)
+        world_history._last.clear()
+        with mock.patch.object(world_history, "_work", side_effect=AssertionError("worked in the server")):
+            self.assertEqual(world_history.make(4, YEARS, names, apart=True), here)
+
+    def test_a_refusal_comes_over_as_one(self):
+        with self.assertRaisesRegex(world_history.Refused, "already the name of another realm"):
+            world_history.make(1, YEARS, ["Dune"], apart=True)
+
+    def test_where_no_process_can_be_started_the_server_does_it(self):
+        here = world_history.make(5, YEARS)
+        for name in ("Popen", "no name"):
+            world_history._last.clear()
+            no = mock.patch.object(subprocess, "Popen", side_effect=OSError) if name == "Popen" else mock.patch.object(sys, "executable", "")
+            with self.subTest(name), no:
+                self.assertEqual(world_history.make(5, YEARS, apart=True), here)
+
+    def started(self):
+        made, real = [], world_history._start
+        got = mock.patch.object(world_history, "_start", side_effect=lambda: made.append(real()) or made[-1])
+        got.start()
+        self.addCleanup(got.stop)
+        return made
+
+    def test_it_is_stopped_when_it_takes_too_long(self):
+        made = self.started()
+        with mock.patch.object(world_history, "LONGEST", 0.3), self.assertRaisesRegex(world_history.NotMade, "too long"):
+            world_history.make(1, world_history.MOST_YEARS, apart=True)
+        self.assertIsNotNone(made[0].poll())
+        self.assertEqual(world_history.make(1, 5, apart=True)["years"], 5, "the next one is made")
+
+    def test_one_that_dies_says_so_in_plain_words(self):
+        made = self.started()
+        threading.Timer(0.5, lambda: made[0].kill()).start()
+        with self.assertRaisesRegex(world_history.NotMade, "ended too early") as caught:
+            world_history.make(1, world_history.MOST_YEARS, apart=True)
+        self.assertNotIn("Traceback", str(caught.exception))
+
+    def test_it_ends_when_the_server_does(self):
+        # The server is killed, so it can tidy nothing up. What its other half hears is that its stdin has closed.
+        code = ("import sys, time; sys.path.insert(0, 'tools'); import world_history as w; p = w._start(); "
+                "p.stdin.write(b'[1, 1600, []]\\n'); p.stdin.flush(); print(p.pid, flush=True); time.sleep(60)")
+        server = subprocess.Popen([sys.executable, "-c", code], cwd=ROOT, stdout=subprocess.PIPE)
+        pid = int(server.stdout.readline())
+        self.assertTrue(_runs(pid))
+        server.kill()
+        server.wait()
+        server.stdout.close()
+        end = time.monotonic() + 5
+        while _runs(pid) and time.monotonic() < end:
+            time.sleep(0.05)
+        self.assertFalse(_runs(pid))
+
+
+def _runs(pid):
+    if sys.platform == "win32":
+        said = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True, text=True).stdout
+        return str(pid) in said
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    state = Path(f"/proc/{pid}/stat")          # one that nobody has waited for is gone all the same
+    try:
+        return not (state.exists() and state.read_text().rpartition(")")[2].split()[0] == "Z")
+    except OSError:
+        return False
+
+
 class TheRoute(LiveServer):
     PATH = "/api/world/history"
+
+    def setUp(self):
+        super().setUp()
+        young(self)
+
+    def test_the_phones_do_not_wait(self):
+        self.sandbox.write_record("campaigns", "c", CAMPAIGN)
+        got = []
+        work = threading.Thread(target=lambda: got.append(self.post(self.PATH, {"seed": 1, "years": world_history.MOST_YEARS}, wait=120)))
+        work.start()
+        time.sleep(0.3)
+        took = []
+        while work.is_alive():
+            began = time.perf_counter()
+            self.assertEqual(self.get("/api/campaigns").status, 200)
+            took.append(time.perf_counter() - began)
+            time.sleep(0.02)
+        self.assertEqual(got[0].status, 200)
+        self.assertGreater(len(took), 20)
+        self.assertLess(statistics.median(took), 0.05)
+
+    def test_a_history_that_does_not_come_is_said_plainly(self):
+        with mock.patch.object(world_history, "_work_apart", side_effect=world_history.NotMade("It took too long.")):
+            res = self.post(self.PATH, {"years": YEARS})
+        self.assertEqual((res.status, res.body), (503, {"error": "It took too long."}))
 
     def test_the_dm_gets_a_history(self):
         res = self.post(self.PATH, {"seed": 7, "years": YEARS})
@@ -109,13 +287,216 @@ class TheRoute(LiveServer):
 
 class TheShell(unittest.TestCase):
     def test_the_offline_shell_names_the_panel(self):
-        self.assertIn("'./modes/dm/worldhistory.js'", (ROOT / "app" / "sw.js").read_text(encoding="utf-8"))
+        for name in ("modes/dm/worldhistory.js", "core/world-history.js"):
+            self.assertIn(f"'./{name}'", (ROOT / "app" / "sw.js").read_text(encoding="utf-8"))
 
     def test_the_panel_and_the_tool_agree_on_the_limits(self):
-        js = (ROOT / "app" / "modes" / "dm" / "worldhistory.js").read_text(encoding="utf-8")
+        js = (ROOT / "app" / "core" / "world-history.js").read_text(encoding="utf-8")
         self.assertIn(f"MOST_YEARS = {world_history.MOST_YEARS}", js)
         self.assertIn("MOST_SEED = 2 ** 31 - 1", js)
         self.assertEqual(world_history.MOST_SEED, 2 ** 31 - 1)
+
+
+ASKED = {"years": 300, "ends": 699, "seed": 7, "names": ["Kesh"], "rules": "r-1"}
+MARK = {"at": 842, "kind": "old blood returns", "subject": "head:house:kesh:esk:3", "other": "", "seed": 7, "names": ["Kesh"],
+        "line": "A child of the old blood was born.", "secret": True}
+KEPT = {"id": "pg-kept", "campaignId": "c", "kind": "event", "name": "", "shown": True, "year": 641, "createdAt": "2026-12-20T10:00:00.000Z",
+        "parts": [{"id": "pt", "text": MARK["line"], "who": "party"}], "fromHistory": MARK}
+
+
+class WhatIsRemembered(unittest.TestCase):
+    def test_what_nobody_can_read_is_as_if_it_was_never_asked(self):
+        bad = [None, 3, [], {}, *({**ASKED, **x} for x in ({"years": 0}, {"years": 1601}, {"years": "300"}, {"ends": None}, {"ends": 1.5}, {"seed": -1},
+                                                           {"names": "Kesh"}, {"names": [3]}, {"names": ["a"] * 9}))]
+        got = node("return [h.askedOf({ worldHistory: g.good }), h.askedOf(null), ...g.bad.map((worldHistory) => h.askedOf({ worldHistory }))];", good=ASKED, bad=bad)
+        self.assertEqual(got, [ASKED, *[None] * (len(bad) + 1)])
+
+    def test_a_kept_line_is_known_by_what_it_is(self):
+        line = {k: MARK[k] for k in ("at", "kind", "subject", "other", "line")} | {"year": 242, "secret": True}
+        old = {k: v for k, v in KEPT.items() if k != "fromHistory"}
+        cases = [KEPT, {**KEPT, "year": 3, "parts": [{"id": "pt", "text": "Mine now.", "who": "dm"}]}, {**KEPT, "fromHistory": {**MARK, "seed": 8}},
+                 {**KEPT, "fromHistory": {**MARK, "names": []}}, {**KEPT, "fromHistory": {**MARK, "at": 841}}, old, {**old, "year": 640}]
+        self.assertEqual(node("return g.pages.map((p) => h.isKept([p], g.line, g.made));", pages=cases, line=line, made=ASKED),
+                         [True, True, False, False, False, True, False])
+
+    def test_the_engines_lines_are_not_the_dms_own_writing(self):
+        mine = {**KEPT, "id": "pg-mine", "parts": [{"id": "pt", "text": "The bell of Kesh was cast by my own hand.", "who": "dm"}]}
+        got = node("const v = await import(app + '/core/book-voice.js'); return g.sets.map((p) => v.whichBook({ id: 'c' }, p)?.letters ?? null);", sets=[[KEPT], [KEPT, mine]])
+        self.assertEqual(got, [None, len(mine["parts"][0]["text"])], "one that the DM wrote anew is theirs again")
+
+    def test_an_older_app_refuses_a_copy_that_has_it(self):
+        got = node("""const t = await import(app + '/core/transfer.js');
+          return Promise.all([{}, { worldHistory: g.asked }].map(async (more) => (await t.makeBackup({ queryEvents: async () => [],
+            list: async (kind) => (kind === 'campaigns' ? [{ id: 'c', name: 'Salt', ...more }] : []) })).version));""", asked=ASKED)
+        self.assertEqual(got, [1, 7])
+
+
+class NoPlayer(Screens):
+    def test_is_sent_a_trace_of_it(self):
+        self.keep("campaigns", {**CAMPAIGN, "worldHistory": ASKED})
+        self.keep("pages", KEPT)
+        self.host()
+        kim = self.seat("Kim", claim="kim")
+        ways = ("/api/campaigns", "/api/campaigns/c", "/api/campaigns?own=*", "/api/pages", "/api/pages/pg-kept", "/api/pages?kind=event", "/api/pages?light=1")
+        for path in ways:
+            with self.subTest(path):
+                raw = json.dumps(self.get(path, token=kim).body)
+                self.assertIn("pg-kept" if "pages" in path else "Drowned Bell", raw)
+                for word in ("worldHistory", "fromHistory", "r-1", "head:house", '"seed": 7, "names"'):
+                    self.assertNotIn(word, raw)
+        self.assertIn(MARK["line"], json.dumps(self.get("/api/pages/pg-kept", token=kim).body), "the line itself was shown")
+        self.assertEqual(self.get("/api/campaigns/c", token=self.dm).body["worldHistory"], ASKED)
+        self.assertEqual(self.get("/api/pages/pg-kept", token=self.dm).body["fromHistory"], MARK)
+        self.assertNotIn("worldHistory", table.redact_campaign({**CAMPAIGN, "worldHistory": ASKED}, {"role": "player"}))
+
+
+def made_lines(seed, years, names):
+    """A history in the form of the engine's, with what a screen has to draw: many walls, a war, a secret, small things."""
+    one = names[0] if names else "Amber"
+    e = lambda at, rank, kind, about, subject, line, other="": {"at": at, "rank": rank, "kind": kind, "about": about, "subject": subject, "other": other,
+                                                               "secret": kind == "old blood returns", "line": line, "causes": ["by chance"]}
+    told = [*(e(610 + i, 2, "walls raised", "realm", f"{one} {i}", f"The town of {one} number {'i' * (i + 1)} raised walls.") for i in range(24)),
+            e(700, 1, "war", "war", one, f"{one} went to war with Birch.", "Birch"), e(705, 1, "peace", "war", one, f"{one} and Birch made peace.", "Birch"),
+            e(720, 2, "old blood returns", "house", "head:house:x:1", f"A child of the old blood was born to {one}."),
+            e(730, 3, "market raised", "realm", one, f"{one} raised a market."), e(900, 2, "marriage", "house", "house:a", "House Esk and House Hale were joined.")]
+    return {"told": told, "faults": 0, "check": "x", "realms": [one, "Birch"], "rules": "r-1"}
+
+
+class ThePanel(Screens):
+    HERE = ".world-history-panel"
+
+    def setUp(self):
+        super().setUp()
+        self.keep("campaigns", {**CAMPAIGN, "calendar": {"months": [{"name": "Thaw", "days": 20}, {"name": "Reaping", "days": 25}], "weekdays": ["Oneday"],
+                                                         "moons": [], "start": {"year": 700, "month": 0, "date": 1}, "weekday": 0, "era": "", "festivals": []}})
+        self.host()
+        self.asked = []
+        got = mock.patch.object(world_history, "_work_apart", side_effect=lambda *a: self.asked.append(a) or made_lines(*a))
+        got.start()
+        self.addCleanup(got.stop)
+        self.addCleanup(world_history._last.clear)
+        world_history._last.clear()
+
+    def story_page(self):
+        return self.open("dm-story", role="dm", token=self.dm)
+
+    def key(self, page, name):
+        return page.locator(f"{self.HERE} [data-keep='worldhistory:{name}']")
+
+    def kept(self):
+        return [p for p in self.get("/api/pages?kind=event", token=self.dm).body if "fromHistory" in p]
+
+    def test_made_kept_and_there_again_a_year_later(self):
+        page = self.story_page()
+        page.wait_for_timeout(400)
+        self.assertEqual(self.asked, [], "nothing is worked for a campaign that never asked")
+        self.assertEqual(page.locator(f"{self.HERE} ol").count(), 0)
+        self.key(page, "realms").fill("Kesh")
+        self.key(page, "seed").fill("7")
+        self.key(page, "make").click()
+        self.shows(page, "300 years of Kesh, Birch, from year 400 to 699.", self.HERE)
+        self.came(lambda: self.disk("campaigns", "c")["worldHistory"], {"years": 300, "ends": 699, "seed": 7, "names": ["Kesh"], "rules": "r-1"})
+        war = self.key(page, "keep:700:war:Kesh:Birch")
+        war.focus()
+        page.keyboard.press("Enter")
+        self.until(page, "(s) => document.querySelector(s).innerText === 'Kept'", f"{self.HERE} [data-keep='worldhistory:keep:700:war:Kesh:Birch']")
+        self.assertEqual(page.evaluate("() => document.activeElement.dataset.keep"), "worldhistory:keep:700:war:Kesh:Birch", "the keyboard stays where it was")
+        (line,) = self.kept()
+        self.assertEqual((line["year"], line["shown"], line["fromHistory"]["at"]), (499, False, 700))
+        war.dispatch_event("click")                     # once more does nothing
+        page.wait_for_timeout(300)
+        self.assertEqual(len(self.kept()), 1)
+        page.close()
+        # A year of 45 days has gone by, and the page is opened anew.
+        now = self.disk("campaigns", "c")
+        self.assertEqual(self.put("/api/campaigns/c", {**now, "day": now["day"] + 45}, token=self.dm).status, 200)
+        world_history._last.clear()
+        self.asked.clear()
+        page = self.story_page()
+        self.shows(page, "300 years of Kesh, Birch, from year 400 to 699.", self.HERE)
+        self.assertEqual([self.key(page, k).input_value() for k in ("years", "ends", "seed", "realms")], ["300", "699", "7", "Kesh"])
+        self.assertEqual(self.key(page, "keep:700:war:Kesh:Birch").inner_text(), "Kept")
+        self.assertIn("Year 499", page.locator(f"{self.HERE} li", has_text="went to war").inner_text())
+        self.assertEqual(self.asked, [(7, 900, ["Kesh"])], "worked once")
+        # Another number of years: the same lines on the same dates, and still kept.
+        self.key(page, "years").fill("400")
+        self.key(page, "make").click()
+        self.shows(page, "400 years of Kesh, Birch, from year 300 to 699.", self.HERE)
+        self.assertEqual(self.key(page, "keep:700:war:Kesh:Birch").inner_text(), "Kept")
+        self.came(lambda: self.disk("campaigns", "c")["worldHistory"]["years"], 400)
+        self.assertEqual(len(self.kept()), 1)
+        self.assertEqual(page.crashed, [])
+
+    def test_great_ones_first_and_what_comes_often_opens(self):
+        page = self.story_page()
+        self.key(page, "make").click()
+        self.shows(page, "What else happened", self.HERE)
+        rows = page.locator(f"{self.HERE} .world-history-rows > li").all_inner_texts()
+        self.assertEqual(len(rows), 5)
+        for row, want in zip(rows, ("went to war", "made peace", "24 towns raised walls, years 409 to 432", "Only for you", "were joined")):
+            self.assertIn(want, row)
+        fold = self.key(page, "fold:rest:raised")
+        self.assertEqual(fold.get_attribute("aria-expanded"), "false")
+        fold.focus()
+        page.keyboard.press("Enter")
+        self.until(page, "(s) => document.querySelectorAll(s).length === 24", f"{self.HERE} .world-history-fold ol > li")
+        self.assertEqual(page.evaluate("() => [document.activeElement.dataset.keep, document.activeElement.ariaExpanded]"), ["worldhistory:fold:rest:raised", "true"])
+        # Keeping one draws all of it anew, and the row stays open.
+        self.key(page, "keep:611:walls raised:Amber 1:").click()
+        self.shows(page, "1 kept", f"{self.HERE} .world-history-fold")
+        self.assertEqual(page.locator(f"{self.HERE} .world-history-fold ol > li").count(), 24)
+        # The small things: of this history, whatever is being typed by now.
+        self.key(page, "seed").fill("99")
+        self.key(page, "small").click()
+        self.shows(page, "25 buildings were raised: walls, markets", self.HERE)
+        self.assertEqual(len(self.asked), 1)
+        self.key(page, "about:war").click()
+        self.assertEqual(page.locator(f"{self.HERE} .world-history-rows > li").count(), 2)
+        self.assertEqual(page.locator(f"{self.HERE} h3").all_inner_texts(), ["The great events"])
+        self.key(page, "about:land").click()
+        self.shows(page, "No line of that kind in these years.", self.HERE)
+        self.assertEqual(page.crashed, [])
+
+    def test_a_secret_asks_before_the_players_see_it(self):
+        page = self.story_page()
+        self.key(page, "make").click()
+        self.key(page, "keep:720:old blood returns:head:house:x:1:").click()
+        show = page.locator("[data-event] button[data-keep^='event:show:']")
+        page.evaluate("() => { window.asked = []; window.confirm = (said) => { window.asked.push(said); return window.yes === true; }; }")
+        asked = lambda: page.evaluate("() => window.asked")
+        show.click()
+        page.wait_for_timeout(300)
+        self.assertIn("only for you", asked()[0])
+        (line,) = self.kept()
+        self.assertEqual((line["fromHistory"]["secret"], line["shown"]), (True, False))
+        page.evaluate("() => { window.yes = true; }")
+        show.click()
+        self.came(lambda: self.kept()[0]["shown"], True)
+        # In the World book it is asked too.
+        page.locator("[data-event]").get_by_text("Change", exact=True).click()
+        page.locator("[data-keep='book:shown:false']").click()
+        self.came(lambda: self.kept()[0]["shown"], False)
+        self.assertEqual(len(asked()), 2, "to hide it asks nothing")
+        page.evaluate("() => { window.yes = false; }")
+        page.locator("[data-keep='book:shown:true']").click()
+        page.wait_for_timeout(300)
+        self.assertEqual((len(asked()), self.kept()[0]["shown"]), (3, False))
+        self.assertEqual(page.crashed, [])
+
+    def test_a_changed_engine_and_one_that_does_not_come_back_are_said(self):
+        self.keep("campaigns", {**self.disk("campaigns", "c"), "worldHistory": {**ASKED, "rules": "r-0"}})
+        page = self.story_page()
+        self.shows(page, "The world engine has changed since you made this history", self.HERE)
+        self.assertEqual(self.disk("campaigns", "c")["worldHistory"]["rules"], "r-0", "opening it writes nothing")
+        page.close()
+        world_history._last.clear()
+        with mock.patch.object(world_history, "_work_apart", side_effect=world_history.NotMade("It took too long.")):
+            page = self.story_page()
+            self.shows(page, "Your history did not come back. It took too long.", self.HERE)
+        self.key(page, "make").click()
+        self.shows(page, "300 years of Kesh", self.HERE)
+        self.came(lambda: self.disk("campaigns", "c")["worldHistory"]["rules"], "r-1")
+        self.assertEqual(page.crashed, [])
 
 
 if __name__ == "__main__":

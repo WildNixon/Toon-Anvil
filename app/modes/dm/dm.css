@@ -496,6 +496,10 @@
 :where([data-seat='dm']) .world-history-rows li > .grow { flex: 1 1 260px; min-width: 0; }
 :where([data-seat='dm']) .world-history-rows li > :last-child { flex: 0 0 auto; }
 :where([data-seat='dm']) .world-history-rows .timeline-when { flex-basis: 110px; }
+:where([data-seat='dm']) .world-history-panel [aria-disabled='true'] { opacity: .55; cursor: default; }
+:where([data-seat='dm']) .world-history-part { margin: 16px 0 0; font: 600 17px/1.3 var(--ui); }
+:where([data-seat='dm']) .world-history-fold > button { max-width: 100%; text-align: left; white-space: normal; }
+:where([data-seat='dm']) .world-history-rows .world-history-fold > ol { flex: 1 0 100%; box-sizing: border-box; margin: 0; padding-left: 14px; border-left: 3px solid var(--etch); }
 /* The world moves: who wants what, and what came of a turn. */
 :where([data-seat='dm']) .moves-fields { display: flex; flex-wrap: wrap; gap: 10px 12px; margin: 6px 0 10px; }
 :where([data-seat='dm']) .moves-field { display: flex; flex-direction: column; gap: 4px; flex: 1 1 170px; min-width: 0; }

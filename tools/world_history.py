@@ -7,8 +7,12 @@
     python tools/world_history.py --all                    the small things too
 
 Eight realms, their harvests, sicknesses, towns, houses, wars and battles, worked year by year. The same seed, years
-and names give the same history on any machine. It is free: no service is asked and nothing is saved. What it gives
-is an offer. The DM keeps the lines that suit the campaign, and they go to the timeline, hidden from players.
+and names give the same history on any machine. It is free: no service is asked and nothing is saved here. What it
+gives is an offer. The DM keeps the lines that suit the campaign, and they go to the timeline, hidden from players.
+
+It is an old world: at least 900 years are worked, and you get the last of them. So 300 years are the years 601 to 900
+of the engine, and asking for 400 adds a century before them and changes none of them. Every asking under 900 years
+takes as long as 900.
 
 The world is the engine's made-up one: only the names of its realms are yours. Its numbers are first guesses.
 """
@@ -16,7 +20,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
+import subprocess
 import sys
 import threading
 from pathlib import Path
@@ -28,6 +34,8 @@ if str(ROOT) not in sys.path:
 MOST_YEARS = 1600            # about eight seconds of work; more would hold a request too long
 MOST_SEED = 2 ** 31 - 1
 NAME_LENGTH = 40
+LEAST_WORKED = 900           # a young world has no roads between its realms, no old wrongs and no war
+LONGEST = 180.0              # seconds a process of its own may take; 1,600 years are about eight
 # What a line is about, for the screen's filter. A kind that is not here is "realm".
 ABOUT = {
     "war": "war", "peace": "war", "battle": "war", "siege": "war", "retreat": "war", "claim pressed": "war",
@@ -38,12 +46,19 @@ ABOUT = {
     "house thins": "house", "house ends": "house", "house rises": "house", "seat passes": "house",
     "old blood returns": "house", "why a head fell": "house",
 }
+# What the DM alone should know of: it is kept with a mark, and showing it asks first. Nothing else is secret: the
+# engine's own `fit` says which lines name a family, and that is no secret.
+SECRET = ("old blood returns",)
 _one_at_a_time = threading.Lock()     # a history is all CPU: two at once would only be two slow ones
 _last: dict = {}                      # the last history made, so a second look at it costs nothing
 
 
 class Refused(ValueError):
     """What was asked cannot be made. The message is one plain sentence for the DM."""
+
+
+class NotMade(RuntimeError):
+    """It was asked rightly and did not come. The message is one plain sentence for the DM."""
 
 
 def clean_names(names) -> list[str]:
@@ -113,27 +128,33 @@ def _renamed(world: dict, names: list[str]) -> dict:
     return walk(world)
 
 
-def make(seed=1, years=300, realms=None, small=False) -> dict:
-    """A history: {"seed", "years", "realms", "events", "left_out", "faults", "check"}.
+def make(seed=1, years=300, realms=None, small=False, apart=False) -> dict:
+    """A history: {"seed", "years", "names", "realms", "rules", "events", "left_out", "faults", "check"}.
 
-    An event is {"year", "rank", "kind", "about", "line", "causes"}. Rank 1 is the rare and the great, 2 what a
+    An event is {"year", "at", "rank", "kind", "about", "subject", "other", "secret", "line", "causes"}. `year` is
+    counted within the years asked for, from 1, and `at` is the engine's own year: with the kind, the subject and the
+    other side it says which event this is, whatever is asked for next. Rank 1 is the rare and the great, 2 what a
     chronicler would write down, 3 the small things of a year, which are left out unless `small`. `left_out` is how
-    many those were. `faults` is how many times the engine's own yearly checker found the world unsound: it should be
-    0, and the screen says so when it is not."""
+    many those were. `names` are the DM's own and `rules` is the name of the engine's rules. `faults` is how many
+    times the engine's own yearly checker found the world unsound: it should be 0, and the screen says so when it is
+    not. With `apart` the work is done in a process of its own, so that a server goes on answering."""
     if isinstance(seed, bool) or not isinstance(seed, int) or not 0 <= seed <= MOST_SEED:
         raise Refused(f"The seed is a whole number from 0 to {MOST_SEED:,}.")
     if isinstance(years, bool) or not isinstance(years, int) or not 1 <= years <= MOST_YEARS:
         raise Refused(f"A history runs from 1 to {MOST_YEARS:,} years.")
     names = clean_names(realms)
-    key = (seed, years, tuple(names))
+    worked = max(LEAST_WORKED, years)
+    before = worked - years
+    key = (seed, worked, tuple(names))
     with _one_at_a_time:
         if _last.get("key") != key:
             _last.clear()
-            _last.update(key=key, **_work(seed, years, names))
-        told, faults, check, world_realms = (_last[k] for k in ("told", "faults", "check", "realms"))
+            _last.update((_work_apart if apart else _work)(seed, worked, names), key=key)
+        last = dict(_last)
+    told = [{"year": e["at"] - before, **e} for e in last["told"] if e["at"] > before]
     events = [e for e in told if small or e["rank"] <= 2]
-    return {"seed": seed, "years": years, "realms": world_realms, "events": events,
-            "left_out": len(told) - len(events), "faults": faults, "check": check}
+    return {"seed": seed, "years": years, "names": names, "realms": last["realms"], "rules": last["rules"],
+            "events": events, "left_out": len(told) - len(events), "faults": last["faults"], "check": last["check"]}
 
 
 def _work(seed: int, years: int, names: list[str]) -> dict:
@@ -148,13 +169,101 @@ def _work(seed: int, years: int, names: list[str]) -> dict:
         run.to(years, Rulings(run.seed, run.tied["rules"], run.tied["numbers"], run.tied["map"]))
     except ValueError as e:                              # the engine's own refusal, already one plain sentence
         raise Refused(str(e)) from None
-    told = [{"year": e["year"], "rank": e["rank"], "kind": e["kind"], "about": ABOUT.get(e["kind"], "realm"),
+    told = [{"at": e["year"], "rank": e["rank"], "kind": e["kind"], "about": ABOUT.get(e["kind"], "realm"),
+             "subject": e["subject"], "other": e["other"], "secret": e["kind"] in SECRET,
              "line": e["line"], "causes": list(e["causes"])} for e in run.told()]
     return {"told": told, "faults": len(run.faults), "check": run.chain[run.state.year][:16],
-            "realms": list(world["realms"])}
+            "realms": list(world["realms"]), "rules": history.RULES}
+
+
+# --------------------------------------------------------------------------
+# in a process of its own
+# --------------------------------------------------------------------------
+
+
+def _start() -> subprocess.Popen:
+    """Another Python like this one, behind everything else the computer does. As in pdf_guard.py: in a private copy
+    on Windows, python.exe only starts the real one, and it is the real one that has to be stopped."""
+    exe, env = sys.executable, None
+    if not exe:
+        raise OSError("this Python does not know where it is")
+    base = getattr(sys, "_base_executable", exe)
+    if sys.platform == "win32" and base and base != exe:
+        exe, env = base, {**os.environ, "__PYVENV_LAUNCHER__": exe}
+    flags = [f for f, on in (("-S", sys.flags.no_site), ("-E", sys.flags.ignore_environment)) if on]
+    return subprocess.Popen([exe, *flags, str(Path(__file__).resolve()), "--work"], env=env, stdin=subprocess.PIPE,
+                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)
+                            | getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0))
+
+
+def _work_apart(seed: int, years: int, names: list[str]) -> dict:
+    """_work() in a second process. In the server's own, a long history makes every phone wait. Its stdin stays open
+    while this server lives: when that ends, however it ends, the other side hears it and ends too."""
+    try:
+        proc = _start()
+    except OSError:                                      # no second process here: slower for the phones, but it comes
+        return _work(seed, years, names)
+    late = threading.Event()
+
+    def stop():
+        late.set()
+        proc.kill()
+    clock = threading.Timer(LONGEST, stop)
+    clock.daemon = True
+    clock.start()
+    try:
+        # Only ASCII goes over, so no computer's own alphabet can spoil a name.
+        proc.stdin.write(json.dumps([seed, years, names]).encode("ascii") + b"\n")
+        proc.stdin.flush()
+        said = json.loads(proc.stdout.read())
+    except (OSError, ValueError):
+        raise NotMade("The history took too long on this computer and was stopped. Ask for fewer years." if late.is_set()
+                      else "The history could not be finished: its work ended too early. Try again.") from None
+    finally:
+        clock.cancel()
+        proc.kill()                                      # it has answered, or it never will
+        for end in (proc.stdin, proc.stdout):
+            try:
+                end.close()
+            except OSError:
+                pass
+        proc.wait()
+    if "refused" in said:
+        raise Refused(said["refused"])
+    return said
+
+
+def _other_side() -> None:
+    """What _start() starts: one question on stdin, one answer on stdout."""
+    try:
+        os.nice(10)                                      # Windows has no such thing, and was told at the start
+    except (AttributeError, OSError):
+        pass
+    asked = b""
+    while not asked.endswith(b"\n"):
+        more = os.read(0, 65536)
+        if not more:
+            os._exit(3)
+        asked += more
+
+    def leave_with_the_server():
+        while os.read(0, 1):
+            pass
+        os._exit(3)
+    threading.Thread(target=leave_with_the_server, daemon=True).start()
+    try:
+        said = _work(*json.loads(asked))
+    except Refused as e:
+        said = {"refused": str(e)}
+    sys.stdout.buffer.write(json.dumps(said).encode("ascii"))
+    sys.stdout.buffer.flush()
+    os._exit(0)
 
 
 def main(argv=None) -> int:
+    if (sys.argv[1:] if argv is None else argv) == ["--work"]:
+        _other_side()
     ap = argparse.ArgumentParser(description="A made-up history for a campaign. Free: nothing is asked of any service.")
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--years", type=int, default=300)
@@ -167,8 +276,10 @@ def main(argv=None) -> int:
     except Refused as e:
         print(e, file=sys.stderr)
         return 2
+    if hasattr(sys.stdout, "reconfigure"):               # a name may hold a letter that a Windows window cannot write
+        sys.stdout.reconfigure(errors="replace")
     if a.json:
-        print(json.dumps(got, ensure_ascii=False, indent=1))
+        print(json.dumps(got, indent=1))
         return 0
     print(f"{a.years:,} years of {', '.join(got['realms'])}. Seed {a.seed}.\n")
     for e in got["events"]:

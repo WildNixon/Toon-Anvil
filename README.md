@@ -496,6 +496,14 @@ every phone, or lay on the heroes what it does to them. The shops there charge
 the new price at once. When a plan is done, its secret agenda comes true. It
 works with no network, and the rules are at the top of `app/core/moves.js`.
 
+**A history for this world**, on Story under the Timeline, works eight made-up
+realms year by year: harvests, sickness, towns, houses and wars. It is free and
+asks no service. The great events come first, and what comes often is one row
+that opens. **Keep** puts a line on the timeline, hidden from players; one that
+says "Only for you" asks before it is shown to them. What you asked for stays on
+the campaign, so the same list is there tomorrow, on the same dates. The phones
+go on while it works. Also `python tools/world_history.py`.
+
 | | DM | Player |
 |---|---|---|
 | Their own character (play state) | edit | edit |
