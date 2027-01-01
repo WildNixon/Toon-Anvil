@@ -226,7 +226,9 @@ class Flask(Screens):
         page = self.open("sheet")
         page.set_viewport_size({"width": 390, "height": 844})
         page.evaluate("async () => (await import('/app.js')).selectCharacter('kim')")
-        page.evaluate("async () => (await import('/app.js')).startSandbox()")
+        # It goes to another address, and a page that has gone cannot answer: the press is made, and the new page is waited for.
+        with page.expect_navigation(url="**storage=memory**"):
+            page.evaluate("() => { import('/app.js').then((m) => m.startSandbox()); }")
         page.wait_for_selector("#sandbox-bar")
         page.evaluate("""async (h) => { await (await import('/core/db.js')).db.put('characters', h);
           const app = await import('/app.js'); await app.refreshChrome(); await app.selectCharacter(h.id); }""", hero("tmp", "Sandy Sand"))
