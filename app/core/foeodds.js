@@ -29,7 +29,7 @@
 import { askOf } from './casting.js';
 import { derive } from './derive.js';
 import { flankGives, foeEdge, tickedOn, ticksFor } from './fight.js';
-import { attackToHit, blowKey, checkChance, landsOn, needs, saveKey, shown, spellToHit } from './forecast.js';
+import { attackToHit, behindCover, blowKey, checkChance, landsOn, needs, outOfCover, saveKey, shown, spellToHit } from './forecast.js';
 import { planSpell } from './spellcast.js';
 import { howItWorks } from './spellwork.js';
 
@@ -56,25 +56,27 @@ function spellsOf(d, spells) {
 /**
  * What one hero can ask of a foe: { hits: [toHit], saves: [{ save, dc, spell }] }.
  * `numbers` is spell-mechanics.json's part of that name. Without it there are no spells yet.
+ * `cover`: on the stage, where what is shot or thrown may meet Half Cover.
  */
-export function blowsOf(d, { spells = null, numbers = null, flank = null, tableRules = null } = {}) {
+export function blowsOf(d, { spells = null, numbers = null, flank = null, tableRules = null, cover = false } = {}) {
   const hits = [];
+  const far = (toHit) => (cover ? [toHit, behindCover(toHit)] : [toHit]);
   const saves = [];
   for (const atk of d.attacks || []) {
     for (const by of flank && melee(atk) ? [null, flank] : [null]) {
-      for (const lean of LEANS) hits.push(attackToHit(atk, d, { ...lean, flank: by }));
+      for (const lean of LEANS) hits.push(...(by ? [attackToHit(atk, d, { ...lean, flank: by })] : far(attackToHit(atk, d, lean))));
     }
     // A tick that takes something off, by itself. Two at once are rare, and the phone then says the bonus and no odds.
     const swing = { ranged: Boolean(atk.ranged), weapon: atk.kind === 'weapon', types: atk.damageTypes || [], pb: d.proficiencyBonus || 0, swims: d.speeds?.swim > 0 };
     for (const t of ticksFor(tableRules, [swing])) {
       const ticks = tickedOn(tableRules, swing, new Set([t.id]));
-      if (ticks.plus) for (const lean of LEANS) hits.push(attackToHit(atk, d, { ...lean, ticks }));
+      if (ticks.plus) for (const lean of LEANS) hits.push(...far(attackToHit(atk, d, { ...lean, ticks })));
     }
   }
   for (const spell of numbers ? spellsOf(d, spells) : []) {
     const mech = howItWorks(spell, numbers);
     const plan = planSpell(spell, mech, d);
-    if (plan?.kind === 'attack') for (const lean of LEANS) hits.push(spellToHit(plan, d, lean));
+    if (plan?.kind === 'attack') for (const lean of LEANS) hits.push(...far(spellToHit(plan, d, lean)));
     const ask = askOf(spell, mech, plan, null, { d });
     if (ask) saves.push({ save: ask.save, dc: ask.dc, spell: spell.id });
   }
@@ -113,12 +115,15 @@ export function failChance(edge, mod, dc, naturals = false, inSteps = false) {
 }
 
 /** One foe: { [key]: answer }. `about` is what oddsFor() is given. */
-function sheetFor(row, { hits, saves }, { show, statOf, modOf, acOf, lain, rows, inAura, naturals }) {
+function sheetFor(row, { hits, saves }, { show, statOf, modOf, acOf, hasCover = () => false, lain, rows, inAura, naturals }) {
   const out = {};
   const words = show === 'words';
   const real = acOf(row);
   const ac = words && Number.isFinite(real) ? acStep(real) : real;
-  for (const [key, toHit] of Number.isFinite(ac) ? hits : []) {
+  // Its Armor Class has the cover the DM said in it, and two covers never add up.
+  const covered = hasCover(row);
+  for (const [key, blow] of Number.isFinite(ac) ? hits : []) {
+    const toHit = covered ? outOfCover(blow) : blow;
     const need = needs(toHit, ac);
     out[key] = shown(landsOn(toHit, ac), need === null ? null : Math.min(need, toHit.critFrom), show);
   }
@@ -141,7 +146,7 @@ function sheetFor(row, { hits, saves }, { show, statOf, modOf, acOf, lain, rows,
 /**
  * The field as it goes out, or null when there is nothing to say. `blows` is a list
  * of blowsOf(), `rows` the fight's own rows. `acOf(row)` is the Armor Class as it
- * is now, `statOf(row)` a stat block or null, `modOf(stat, ability)` its bonus,
+ * is now, `hasCover(row)` whether cover the DM said is in it, `statOf(row)` a stat block or null, `modOf(stat, ability)` its bonus,
  * `lain(row)` what others laid on it, `inAura` who stands near one with an aura
  * and `naturals` whether the face of a 20 or a 1 decides a save here.
  */
@@ -177,11 +182,11 @@ export function oddsDesk() {
   let last = null;
   let mine = null;
 
-  const blowsNow = (hero, { sources: s, spells, numbers }) => {
-    const of = [s.srdEffects, s.equipment, s.homebrew, s.tableRules, spells, numbers];
+  const blowsNow = (hero, { sources: s, spells, numbers, cover }) => {
+    const of = [s.srdEffects, s.equipment, s.homebrew, s.tableRules, spells, numbers, Boolean(cover)];
     const had = heroes.get(hero);
     if (had && had.of.every((x, i) => x === of[i])) return had.blows;
-    const blows = blowsOf(derive(hero, s), { spells, numbers, flank: flankGives(s.tableRules), tableRules: s.tableRules });
+    const blows = blowsOf(derive(hero, s), { spells, numbers, flank: flankGives(s.tableRules), tableRules: s.tableRules, cover });
     heroes.set(hero, { of, blows });
     return blows;
   };

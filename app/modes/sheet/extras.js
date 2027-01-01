@@ -18,6 +18,7 @@ import { spendResource } from '../../core/engine.js';
 import { chanceWords, flankGives, spread, tickedOn, ticksFor } from '../../core/fight.js';
 import { settingsOf } from '../../core/tablerules.js';
 import { saveWorked } from '../../app.js';
+import { counts, edgeOf, standing, weaponFar } from '../fight/stage.js';
 import { askFirst, payCast } from './agree.js';
 import { oneAtATime, secondTap } from '../../ui/taps.js';
 import { amendCard, cardModel, dropCard, facesDecide, fitCards } from '../../ui/components/rollcard.js';
@@ -57,7 +58,9 @@ export function swingTerms(atk, d) {
   const { extras, smite } = chosen(atk, d);
   const flank = flanking(atk);
   const ticks = tickedOn(getState().tableRules, asHit(atk, d), ticked);
-  return { extras, smite, flank, ticks, how: { advantage: armed() === 'adv', disadvantage: armed() === 'dis', flank, ticks,
+  // On the stage: how they stand to the foe they aim at.
+  const place = edgeOf(weaponFar(atk));
+  return { extras, smite, flank, ticks, place: standing(weaponFar(atk)), how: { advantage: armed() === 'adv' || Boolean(place?.advantage), disadvantage: armed() === 'dis' || Boolean(place?.disadvantage), stood: place?.words, flank, ticks,
     crits: settingsOf(getState().tableRules, 'critical-hits')?.damage, extraDamage: acts.asDamage(atk, extras) } };
 }
 
@@ -96,6 +99,12 @@ export function extrasBar(d, redraw) {
   if (flank) {
     boxes.unshift(box({ name: 'Flanking', dice: flank.words, on: ticked.has(FLANK), onTick: flip(FLANK),
       hint: 'to hit in melee, when an ally stands on the other side of the foe. Untick it when that ends' }));
+  }
+
+  const place = counts();
+  if (place) {
+    boxes.unshift(box({ name: 'Where you stand', on: place.on, onTick: (on) => { place.flip(on); redraw(); },
+      hint: 'long range, a foe on you or a foe that is down counts in your attacks on this foe. Untick it when the DM says otherwise' }));
   }
 
   // Where they stand and how they strike: folded, for most evenings need none of it.

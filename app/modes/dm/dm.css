@@ -992,6 +992,8 @@ button.act.life-go { flex: none; min-height: 32px; padding: 4px 12px; margin: 0;
 :where([data-seat='dm']) .lanes-top h4 { margin: 0; }
 :where([data-seat='dm']) .lanes-gap { display: inline-flex; align-items: center; gap: 6px; }
 :where([data-seat='dm']) .lanes-gap select { min-height: 32px; }
+:where([data-seat='dm']) .lanes-top label { display: inline-flex; flex-direction: row; align-items: center; gap: 6px; white-space: nowrap; }
+:where([data-seat='dm']) .lanes-top select { width: auto; }
 :where([data-seat='dm']) .lanes-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-top: 6px; }
 :where([data-seat='dm']) .lane { min-width: 0; padding: 4px 6px 6px; border-radius: 6px; background: var(--panel-2, rgba(127, 127, 127, .08)); }
 :where([data-seat='dm']) .lane:is(.is-their-front, .is-your-front) { background: var(--panel-3, rgba(127, 127, 127, .16)); }
@@ -1009,3 +1011,7 @@ button.act.life-go { flex: none; min-height: 32px; padding: 4px 12px; margin: 0;
 :where([data-seat='dm']) .lane-one[aria-pressed='true'] { outline: 3px solid var(--accent); outline-offset: 1px; }
 :where([data-seat='dm']) .lane-one.is-down { opacity: .55; }
 :where([data-seat='dm']) .lanes-last { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 6px 0 0; }
+/* Where a blast bursts and who stands in it, in the form that asks for the save. */
+:where([data-seat='dm']) .call-burst { margin: 8px 0; padding: 6px 10px; border-left: 3px solid var(--accent); }
+:where([data-seat='dm']) .call-burst :is(p, label) { margin: 2px 0; }
+:where([data-seat='dm']) .call-burst .is-bad { color: var(--bad); }

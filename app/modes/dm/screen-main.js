@@ -261,6 +261,12 @@ async function foesIn(S, chosen = foesChosen(S), heroes = []) {
   if (await bringToFight(() => { heroes.filter((ch) => !fight.combatants.some((c) => c.characterId === ch.id)).forEach((ch) => addCharacter(ch, S.ctx.sources())); chosen.forEach((f) => addMonsters(f.m, f.n)); })) toast(`In the fight: ${chosen.map((f) => `${f.n} ${f.m.name}`).join(', ')}`, 'ok');
 }
 
+/** The foes of the scene as the DM counted them, for another tab: [{ id, m, n, in }]. `in` is how many of that kind stand in the fight. One the text only names has no number yet: n is 0. */
+export const countFoe = (S, f, n) => { counts.set(foeKey(S, f), Math.max(0, Math.min(20, n))); S.redraw(); };
+export const foesListed = (S) => (S.scene ? foesHere(S).map((f) => ({ ...f, n: foeCount(S, f) })).map((f) => ({ ...f, in: fight.combatants.filter((c) => c.monsterId === f.m.id).length })) : []);
+/** One kind of them into the fight, with as many as the DM said, and stay on the tab. */
+export const foeIn = (S, f) => S.act(() => foesIn(S, [f]));
+
 /** What the row at the top (ui/life-row.js) does with the fight, all of it on Combat. */
 export const fightHands = (S) => ({
   foes: async () => {
