@@ -78,7 +78,13 @@ class Played(Table):
         self.ready(kim, name)
         kim.click(".action-sheet .f-main")
         self.came(lambda: len(self.story("attack")), n + 1)
-        return self.story("attack")[-1]["payload"]
+        line = self.story("attack")[-1]["payload"]
+        if line.get("waits"):        # the damage is a press of its own
+            m = len(self.story("attack_damage"))
+            kim.locator(".rc-damage .act:text-is('Roll the damage')").last.click()
+            self.came(lambda: len(self.story("attack_damage")), m + 1)
+            line = {**line, **self.story("attack_damage")[-1]["payload"]}
+        return line
 
     def ready(self, kim, name="Longsword"):
         """The sheet of an attack, where what changes it stands."""
@@ -638,6 +644,33 @@ class ThePresses(Played):
                 on = self.turn(rid, **({"most": 30} if rid == "falling" else {}))
                 self.until(dm, "([name, on]) => [...document.querySelectorAll(\"[data-keep='danger:what'] option\")].some((o) => o.textContent === name) === on", [named[rid], on])
         self.assertEqual((dm.crashed, self.page_.crashed), ([], []))
+
+    def test_the_hit_first(self):
+        kim = self.phone(FIRST_BEST)
+        self.attack(kim)
+        self.assertTrue(self.story("attack")[-1]["payload"]["waits"])
+        self.change("hit-first", "Fighting", "Turn it off")
+        kim = self.phone(FIRST_BEST)
+        both = self.attack(kim)
+        self.assertNotIn("waits", both)
+        self.assertGreater(both["damage"], 0)
+
+    def test_ready(self):
+        kim = self.open("now", token=self.kim)
+        dm = self.desk()
+        self.fight(dm, ("Goblin Warrior", 1))
+        kim.wait_for_selector("[data-keep='ready:ask']")
+        self.change("ready", "Fighting", "Turn it off")
+        kim.wait_for_selector("[data-keep='ready:ask']", state="detached")
+
+    def test_what_a_spell_needs(self):
+        kim = self.phone()
+        gear = lambda: kim.evaluate("async () => (await import('/core/store.js')).getState().derived.castGear.how")          # noqa: E731
+        self.assertEqual(gear(), "ask")
+        self.change("casting-needs", self.FAMILIES["magic"], how="shut")
+        self.came(gear, "shut")
+        self.change("casting-needs", self.FAMILIES["magic"], "Turn it off")
+        self.came(gear, "off")
 
     def test_taking_10(self):
         dm = self.open("dm-screen", role="dm", token=self.dm)

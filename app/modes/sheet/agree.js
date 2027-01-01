@@ -93,7 +93,7 @@ export async function askFirst(spell, how, mech, { alone = null } = {}) {
  * try would have left is kept, and a hero who stands just so has paid. Only
  * for a minute from being told so, and not once the player has changed the slots by hand: after
  * that a hero can stand just so with nothing paid. */
-const PAID = ['slotState', 'pactUsed', 'resourceState', 'slotTurn', 'concentration', 'inventory', 'hasMaterials', 'castPass'];
+const PAID = ['slotState', 'pactUsed', 'resourceState', 'slotTurn', 'concentration', 'inventory', 'hasMaterials', 'castPass', 'readied'];
 const paidParts = (hero) => JSON.stringify([PAID.map((k) => hero[k] ?? null), (hero.toGive || []).map((x) => x.act)]);
 const SURE_AFTER = 60000;
 let unsure = null;      // { hero, spell, left, got, at }

@@ -78,6 +78,8 @@ const slotsThisTurn = (hero, turn) => (
  *
  * `d` is derive() of this very hero. `how` is as payFor() takes it: {} for the
  * lowest slot that fits, {slot}, {pact}, {pool}, {free} or {ritual: true}.
+ * {ready: what readyOf() made} beside one of those holds the spell with
+ * Concentration and nothing happens yet, {held: true, level} lets it go off.
  * `turn` is the fight's own mark (turnKeyOf() in fight.js), null outside one.
  * `agreed` are the keys somebody said yes to, and `remember` says that they
  * have the material that is only shown and do not want to be asked again.
@@ -96,18 +98,20 @@ export function castNow(hero, d, spell, how = {}, { turn = null, agreed = [], re
   if (how.ritual && !canRitual(d, spell)) return no('ritual');
   const pay = payFor(hero, d, spell, how);
   if (pay.error) return { ...no(how.pool ? 'pool' : 'no slot'), say: pay.error };
-  const paid = how.ritual ? 'ritual' : how.pool ? 'pool' : !spell.level ? 'cantrip' : how.free ? 'free'
+  const paid = how.ritual ? 'ritual' : how.held ? 'held' : how.pool ? 'pool' : !spell.level ? 'cantrip' : how.free ? 'free'
     : 'pactUsed' in pay.patch ? 'pact' : 'slot';
-  const gear = gearLack(spell, d);
+  const gear = how.held ? null : gearLack(spell, d);
   if (gear?.shut) return { ...no('gear'), say: `${spell.name} needs ${gear.what}. There is none in your pack.` };
   const fromSlot = paid === 'slot' || paid === 'pact';
 
   const questions = [];
-  const held = hero.concentration || null;
+  // What they concentrate on is this very spell, held until now.
+  const own = Boolean(how.held) && hero.readied?.spell?.id === spell.id && hero.concentration === spell.name;
+  const held = own ? null : hero.concentration || null;
   // A feature may cast it in a time of its own (Pact of the Chain), and only without a slot.
   const granted = (d.grantedSpells || []).find((s) => s.name === spell.name);
   const time = (paid === 'free' && granted?.castingTime) || spell.castingTime;
-  const holds = Boolean(spell.concentration) && !alone?.(pay.level);
+  const holds = Boolean(how.ready) || (Boolean(spell.concentration) && !alone?.(pay.level));
   const focus = needsFocus({ ...spell, castingTime: time, concentration: holds }, { ritual: Boolean(how.ritual) });
   if (focus && held) {
     questions.push({ kind: 'concentration', key: `concentration:${held}`, on: held, long: !holds });
@@ -115,7 +119,7 @@ export function castNow(hero, d, spell, how = {}, { turn = null, agreed = [], re
   const before = slotsThisTurn(hero, turn);
   if (fromSlot && before.length) questions.push({ kind: 'slot', key: `slot:${turn}:${before.length}`, spells: [...before] });
 
-  const parts = granted?.noMaterial ? [] : materialsFor(spell);
+  const parts = how.held || granted?.noMaterial ? [] : materialsFor(spell);
   const taken = takeMaterials(hero.inventory, parts);
   const waved = Array.isArray(hero.hasMaterials) && hero.hasMaterials.includes(spell.id);
   const without = [];
@@ -142,10 +146,13 @@ export function castNow(hero, d, spell, how = {}, { turn = null, agreed = [], re
 
   let next = { ...hero, ...pay.patch };
   let events = [];
+  if (how.held) delete next.readied;
+  if (own) next = { ...next, concentration: null, concentrationId: null, concentrationSaves: null };
   if (focus) {
-    ({ hero: next, events } = holds ? startConcentration(next, spell.name, 'cast', pay.level)
+    ({ hero: next, events } = holds ? startConcentration(next, spell.name, 'cast', how.ready ? null : pay.level)
       : endConcentration(next, 'cast', { to: spell.name }));
   }
+  if (how.ready) next = { ...next, readied: { ...how.ready, spell: { id: spell.id, name: spell.name, level: pay.level } } };
   if (fromSlot && turn) next = { ...next, slotTurn: { turn, spells: [...before, spell.name] } };
   if (gear?.pass) { next = { ...next }; delete next.castPass; }
   if (remember && gear && !gear.pass) next = { ...next, hasMaterials: [...(next.hasMaterials || []), 'focus'] };

@@ -121,7 +121,7 @@ function joinOne(rule, laid, seen, more = {}) {
   });
   const on = rule.waits ? false : mayTurn && typeof set?.on === 'boolean' ? set.on : home.on;
   const own = isOwn(rule.id);
-  const offer = old && !set && home.on !== book.on;      // the book has it, and this table has not used it
+  const offer = old && !set && (home.on !== book.on || settings.some((s) => s.differs));      // the book has it, and this table has not used it, or in another way
   const words = [rule.waits ? 'later' : rule.carried || (own ? 'table' : 'later'), ...settings.filter((s) => s.press).map((s) => s.carried || 'table')];
   return {
     ...rule, settings, own, offer,

@@ -31,7 +31,8 @@ const has = (entry) => entry && Math.floor(Number(entry.qty ?? 1)) > 0;
 /** { how: 'shut'|'ask'|'off', lack: what is missing in words or null, pass: the DM lets the next one through } */
 export function gearFor(hero, rules, classes) {
   const rule = settingsOf(rules, 'casting-needs');
-  const how = rule?.on ? rule.how || 'shut' : 'off';
+  // A table that never laid down a rule is asked, as one that was going on before there was this one.
+  const how = !rules ? 'ask' : rule?.on ? rule.how || 'shut' : 'off';
   if (how === 'off') return { how, lack: null, pass: false };
   const foci = fociOf(hero, classes);
   const held = list(hero.inventory).some((i) => has(i) && (i.focus || POUCH.test(i.name || '') || foci.some((f) => f.is.test(i.name || ''))));

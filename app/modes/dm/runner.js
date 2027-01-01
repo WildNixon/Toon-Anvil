@@ -31,6 +31,7 @@
  * the UI is still a number sitting in the payload.
  */
 
+import { readiedIn, readyOver } from '../../core/ready.js';
 import { el, getState, inWords, setState, sign, sources as sourcesNow, toast, watch } from '../../core/store.js';
 import { bringing, rulesNow } from '../../core/given.js';
 import { derive } from '../../core/derive.js';
@@ -1423,7 +1424,28 @@ export function prevTurn() {
 export async function turn(by = 1) {
   const did = by > 0 ? nextTurn() : prevTurn();
   await tellSheets(timedOn((by > 0 ? did?.ended : did?.back) || []), by < 0);
+  if (by > 0) await readyEnds(state.combatants[state.turn]);
   return did;
+}
+
+/* ---------- what a hero has ready (core/ready.js) ---------- */
+
+/** Everybody in this fight with something ready: [{ c, r }]. */
+export const readied = (characters) => state.combatants.filter(isLinked).map((c) => ({ c, r: readiedIn(heroOf(c, characters), state) })).filter((x) => x.r);
+
+/** Their next turn has begun: it did not happen, and is over. */
+async function readyEnds(c) {
+  if (!c || !isLinked(c) || !heroOf(c, getState().characters)?.readied) return;
+  let events = [];
+  await changeHero(c, (hero) => { const out = readyOver(hero); events = out.events; return out.hero; });
+  await tellEnds(c, events);
+}
+
+/** It happens now: their Reaction is spent, and their own screen has the press. */
+export async function readyGoes(c, r) {
+  setReacted(c.id, true);
+  await changeHero(c, (hero) => (hero.readied ? { ...hero, readied: { ...hero.readied, now: true } } : hero));
+  await logAfter('ready_goes', { who: c.name, what: r.what }, { characterId: c.characterId });
 }
 
 /**

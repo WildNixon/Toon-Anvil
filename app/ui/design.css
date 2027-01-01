@@ -2044,3 +2044,16 @@ body.sandbox #view { padding-bottom: 86px; }
 .tongues { display: grid; gap: 6px; }
 .tongue-list { display: flex; flex-wrap: wrap; gap: 6px; }
 .tongue-off { border: 0; background: none; color: inherit; font: inherit; cursor: pointer; min-width: 24px; min-height: 24px; margin: -4px -8px -4px 2px; }
+.ready-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; padding: 8px 10px; border: 1px dashed currentColor; border-radius: 8px; }
+.ready-row.is-now { border-style: solid; border-width: 2px; }
+.ready-form { display: grid; gap: 10px; }
+.ready-form label { display: grid; gap: 4px; }
+.ready-form label[hidden] { display: none; }
+/* On a roll card: what is pressed next. Here and not in effects.css, which not every page has read. */
+.rc-offers { pointer-events: auto; display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.rc-offers button { min-height: 44px; }
+.rc-damage input { width: 6.5em; min-height: 44px; }
+.tray-out strong { font-size: 28px; margin-right: 6px; }
+.tray-how, .tray-own { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; margin: 10px 0; }
+.tray-how input, .tray-own input { width: 5em; }
+.react-call.is-waiting { border-style: dashed; }

@@ -221,7 +221,7 @@ export function room({ redraw, ...parts }) {
   const other = isMyTurn() && upNow().characterId !== getState().characterId ? upNow() : null;
   if (other) wants.append(el('button', { type: 'button', class: 'act', onClick: () => selectCharacter(other.characterId) }, `Play ${other.name}`));
   else if (isMyTurn()) wants.append(leftPanel(fight, redraw) || '');
-  wants.append(...betweenTurns(fight, redraw), talkPanel(redraw) || '');
+  wants.append(readyPart(fight, { does: parts.does, mine: !other && isMyTurn(), redraw }) || '', ...betweenTurns(fight, redraw), talkPanel(redraw) || '');
 
   const box = el('div', { class: `room${isMyTurn() ? ' is-mine' : ''}${mine.length ? '' : ' is-watching'}` }, stage(fightAsItIs(), redraw));
   if (!mine.length) box.append(el('p', { class: 'room-watch' }, 'You are watching this one. The DM can bring your hero in at any time.'));

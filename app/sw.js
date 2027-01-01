@@ -111,7 +111,7 @@ const SHELL = [
   './core/store.js',
   './core/db.js',
   './core/events.js',
-  './core/derive.js', './core/castgear.js', './core/twostep.js', './ui/damage-step.js', './ui/dice-tray.js', './core/tongues.js', './ui/tongues.js',
+  './core/derive.js', './core/castgear.js', './core/twostep.js', './core/ready.js', './ui/readying.js', './ui/damage-step.js', './ui/dice-tray.js', './core/tongues.js', './ui/tongues.js',
   './core/items.js',
   './core/conditions.js',
   './core/tilts.js',

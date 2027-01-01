@@ -29,6 +29,7 @@ import { commandRows, isReady, unready } from '../../ui/commands.js';
 import { frame, liveSheet, scroller, sheetToo } from '../../ui/frame.js';
 import { icon } from '../../ui/icons.js';
 import { tabs } from '../../ui/kit.js';
+import { readyPart } from '../../ui/readying.js';
 import { countNotes } from '../../ui/counts.js';
 import { rollHistory } from '../../ui/components/rollcard.js';
 import {
@@ -329,6 +330,9 @@ export function phone(parts) {
       el('button', { type: 'button', class: 'act ghost', 'data-keep': 'now:rest', 'aria-haspopup': 'dialog', onClick: () => restSheet(parts.restButtons) }, icon('moon', 20), 'Rest')];
   }
 
+  const ready = fight && playing && !dying ? readyPart(fight, { does: parts.does, mine, redraw }) : null;
+  const waits = ready?.classList.contains('ready-row') ? ready : null;
+  if (waits) said.unshift(waits);
   const label = fight ? 'The fight' : 'Now';
   const rows = { label, top, foot, scroll: false };
   let box;
@@ -344,7 +348,7 @@ export function phone(parts) {
     const { say, act } = commandRows({ d, does: { ...parts.does, done: (c) => { if (fight && ['action', 'bonus'].includes(c.time) && !(c.kind === 'attack' && d.attacksPerAction > 1)) { useUp(fight, getState().characterId, c.time); redraw(); } } },
       pins: character.pins, fight, at: target && { id: target.id, name: target.name }, foes: foes.length, used: usedNow(fight, character.id), redraw, change });
     box = frame('play', { ...rows, look: scene(), act, look2: say ? null : row,
-      say: say || [asks.length > 1 ? el('p', {}, el('strong', {}, FEW(asks.length))) : said[0] || words({ d, fight, list, watching }), rolls, changing] });
+      say: say || [waits, asks.length > 1 ? el('p', {}, el('strong', {}, FEW(asks.length))) : waits ? null : said[0] || words({ d, fight, list, watching }), rolls, changing, waits ? null : ready] });
   }
   box.classList.add('room');
   box.classList.toggle('is-mine', isMyTurn());

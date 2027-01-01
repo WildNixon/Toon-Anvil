@@ -13,6 +13,7 @@
  * be turned over before it is applied.
  */
 
+import { readyWords } from '../../core/ready.js';
 import { hitFirst } from '../../core/twostep.js';
 import { el, getState, inWords, sign, toast } from '../../core/store.js';
 import * as arena from '../../core/arena.js';
@@ -73,6 +74,14 @@ function reactionLines(redraw) {
         onClick: () => { runner.answerReaction(r.key); runner.setReacted(r.id, true); redraw(); } }, 'They react'),
       el('button', { class: 'act ghost small', type: 'button', 'aria-label': `Not now, ${r.who}`,
         onClick: () => { runner.answerReaction(r.key); redraw(); } }, 'Not now'))));
+}
+
+/** What a hero has ready stands here until it happens or their next turn begins. */
+function readyLines({ characters, redraw }) {
+  return runner.readied(characters).map(({ c, r }) => el('div', { class: 'react-call ready-call', role: 'group', 'aria-label': `${c.name} is ready`, 'data-press': `ready|${c.id}|${r.round}` },
+    el('span', {}, el('strong', {}, `${c.name} is ready`), ` ${readyWords(r)}${r.lost ? '. Their Concentration broke, and the spell is lost.' : r.now ? '. Now: they roll it.' : ''}`),
+    r.now || r.lost ? null : el('span', { class: 'btnrow' }, el('button', { class: 'act small', type: 'button', disabled: Boolean(c.reacted), title: c.reacted ? 'Their Reaction is used' : null, 'aria-label': `${c.name}'s readied action happens`,
+      onClick: () => { runner.readyGoes(c, r).then(redraw, (err) => toast(`Not sent: ${err.message || err}`, 'bad')); redraw(); } }, 'It happens'))));
 }
 
 /* ------------------------------------------------------------------ */
@@ -787,7 +796,7 @@ export function top(ctx) {
     draft.targets = new Set([...draft.targets].filter(find));
     if (draft.fight && draft.fight !== fight.fightId) draft = null;
   }
-  const out = [...passingLines(ctx), ...phoneLines(ctx), ...shockLines(ctx.redraw), ...momentLines(ctx.redraw), ...reactionLines(ctx.redraw), ...hitLines(ctx), ...againLines(ctx), ...castLines(ctx), ...owedLines(ctx)];
+  const out = [...passingLines(ctx), ...phoneLines(ctx), ...shockLines(ctx.redraw), ...momentLines(ctx.redraw), ...reactionLines(ctx.redraw), ...readyLines(ctx), ...hitLines(ctx), ...againLines(ctx), ...castLines(ctx), ...owedLines(ctx)];
   if (runner.callShown()) out.push(callPanel(ctx));
   else if (draft) out.push(callForm(ctx));
   else {

@@ -196,6 +196,8 @@ def fights_of(lines, session_id) -> list[dict]:
         # One answer for each hero of a save, however often its line was sent.
         saves = {json.dumps([_said(ln).get("call"), ln.get("characterId")]): ln for ln in of("save_rolled")}
         casts = [ln for ln in of("spell_cast") if stands(ln)]
+        # The damage of a hit may come in a line of its own (app/core/twostep.js).
+        dealt = {_said(ln).get("of") for ln in of("attack_damage") if _list(_said(ln).get("parts"))}
         landed = [ln for ln in of("damage_dealt") if _said(ln).get("via") == "stage"]
         out.append({
             "rounds": _whole(stop.get("rounds")), "minutes": round((b - a).total_seconds() / 60) if a and b and b >= a else None,
@@ -205,7 +207,8 @@ def fights_of(lines, session_id) -> list[dict]:
             "real_dice": sum(_said(ln).get("by") == "hand" for ln in saves.values()),
             "reactions": len(of("reaction_called")), "casts": len(casts),
             # As openHits() in app/core/fight.js: no target yet, not a miss, and dice of damage in it.
-            "hits": sum(not _said(ln).get("target") and _said(ln).get("hit") is not False and bool(_list(_said(ln).get("parts"))) for ln in of("attack")),
+            "hits": sum(not _said(ln).get("target") and _said(ln).get("hit") is not False and (bool(_list(_said(ln).get("parts"))) or ln.get("id") in dealt)
+                        for ln in of("attack")),
             "spell_hits": sum(len(_list(_said(ln).get("hits"))) for ln in casts),
             "landed": len(landed), "landed_for": sum(bool(_word(ln.get("characterId"))) for ln in landed)})
     return out

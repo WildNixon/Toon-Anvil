@@ -96,7 +96,7 @@ async function castOnce(spell, how, screen) {
   // The prices of the materials too. Without that file nothing is asked about them.
   const [numbers] = await Promise.all([spellNumbers(), loadMaterials()]);
   const mech = howItWorks(spell, numbers);
-  const gear = gearLack(spell, getState().derived);
+  const gear = how.held ? null : gearLack(spell, getState().derived);
   if (gear?.shut) { toast(`${spell.name} needs ${gear.what}. There is none in your pack.`, 'bad'); return false; }
   const before = paidAlready(spell);       // the last press, whose answer was lost
   let pay = how;
@@ -112,7 +112,7 @@ async function castOnce(spell, how, screen) {
     if (pick === null) return false;
     pay = { pool: by.pool, level: levels[Number(pick)].level };
   }
-  if (spell.level > 0 && !how.slot && !how.points && !how.free && !how.pool && !how.ritual && !before) {
+  if (spell.level > 0 && !how.slot && !how.points && !how.free && !how.pool && !how.ritual && !how.held && !before) {
     const { derived: d } = getState();
     const slots = slotChoices(d.spellcasting, spell, how.pact ?? null);
     if (slots.length > 1) {
@@ -175,6 +175,22 @@ async function castOnce(spell, how, screen) {
     if (to && done.rolled?.sum > 0) await heal(to, done.rolled.sum, spell.name);
     return true;
   } finally { fx?.release(one); screen.draw(); }
+}
+
+/** Ready a spell: it is paid for now and held, and nothing is rolled. True when it is. */
+export async function holdSpell(spell, ready) {
+  await loadMaterials();
+  const gear = gearLack(spell, getState().derived);
+  if (gear?.shut) { toast(`${spell.name} needs ${gear.what}. There is none in your pack.`, 'bad'); return false; }
+  const slots = spell.level ? slotChoices(getState().derived.spellcasting, spell, null) : [];
+  const pick = slots.length > 1 ? await actionSheet({ title: `${spell.name}: which slot?`, actions: slots.map((s, i) => ({ id: String(i), label: `Level ${s.level}${s.pact ? ' pact' : ''}` })) }) : '0';
+  if (pick === null) return false;
+  const how = { ...(slots.length ? { slot: slots[Number(pick)] } : {}), ready };
+  const yes = await askFirst(spell, how, null);
+  const done = yes && await payCast(spell, how, null, yes);
+  if (!done) return false;
+  for (const ev of done.events) await logAfter(ev.type, ev.payload);
+  return true;
 }
 
 /**

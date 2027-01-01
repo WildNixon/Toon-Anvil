@@ -54,7 +54,7 @@ import { tonguesPart } from '../../ui/tongues.js';
 import { pointChoices, pointsLack, pointsOf, pointWords } from '../../core/spellcast.js';
 import { forgetTry } from './agree.js';
 import { handsButton } from './heal.js';
-import { castSpell, fontButton, otherTime, ritualButton } from './cast.js';
+import { castSpell, fontButton, holdSpell, otherTime, ritualButton } from './cast.js';
 import { isPhone } from '../../ui/layers.js';
 import { heroPhone } from './phone.js';
 import { addedDice, deathAfterAll, extrasBar, hasMind, rollPayload, secondTry, stand, swing } from './extras.js';
@@ -233,7 +233,7 @@ function paint() {
     return;
   }
   if (room) {
-    container.append(room(parts));
+    container.append(room({ ...parts, does: hands }));
     redrawRail = draw;
     return;
   }
@@ -286,7 +286,7 @@ function paint() {
   // imported BY it, and a cycle between them is how a rail ends up rendering
   // a half-initialised sheet.
   const fillRail = () => {
-    rail.replaceChildren(...railPanels(draw, { act: actBar, now: screen === 'now' }));
+    rail.replaceChildren(...railPanels(draw, { act: actBar, now: screen === 'now', does: hands }));
     if (roomy && screen !== 'pack') rail.append(tonightFold(getState().derived, true));
     // While the turn is yours, or the DM waits for your save.
     cockpit.classList.toggle('turn-first', session.isOpen() && !session.isDm() && fightWantsYou());
@@ -1661,7 +1661,7 @@ const more = () => ({ classLine, attackFacts, slots: (sc) => [slotHead(sc), slot
 export const myNight = () => { const { character, derived } = getState(); return character && derived ? tonightFold(derived, true) : null; };
 
 /** What a hero does, for the screens of a phone: the same rolls, castings and checks as here. */
-export const hands = { rollAttack, cast: (spell, how) => cast(spell, how), useAction: useFeatureAction, stand,
+export const hands = { rollAttack, cast: (spell, how) => cast(spell, how), hold: holdSpell, useAction: useFeatureAction, stand,
   spend: (pool) => (pool.gives ? recover(pool) : pool.die || pool.most > 1 ? spendMany(pool) : spendResource(pool, 1)),
   // What a spell gives and how long it is held. Lost, the words say a little less.
   learn: () => needEffects().catch(() => null), alone: (id, level) => Boolean(fx?.lastsAlone(id, level)), spells: castable, lost: (d) => lostLines(spellsOf(d).lost), rollInitiative, rollCheck, abilityOwn, rollAbility, saveOwn, rollSave, toolLines, chart: scoreShape, help: () => helpButton() };

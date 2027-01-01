@@ -31,7 +31,7 @@ class Needs(unittest.TestCase):
           say([go(lay('shut'), wiz()), go(lay('ask'), wiz()), go(lay('off'), wiz()), go(null, wiz()), go(lay('shut'), wiz(), none),
             ...['Component Pouch', 'Arcane Focus (orb)', 'Spellbook', 'Staff of Fire', 'Holy Symbol (amulet)'].map((n) => go(lay('shut'), bag(n))[0]),
             go(lay(null), wiz())[1], go(lay(null, 8), wiz())[1]])""")
-        self.assertEqual(got[:5], [[False, "gear", []], [False, "ask", ["gear"]], [True, "ok", []], [True, "ok", []], [True, "ok", []]])
+        self.assertEqual(got[:5], [[False, "gear", []], [False, "ask", ["gear"]], [True, "ok", []], [False, "ask", ["gear"]], [True, "ok", []]])
         self.assertEqual(got[5:10], [True, True, True, True, False])
         self.assertEqual(got[10:], ["gear", "ask"], "a new table shuts, one that is going on asks")
 
@@ -61,13 +61,16 @@ class Needs(unittest.TestCase):
 
 class OnTheDesk(_Desk):
     def test_the_dms_page_has_both(self):
-        wizard = {**self.hero(), "id": "ada", "name": "Ada Thornbury", "classes": [{"class": "wizard", "subclass": None, "level": 3}], "inventory": []}
         dm = self.full("out", fight=False)
+        wizard = {**self.disk("characters", "kim"), "id": "ada", "name": "Ada Thornbury", "classes": [{"class": "wizard", "subclass": None, "level": 3}], "inventory": []}
         self.keep("characters", wizard)
         dm.reload()
         dm.wait_for_selector("#modes [data-place='party']")
         dm.click("#modes [data-place='party']")
         dm.click("[data-keep='hero:tab:ada']")
+        if os.environ.get("PICTURES"):
+            dm.wait_for_timeout(600)
+            dm.screenshot(path=str(Path(os.environ["PICTURES"]) / "needs-ada.png"))
         dm.click("[data-keep='hero:pass:ada']")
         self.came(lambda: self.disk("characters", "ada").get("castPass"), True)
         dm.select_option("[data-keep='tongue:add:ada']", "Draconic")
