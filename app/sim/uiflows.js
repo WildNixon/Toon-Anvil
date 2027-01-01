@@ -1374,17 +1374,18 @@ export const FLOWS = [
 
         await become({ classes: [{ class: 'paladin', level: 5, subclass: null }],
           inventory: [hold('Longsword', '1d8 Slashing', 'Versatile (1d10)', 'Martial Melee')], resourceState: { 'Free Divine Smite': 0 } });
-        tick('Divine Smite')?.click();
-        await waitUntilSettled(doc);
-        setField(doc.querySelector('main [aria-label="Slot for Divine Smite"]'), 'slot-2');
-        await waitUntilSettled(doc);
-        c.ok(/\+ 3d8/.test(mainText(doc)), 'a level 2 slot is 3d8');
+        c.eq(tick('Divine Smite'), null, 'the smite is no box to tick beforehand');
         const swing = () => doc.querySelector('main [aria-label="Roll Longsword"]').click();
-        let blow = '';
-        for (let i = 0; i < 8 && !/Smite/.test(blow); i += 1) {
-          blow = await blowAfter(swing); // eslint-disable-line no-await-in-loop
-          if (!/Smite/.test(blow)) c.eq(left(), {}, 'a natural 1 spends no slot');
-        }
+        const offer = () => [...cards().at(-1).querySelectorAll('button')].find((b) => b.textContent === 'Divine Smite');
+        for (let i = 0; i < 8 && !(i && offer()); i += 1) await cardAfter(swing); // eslint-disable-line no-await-in-loop
+        c.eq(left(), {}, 'the roll to hit spends no slot');
+        offer().click();
+        const level2 = await waitFor(() => [...doc.querySelectorAll('.action-sheet button')].find((b) => b.textContent === 'Level 2 slot: 3d8'));
+        level2.click();
+        c.ok(await waitFor(() => (/3d8 goes with it/.test(newest()) ? true : null)), 'a level 2 slot is 3d8');
+        [...cards().at(-1).querySelectorAll('button')].find((b) => b.textContent === 'Roll the damage').click();
+        await waitUntilSettled(doc);
+        const blow = newest();
         c.ok(/radiant \(Divine Smite\)/.test(blow), 'the smite is in the roll', blow);
         c.eq(left(), { 2: 1 }, 'and took its slot');
 

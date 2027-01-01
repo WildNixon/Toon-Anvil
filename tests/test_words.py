@@ -507,12 +507,11 @@ class Paid(Screens):
     def test_a_smite_the_story_missed_is_still_rolled(self):
         page = self.caster("paladin", 5, ["divine-smite"])
         self.attack(page)
-        page.locator(".action-sheet .extra", has_text="Divine Smite").locator("input").check()
         page.route("**/api/events", lambda r: r.abort() if r.request.method == "POST" else r.fallback())
         page.click(".action-sheet .f-main")
-        self.shows(page, "Unarmed Strike to hit")
-        self.attack(page)
-        self.until(page, "() => !document.querySelector(\".action-sheet .extra input[aria-label='Divine Smite']\").checked")
+        page.click(".rc-damage button:text-is('Divine Smite')")
+        page.click(".action-sheet button:has-text('Free: 2d8')")
+        self.shows(page, "Divine Smite, 2d8 goes with it", ".rc-damage")
         self.assertEqual(self.disk("characters", "kim")["resourceState"], {"Free Divine Smite": 0})
 
     def test_a_double_tap_pays_once(self):

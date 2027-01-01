@@ -120,7 +120,7 @@ const noAc = (c) => !Number.isFinite(c.ac) && !(runner.nowOf(c).ac > 0);
 /** Does that roll need it? A dart rolls nothing, and a critical hit always lands. */
 const sure = (hit) => hit.total === null || hit.crit;
 /** Does that roll get past their Armor Class? What rides on an attack nobody knows of is the DM's to say, and so is one on somebody with no Armor Class. */
-const gets = (hit, c) => !hit.ifHit && (sure(hit) || (!noAc(c) && hit.total >= acFor(hit, c)));
+const gets = (hit, c) => (hit.told?.hit && hit.told.on === c.id) || !hit.ifHit && (sure(hit) || (!noAc(c) && hit.total >= acFor(hit, c)));
 // What the DM said of a hit that did not land by it: hit id -> { on: whom it was for, or null for the list of names, at: when }.
 const short = new Map();
 const SAME_PRESS_MS = 400;     // a double press on a name answers nothing
@@ -172,14 +172,25 @@ function aimedLine(hit, c, who, said, redraw) {
 /** "8 slashing, and 5 fire with Ember Edge" */
 const harmOf = (hit) => [kindWords(hit.parts), ...(hit.riders || []).map((r) => `${kindWords(r.parts)} with ${r.what}`)].join(', and ');
 
+const toldAt = new Map();      // hit id -> when the DM last said of it that it hits or not
 /** The roll is in and the damage is not: the number, whom it gets past, and the word that it missed. */
 function waitingLine(hit, on, foes, said, reaches, redraw) {
   const over = (on ? [on] : foes.slice(0, FOES_SHOWN)).filter((c) => reaches(c));
   const named = (how) => over.filter((c) => reaches(c) === how).map((c) => `${c.name}, AC ${acFor(hit, c)}${coverIn(hit, c)}`).join('; ');
-  const says = [hit.crit ? 'a critical hit' : '', !hit.crit && named('hits') && `hits ${named('hits')}`, !hit.crit && named('misses') && `misses ${named('misses')}`].filter(Boolean).join(', and ');
-  return el('div', { class: `react-call cast-call hit-call is-waiting${on && reaches(on) === 'misses' ? ' is-short' : ''}`, role: 'group', 'aria-label': said, 'data-press': `hit|${hit.id}|waits` },
-    el('span', { class: 'cast-said', role: 'status' }, seen(hit.total), el('strong', {}, said), `: ${hit.total} to hit${says ? `, ${says}` : ''}. Say if it hits. They roll the damage next.`),
-    el('span', { class: 'btnrow' }, el('button', { type: 'button', class: 'act ghost small', 'data-press': `hit|${hit.id}|missed`, 'aria-label': `${said} missed`, onClick: () => { runner.answerHits(runner.hitIds(hit)); redraw(); } }, 'Missed')));
+  const says = hit.told && on ? `${hit.told.hit ? 'hits' : 'misses'} ${on.name}` : [hit.crit ? 'a critical hit' : '', !hit.crit && named('hits') && `hits ${named('hits')}`, !hit.crit && named('misses') && `misses ${named('misses')}`].filter(Boolean).join(', and ');
+  const { told } = hit;
+  // A second tap of the same press would meet the button that took its place.
+  const tell = (c, lands) => () => { if (performance.now() - (toldAt.get(hit.id) || 0) < SAME_PRESS_MS) return; toldAt.set(hit.id, performance.now()); runner.tellHit(hit, c, lands); if (!lands && !told) runner.answerHits(runner.hitIds(hit)); redraw(); };
+  const press = (words, c, lands, more = {}) => el('button', { type: 'button', class: `act small${lands ? '' : ' ghost'}`, onClick: tell(c, lands), ...more }, words);
+  const open = told ? [] : foes.slice(0, FOES_SHOWN).filter((c) => !on && reaches(c));
+  const line = told ? ` Their phone says so.${told.hit ? ' They roll the damage next.' : ''}` : ' Say if it hits. They roll the damage next.';
+  return el('div', { class: `react-call cast-call hit-call is-waiting${told ? (told.hit ? '' : ' is-short') : on && reaches(on) === 'misses' ? ' is-short' : ''}`, role: 'group', 'aria-label': said, 'data-press': `hit|${hit.id}|waits` },
+    el('span', { class: 'cast-said', role: 'status' }, seen(hit.total), el('strong', {}, said), `: ${hit.total} to hit${says ? `, ${says}` : told ? `, ${told.hit ? 'a hit' : 'a miss'}` : ''}.${line}`),
+    el('span', { class: 'btnrow' },
+      open.map((c) => press([c.name, el('small', {}, ` ${reaches(c)}${coverIn(hit, c)}`)], c, reaches(c) === 'hits', { 'aria-label': `${said} ${reaches(c)} ${c.name}: tell them`, 'data-press': `hit|${hit.id}|tell|${c.id}` })),
+      told?.hit ? null : press(told ? 'Hits after all' : 'It hits', on, true, { class: 'act small ghost', 'aria-label': `${said} hits`, 'data-press': `hit|${hit.id}|hits` }),
+      told && !told.hit ? el('button', { type: 'button', class: 'act ghost small', 'aria-label': `Put ${said} away`, onClick: () => { runner.answerHits(runner.hitIds(hit)); redraw(); } }, 'Put away')
+        : press('It missed', on, false, { 'aria-label': `${said} missed`, 'data-press': `hit|${hit.id}|missed` })));
 }
 
 /** One line for each hit that waits: who was it for? One tap answers, and it lands if it hits them. */
@@ -192,7 +203,7 @@ function hitLines({ characters, redraw }) {
     const reaches = (c) => (hit.total === null || (!sure(hit) && noAc(c)) ? '' : gets(hit, c) ? 'hits' : 'misses');
     // Whom the DM said it was for, or else the foe the player tapped.
     const told = short.get(hit.id);
-    const on = told ? find(told.on) : foes.find((c) => c.id === hit.aim);
+    const on = told ? find(told.on) : foes.find((c) => c.id === (hit.told?.on || hit.aim));
     if (hit.waits) return waitingLine(hit, on, foes, said, reaches, redraw);
     if (on) return aimedLine(hit, on, who, said, redraw);
     return el('div', { class: 'react-call cast-call hit-call', role: 'group', 'aria-label': said, 'data-press': `hit|${hit.id}` },

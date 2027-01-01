@@ -1152,6 +1152,10 @@ export function openHits(events, fight, now = Date.now()) {
   });
 }
 
+/** What the phones were told of the rolls that wait: hit id -> { hit, on }. The last word counts, for the DM may say that it hits after all. */
+export const toldHits = (events) => new Map((events || []).filter((ev) => ev?.type === 'hit_told' && typeof ev.payload?.of === 'string')
+  .sort((a, b) => (a.ts < b.ts ? -1 : a.ts > b.ts ? 1 : 0)).map((ev) => [ev.payload.of, { hit: ev.payload.hit === true, on: ev.payload.on || null }]));
+
 /* ---------- the call ---------- */
 
 /**

@@ -19,6 +19,8 @@ import { fmt, makesIt, roll } from '../../core/dice.js';
 import { spendResource } from '../../core/engine.js';
 import { chanceWords, flankGives, spread, tickedOn, ticksFor } from '../../core/fight.js';
 import { settingsOf } from '../../core/tablerules.js';
+import { hitFirst } from '../../core/twostep.js';
+import { actionSheet } from '../../ui/kit.js';
 import { saveWorked } from '../../app.js';
 import { counts, edgeOf, standing, weaponFar } from '../fight/stage.js';
 import { askFirst, payCast } from './agree.js';
@@ -43,7 +45,8 @@ export const melee = (atk) => atk.melee || atk.kind === 'unarmed';
 /** What goes with this attack as the boxes stand now. */
 function chosen(atk, d) {
   own(d);
-  const ways = ticked.has(SMITING) && melee(atk) ? smites(d) : null;
+  // Where the hit comes first, the smite is offered on its card: smiteAfter().
+  const ways = ticked.has(SMITING) && !hitFirst(getState().tableRules) && melee(atk) ? smites(d) : null;
   // One slot goes with one hit: beside a smite no other dice are paid with a second.
   const extras = acts.extrasFor(d).filter((x) => (x.always || ticked.has(x.key)) && !x.off && !(x.cost?.slot && ways?.length) && x.fits(atk));
   const smite = ways?.length ? ways.find((w) => w.key === smiteWith) || ways[0] : null;
@@ -87,7 +90,8 @@ function box({ name, says = name, dice, hint, on, off = false, more = null, onTi
 export function extrasBar(d, redraw) {
   own(d);
   const flip = (key) => (on) => { if (on) ticked.add(key); else ticked.delete(key); redraw(); };
-  const smiting = ticked.has(SMITING) && smites(d)?.length > 0;
+  const later = hitFirst(getState().tableRules);
+  const smiting = !later && ticked.has(SMITING) && smites(d)?.length > 0;
   const all = acts.extrasFor(d);
   const boxes = all.map((x) => {
     if (x.always) return el('p', { class: 'fine' }, `${x.name} ${x.dice}: added for you ${x.when}`);
@@ -119,13 +123,14 @@ export function extrasBar(d, redraw) {
   }
 
   const ways = smites(d);
-  if (ways) {
+  if (ways && later) boxes.push(el('p', { class: 'fine' }, ways.length ? `${SMITE.name}: offered on the roll, once a melee attack hits` : `${SMITE.name}: no slot left`));
+  else if (ways) {
     const on = ticked.has(SMITING) && ways.length > 0;
     const now = ways.find((w) => w.key === smiteWith) || ways[0];
     const pick = on && ways.length > 1 ? el('select', { 'aria-label': 'Slot for Divine Smite',
       onChange: (e) => { smiteWith = e.target.value; redraw(); } },
     ways.map((w) => el('option', { value: w.key, selected: w === now },
-      `${w.key === 'free' ? 'Free' : `Level ${w.level} slot`}: ${w.dice}`))) : null;
+      wayWords(w)))) : null;
     boxes.push(box({ name: SMITE.name, dice: now?.dice, on, off: !ways.length, more: pick, onTick: flip(SMITING),
       hint: ways.length ? 'after a melee hit, as your bonus action. Rolling with it spends the slot. To wait for the hit, cast it from Spells'
         : 'no slot left' }));
@@ -503,6 +508,40 @@ const BOUNCE_MS = 450;
 let paidLast = 0;
 let paidFor = null;
 
+/** The smite is paid for: its spell, with what casting it asks. Null when it was called off or could not be paid. */
+async function paySmite(spell, smite, yes) {
+  const paid = await payCast(spell, smite.how, undefined, yes);
+  if (!paid) return null;
+  sfx.spellIs(spell);
+  const line = castEvent(paid.hero, spell, paid, { res: null, ask: null });
+  await logAfter(line.type, line.payload, { characterId: line.characterId });
+  return paid;
+}
+
+const wayWords = (w) => `${w.key === 'free' ? 'Free' : `Level ${w.level} slot`}: ${w.dice}`;
+
+/**
+ * "As a Bonus Action, immediately after hitting": what the card of a melee hit
+ * offers, for damageStep(). Null for who has no smite, or no slot for one.
+ */
+export function smiteAfter(atk, d, crit) {
+  if (!melee(atk) || !smites(d)?.length) return null;
+  const hero = d.id;
+  return { name: SMITE.name, add: async () => {
+    // The sheet as it is now: a slot may be gone since the roll.
+    const ways = getState().characterId === hero ? smites(getState().derived) : null;
+    if (!ways?.length) { toast('No slot is left for the smite', 'warn'); return null; }
+    const key = ways.length === 1 ? ways[0].key : await actionSheet({ title: `${SMITE.name}: with which slot?`, actions: ways.map((w) => ({ id: w.key, label: wayWords(w) })) });
+    const smite = ways.find((w) => w.key === key);
+    if (!smite) return null;
+    const spell = smiteSpell();
+    const yes = await askFirst(spell, smite.how);
+    if (!yes || !await paySmite(spell, smite, yes)) return null;
+    const { total } = roll(smite.dice, { crit, crits: settingsOf(getState().tableRules, 'critical-hits')?.damage });
+    return { amount: total, type: 'radiant', source: SMITE.name, says: `${SMITE.name}, ${smite.dice}` };
+  } };
+}
+
 async function swingNow(atk, d, what) {
   const { smite } = chosen(atk, d);
   const spell = smite && smiteSpell();
@@ -512,13 +551,9 @@ async function swingNow(atk, d, what) {
   const face = takeFace();
   const res = acts.rollAttack(atk, d, face ? { ...how, rng: { ...defaultRng, die: (sides) => (sides === 20 ? face : defaultRng.die(sides)) } } : how);
   if (smite && !res.fumble) {
-    const paid = await payCast(spell, smite.how, undefined, yes);
-    if (!paid) return null;
+    if (!await paySmite(spell, smite, yes)) return null;
     paidLast = performance.now();
     paidFor = what;
-    sfx.spellIs(spell);
-    const line = castEvent(paid.hero, spell, paid, { res: null, ask: null });
-    await logAfter(line.type, line.payload, { characterId: line.characterId });
   }
   // The rest of what was ticked and has a price: paid with the roll, as a smite is. The app does not know the foe's
   // Armor Class here, so only a natural 1 is a miss it can be sure of, and the box says so.

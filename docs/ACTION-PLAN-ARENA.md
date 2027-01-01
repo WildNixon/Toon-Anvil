@@ -190,8 +190,8 @@ sends both. That is quick, and it stays. But then the DM's page has to hold the 
 | M3 | The card on the phone said "8 damage", as if it had landed | **Mended.** "8 damage if it hits", for weapons and for spells that roll to hit |
 | M4 | The DM answers twice: for the attack, and for the extra dice that go with it | **Mended.** One line says both, and one press lands or clears both |
 | M5 | A feature that makes an attack of its own rolls no d20. The player rolls it by hand and says the total | Open |
-| M6 | Divine Smite, and dice with a price, are paid when the roll is made. Only a natural 1 is spared, so a miss still costs the slot. The rules let the player decide after the hit | Open |
-| M7 | The player is never told if it hit. They hear it from the DM | Open |
+| M6 | Divine Smite, and dice with a price, are paid when the roll is made. Only a natural 1 is spared, so a miss still costs the slot. The rules let the player decide after the hit | **Mended for the smite**: it is asked for on the card, after the hit. Dice of your own with a price are still paid with the roll |
+| M7 | The player is never told if it hit. They hear it from the DM | **Mended.** Their phone says "Hit" or "Missed" |
 | M8 | A foe with no Armor Class written down is hit by every roll | **Mended.** The DM is asked for it, and it is kept. "It hits" is there to say so at once |
 
 | Step | What | Mends | Size | Done when |
@@ -305,8 +305,11 @@ knows, so it is a choice of the table.
 - N12: "All of them beside the book's" stands over the list of your own spells. Classes and subclasses had theirs. Monsters and magic
   items of your own are not measured yet.
 
-**Still open:** may a player's phone say "Hit" or "Missed" by itself, which tells them the Armor Class bit by bit? And is Divine Smite
-chosen after the hit? Advised: yes to both.
+**Answered, yes to both, and built.** The DM's screen knows the Armor Class and the cover, and sends the phone one word. The number
+stays with the DM. With no foe tapped the DM presses whom it was for, and the DM can always say "Hits after all" or "It missed".
+"Who says if it hits", under "The hit first, then the damage" in Mechanics, leaves it to the DM's press. Divine Smite is a button on
+the card of a melee hit: which slot, and then the damage. A miss spends nothing. Where the damage is rolled at once, the box to tick
+beforehand is still there.
 
 ## 1. What I checked, and what it changed
 

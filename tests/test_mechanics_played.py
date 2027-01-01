@@ -649,6 +649,10 @@ class ThePresses(Played):
         kim = self.phone(FIRST_BEST)
         self.attack(kim)
         self.assertTrue(self.story("attack")[-1]["payload"]["waits"])
+        # Who tells them if it hits: tests/test_hit_first.py plays both ways in a fight.
+        self.change("hit-first", "Fighting", says="dm")
+        self.attack(self.phone(FIRST_BEST))
+        self.assertEqual(self.story("hit_told"), [])
         self.change("hit-first", "Fighting", "Turn it off")
         kim = self.phone(FIRST_BEST)
         both = self.attack(kim)

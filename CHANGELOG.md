@@ -16,6 +16,10 @@ and are left as they are.
 ## [Unreleased]
 
 ### Added
+- **"Hit" or "Missed" on the phone.** The DM's screen compares the roll with the foe the player tapped and sends the phone the one
+  word, never the Armor Class. With nobody tapped the DM presses whom it was for, and can change any answer. Mechanics has "Who says
+  if it hits", for a DM who wants to say it.
+- **Divine Smite after the hit.** It is a button on the card of a melee hit, with its slots. A miss spends nothing.
 - **Pause** stands at the top of every tab of the DM's Screen. The phones say "Paused"; the fight, whose turn it is and what runs out stay as they are. "Stop for tonight" stands beside it, and a line says when something was last saved.
 - **A fight is not lost when you stop.** Closing the table used to throw away a fight that was on. It waits now, and the next session offers "Go on with the fight" or "Let it go".
 - **Party**, a sixth tab for the DM (key 6): a hero at a press. Hit points, temporary hit points, conditions, Exhaustion, slots and other uses, the pack and the spells are changed there, in a fight or out of one.

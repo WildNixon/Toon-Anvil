@@ -3605,6 +3605,9 @@ def refuse_readers(events: list, profile: dict | None) -> str | None:
             why = _refuse_ask(ev, others)
             if why:
                 return why
+        # Said by the DM's screen, which has the Armor Class. A phone is told the word and never the number.
+        if ev.get("type") == "hit_told" and profile is not None and profile.get("role") != "dm":
+            return "only the DM says if it hits"
         # The DM's fight puts a hit on whoever it was for, in that hero's name.
         if ev.get("type") in ("attack", "attack_damage", "spell_cast") and isinstance(ev.get("payload"), dict) \
                 and (ev["payload"].get("parts") or ev["payload"].get("hits") or ev["payload"].get("missed")) and str(ev.get("characterId")) in others:

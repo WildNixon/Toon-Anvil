@@ -127,7 +127,12 @@ function stage(fight, redraw) {
     setAim(list.some((c) => isMine(c) && c.characterId === getState().characterId) ? fight : null, aimAt.id, foes, (id) => { aimAt = { fight: fight.fightId, id }; picked = id; redraw(); });
     box.append(strip(fight, { isMine, aim: aimAt.id, onPick: (c) => { if (c.side === 'enemy' && shape(c).part > 0) aimAt = { fight: fight.fightId, id: c.id }; picked = c.id; redraw(); } }));
     if (foes.length > 1 && !aimAt.id) box.append(el('p', { class: 'room-tell room-whom' }, el('strong', {}, 'At whom? '), 'Tap a foe before you attack, and the DM sees who it is for.'));
-  } else setAim(null);
+  } else {
+    // Off the stage whoever they looked at last is whom the next roll is for.
+    const foes = list.filter((c) => c.side === 'enemy' && shape(c).part > 0);
+    const at_ = foes.length === 1 ? foes[0].id : foes.find((c) => c.id === picked)?.id || null;
+    setAim(list.some((c) => isMine(c) && c.characterId === getState().characterId) ? fight : null, at_, foes);
+  }
   const one = list.find((c) => c.id === picked);
   if (one) box.append(closer(one, fight, list));
   // What everyone can see coming.

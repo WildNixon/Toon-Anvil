@@ -33,7 +33,7 @@ import { damageKind } from '../../ui/ribbon.js';
 import { byFace, settingsOf } from '../../core/tablerules.js';
 import { byHand, rowNote, saveAfterAll } from './focus.js';
 import { armed, takeRollMode, rollModeBar } from '../sheet/rollmode.js';
-import { addedDice, deathAfterAll, extrasBar, offerDice, stand, swing } from '../sheet/extras.js';
+import { addedDice, deathAfterAll, extrasBar, offerDice, smiteAfter, stand, swing } from '../sheet/extras.js';
 import { classOf, crest } from '../../ui/classes.js';
 
 export const title = 'Combat';
@@ -727,7 +727,7 @@ async function rollAttack(a, d) {
     offerDice(card, { kind: 'attack', label, total: res.roll.total }, draw);
     let written = null;
     for (const ev of holdBlow(res.events)) { const line = await logAfter(ev.type, ev.payload); if (ev.type === 'attack') written = line; }
-    damageStep(card, { what: a.name, parts: res.damageParts, written, crit: res.crit, hero: getState().characterId });
+    damageStep(card, { what: a.name, parts: res.damageParts, written, crit: res.crit, hero: getState().characterId, after: smiteAfter(a, d, res.crit) });
     for (const t of res.told) toast(t.text, t.tone);
     if (res.usedUp) draw();
     return;

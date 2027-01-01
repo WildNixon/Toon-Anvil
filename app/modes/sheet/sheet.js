@@ -58,7 +58,7 @@ import { handsButton } from './heal.js';
 import { castSpell, fontButton, holdSpell, otherTime, ritualButton } from './cast.js';
 import { isPhone } from '../../ui/layers.js';
 import { heroPhone } from './phone.js';
-import { addedDice, deathAfterAll, extrasBar, hasMind, rollPayload, secondTry, stand, swing } from './extras.js';
+import { addedDice, deathAfterAll, extrasBar, hasMind, rollPayload, secondTry, smiteAfter, stand, swing } from './extras.js';
 import { useRow } from './use.js';
 import { grownLines, wearWords, wearRow } from './marks.js';
 import { makeButton, makingPanel } from './craft.js';
@@ -1701,7 +1701,7 @@ async function rollAttack(atk, d) {
       : '',
   ].filter(Boolean).join(' · ');
   const card = tellTable('attack', `${atk.name} to hit`, res.roll, hold ? null : acts.harmWords(res), why, tiltWords(atk.tilt));
-  if (hold) damageStep(card, { what: atk.name, parts, written, crit: res.crit, hero });
+  if (hold) damageStep(card, { what: atk.name, parts, written, crit: res.crit, hero, after: smiteAfter(atk, d, res.crit) });
   await tell({ events: [], told: res.told });
   // The boxes that were used are empty again, and so is the slot.
   if (res.usedUp) draw();

@@ -2053,6 +2053,11 @@ body.sandbox #view { padding-bottom: 86px; }
 .rc-offers { pointer-events: auto; display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .rc-offers button { min-height: 44px; }
 .rc-damage input { width: 6.5em; min-height: 44px; }
+.rc-damage[hidden], .rc-told[hidden] { display: none; }
+.rc-told { margin-top: 6px; font-size: 20px; font-weight: 700; }
+.rc-told.is-hit { color: var(--ok); }
+.rc-told.is-miss { color: var(--muted); }
+.rc-added-on { align-self: center; font-size: 14px; font-weight: 600; }
 .tray-out strong { font-size: 28px; margin-right: 6px; }
 .tray-how, .tray-own { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; margin: 10px 0; }
 .tray-how input, .tray-own input { width: 5em; }

@@ -2424,7 +2424,37 @@ export const castsOwed = () => rules3.owedCasts(castLines || [], state, getState
 export function putCastAway(id) { state.casts = { ...state.casts, [id]: { ...state.casts[id], away: true } }; }
 
 /** What the players rolled that nobody has taken yet: openHits() in core/fight.js. */
-export const hitsWaiting = () => rules3.openHits(castLines || [], state);
+export function hitsWaiting() {
+  const told = rules3.toldHits(castLines);
+  return rules3.openHits(castLines || [], state).flatMap((hit) => {
+    const t = toldNow.get(hit.id) || told.get(hit.id);
+    // A miss that was told needs no answer: its line stands until the turn goes on, for a DM who sees it otherwise.
+    if (t && !t.hit && hit.waits && t.turn !== turnKey()) return [];
+    return [t ? { ...hit, told: { hit: t.hit, on: t.on } } : hit];
+  });
+}
+// hit id -> what the phone of its player was told from this page, and in which turn.
+const toldNow = new Map();
+const TELL_MS = 2 * 60 * 1000;       // an older roll was settled by voice
+/** Their phone says "Hit" or "Missed". It gets that word and the name they see anyway, and never the Armor Class. */
+export function tellHit(hit, c, lands) {
+  const was = toldNow.get(hit.id);
+  toldNow.set(hit.id, { hit: lands, on: c?.id || null, turn: turnKey() });
+  const seen = c && c.side === 'enemy' && !c.hidden;
+  log('hit_told', { of: hit.id, weapon: hit.what, hit: lands, ...(seen ? { on: c.id, name: c.name } : {}) }, { characterId: hit.characterId })
+    .catch(() => { if (was) toldNow.set(hit.id, was); else toldNow.delete(hit.id); });
+}
+/** A roll for the foe its player tapped is answered at once, where the table has it so. */
+function tellHits() {
+  const rule = settingsOf(sourcesNow().tableRules, 'hit-first');
+  if (!isShared() || !session.isDm() || !state.started || (rule && (!rule.on || rule.says === 'dm'))) return;
+  for (const hit of hitsWaiting()) {
+    if (!hit.waits || hit.told || !hit.aim || !hit.characterId || !(Date.now() - Date.parse(hit.at) < TELL_MS)) continue;
+    const c = find(hit.aim);
+    const ac = c && nowOf(c).ac;
+    if (c && (hit.crit || ac > 0)) tellHit(hit, c, hit.crit || hit.total >= ac + (stage.cover?.(hit.id, c.id) || 0));
+  }
+}
 
 /** These are seen to: they landed on that row, or they missed. Extra dice that go with one of them read it from here. */
 export function answerHits(ids, on = '') {
@@ -2477,14 +2507,16 @@ export function ritualSeen(id) { seenRituals.add(id); }
 
 /** Take the casts in, and the lines of those that were taken back. True when what waits, or a Ritual to tell of, is not what it was. */
 export function takeCasts(events) {
-  const key = () => JSON.stringify([castsWaiting().map((x) => x.id), hitsWaiting().map((x) => [hitIds(x), x.waits]), ritualsHeard().map((x) => x.id), momentsWaiting().map((x) => x.id)]);
+  const key = () => JSON.stringify([castsWaiting().map((x) => x.id), hitsWaiting().map((x) => [hitIds(x), x.waits, x.told?.hit]), ritualsHeard().map((x) => x.id), momentsWaiting().map((x) => x.id)]);
   const was = key();
   // A Ritual from before this page was opened is in the Story. The clocks are
   // asked once, for the first read: what comes after that is new.
   if (!castLines) for (const ev of events || []) if (!(Date.parse(ev.ts) >= openedAt)) seenRituals.add(ev.id);
   castLines = events || [];
   momentsIn(castLines);
-  return Boolean(stage.heard?.(castLines)) || key() !== was;
+  const moved = Boolean(stage.heard?.(castLines));
+  tellHits();
+  return moved || key() !== was;
 }
 
 /**
@@ -2509,7 +2541,7 @@ export async function hearCasts() {
   if (isShared() && !session.isDm()) return false;
   const newest = castTurn();
   const [cast, swung] = await Promise.all([query({ type: 'spell_cast', limit: rules3.ASKED_KEPT }).catch(() => null),
-    state.started ? query({ type: ['attack', 'attack_damage', ...(fumbleRule()?.on ? ['fumble'] : [])], limit: 120 }).catch(() => null) : []]);
+    state.started ? query({ type: ['attack', 'attack_damage', 'hit_told', ...(fumbleRule()?.on ? ['fumble'] : [])], limit: 120 }).catch(() => null) : []]);
   if (!cast || !swung) return false;
   const casts = [...cast, ...swung];
   const fresh = cast.filter((ev) => hearCast(ev, listening ? Date.now() : 0));

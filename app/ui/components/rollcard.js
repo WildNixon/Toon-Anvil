@@ -165,6 +165,12 @@ function goLater(card) {
   go(CARD_MS, true);
 }
 
+/** One that had gone is needed again, with what hangs on it. */
+export function backAgain(card) {
+  if (!card.isConnected) document.querySelector('#rollcards')?.append(card);
+  goLater(card);
+}
+
 const tell = (model) => {
   for (const fn of listeners) {
     try { fn(model); } catch { /* a stale listener must not stop a roll */ }
