@@ -747,6 +747,10 @@ self.addEventListener('install', (event) => {
       }
     }));
     self.skipWaiting();
+    // Asked again once it is installed. Now and then, on a busy machine, the
+    // browser forgets the first one: the old worker stays, the new one waits
+    // behind it, and a reload hangs. Not awaited, or it would never be installed.
+    for (const ms of [1000, 4000, 12000]) setTimeout(() => self.skipWaiting(), ms);
   })());
 });
 
