@@ -300,11 +300,14 @@ class OnePress(Kept, Made, Screens):
 
     def test_a_monster_goes_by_its_name_alone(self):
         thing = lambda i, name, **more: {"id": i, "kind": "foe", "name": name, "text": "It hides under the altar", "like": "", "by": "dm", **more}
-        self.keep("pages", {**TOWER, "run": {"things": [thing("t1", "Gloomling"), thing("t2", "Readling", read=True)]}})
+        self.keep("pages", {**TOWER, "run": {"things": [thing("t1", "Gloomling"), *(thing(f"t{n}", "Readling", read=True) for n in range(2, 6))]}})
         self.ready(books=False)
         page = self.studio()
         page.click("[data-keep='studio:all']")
         self.ended(page)
+        # Three in a row that could not be asked for would have stopped it.
+        self.assertEqual(page.locator("[data-studio] [role='alert']").count(), 0)
+        self.assertEqual(len(self.drawn()), 3)
         sent = " ".join(self.drawn())
         self.assertIn("Gloomling", sent)
         for w in ("altar", "Readling", "Like this: ."):

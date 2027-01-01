@@ -59,7 +59,8 @@ async function ask(path, body = null) {
 let pressed = false;               // a button that is drawn anew between down and up is never pressed
 let owed = false;
 addEventListener('pointerdown', (e) => { pressed = Boolean(host?.contains(e.target)); }, true);
-for (const up of ['pointerup', 'pointercancel']) addEventListener(up, () => { pressed = false; if (owed) setTimeout(paint); }, true);
+// Not every browser sends the end of a press on a list that opens over the page.
+for (const up of ['pointerup', 'pointercancel', 'change', 'blur']) addEventListener(up, () => { pressed = false; if (owed) setTimeout(paint); }, true);
 const paint = () => { owed = pressed; if (pressed) return; const old = host; if (old?.isConnected) keeping(old, () => old.replaceChildren(...studioBox(latest, old).childNodes)); };
 
 /* ------------------------------------------------------------------ */
@@ -122,6 +123,13 @@ function whyNot(mine, group, jobs) {
   return '';
 }
 
+/** What a picture is asked for with, or '' when nothing of it may go. */
+function wordsFor(mine, S, job, mood = '') {
+  const e = job.entry;
+  return pictureAsk(e, mine.plan, { own: mayTell(mine, job), mood, like: e.thing ? likeOf(S, e.thing) : '' });
+}
+const mayTell = (mine, job) => booksOut(mine) || !goesOut(dealOf(mine, job));
+
 function scenesOf(scope, S) {
   if (scope === 'all') return null;
   const inside = S.scenes.filter((p) => chapterOf(S.scenes, p.id)?.id === scope);
@@ -130,7 +138,7 @@ function scenesOf(scope, S) {
 function listOf(mine, S, scope = mine.scope) {
   const entries = entriesOf({ people: S.people, pages: S.pages, scenes: scenesOf(scope, S) });
   const jobs = jobsOf({ entries, plan: mine.plan, made: mine.made, maps: mine.maps, writes: Boolean(writerOf(mine)), desk: mine.desk, lines: mine.lacking, sounds: mine.sounds,
-    soundsLike: (p) => soundsLike({ name: p.name, role: p.role, about: (p.notes || []).slice(0, 4).join(' ') }) }).filter((j) => !mine.done.has(j.id));
+    soundsLike: (p) => soundsLike({ name: p.name, role: p.role, about: (p.notes || []).slice(0, 4).join(' ') }) }).filter((j) => !mine.done.has(j.id) && (j.what !== 'picture' || wordsFor(mine, S, j)));
   return { entries, jobs, groups: Object.keys(GROUPS).map((id) => ({ id, jobs: jobs.filter((j) => j.group === id) })) };
 }
 /** What one press would do: what is ticked and can be made. */
@@ -219,8 +227,8 @@ async function draw(run, job) {
   const e = job.entry;
   const capability = jobOf(job);
   const deal = dealOf(mine, job);
-  const own = booksOut(mine) || !goesOut(deal);
-  const prompt = pictureAsk(e, mine.plan, { own, mood: lookWords(run.voice, capability), like: e.thing ? likeOf(run.S, e.thing) : '' });
+  const own = mayTell(mine, job);
+  const prompt = wordsFor(mine, run.S, job, lookWords(run.voice, capability));
   if (!prompt) throw new Error('without the switch for books there are no words for it that may go.');
   const got = await buy(run, capability, deal, (agreed) => generateImage({ capability, prompt, agreed, book: own || undefined }));
   // Where somebody put a picture meanwhile, theirs stays: only "Draw it again" takes the place of one.
