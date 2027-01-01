@@ -44,6 +44,10 @@ and are left as they are.
   of each class, as the rules have it), and shows what the first level brings. Only "Take" saves it.
 
 ### Planned
+- **An easier arena, for players and for the DM.** The stage was played on both sides, and what is wrong with it is
+  listed with nine steps to mend it: `docs/ACTION-PLAN-ARENA.md`, section 0a. First the app stops asking what it
+  knows, then one list on the DM's desk, then each attack says whether it reaches.
+- **Backdrops made for a fight.** An order for 16 pictures, with size, words and price: `docs/ART-HANDOFF.md`, part 7.
 - **The rest of the arena.** The stage is built (3.30.0). Still a plan: distance that counts (speed, range,
   Disadvantage, strikes in passing, half cover, blasts), setups, goals and roles for fights, a real board copied
   by hand, and what is left of the talk screen. See `docs/ACTION-PLAN-ARENA.md`, `docs/ARENA-DRAWINGS.html`,

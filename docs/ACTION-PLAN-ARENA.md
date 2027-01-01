@@ -3,9 +3,9 @@
 Written 2026-12-29, against 3.15.2 (`d928533`), and brought up to 3.29.0 on 2026-12-31. It starts
 from your arena notes of 28 December: four places in a line, real feet underneath, people moved by
 the attacks they make, and a screen of its own for talks. **The stage is built, in 3.30.0. The rest
-is a plan.** Section 0 says what is there and what comes next. The drawings of the screens, the flow
+is a plan.** Section 0 says what is there, and section 0a what comes next. The drawings of the screens, the flow
 and the wiring are in [ARENA-DRAWINGS.html](ARENA-DRAWINGS.html). What joins to what, and how each
-turn goes on the screens, is in [ARENA-WIRING.html](ARENA-WIRING.html).
+turn goes on the screens, is in [ARENA-WIRING.html](ARENA-WIRING.html). **What to do next is in section 0a.**
 
 Your seven decisions stand and are not asked again: the app may know where people stand, with a
 switch that starts off; turns, not timer bars; friends in a blast are hit; no half damage for the
@@ -50,13 +50,89 @@ desk says by how much.
   server would let through the same aims.
 - **"Behind you", a fifth place,** waits for the setups: nothing walks past a back line yet.
 
-### Next, in this order
+### Next
 
-1. **Distance counts.** Speed, range, Disadvantage, strikes in passing, half cover, blasts. Measured in the
-   simulator first, against your written test campaign, within 5 points.
-2. **Setups, goals and roles for fights.**
-3. **What is left of the talk screen.**
-4. **A real board, copied by hand.** Then a photo.
+The order is in section 0a. It was changed on 1 January 2027, after the stage was played on both sides.
+
+## 0a. What playing it showed, and the plan from here
+
+Written 2027-01-01, against 3.30.0. I ran the stage in a browser as a player (360 by 640, and 1300 wide)
+and as the DM (1366 by 768 and 1366 by 680), and read the code under it. "Seen" means it was measured or is in
+a picture of the screen. "Read" means it is plain from the code and was not played.
+
+**In one line:** the stage knows where everybody stands, and hardly tells anybody. The player is not told
+what reaches, and the DM is asked things the app already knows. So the easy use comes first, and the rules
+that count distance come after it.
+
+### What is wrong today
+
+| No. | Who | What | How sure |
+|---|---|---|---|
+| H1 | DM | The player taps the Ogre and hits. The app walks the hero to the Ogre, and then asks the DM which of four foes the hit was for. Flow 2 of the wiring said "the foe filled in" | Seen |
+| H2 | DM | The stage is a third list of the same people, over the strip and the rows. It is 288 pixels high with 8 fighters and 324 with 10. Of the rows with hit points, 8 of 8 are in sight without it, 2 of 8 with it, and with 10 fighters none. The plan asked for a fight with 4 heroes and 6 foes with no scrolling | Seen |
+| H3 | DM | The switch is inside the closed fold "Add to the fight", so it is not in sight when a fight begins | Seen |
+| H4 | DM | A foe's first attack takes five presses: open the list of targets, pick, attack, apply, next turn. Each goblin of a group does it alone, also when it already stands on somebody | Read |
+| H5 | DM | The desk still asks by hand what the places could answer: who flanks, who is near for an aura, who stands in a blast, and Prone from near or far | Read |
+| H6 | DM | No key moves anybody on the stage. M is earlier or later in the order | Seen |
+| H7 | DM | Undo takes back only the last move. It stays on offer a whole round later, and then quietly puts a hero back where they stood the round before | Seen |
+| P1 | Player | Aimed at an archer 60 feet away, the button says "Roll Unarmed Strike" and the panel "+5 to hit". Nothing says it is out of reach, and the name of the foe is gone | Seen |
+| P2 | Player | A hero cannot move but by attacking. No falling back, no Dash, no Disengage, no standing behind a friend. "Move" only marks the movement as used | Seen |
+| P3 | Player | With more than one foe and none tapped, the attack goes out with no aim, nobody walks, and nobody is told | Seen |
+| P4 | Player | Only a foe can be aimed at. A healer who touches a friend at the other end stays where they are. 66 of the 339 spells have a range of touch | Read |
+| P5 | Player | At 360 by 640 the third face in a place is cut off at the top, and an opened crowd of four shows two. The button "Fewer" is under the edge | Seen |
+| P6 | Player | "Who is on me" shows only after a tap. All foes have the same claw mark | Seen |
+| P7 | Player | On a wide screen everybody is drawn twice, and the attacks start at the lower edge | Seen |
+| P8 | Player | Nothing says what the stage is the first time it is there | Seen |
+| B1 | Player | The backdrop is a strip of 176 by 48 made for the top of a page, blown up 3.9 times on a small phone, 9.6 times on a tall one and 8.7 times on a wide screen. The sides are cut away and the squares are larger than the detail of the figures | Seen |
+| B2 | Player | The names of the places stand on the picture with no solid panel, against the rule in `docs/ART-HANDOFF.md`, part 1 | Seen |
+| B3 | Both | The picture comes from the land of the region. A fight in a tavern or a crypt is shown in the forest or the swamp | Read |
+
+### What others do, and what is taken from it
+
+| Found | What it gives here |
+|---|---|
+| [D&D Beyond's advice on abstract maps](https://www.dndbeyond.com/posts/360-using-abstract-maps) has a style with two sides and a front and back line, much like the stage. It warns that rulings must be clear before a player chooses | The four places stay. The result is shown before the roll, never after |
+| The makers of Into the Breach [gave up good ideas for clarity](https://gamedeveloper.com/design/-i-into-the-breach-i-dev-on-ui-design-sacrifice-cool-ideas-for-the-sake-of-clarity-every-time-), and say a small movement tells more than words | The walk is shown as a pale figure at the place where the hero will stand |
+| [Zones in 5e, by Sly Flourish](https://slyflourish.com/fate_style_zones_in_5e.html): a melee attack makes two people close, and areas catch an agreed number: small 2, medium 3, large 4, very large 8 or more | Close is already made by attacks. The numbers are the first guess for a blast |
+| In his [poll of 2,800](https://slyflourish.com/facebook_surveys.html), 78% play on a grid, 14% in the mind, 8% with abstract distances. He says himself that his readers are not everybody | Most players think in feet, so the feet stay in sight beside the words |
+| [Midi QOL for Foundry](https://foundryvtt.com/packages/midi-qol) fills in damage and saves, with nearly everything optional. [One player](https://www.dndbeyond.com/forums/d-d-beyond-general/general-discussion/82194-foundry-vtt-is-wowing-me) of such a table felt like a witness | The app fills in, and a person presses. Nothing lands by itself |
+| The [free rules](https://www.dndbeyond.com/sources/dnd/free-rules/playing-the-game): any foe within 5 feet that sees you gives Disadvantage on a shot, not only the one you shoot at. Disengage stops strikes in passing. Movement may be split around the action | The words on the buttons, and moving before and after an attack |
+| [WCAG 2.2](https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum.html): a target of 24 pixels at least, 44 for the higher level, and [a way without dragging](https://www.w3.org/WAI/WCAG22/Understanding/dragging-movements.html) | Tap a figure, tap a place. Buttons on a phone stay at 44 |
+| A [study of four apps](https://www.nngroup.com/articles/mobile-tutorials/) found that people who read the tutorial did no better than those who skipped it | One line at the moment it is needed, and no tour |
+
+I looked for a measured study of what slows a fight down and found none: only polls and what people
+tell. So each step below is judged by presses and by what fits on the screen, which can be counted.
+
+### The steps
+
+Each can be played by itself. The switch stays off until the DM turns it on, and with it off everything is
+as today. S, M and L are the sizes used in `docs/PROPOSAL-UNFINISHED.md`.
+
+| Step | What | Mends | Size | Done when |
+|---|---|---|---|---|
+| **1. The app stops asking what it knows** | A hit comes with the foe the player aimed at as the one big button, "Land 4 on Ogre", and the others behind "Somebody else". A spell that asks for a save ticks the foe aimed at. A foe that stands on somebody has that one picked as its target, and its next attack goes there unless the DM changes it. An attack with no aim says so on the phone before the roll: "At whom?" with the foes as buttons | H1, H4, P3 | M | A hit of a hero who aimed takes one press. A foe that is close needs three: attack, apply, next. Nothing lands without a press |
+| **2. One list on the DM's desk** | With the stage on, the four lanes are the list, as in drawing 3: hit points, Armor Class, feet left and Reaction on each line, and the same small menu, keys and bar as the rows have. The separate rows go. The switch stands in the row with "Enemy HP", or in "More" where there is no room. "Front lines 30 feet apart" goes into one small menu with "Turn off". Key P puts the picked one in a place: P, then 1 to 4 | H2, H3, H6 | L | 4 heroes and 6 foes at 1366 by 768 with no scrolling, and all 10 hit points in sight. At 1366 by 680 whoever is up and their target are in sight. Every test of the rows passes on the lanes |
+| **3. The player sees what reaches, before the roll** | Each attack says one thing under its name: "reaches", "walk 25 ft", "15 ft short" or "Disadvantage: a foe is on you". The button names the foe: "Roll Shortbow at Archer". The line over it says the feet, and a pale figure shows where the hero will stand. Nothing is locked | P1, P8 | M | On a 360 pixel phone, every attack says whether it reaches with one foe tapped. The words are the same rules as the DM's page uses. The first time, one line says what the four places are, and it does not come again |
+| **4. The player can move** | "Move" opens a small sheet: Closer to the foe, Back to your line, Behind a friend, Dash, Disengage, each with its feet. The phone sends a wish. The DM's page moves the hero, notes it with Undo, and the phone says "Sent" until the new place is there. A tap on a friend aims a spell or a touch at them | P2, P4 | L | A hero can attack, and fall back with the feet that are left. The server takes a wish only for one's own hero, in their own turn. A healer walks to the friend. No player can write a place |
+| **5. A scene that can be read** | Three faces fit at 360 by 640, and a crowd opens as a list over the scene with its button in sight. A thin line joins those who trade blows. Names on a solid panel. On a wide screen the stage takes the place of the second row of faces. Foes get a shape by size, with no kind until the DM shows it | P5, P6, P7, B2 | M | Nothing is cut with 4 heroes and 8 foes at 360 by 640. Who is on you can be seen with no tap, and not by colour alone |
+| **6. Better backdrops** | The order in `docs/ART-HANDOFF.md`, part 7: one picture for each of the ten lands and six for fights indoors, made for this screen. The DM picks the place of a fight, and it starts with the land of the region. Waits only for the pictures, and can go beside any step | B1, B3 | M, and the order | No picture is shown at a broken scale. The names of fighters can be read on all 16 |
+| **7. Distance counts** | As planned before: speed, range, Disadvantage, half cover, strikes in passing. Now also Flanking, auras and Prone from the places. Each is a tick already set, which the DM can take off | H5 | L | The simulator shows fights within 5 points of today. Every ability is tested with a hero who has it and one who does not |
+| **8. Blasts and groups** | A blast ticks whom it likely catches, friends too, and the DM corrects it. Foes of one kind may take their turn together: one target, one roll each, one button for all that hit | H4, H5 | L | Six goblins take one turn with no more presses than two do. Each has its own d20 |
+| **9. Setups, goals and roles. Then the talk screen. Then a real board by hand** | As in sections 4 and 6 | | L | As in section 6 |
+
+**H7** goes with step 1: Undo is offered until the next turn begins. Older moves stay in a short list, each
+with "Put back", which moves only that one.
+
+### What to watch in these steps
+
+- **The DM's own lanes are a big change to the most used screen.** Step 2 is behind the switch, so the rows
+  of today stay as they are for whoever does not use the stage.
+- **A hit that is filled in can be filled in wrong**, when the player forgot to tap another foe. So it is
+  never landed by itself and the name of the foe is the largest word on the button.
+- **Secrets.** "Reaches" uses only what the phone was sent: places, and the hero's own weapons. A foe's speed
+  stays with the DM, so the phone never says "it can get to you".
+- **Names must be read by whoever does not see the picture.** Each place, each join and each "reaches" is a word
+  for a screen reader too.
 
 ## 1. What I checked, and what it changed
 
@@ -217,7 +293,8 @@ That line changes in the same work as step 2.
 ## 6. Steps
 
 Each step is a version that can be played by itself, and the switch stays off until you turn it
-on. The numbers this table had were used for other work: the order is in section 0.
+on. The numbers this table had were used for other work. **The order that counts is in section 0a**: what this
+table calls next comes there as step 7, after the screens are easier.
 
 | Step | What | Done when |
 |---|---|---|
