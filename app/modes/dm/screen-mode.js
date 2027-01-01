@@ -1,5 +1,5 @@
 /**
- * THE DM'S ONE SCREEN: five tabs that hold an evening, whatever the campaign.
+ * THE DM'S ONE SCREEN: six tabs that hold an evening, whatever the campaign.
  *
  *   Main            how it stands, in numbers, and the rules at a glance
  *   Combat          the fight, and what turns it
@@ -63,6 +63,8 @@ import { tellNames } from './pointing.js';
 import { readSuggested } from './suggested.js';
 import { endedPanel } from '../lobby/close.js';
 import { awayNotice } from './wind-down.js';
+import { partyTab } from './herodesk.js';
+import { heldNotice, pauseRow } from './pause.js';
 import * as life from '../../ui/life-row.js';
 import { keepVoice } from './voice.js';
 import { forgetShelf, listenForBooks, lookThrough, openWork } from './bring-in.js';
@@ -91,7 +93,7 @@ const remember = () => { try { localStorage.setItem(KEY, JSON.stringify(mine)); 
 
 const left = () => !container || container.dataset.rendered !== NAME;
 
-// The five tabs are the five places of the rail, so the address says which is open.
+// The six tabs are the six places of the rail, so the address says which is open.
 // Another window of the DM's may change a rule: the chances on Main and what a hit does go by it.
 watch('tableRules', () => { if (!left()) drawSoon(); });
 watch('ruleCounts', () => { if (!left()) drawSoon(); });
@@ -399,7 +401,7 @@ function paint({ news = false } = {}) {
   const fit = fits(S);
   const at = mine.tab === 'campaign';
   if (at) S.height = heightNow(campaign, S);
-  const notices = el('div', { class: 'desk-notices' }, ...[awayNotice(S), mine.tab === 'main' ? endedPanel(campaign, draw) : null, sendNotice(), campaign && !isAway(campaign) ? dueStrip(() => ({ campaign, keep: adopt })) : null,
+  const notices = el('div', { class: 'desk-notices' }, ...[awayNotice(S), heldNotice(S), mine.tab === 'main' ? endedPanel(campaign, draw) : null, sendNotice(), campaign && !isAway(campaign) ? dueStrip(() => ({ campaign, keep: adopt })) : null,
     helperDrafts(S, mine.tab), !S.scene && campaign && mine.tab === 'main' && !S.board ? noScene(S) : null].filter(Boolean));
   const side = deskSide(S, mine.tab, tools);
   const read = reads(S) ? deskRead(S, mine.tab, keys.allKeys()) : null;
@@ -417,7 +419,7 @@ function paint({ news = false } = {}) {
     if (nest.deck) nest.deck.heard(campaign, { all: !news });
   } else {
     if (!at) shutCampaign();
-    const body = el('div', { class: 'scr-body', role: 'region', 'aria-label': TABS[mine.tab] }, at ? openCampaign() : { main: mainTab, combat: combatTab, out: outTab, talk: talkTab }[mine.tab](S));
+    const body = el('div', { class: 'scr-body', role: 'region', 'aria-label': TABS[mine.tab] }, at ? openCampaign() : { main: mainTab, combat: combatTab, out: outTab, talk: talkTab, party: partyTab }[mine.tab](S));
     container.replaceChildren(sceneBar(S), el('div', { class: 'desk' }, keepsPlace(`desk-middle:${mine.tab}`, el('div', { class: 'desk-middle' }, notices, body)),
       read ? [columns.handle('read'), read] : null, columns.handle('side'), side));
   }
@@ -443,5 +445,5 @@ function sceneBar(S) {
       !S.scene ? (S.run ? 'There is no scene to run yet.' : 'A scene comes first.') : S.run ? 'Only what you kept is here.' : S.gaps.length ? `${S.gaps.length} still open in this scene.` : 'Nothing is open in this scene.'),
     S.scenes.length ? el('div', { class: 'scr-scene' }, step(-1, 'Before'), el('select', { 'aria-label': 'The scene', 'data-keep': 'scr:scene', onChange: (e) => pickScene(e.target.value) },
       S.scenes.map((p) => el('option', { value: p.id, selected: p === S.scene || null }, `${'\u2003'.repeat(Math.min(Math.max((p.depth || 1) - 1, 0), 3))}${p.name || 'No name'}`))), step(1, 'Next')) : null,
-    S.chapter.top && S.chapter.top !== S.scene ? el('span', { class: 'muted fine' }, S.chapter.top.name) : null, columns.foldButton());
+    S.chapter.top && S.chapter.top !== S.scene ? el('span', { class: 'muted fine' }, S.chapter.top.name) : null, pauseRow(S), columns.foldButton());
 }

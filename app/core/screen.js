@@ -1,7 +1,7 @@
 /**
  * SCREEN - what the DM's one screen works out, and nothing it draws.
  *
- * The screen (modes/dm/screen-mode.js) has five tabs: Main, Combat, Out of
+ * The screen (modes/dm/screen-mode.js) has six tabs: Main, Combat, Out of
  * combat, Talk, Campaign. What stands on them comes from three hands, always in
  * this order:
  *
@@ -49,7 +49,7 @@ const str = (x) => (typeof x === 'string' ? x : '');
 const held = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
 const sum = (a) => a.reduce((n, x) => n + x, 0);
 
-export const TABS = { main: 'Main', combat: 'Combat', out: 'Out of combat', talk: 'Talk', campaign: 'Campaign' };
+export const TABS = { main: 'Main', combat: 'Combat', out: 'Out of combat', talk: 'Talk', campaign: 'Campaign', party: 'Party' };
 export const isTab = (t) => Object.hasOwn(TABS, t);
 
 export { bare };

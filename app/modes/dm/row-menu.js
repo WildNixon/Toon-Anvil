@@ -11,13 +11,13 @@
  */
 
 import { el, toast } from '../../core/store.js';
-import * as session from '../../core/session.js';
 import { askSheet, keepFocus } from '../../ui/kit.js';
 import { write } from '../../ui/words.js';
 import { card, fighter } from './fighter.js';
 import { at, handIn, inSight, mark, pick } from './picked.js';
 import { setNote, state } from './runner.js';
-import { openMonster } from './shared.js';
+import { openEntry, openMonster } from './shared.js';
+import { isSeated } from '../../core/words.js';
 import { NAMES, about } from './pointing.js';
 import * as lanes from './lanes.js';
 
@@ -125,6 +125,10 @@ function show(c, name, head, linesNow, where, back) {
   });
 }
 
+/** For a hero there are two more: a word to their player, and their page. */
+const theirs = (c) => (c.kind === 'pc' && c.characterId ? [{ label: 'Write to them', key: 'W', off: !isSeated(c.characterId), run: () => { shut(); write(c.characterId); } },
+  { label: 'Their page', key: 'G', run: () => { shut(false); openEntry('heroes', c.characterId); } }] : []);
+
 /** The six, for this one. */
 function open(id, where) {
   const box = desk();
@@ -134,7 +138,7 @@ function open(id, where) {
   pick(id);
   mark(box);
   show(c, c.name, () => card(fighter(id)), () => ACTS.map(({ id: what, key, label }) => ({ label, key, note: what === 'reaction' && fighter(id).reacted ? 'used' : null,
-    run: () => { shut(); keepFocus(() => { if (!act(desk() || box, what, id, where)) toast('That does not go here', 'warn'); }); } })), where, back);
+    run: () => { shut(); keepFocus(() => { if (!act(desk() || box, what, id, where)) toast('That does not go here', 'warn'); }); } })).concat(theirs(c)), where, back);
 }
 
 const nth = (n) => `${n}${n % 100 > 10 && n % 100 < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th'}`;
@@ -190,8 +194,7 @@ async function notes(id) {
 /** What is written of them somewhere else: { label, run }, or null. */
 export function readMore(c) {
   if (c.monsterId) return { label: 'Stat block', run: () => openMonster(c.monsterId) };
-  const seated = session.isOpen() && c.characterId && (session.current()?.profiles || []).some((p) => p.role === 'player' && p.characterIds?.includes(c.characterId));
-  return seated ? { label: 'A word to their player', run: () => write(c.characterId) } : null;
+  return c.characterId && isSeated(c.characterId) ? { label: 'A word to their player', run: () => write(c.characterId) } : null;
 }
 
 /* ------------------------------------------------------------------ */

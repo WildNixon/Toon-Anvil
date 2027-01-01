@@ -59,8 +59,8 @@ export async function closeForTonight(campaign, via) {
 
 /** The same, asked first: a press away from the Lobby takes everybody's seat. */
 export async function askAndClose(campaign, via) {
-  if (!window.confirm('Close the table? Every player is disconnected '
-    + 'and every join token stops working.')) return false;
+  if (!window.confirm('Stop for tonight and close the table? Everything is saved, and a fight that is on waits as it is. '
+    + 'Every player is disconnected, and the code of tonight stops working.')) return false;
   return closeForTonight(campaign, via);
 }
 

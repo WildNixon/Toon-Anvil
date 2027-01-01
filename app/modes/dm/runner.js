@@ -1625,6 +1625,23 @@ export async function hurt(to, parts) {
   return out.landed;
 }
 
+/** Healing for a hero in the fight or out of it, which is nobody's spell. */
+export async function mend(hero, amount) {
+  const c = inFight({ hero });
+  if (c) { await blow(c.id, amount, null, { from: null }); return; }
+  const who = awayHero(hero);
+  await changeHero(who, (h) => strikeHero(h, sourcesNow(), amount).hero);
+  sfx.play('heal');
+  await logAfter('healed', { target: who.name, amount, via: 'dm' }, { characterId: hero });
+}
+/** Temporary hit points for a hero in the fight or out of it: the higher number stays, and 0 takes them away. */
+export const tempHero = (hero, amount) => giveTemp(inFight({ hero }) || awayHero(hero), amount);
+/** One condition on a hero or off it, in the fight or out of it. */
+export async function markHero(hero, condition, on) {
+  const c = inFight({ hero });
+  if (c) await setHeroCondition(c.id, condition, on); else await heroCondition(awayHero(hero), condition, on);
+}
+
 /** So many levels of Exhaustion more or less, for a hero in the fight or out of it. Resolves to the level they have. */
 export const tireHero = (hero, by) => tire(inFight({ hero }) || awayHero(hero), by);
 
@@ -1712,9 +1729,11 @@ async function tire(c, by) {
  */
 export async function setTemp(id, amount) {
   const c = state.combatants.find((x) => x.id === id);
-  if (!c) return null;
+  return c ? giveTemp(c, amount) : null;
+}
+async function giveTemp(c, amount) {
   const give = (who) => (amount > 0 ? gainTemp(who, amount) : { ...who, hp: { ...who.hp, temp: 0 } });
-  if (!isLinked(c)) { c.temp = give({ hp: { temp: c.temp } }).hp.temp; return c.temp; }
+  if (!isLinked(c) && c.id) { c.temp = give({ hp: { temp: c.temp } }).hp.temp; return c.temp; }
   const hero = await changeHero(c, give);
   return hero.hp.temp;
 }

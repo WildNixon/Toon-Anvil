@@ -28,6 +28,9 @@ export async function forMe() {
   return all.filter((e) => (session.isDm() ? e.payload?.to === 'dm' : !e.wrote));
 }
 
+/** Does a player sit at the open table with this hero? */
+export const isSeated = (id) => session.isOpen() && (session.current()?.profiles || []).some((p) => p.role === 'player' && p.characterIds?.includes(id));
+
 /** Whom this seat can write to: [[id, name]]. */
 export function people(characters, from = null) {
   const seated = new Set((session.current()?.profiles || []).filter((p) => p.role === 'player').flatMap((p) => p.characterIds || []));

@@ -542,3 +542,31 @@
 .fit[data-fit='out'] .scr-who select { max-width: 104px; }
 :root .fit[data-fit='out'] .scr-ask-bar button.act { padding-inline: 6px; }
 .fit[data-fit='out'] .scr-ask-bar { gap: 4px; }
+
+/* Pause, stop and when it was saved: at the end of the row at the top of every tab. */
+.scr-pause { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+.scr-pause .act { white-space: nowrap; }
+.scr-kept { color: var(--muted); font-size: 14px; white-space: nowrap; }
+/* Party: a hero at a press, and what is changed on their page. */
+.party-name { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.party-name > .hero-tag { flex: 0 1 auto; min-width: 0; }
+.party-name > .act.small { flex: none; min-height: 24px; padding: 0 6px; line-height: 1.2; }
+.hero-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+.hero-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin-bottom: 8px; }
+.hero-head h3 { margin: 0; }
+.hero-head > .act { margin-left: auto; }
+.hero-hp { margin: 0 0 6px; }
+.hero-hp strong { font-size: 24px; }
+.hero-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0; }
+.hero-line > .fine { margin: 0; flex: 1 1 160px; }
+.hero-line > input { flex: 0 1 90px; width: 90px; min-width: 0; }
+.hero-line > input[list] { flex: 1 1 180px; }
+.hero-line > select { flex: 0 1 auto; width: auto; max-width: 20ch; }
+.hero-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0; }
+.hero-pool { display: flex; align-items: center; gap: 8px; padding: 2px 0; }
+.hero-pool .act.small, .hero-spells .act.small, .hero-line .act.small { min-height: 28px; }
+.hero-spells { list-style: none; margin: 4px 0; padding: 0; columns: 2 220px; }
+.hero-spells li { display: flex; align-items: center; gap: 6px; break-inside: avoid; }
+.hero-spells li > .act { margin-left: auto; }
+.hero-abilities { display: grid; grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); gap: 6px; margin: 4px 0; }
+.hero-abilities > div { text-align: center; } .hero-abilities dd { margin: 0; } .hero-abilities small { display: block; }

@@ -506,7 +506,7 @@ class Row(Bell):
         page = self.desk("Main")
         for width in (1920, 1366, 1100, 981, 800, 390):
             page.set_viewport_size({"width": width, "height": 768})
-            for place in ("main", "combat", "out", "talk", "campaign"):
+            for place in ("main", "combat", "out", "talk", "campaign", "party"):
                 page.click(f"#modes [data-place='{place}']")
                 box = page.locator("#life").bounding_box()
                 self.assertLessEqual(box["height"], 48)
@@ -516,7 +516,7 @@ class Row(Bell):
                   return [document.documentElement.scrollWidth - innerWidth, r.scrollWidth - r.clientWidth, b.right <= innerWidth, b.height >= 24, r.querySelectorAll('.act').length]; }""")
                 self.assertLessEqual(max(got[:2]), 0, (width, place))
                 self.assertEqual(got[2:], [True, True, 1], (width, place))
-        self.assertEqual(page.locator("#modes [data-place]").count(), 5)
+        self.assertEqual(page.locator("#modes [data-place]").count(), 6)
         page.set_viewport_size({"width": 1366, "height": 768})
         page.evaluate("() => { location.hash = '#dm-deck'; }")
         page.wait_for_selector("main [data-rendered='dm-deck'] button:visible")

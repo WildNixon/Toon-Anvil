@@ -203,7 +203,7 @@ class OneScreen(Bell):
             page.select_option("[data-keep='scr:scene']", scene)
             for run in ("scr:setup", "scr:run"):
                 page.click(f"[data-keep='{run}']")
-                self.assertEqual(page.locator("#modes [data-place]").count(), 5)
+                self.assertEqual(page.locator("#modes [data-place]").count(), 6)
                 for name in ("Main", "Combat", "Out", "Talk", "Campaign"):
                     self.tab(page, name)
                     self.assertGreater(len(self.words(page)), 150)
