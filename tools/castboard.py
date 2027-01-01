@@ -31,7 +31,8 @@ import table
 FILE = "cast.json"
 MOST_STATE = 200_000           # letters of it
 MOST_PICTURE = 1_500_000
-MOST_SCREENS = 12
+MOST_SCREENS = 8               # that came with the code
+MOST_LINKS = 8                 # that the DM made
 HERE_FOR = 6.0                 # seconds since a screen asked last, and it still counts as on
 
 _lock = threading.RLock()
@@ -137,7 +138,7 @@ def _read(data: Path) -> dict:
         return {}
     rev, tvs = rec.get("rev"), rec.get("tvs")
     return {**rec, "rev": rev if isinstance(rev, int) and not isinstance(rev, bool) else 0,
-            "tvs": {k: v for k, v in tvs.items() if k.startswith("tv-")} if isinstance(tvs, dict) else {}}
+            "tvs": {k: v for k, v in tvs.items() if v in ("dm", "code")} if isinstance(tvs, dict) else {}}
 
 
 def _write(data: Path, rec: dict) -> None:
@@ -189,21 +190,24 @@ def over(data: Path) -> bool:
 
 
 def new_screen(data: Path, by_dm: bool = False) -> str | None:
-    """A token for one more big screen, or None when there is no place. One that is on
-    keeps its place, and one that the DM made goes for another of the DM's alone: every
-    player has the code of the table."""
+    """A token for one more big screen, or None when there is no place. The DM's links and
+    the screens that came with the code have places of their own: every player has the
+    code, and must not push the DM's out, nor the DM's unused links a television. One that
+    is on goes only for the DM."""
     token = f"tv-{secrets.token_urlsafe(24)}"
+    kind, most = ("dm", MOST_LINKS) if by_dm else ("code", MOST_SCREENS)
     with _lock:
         rec = _read(data)
         tvs = dict(rec.get("tvs") or {})
-        now = time.monotonic()
-        while len(tvs) >= MOST_SCREENS:
-            idle = [t for t in tvs if now - _seen.get(t, -HERE_FOR - 1) > HERE_FOR]
-            out = next((t for t in idle if tvs[t] != "dm"), None) or (by_dm and next(iter(idle), None))
-            if not out:
+        mine = [t for t in tvs if tvs[t] == kind]
+        if len(mine) >= most:
+            now = time.monotonic()
+            idle = [t for t in mine if now - _seen.get(t, -HERE_FOR - 1) > HERE_FOR]
+            out = next(iter(idle), mine[0] if by_dm else None)
+            if out is None:
                 return None
             tvs.pop(out)
-        tvs[token] = "dm" if by_dm else "code"
+        tvs[token] = kind
         _write(data, {**rec, "rev": rec.get("rev", 0), "tvs": tvs})
     return token
 

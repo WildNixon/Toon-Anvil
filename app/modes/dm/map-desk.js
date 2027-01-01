@@ -85,12 +85,19 @@ function send() {
   hear();
   const d = desk();
   if (!d || !cast.canCast()) return;
-  const body = d.casting ? { on: true, tv: on.tv, phones: on.phones, playing, map: at === 'world' ? 'world' : `scene:${at}`, campaignId: S.campaign.id, state: st, picture: picture(d) } : { on: false };
+  const body = d.casting ? { on: true, tv: on.tv, phones: on.phones, playing, table: session.isOpen(), map: at === 'world' ? 'world' : `scene:${at}`, campaignId: S.campaign.id, state: st, picture: picture(d) } : { on: false, table: session.isOpen() };
   if (!d.casting && !sent) return;
   sent = true;
   last = body;
   cast.put(body).then(() => { if (body === last) { sent = body.on; lost = false; } }, (err) => {
     if (body !== last) return;
+    if (!cast.goesAgain(err)) {
+      toast(`The screens did not get it: ${err.message || err}`, 'bad');
+      lost = false;
+      // No table any more, or no seat at it: then the server has taken everything off already.
+      if ([401, 403, 409].includes(err.status)) offEverywhere();
+      return;
+    }
     if (!lost) toast(`The screens did not get it: ${err.message || err}. It goes again by itself.`, 'bad');
     lost = true;
     setTimeout(() => { if (body === last) send(); }, 3000);
@@ -99,21 +106,30 @@ function send() {
 let sent = false;           // a screen may still show something: true until the server has taken it off
 let last = null;
 let lost = false;           // said once, and not each time it is tried
-/** The table opened or closed, and the server took the map off every screen. */
-cast.onCast((now) => {
-  if (now.on || !sent || !casting()) return;
+function offEverywhere() {
+  const was = casting();
+  sent = false;
+  last = null;
+  lost = false;
+  if (!was) return;
   stopClock();
   quiet();
   playing = false;
-  sent = false;
   on = { tv: false, phones: false };
   hear();
-});
+}
+/** The table opened or closed, and the server took the map off every screen. */
+cast.onCast((now) => { if (!now.on && sent && !lost) offEverywhere(); });
 const casting = () => on.tv || on.phones;
+
+/** What the lands are drawn with, beside the campaign's id, which players have (core/living-map.js). */
+function salted() {
+  if (at === 'world' && S?.campaign && !keptPatch().salt) keep((p) => ({ ...p, salt: p.salt || fresh().salt }));
+}
 
 /** Open a map. The one that is shown goes on as it stood; another begins anew and leaves the screens. */
 export function open(which) {
-  if (which === at) { hear(); return; }
+  if (which === at) { salted(); hear(); return; }
   stopClock();
   if (playing) quiet();
   playing = false;
@@ -123,8 +139,7 @@ export function open(which) {
   if (S.campaign) openMade(S.campaign.id);
   if (sent) { on = { tv: false, phones: false }; }
   send();
-  // What the lands are drawn with, beside the campaign's id, which players have (core/living-map.js).
-  if (at === 'world' && S.campaign && !keptPatch().salt) keep((p) => ({ ...p, salt: p.salt || fresh().salt }));
+  salted();
 }
 
 /** After a reload: what the screens show is what is open, and it waits for Play. */
@@ -140,6 +155,7 @@ export async function resume() {
   on = { tv: was.tv === true, phones: was.phones === true };
   sent = true;
   hear();
+  salted();
 }
 
 /* ---- Play ---- */

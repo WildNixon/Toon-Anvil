@@ -3854,6 +3854,9 @@ class Handler(SimpleHTTPRequestHandler):
             payload = self._read_json()
             with _write_lock:
                 allowed, err = self._dm_or_solo("only the DM shows a map")
+                if allowed and isinstance(payload, dict) and payload.get("table") is True and not (self._table() or table).read().get("open"):
+                    # Sent from a table that closed meanwhile. Who plays alone does not say that there is one.
+                    allowed, err = False, ({"error": "the table is closed"}, 409)
                 out, status = err if not allowed else castboard.put(DATA, payload) if isinstance(payload, dict) else ({"error": "bad json body"}, 400)
             if status == 200:
                 bump("cast", None, self._client())

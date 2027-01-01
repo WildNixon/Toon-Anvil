@@ -55,7 +55,7 @@ export function actsFor(text, { at = null, map = null } = {}) {
   if (/\b(?:(?:lights?|torch\w*|candles?|lanterns?) (?:go|goes|went) out|extinguish\w*|plunged? into darkness|falls? dark)\b/i.test(t)) acts.push({ do: 'light', to: 'dark' });
   if (/\b(?:starts? raining|rain begins|storm (?:breaks|begins|rolls))\b/i.test(t)) acts.push({ do: 'sky', to: 'storm' });
   const foes = !map || map.things.some((x) => x.kind === 'foe');
-  if (foes && /\b(?:reinforcements?|arrives?|arrive|appears?|emerges?|attacks?|ambush\w*|burst\w* (?:in|into|through|out)|awaken\w*|wakes?|animates?|rises?|leaps? out|joins?|springs?)\b/i.test(t)) acts.push({ do: 'show', who: 'foes' }, { do: 'move', who: 'foes', to: 'party' });
+  if (foes && /\b(?:reinforcements?|arrives?|arrive|appears?|emerges?|attacks?|ambush\w*|burst\w* (?:in|into|through|out)|awaken\w*|wakes?|animates?|rises?|leaps? out|joins?|springs?)\b/i.test(t)) acts.push({ do: 'move', who: 'foes', to: 'party' }, { do: 'show', who: 'foes' });
   else if (foes && /\b(?:flees?|retreats?|runs? away|withdraws?|surrenders?)\b/i.test(t)) acts.push({ do: 'move', who: 'foes', to: 'away' });
   return acts.slice(0, 6);
 }
@@ -94,7 +94,8 @@ function sceneCues(map, page, lines) {
 
   map.rooms.slice(1).forEach((r) => cue(`room:${r.id}`, 'press', `They go into ${r.name || 'the next room'}`, [{ do: 'show', who: r.id }, { do: 'move', who: 'party', to: r.id }, { do: 'look', at: r.id }], { text: r.text, wait: 3 }));
   if (has('foe')) {
-    cue('foes', 'press', 'The foes show themselves', [{ do: 'show', who: 'foes' }, { do: 'look', at: 'all' }, { do: 'move', who: 'foes', to: 'party' }, { do: 'fx', kind: 'roar', at: 'foes' }], { text: 'Start the fight from Combat when it comes to blows.', wait: 3 });
+    // They go first and are shown then: the room that is shown with them is the one they come into.
+    cue('foes', 'press', 'The foes show themselves', [{ do: 'look', at: 'all' }, { do: 'move', who: 'foes', to: 'party' }, { do: 'show', who: 'foes' }, { do: 'fx', kind: 'roar', at: 'foes' }], { text: 'Start the fight from Combat when it comes to blows.', wait: 3 });
   }
   read.waves.forEach((text) => cue(`wave:${longHash(text)}`, 'press', `Then: ${text}`, [...actsFor(text, { at: 'foes', map }), { do: 'look', at: 'all' }], { text }));
   const traps = map.things.filter((t) => t.kind === 'trap');

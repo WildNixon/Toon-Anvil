@@ -57,8 +57,10 @@ async function look() {
   clearTimeout(timer);
   const mine = asks += 1;
   let wait = EVERY;
+  const stop = new AbortController();
+  const clock = setTimeout(() => stop.abort(), 8000);      // one that hangs is no reason to stand still
   try {
-    const res = await fetch(`./api/cast?tv=1${rev === null ? '' : `&since=${rev}`}`, { headers: token ? { 'X-Toon-Token': token } : {}, cache: 'no-store' });
+    const res = await fetch(`./api/cast?tv=1${rev === null ? '' : `&since=${rev}`}`, { headers: token ? { 'X-Toon-Token': token } : {}, cache: 'no-store', signal: stop.signal });
     const got = await res.json();
     if (mine !== asks) return;
     if (res.status === 401 || res.status === 403) { rev = null; askCode(); wait = 4000; } else if (res.ok && !got.same) {
@@ -70,7 +72,7 @@ async function look() {
     // What stands there stays: the wifi comes back, and a dark screen helps nobody.
     if (shows !== 'map' && shows !== 'code') say('lost', make('p', { className: 'tv-word' }, 'The game is not answering. This screen tries again by itself.'));
     wait = 3000;
-  }
+  } finally { clearTimeout(clock); }
   timer = setTimeout(look, wait);
 }
 

@@ -244,7 +244,8 @@ export function sceneMap({ page, monsters = new Map(), people = [], heroes = [],
   const seed = `scene:${page.id}`;
   const R = dice(seed);
   const rows = roomsOf(page);
-  const ground = groundOf(page.name, `${aloud}\n${text}`, rows.length ? 'stone' : LAND_OF[region?.terrain] || 'grass');
+  // What is read aloud says where they are. The DM's text may speak of what lies beneath, and is asked only when that says nothing.
+  const ground = groundOf('', aloud, null) || groundOf(page.name, aloud ? '' : text, null) || (rows.length ? 'stone' : LAND_OF[region?.terrain] || 'grass');
   const G = GROUNDS[ground];
 
   // Where it is.
@@ -383,7 +384,7 @@ export function sceneMap({ page, monsters = new Map(), people = [], heroes = [],
   }
 
   const dark = G.light;
-  return { v: 1, kind: 'scene', id: `scene:${page.id}`, page: page.id, name: page.name || 'No name', label: '', w, h, ground, light: lightOf(aloud || text, dark),
+  return { v: 1, kind: 'scene', id: `scene:${page.id}`, page: page.id, name: page.name || 'No name', label: '', w, h, ground, light: lightOf(aloud, dark),
     sky: G.inside ? 'none' : skyOf(aloud, TODAY[sky?.precip] || 'none'), rooms, ways, decor, things, lands: [], roads: [] };
 }
 
@@ -395,6 +396,16 @@ const SPOT = [['port', /\b(?:port|harbou?r|docks?|bay|haven)\b/i], ['tower', /\b
   ['temple', /\b(?:temple|shrine|abbey|monastery|chapel|sanctum)\b/i], ['ruin', /\b(?:ruins?|crypt|tomb|barrow|lost|fallen)\b/i], ['camp', /\b(?:camp|outpost|crossing|inn|tavern)\b/i], ['wood', /\b(?:wood|forest|grove|glade)\b/i]];
 export const spotOf = (name) => SPOT.find(([, r]) => r.test(name))?.[0] || 'town';
 
+/** The sea around these lands, and never less of it than a screen shows well. */
+function frameOf(lands, edge) {
+  const [x0, x1] = [Math.min(...lands.map((l) => l.x - l.w * 0.6)) - edge, Math.max(...lands.map((l) => l.x + l.w * 0.6)) + edge];
+  const [y0, y1] = [Math.min(...lands.map((l) => l.y - l.h * 0.6)) - edge, Math.max(...lands.map((l) => l.y + l.h * 0.6)) + edge];
+  const [x, y] = [(x0 + x1) / 2, (y0 + y1) / 2];
+  const w = Math.max(x1 - x0, 1200, (y1 - y0) * 1.3);
+  const h = Math.max(y1 - y0, w * 0.55);
+  return [x - w / 2, y - h / 2, x + w / 2, y + h / 2].map(Math.round);
+}
+
 /**
  * The world: a land for each region, with its places. Before there are regions the
  * chapters of the adventure stand in, so no campaign is without one. `at`: where
@@ -404,7 +415,6 @@ export function worldMap({ campaign, pages = [], scenes = [], heroes = [], at = 
   // `salt` is the DM's alone. Without it the lands could be drawn again for each number of them, until the hidden ones are counted.
   const seed = `world:${campaign.id}:${salt}`;
   const R = dice(seed);
-  const [w, h] = [2000, 1300];
   const regions = regionsOf(campaign);
   const factions = new Map(list(campaign.factions).map((f) => [f.id, f]));
   const rows = regions.length ? regions.slice(0, 24).map((r) => ({ id: `land:${r.id}`, region: r.id, name: r.name || 'No name', terrain: r.terrain || 'forest', note: cut(r.note, 220),
@@ -419,15 +429,14 @@ export function worldMap({ campaign, pages = [], scenes = [], heroes = [], at = 
         places: scenes.slice(from + 1, to).slice(0, 8).map((p) => ({ id: p.id, name: p.name, seen: false, page: p.id })) };
     });
 
-  const n = rows.length;
+  // Around a middle, like the seeds of a sunflower. Neither where a land is nor how large says how many there are.
   const lands = rows.map((r, i) => {
-    // Around a middle, as rings: the first stands in it, and each further one where there is room.
-    const ring = n < 2 ? 0 : 0.28 + 0.72 * Math.sqrt(i / Math.max(1, n - 1));
-    const a = i * 2.399963 + R() * 0.4;
-    const size = Math.round(held(560 - n * 17, 230, 470) * (0.86 + R() * 0.26) + Math.min(6, r.places.length) * 9);
+    const a = i * 2.399963 + R() * 0.3;
+    const out = 340 * Math.sqrt(i + 0.5);
+    const size = Math.round(400 * (0.86 + R() * 0.26));
     const own = at[r.region];
-    return { ...r, label: r.name, seed: whole(R() * 1e6), w: size, h: Math.round(size * (0.78 + R() * 0.2)), fixed: Boolean(own),
-      x: own ? own[0] * w : w / 2 + Math.cos(a) * ring * w * (n < 3 ? 0.22 : 0.36), y: own ? own[1] * h : h / 2 + Math.sin(a) * ring * h * (n < 3 ? 0.14 : 0.33) };
+    return { ...r, label: r.name, seed: whole(R() * 1e6), w: size, h: Math.round(size * (0.78 + R() * 0.2)),
+      x: own ? (own[0] - 0.5) * 3600 : Math.cos(a) * out * 1.2, y: own ? (own[1] - 0.5) * 2300 : Math.sin(a) * out * 0.9 };
   });
   // Push them apart until none stands on another.
   for (let turn = 0; turn < 160; turn += 1) {
@@ -438,8 +447,11 @@ export function worldMap({ campaign, pages = [], scenes = [], heroes = [], at = 
       const need = (a.w + b.w) * 0.5 + 34;
       if (d < need) { const p = (need - d) / 2 / d; a.x -= dx * p; a.y -= dy * p; b.x += dx * p; b.y += dy * p; }
     }
-    for (const l of lands) { l.x = held(l.x, l.w * 0.56, w - l.w * 0.56); l.y = held(l.y, l.h * 0.6, h - l.h * 0.6); }
   }
+  // The sea goes around all of them.
+  const [x0, y0, x1, y1] = lands.length ? frameOf(lands, 90) : [0, 0, 1200, 780];
+  const [w, h] = [x1 - x0, y1 - y0];
+  for (const l of lands) { l.x -= x0; l.y -= y0; }
   const things = [];
   for (const l of lands) {
     [l.x, l.y] = [Math.round(l.x), Math.round(l.y)];
@@ -564,15 +576,15 @@ export function playersSee(map, { look = null, say = null, fx = [], playing = fa
   }
   // How large the whole of it is says how much is left. So only what is seen is framed.
   const all = [...rooms.values()];
-  const box = world || map.rooms.length < 2 || !all.length ? [0, 0, map.w, map.h] : [
+  const box = world && lands.size ? frameOf([...lands.values()], 90) : world || map.rooms.length < 2 || !all.length ? [0, 0, map.w, map.h] : [
     Math.min(...all.map((r) => r.x - r.w / 2)) - 90, Math.min(...all.map((r) => r.y - r.h / 2)) - 90, Math.max(...all.map((r) => r.x + r.w / 2)) + 90, Math.max(...all.map((r) => r.y + r.h / 2)) + 90].map(Math.round);
-  const many = !world && map.rooms.length > 1;
-  const X = (x) => whole(x - (many ? map.rooms[0].x : 0));
-  const Y = (y) => whole(y - (many ? map.rooms[0].y : 0));
+  const first = world ? map.lands[0] : map.rooms.length > 1 ? map.rooms[0] : null;
+  const X = (x) => whole(x - (first ? first.x : 0));
+  const Y = (y) => whole(y - (first ? first.y : 0));
   // Where the look goes and something bursts says where somebody is. So both go by who is in sight,
   // and by the middle of what is seen when nobody is.
   const mid = (of) => (of.length ? [of.reduce((n, t) => n + t.x, 0) / of.length, of.reduce((n, t) => n + t.y, 0) / of.length] : null);
-  const center = mid(all) || [map.w / 2, map.h / 2];
+  const center = mid(world ? [...lands.values()] : all) || [map.w / 2, map.h / 2];
   const whereOf = (f) => {
     if (typeof f.of !== 'string') return null;
     if (there(f.of)) return [f.x, f.y];

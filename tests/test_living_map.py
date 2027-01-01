@@ -176,6 +176,24 @@ class Made(unittest.TestCase):
         self.assertNotEqual(*got["ids"])
         self.assertEqual(*got["trees"])
 
+    def test_the_size_of_a_land_and_the_sea_do_not_count_the_hidden_ones(self):
+        got = self.js("""const see = (n) => L.playersSee(L.worldMap({ campaign: { id: 'c', name: 'I', currentRegionId: 'r0', regions: Array.from({ length: n }, (_, i) => ({ id: `r${i}`, name: `L${i}`, shown: i < 2 })) },
+            pages: Array.from({ length: n }, (_, i) => ({ id: `p${i}`, kind: 'place', regionId: 'r0', name: `P${i}`, shown: false })), salt: 's' }), { salt: 's' });
+          return [2, 5, 9, 20].map(see).map((p) => [p.lands.map((l) => [l.w, l.h]), [p.box[2] - p.box[0], p.box[3] - p.box[1]]]);""")
+        for other in got[1:]:
+            self.assertEqual(other[0], got[0][0])
+            self.assertLess(abs(other[1][0] - got[0][1][0]), 120)
+
+    def test_foes_who_show_themselves_do_not_bring_the_room_they_hid_in(self):
+        got = self.js("""const page = { ...G.crypt, parts: [...G.crypt.parts, { id: 'b', who: 'dm', text: 'Two [goblins](monsters/goblin) wait.' }] };
+          const m = scene(page); const st = P.doCue(m, P.begin(), P.cuesOf(m, page).find((c) => c.id === 'cue:foes')); return L.playersSee(P.asItStands(m, st), st);""")
+        self.assertEqual([r["label"] for r in got["rooms"]], ["Gate"])
+        self.assertEqual([t["kind"] for t in got["things"]].count("foe"), 2)
+
+    def test_the_ground_is_what_was_read_aloud(self):
+        got = self.js("""const m = scene({ id: 'q', name: 'Night', parts: [{ id: 'a', as: 'read', who: 'dm', text: 'You sit by the warm fire of the inn.' }, { id: 'b', who: 'dm', text: 'Beneath the floor is the crypt of a vampire, a tomb in darkness.' }] }); return [m.ground, m.light];""")
+        self.assertEqual(got, ["hall", "lamps"])
+
 
 PICTURE = {"kind": "scene", "title": "", "ground": "forest", "light": "night", "sky": "none", "box": [0, 0, 1600, 1000], "playing": True,
            "rooms": [{"id": "m1", "label": "", "x": 800, "y": 500, "w": 1000, "h": 700, "seed": 4}], "ways": [], "lands": [], "roads": [], "decor": [],
@@ -295,6 +313,21 @@ class WhoGetsIt(Seated):
         with mock.patch.object(QuietHandler, "_read_json", slow), mock.patch.object(QuietHandler, "_is_local", lambda h: False):
             self.assertIn(self.cast().status, (401, 403))
         self.assertFalse((self.sandbox.data / "cast.json").exists())
+
+    def test_what_a_closed_table_still_sends_is_not_shown(self):
+        self.post("/api/table/close", {}, token=self.dm)
+        self.assertEqual(self.post("/api/cast", {**SHOWN, "table": True}).status, 409)
+        self.assertEqual(self.post("/api/cast", {**SHOWN, "table": False}).status, 200)        # alone at this computer
+
+    def test_neither_kind_of_screen_takes_the_places_of_the_other(self):
+        import castboard
+        links = [self.post("/api/cast/screen", {}, token=self.dm).body["token"] for _ in range(castboard.MOST_LINKS)]
+        self.assertEqual(self.post("/api/cast/screen", {"code": self.code}).status, 200)
+        with castboard._lock:
+            castboard._seen.update({t: castboard.time.monotonic() for t in links})
+        new = self.post("/api/cast/screen", {}, token=self.dm)
+        self.assertEqual(new.status, 200)                      # the DM's own oldest goes, though it is on
+        self.assertFalse(castboard.is_screen(self.sandbox.data, links[0]))
 
     def test_a_player_cannot_push_the_dms_screen_out(self):
         import castboard
@@ -484,6 +517,27 @@ class Lost(Room):
         desk.wait_for_timeout(300)
         desk.evaluate("() => { window.down = false; }")
         self.came(lambda: json.loads((self.sandbox.data / "cast.json").read_text(encoding="utf-8")).get("on"), None)
+
+
+    def test_a_refusal_is_not_asked_for_ever(self):
+        desk = self.desk()
+        desk.evaluate("""() => { const go = window.fetch; window.lost = 0;
+          window.fetch = (u, o) => { if (String(u).endsWith('/api/cast') && o?.method === 'POST') { window.lost += 1; return Promise.resolve(new Response('{"error": "That map is too large to show."}', { status: 413 })); } return go(u, o); }; }""")
+        desk.click("[data-keep='mr:tv']")
+        desk.get_by_text("too large to show").first.wait_for()
+        was = desk.evaluate("() => window.lost")
+        desk.wait_for_timeout(4200)
+        self.assertEqual(desk.evaluate("() => window.lost"), was)
+
+    def test_news_that_come_while_the_map_goes_out_do_not_turn_it_off(self):
+        desk = self.desk()
+        desk.evaluate("""() => { const go = window.fetch;
+          window.fetch = async (u, o) => { if (String(u).endsWith('/api/cast') && o?.method === 'POST') await new Promise((ok) => setTimeout(ok, 900)); return go(u, o); }; }""")
+        desk.click("[data-keep='mr:phones']")
+        desk.evaluate("() => import('./core/cast.js').then((m) => { m.readCast(); })")
+        desk.wait_for_timeout(2500)
+        self.assertEqual(desk.get_attribute("[data-keep='mr:phones']", "aria-pressed"), "true")
+        self.assertTrue(json.loads((self.sandbox.data / "cast.json").read_text(encoding="utf-8"))["phones"])
 
 
 class Heard(Room):

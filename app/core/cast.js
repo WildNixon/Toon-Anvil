@@ -18,17 +18,30 @@ export const castNow = () => now;
 export function onCast(fn) { hearers.add(fn); return () => hearers.delete(fn); }
 export const canCast = () => { try { return db.mode === 'server'; } catch { return false; } };
 
+const PATIENCE = 8000;
+/** A question that hangs on a bad wifi must not hold back the next one. An error has the `status` the server gave, or 0. */
 async function ask(path, body) {
-  const res = await fetch(`${serverBase()}${path}`, { method: body ? 'POST' : 'GET', headers: { 'Content-Type': 'application/json', 'X-Toon-Client': CLIENT_ID, ...authHeaders() }, ...(body ? { body: JSON.stringify(body) } : {}) });
-  const said = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(said.error || 'The server did not take it.');
-  return said;
+  const stop = new AbortController();
+  const clock = setTimeout(() => stop.abort(), PATIENCE);
+  try {
+    const res = await fetch(`${serverBase()}${path}`, { signal: stop.signal, method: body ? 'POST' : 'GET', headers: { 'Content-Type': 'application/json', 'X-Toon-Client': CLIENT_ID, ...authHeaders() }, ...(body ? { body: JSON.stringify(body) } : {}) });
+    const said = await res.json().catch(() => ({}));
+    if (!res.ok) throw Object.assign(new Error(said.error || 'The server did not take it.'), { status: res.status });
+    return said;
+  } catch (err) {
+    throw err.status ? err : Object.assign(new Error(stop.signal.aborted ? 'the server does not answer' : err.message || String(err)), { status: 0 });
+  } finally { clearTimeout(clock); }
 }
+/** A refusal stays one, however often it is asked. Only what did not arrive, or broke, goes again. */
+export const goesAgain = (err) => !err?.status || err.status >= 500;
 
 let reads = 0;
+let askAfter = false;
 /** What is shown, as this seat may have it. An answer that an older question brought is no news. */
 export async function readCast() {
   if (!canCast()) return OFF;
+  // While something goes out, an answer may be older than it. So it is asked when that is done.
+  if (sending) { askAfter = true; return now; }
   const mine = reads += 1;
   try {
     const got = await ask('/api/cast');
@@ -56,11 +69,10 @@ async function send() {
     for (let n = 0; ; n += 1) {
       try { await ask('/api/cast', body); break; } catch (err) {
         if (waits) break;                            // a newer one goes instead
-        if (n > 1) throw err;
+        if (n > 1 || !goesAgain(err)) throw err;
         await new Promise((ok) => { setTimeout(ok, 400 * (n + 1)); });
       }
     }
-    reads += 1;                                      // what was asked before this is no news any more
   }
 }
 /** Show this. Only the newest goes out when the DM is quicker than the wifi. */
@@ -68,7 +80,7 @@ export function put(body) {
   if (!canCast()) return Promise.resolve(false);
   waits = body;
   reads += 1;
-  sending ||= send().finally(() => { sending = null; });
+  sending ||= send().finally(() => { sending = null; if (askAfter) { askAfter = false; readCast(); } });
   return sending.then(() => true);
 }
 export const newScreen = () => ask('/api/cast/screen', {});
