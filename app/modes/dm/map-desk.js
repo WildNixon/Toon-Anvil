@@ -57,10 +57,10 @@ export function stand(next) {
     at = null;
     page = null;
     st = fresh();
-    mapImage = null;
+    mapImage = pinsOf = null;
   }
   S = next;
-  if (other) { whose = id; asked = null; listens = false; readPins(); resume(); }
+  if (other) { whose = id; asked = null; listens = false; resume(); }
   const newer = at && at !== 'world' ? S.pages.find((p) => p.id === at) : null;
   if (newer && String(newer.updatedAt || '') >= String(page?.updatedAt || '')) page = newer;
   if (casting()) soon();
@@ -72,7 +72,9 @@ function soon() {
   waits = true;
   queueMicrotask(() => { waits = false; const d = casting() && last?.picture ? desk() : null; if (d && JSON.stringify(picture(d)) !== JSON.stringify(last.picture)) send(); });
 }
-/** Where the regions are pinned on the DM's own map. */
+/** Where the regions are pinned on the DM's own map. Nobody asks for it before the world is opened. */
+let pinsOf = null;
+const needPins = () => { if (at === 'world' && pinsOf !== whose) { pinsOf = whose; readPins(); } };
 async function readPins() {
   const mine = whose;
   try {
@@ -84,7 +86,7 @@ async function readPins() {
   } catch { /* without them the lands stand as they come */ }
 }
 let pins = null;
-const news = () => { pins ||= live.subscribe(['maps'], () => { if (whose) readPins(); }); };
+const news = () => { pins ||= live.subscribe(['maps'], () => { if (pinsOf && pinsOf === whose) readPins(); }); };
 
 /* ---- the map ---- */
 
@@ -192,6 +194,7 @@ export function open(which) {
   at = which;
   page = which === 'world' ? null : S.pages.find((p) => p.id === which) || null;
   if (S.campaign) openMade(S.campaign.id);
+  needPins();
   if (sent && others) letGo(); else if (sent) on = { tv: false, phones: false };
   send();
   // It may be what the other device shows, and then it is opened as it stands there.
@@ -238,6 +241,7 @@ function adopt(was) {
   sent = true;
   lost = false;
   taken = was.rev;
+  needPins();
   openMade(S.campaign.id);
   const d = desk();
   last = { picture: d && picture(d) };
