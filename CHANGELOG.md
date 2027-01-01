@@ -16,6 +16,13 @@ and are left as they are.
 ## [Unreleased]
 
 ### Added
+- **A history of your own regions.** The panel "A history for this world" on Story now works the regions of your campaign and who holds them, year by year: harvests, sickness, towns and wars, in your own names. Land that nobody holds stands for itself, as "the people of" that place. The made-up realms are still there, one press away, with the same histories as before.
+  - **You see what it goes by.** How large each region is, whether it lies on the coast and who its neighbours are decide who fights whom. This is read from a map maker's file or from the pins on your map, or it is a guess, and the panel says which. Open a region and put it right, or say that nobody lives there. The pins are those of the map that shows the most of your regions, whatever map is on the table.
+  - **Nothing in your campaign is changed by it.** Regions, factions, ties and notes stay as they are, and no war is still on in the last year: who is at war today is for you to say. A region you rename keeps its history and its kept lines. When your regions have changed since, the panel says so.
+  - **A kept line stays what it was.** When you put something right and the same war now ends otherwise, the new line stands beside what you kept, and you can keep it too.
+  - It takes up to 40 regions. With fewer than four it says that the history will be thin. 32 regions take about four to seven seconds. It is free and asks no service. Also `python tools/world_history.py --land my-land.json`.
+  - How big a place is, how far apart two places lie and how the weather is shared out are first guesses that nobody has played yet. Two or three wars come in 300 years, sometimes four, however many regions you have.
+- **A map maker's file brings more with it:** which states touch, how many people live there and which have a harbour. Only you can see these. For a campaign you have already, drop the same file again.
 - **A living map of every scene, and of the world.** Out of combat, "Map of this scene" and "World map". Each is drawn
   by itself from what the scene says, with no service and no key: its rooms or its ground, the light and the weather, the
   party, the people, the foes, the traps, the furniture and the ways on. Foes stand in the room the page has them in. Drag
@@ -88,6 +95,7 @@ and are left as they are.
   stands beside. A player who aimed at nobody is asked "At whom?" before the roll.
 
 ### Changed
+- **It asks before it gives something away.** Showing the players a line of a history asks first when it names a faction or a region they have not heard of, and says which. In a history of your own regions it does so also when that one has another name by now, or is gone from your campaign.
 - **"A history for this world", put right** (Story). It gives the last years of an old world and not the first ones of a
   young one, so there are old wrongs and wars in it. The great events come first, and what comes often is one row that
   opens, such as "12 marriages between houses": about 20 rows in place of more than a hundred lines. Up to 900 years,
