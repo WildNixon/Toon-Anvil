@@ -136,6 +136,7 @@ class ThePhoneSaysIt(Table):
         hero_page(phone, "attacks")
         phone.click("main button[aria-label='Roll Longsword']")
         phone.locator(".action-sheet .extra", has_text="Divine Smite").locator("input").check()
+        phone.evaluate(FALLS, HIGH)                     # a natural 1 would have no damage to show
         phone.click(".action-sheet .f-main")
         self.shows(phone, "(Divine Smite)", "#rollcards")
 

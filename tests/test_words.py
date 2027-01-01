@@ -58,7 +58,8 @@ class Screens(Browser):
 
     def story(self, kind=None):
         path = self.sandbox.data / "events.jsonl"
-        lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+        text = path.read_text(encoding="utf-8") if path.exists() else ""
+        lines = text[:text.rfind("\n") + 1].splitlines()          # the last one may be half written: the server is at it
         return [e for e in map(json.loads, lines) if kind in (None, e["type"])]
 
     def open(self, mode, role="player", token=None):
