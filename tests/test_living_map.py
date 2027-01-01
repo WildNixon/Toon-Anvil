@@ -119,6 +119,13 @@ class Made(unittest.TestCase):
         for word in ("Thieves", "Land 3", "Land 4", "Land 5"):
             self.assertNotIn(word, raw)
         self.assertIn("Land 4", json.dumps(got["two"]))
+        # What stands on a land stands on it for the players too, and all of it is in the picture.
+        for see in (got["one"], got["two"]):
+            x0, y0, x1, y1 = see["box"]
+            for thing in see["things"]:
+                self.assertTrue(any(abs(thing["x"] - a["x"]) < a["w"] * .6 and abs(thing["y"] - a["y"]) < a["h"] * .6 for a in see["lands"]), thing)
+            for a in see["lands"]:
+                self.assertTrue(x0 < a["x"] - a["w"] / 2 and a["x"] + a["w"] / 2 < x1 and y0 < a["y"] - a["h"] / 2 and a["y"] + a["h"] / 2 < y1, (a, see["box"]))
         lands = got["m"]["lands"]
         for i, a in enumerate(lands):
             for b in lands[i + 1:]:

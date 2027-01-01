@@ -399,7 +399,7 @@ export const spotOf = (name) => SPOT.find(([, r]) => r.test(name))?.[0] || 'town
 /** The sea around these lands, and never less of it than a screen shows well. */
 function frameOf(lands, edge) {
   const [x0, x1] = [Math.min(...lands.map((l) => l.x - l.w * 0.6)) - edge, Math.max(...lands.map((l) => l.x + l.w * 0.6)) + edge];
-  const [y0, y1] = [Math.min(...lands.map((l) => l.y - l.h * 0.6)) - edge, Math.max(...lands.map((l) => l.y + l.h * 0.6)) + edge];
+  const [y0, y1] = [Math.min(...lands.map((l) => l.y - l.h * 0.6)) - edge - 70, Math.max(...lands.map((l) => l.y + l.h * 0.6)) + edge];
   const [x, y] = [(x0 + x1) / 2, (y0 + y1) / 2];
   const w = Math.max(x1 - x0, 1200, (y1 - y0) * 1.3);
   const h = Math.max(y1 - y0, w * 0.55);
@@ -596,7 +596,7 @@ export function playersSee(map, { look = null, say = null, fx = [], playing = fa
     kind: map.kind, title: cut(map.label, 80), ground: map.ground, light: map.light, sky: map.sky, box: [X(box[0]), Y(box[1]), X(box[2]), Y(box[3])], playing: Boolean(playing),
     rooms: all.map((r) => ({ id: key(r.id), label: cut(r.label, 60), x: X(r.x), y: Y(r.y), w: r.w, h: r.h, seed: r.seed, square: Boolean(r.square) })),
     ways: ways.map((w) => ({ ...w, x1: X(w.x1), y1: Y(w.y1), x2: X(w.x2), y2: Y(w.y2) })),
-    lands: [...lands.values()].map((l) => ({ id: key(l.id), label: cut(l.label, 60), x: l.x, y: l.y, w: l.w, h: l.h, seed: l.seed, terrain: cut(l.terrain, 20), sky: l.sky, here: Boolean(l.here),
+    lands: [...lands.values()].map((l) => ({ id: key(l.id), label: cut(l.label, 60), x: X(l.x), y: Y(l.y), w: l.w, h: l.h, seed: l.seed, terrain: cut(l.terrain, 20), sky: l.sky, here: Boolean(l.here),
       ...(l.open && /^#[0-9a-f]{6}$/i.test(l.colour) ? { colour: l.colour } : {}) })),
     roads: map.roads.filter((r) => lands.has(r.a) && lands.has(r.b)).map((r) => ({ id: key(r.id), a: key(r.a), b: key(r.b) })),
     decor: map.decor.filter((d) => there(d.room)).map((d) => ({ draw: d.draw, x: X(d.x), y: Y(d.y), s: d.s })),
