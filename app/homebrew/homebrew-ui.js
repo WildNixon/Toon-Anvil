@@ -33,7 +33,7 @@ import {
   withBalance, withClashes, withOwnNumbers,
 } from './rules.js';
 import { begin, idleWords, kindPicker, ruleForm, ruleLine, whatItHas } from './rule-form.js';
-import { loadSheet } from '../ui/kit.js';
+import { askSheet, loadSheet } from '../ui/kit.js';
 import { pictureBox, pictureButton } from './picture-ui.js';
 import { parse as parseAdapter } from './adapters.js';
 import { downloadHtml } from './emit-html.js';
@@ -41,6 +41,7 @@ import { noAnswer, nowReading, readAgain, readingWords, removeBook, SAY_ELSE, st
 import { scanSteps } from '../ui/scan-steps.js';
 import { sheetJson, downloadSheet } from './sheet.js';
 import { addAll, countOf as thingsIn, NAMES, ORDER, saysOf } from './addall.js';
+import { plainClasses, spellForLibrary } from './spell-in.js';
 import { balanceButton, balancePanel, bookRead, changedSince, keepable, listedBrews, classSaved, howGoodFold, libraryRead, measureOne, offerCard, oldNotice, pagesRead, useBalance } from './balance-ui.js';
 import { cautionsOf, classTitle, doubtsOf, isClassGuess, isConfirmed, isThatClass, keyOf, leftWords, notJudgedWords, offWords, ownClassOf, thinWords, tunedOf, useSpells, whyNoClass, whyNot, withOwn } from './balance.js';
 import { askFeature, askRest, atWork, beginAsk, changing, chipOf, doubts, forgetAsked, hasKept, keptIsSaved, layAsked, proposals, toFirst, useAsk } from './ask-ui.js';
@@ -606,8 +607,24 @@ function dropPanel() {
 /* all of a book at once (addall.js)                                    */
 /* ------------------------------------------------------------------ */
 
-/** What came of "Add all to the library", by book: { busy } or { say, left }. Shown until the page is left. */
+/** What came of "Add all to the library", by book: { busy } or { say, left, copy }. The server keeps the last one with the book, for when the page was left. */
 const added = new Map();
+
+/** What the server does around it (tools/adding.py): one at a time, a copy first, and the report kept. */
+const adding = (body, more = {}) => fetch(`${serverBase()}/api/shelf/adding`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeaders() }, body: JSON.stringify(body), ...more });
+
+/** The key of a turn that could not be given back, for the line was gone. The next press goes on from it. */
+let unended = '';
+
+/** The names of the classes that are here, and of those this book brings. */
+const classNames = (rows = []) => [...listsHere().classes.map((c) => c.name), ...rows.map((r) => r.title)].filter(Boolean);
+
+/** Spells for no class of this app: for everybody, or left? Asked once for a whole book. → 'all', 'leave', or null for neither. */
+const askWhose = (n) => askSheet(n === 1 ? 'One spell of this book is for no class that is here' : `${n} spells of this book are for no class that is here`, (done) => [
+  el('p', {}, `${n === 1 ? 'It' : 'Each of them'} says none, or names something that is no class, such as a subclass. Kept like that, ${n === 1 ? 'it is' : 'they are'} on the list of every class.`),
+  el('button', { type: 'button', class: 'act sheet-act', onClick: () => done('leave') }, 'Leave them for me'),
+  el('button', { type: 'button', class: 'act sheet-act', onClick: () => done('all') }, 'For everybody'),
+]);
 
 /** One that is in no list of the homebrew yet, kept as its review would keep it. */
 async function keepOrigin(kind, row, document) {
@@ -642,37 +659,99 @@ async function keepOfBook(item, balanced) {
 
 async function addWhole(document) {
   if ([...added.values()].some((x) => x.busy)) return;
-  const show = (now) => { added.set(document, now); if (container?.isConnected) draw(); };
+  const was = added.get(document);
+  const show = (now) => { if (now) added.set(document, now); else added.delete(document); if (container?.isConnected) draw(); };
   show({ busy: 'Reading the book...' });
+  let turn = null;
+  let beat = null;
+  let over = false;                 // the turn is gone: another has it, or this page was put away
+  const leave = () => { over = true; if (turn) adding({ act: 'end', document, key: turn.key }, { keepalive: true }).catch(() => {}); };
+  const report = async (now) => {
+    show(now);
+    const key = turn?.key;
+    turn = null;
+    if (!key) return;
+    unended = key;
+    let res = null;
+    for (let n = 0; n < 3 && !res && unended === key; n += 1) {
+      if (n) await new Promise((r) => { setTimeout(r, 3000); }); // eslint-disable-line no-await-in-loop
+      res = await adding({ act: 'end', document, key, report: now }).catch(() => null); // eslint-disable-line no-await-in-loop
+    }
+    if (res && unended === key) unended = '';
+    if (!(await res?.json().catch(() => null))?.kept) return;
+    const row = dropListing?.documents?.find((d) => d.document === document);
+    if (row) row.added = { ...now, at: Date.now() };
+  };
   try {
     const { parseBlock } = await import('./parse-content.js');
     const listed = dropListing?.documents?.find((d) => d.document === document);
     const read = async (kind) => (!listed || listed.other?.[kind]?.length ? (await readFrom(`/library/extracted/${encodeURIComponent(document)}/${kind}.json`)).json().catch(() => []) : []);
     const kinds = {};
     for (const kind of ORDER) if (kind !== 'subclass') kinds[kind] = await read(kind).catch(() => []); // eslint-disable-line no-await-in-loop
+    const parse = (kind, block) => parseBlock(kind, block, { source: { document, page: block.page } });
+
+    // Asked before anything is taken, and only for spells that are not here yet.
+    const have = new Set((await db.list('custom-spells').catch(() => [])).map((r) => r.id));
+    const nobodys = (kinds.spell || []).map((b) => parse('spell', b).record).filter((r) => r && !have.has(r.id) && !plainClasses(r.classes, classNames(kinds.class)).classes.length);
+    const asked = new Set(nobodys.map((r) => r.id));
+    const whose = nobodys.length ? await askWhose(nobodys.length) : 'leave';
+    if (!whose) { show(was); return; }
+
+    const res = await adding({ act: 'begin', document, key: unended });
+    const began = await res.json().catch(() => ({}));
+    if (!res.ok) { show({ say: began.error || 'It could not begin. Try it again.', left: [] }); return; }
+    turn = began;
+    unended = '';
+    window.addEventListener('pagehide', leave);
+    beat = setInterval(async () => {
+      const still = turn && await adding({ act: 'going', key: turn.key }).then((r) => r.json()).catch(() => null);
+      if (still?.ok === false) over = true;
+    }, 15000);
+
     const keep = Object.fromEntries(['class', 'species', 'background', 'feat'].map((kind) => [kind, (row) => keepOrigin(kind, row, document)]));
-    for (const [kind, store] of [['spell', 'custom-spells'], ['monster', 'custom-monsters'], ['magic_item', 'custom-items']]) {
-      keep[kind] = async (block) => {
-        const parsed = parseBlock(kind, block, { source: { document, page: block.page } });
-        if (parsed.container) throw new Error('It is the heading over several, and none itself.');
-        if (!parsed.ok || !parsed.record) throw new Error(`Not found in its words: ${parsed.missing.join(', ') || 'what it is'}.`);
-        try { return (await db.add(store, { ...parsed.record }, { wait: WAIT })).made ? 'new' : 'here'; } catch (err) { throw notKept(err); }
-      };
-    }
+    const parsedOf = (kind, block) => {
+      const parsed = parse(kind, block);
+      if (parsed.container) throw new Error('It is the heading over several, and none itself.');
+      if (!parsed.ok || !parsed.record) throw new Error(`Not found in its words: ${parsed.missing.join(', ') || 'what it is'}.`);
+      return parsed;
+    };
+    const putIn = async (store, record) => {
+      try { return (await db.add(store, { ...record }, { wait: WAIT })).made ? 'new' : 'here'; } catch (err) { throw notKept(err); }
+    };
+    for (const [kind, store] of [['monster', 'custom-monsters'], ['magic_item', 'custom-items']]) keep[kind] = async (block) => putIn(store, parsedOf(kind, block).record);
+    keep.spell = async (block) => {
+      const parsed = parsedOf('spell', block);
+      if (have.has(parsed.record.id)) return 'here';
+      const { classes, odd } = plainClasses(parsed.record.classes, classNames());
+      const names = odd.length ? `The book says it is for ${inWords(odd)}, and no class here has that name.` : '';
+      if (!classes.length && !(whose === 'all' && asked.has(parsed.record.id))) throw new Error(`${names || 'The book does not say which class it is for.'} It was not added. Open it in the spell maker, in the list of this book, and tick who has it.`);
+      const { record, works } = spellForLibrary(parsed.record, parsed.missing, classes);
+      const did = await putIn('custom-spells', record);
+      if (did !== 'new') return did;
+      const look = [names && `${names} It was added for ${classes.length ? inWords(classes) : 'everybody'}.`,
+        works === 'unsure' ? 'It was added, but its words ask for a roll that the app could not read. It is cast as its words until you say how it works, in World, "Spells".' : ''].filter(Boolean).join(' ');
+      return { did, read: works === 'numbers', look };
+    };
     const balanced = keepable();
     keep.subclass = (item) => keepOfBook(item, balanced);
     // The classes of the book are kept before its subclasses are asked for: they are for them then.
-    const step = (n, of) => { if (n % 5 === 0) show({ busy: `Adding ${n + 1} of ${of}...` }); };
+    const step = (n, of) => {
+      if (over) throw Object.assign(new Error('over'), { say: 'It stopped halfway, because this page was away for too long. What was added stays. Press it again: nothing is taken twice.' });
+      if (n % 5 === 0) show({ busy: `Adding ${n + 1} of ${of}...` });
+    };
     const one = await addAll({ class: kinds.class, species: kinds.species, background: kinds.background, feat: kinds.feat }, keep, step);
     const subs = one.lost ? [] : (listed ? listed.subclasses?.length : true) ? await itemsOfBook(document).catch(() => []) : [];
     const two = one.lost ? one : await addAll({ ...kinds, class: [], species: [], background: [], feat: [], subclass: subs }, keep, step);
-    const both = one.lost ? one : { kept: { ...one.kept, ...two.kept }, balanced: two.balanced, here: one.here + two.here, rules: one.rules + two.rules, left: [...one.left, ...two.left], lost: two.lost, untried: two.untried };
-    show({ say: saysOf(both), left: both.left, unmeasured: Boolean(both.kept.subclass > both.balanced) });
-    if (both.kept.spell || both.kept.monster || both.kept.magic_item) await readOwn();
+    const both = one.lost ? one : { kept: { ...one.kept, ...two.kept }, balanced: two.balanced, here: one.here + two.here, rules: one.rules + two.rules, read: two.read, left: [...one.left, ...two.left], lost: two.lost, untried: two.untried };
+    await report({ say: saysOf(both), left: both.left, unmeasured: Boolean(both.kept.subclass > both.balanced), copy: turn.copy });
+    if (both.kept.spell || both.kept.monster || both.kept.magic_item) await readOwn().catch(() => {});
     const n = Object.values(both.kept).reduce((a, b) => a + b, 0);
     toast(n ? `${n} added to the library` : 'Nothing new was added', n && !both.lost ? 'ok' : 'warn');
   } catch (err) {
-    show({ say: `The book could not be read. ${notSaved(err)}`, left: [] });
+    await report({ say: err.say || `${turn ? 'It stopped halfway.' : 'It could not begin, and nothing was added.'} ${notSaved(err)}`, left: [], ...(turn ? { copy: turn.copy } : {}) });
+  } finally {
+    clearInterval(beat);
+    window.removeEventListener('pagehide', leave);
   }
 }
 
@@ -681,12 +760,14 @@ const addAllButton = (document) => el('button', { type: 'button', class: 'act sm
 
 /** What the last press came to, under the row of its book. */
 function addedRows(document) {
-  const was = added.get(document);
+  const kept = dropListing?.documents?.find((d) => d.document === document)?.added;
+  const was = added.get(document) || kept;
   if (!was) return [];
-  return [el('p', { role: 'status', class: 'hb-added' }, was.busy || was.say,
+  return [el('p', { role: 'status', class: 'hb-added' }, was === kept && was.at ? `"Add all" on ${new Date(was.at).toLocaleDateString()}. ` : '', was.busy || was.say,
     was.unmeasured ? ' Those not balanced have the numbers of the book. "Balance all" measures them, and "Keep all" there puts the balanced numbers in.' : ''),
+  was.copy ? el('p', { class: 'muted', style: 'font-size:13px' }, 'Your homebrew as it was before is kept in the folder ', el('code', {}, was.copy), '.') : null,
   was.left?.length ? el('details', { 'data-keep': `added:${document}`, 'data-opened': 'false' }, el('summary', {}, `What needs you (${was.left.length})`),
-    el('ul', { style: 'font-size:13px' }, was.left.map((x) => el('li', {}, el('strong', {}, x.name), ` (${NAMES[x.kind][0]}): ${x.why}`)))) : null].filter(Boolean);
+    el('ul', { style: 'font-size:13px' }, was.left.map((x) => el('li', {}, el('strong', {}, x.name), ` (${NAMES[x.kind]?.[0] || 'from the book'}): ${x.why}`)))) : null].filter(Boolean);
 }
 
 /* ------------------------------------------------------------------ */
@@ -701,7 +782,12 @@ async function spellsOfBook(document) {
   const res = await fetch(`${serverBase()}/library/extracted/${document}/spell.json`, { headers: authHeaders() });
   if (!res.ok) throw new Error(String(res.status));
   const { parseBlock } = await import('./parse-content.js');
-  return (await res.json()).map((block) => ({ block, parsed: parseBlock('spell', block, { source: { document, page: block.page } }) }));
+  return (await res.json()).map((block) => {
+    const parsed = parseBlock('spell', block, { source: { document, page: block.page } });
+    const { classes, odd } = plainClasses(parsed.record?.classes, classNames());
+    if (parsed.record) parsed.record.classes = classes;
+    return { block, parsed, odd };
+  });
 }
 
 /** One spell of a book in the maker of World, "Spells": the form is filled from the reader's own record, and how it works is to be said there. */
@@ -732,15 +818,24 @@ async function keepAllSpells(document) {
     const left = found.filter((x) => !x.parsed.record).map((x) => `${x.block.title || 'One without a name'}: it could not be read as a spell.`);
     const rows = lookAtPack(found.filter((x) => x.parsed.record).map(({ parsed: { record } }) => ({ ...record, source: sourceLine(record.source) || null })),
       { books: (await compendia('spells')).spells, own: await db.list(KIND) });
+    const oddOf = new Map(found.filter((x) => x.parsed.record).map((x) => [x.parsed.record.name, x.odd]));
+    const nobodys = rows.filter((x) => x.state === 'new' && !x.record.classes?.length).length;
+    const whose = nobodys ? await askWhose(nobodys) : 'leave';
+    if (!whose) { spellsKept.delete(document); draw(); return; }
     let kept = 0;
     const here = [];
+    const notes = [];
     for (const { record, state, say } of rows) {
-      if (state === 'no') left.push(`${record.name}: ${say}`);
+      const odd = oddOf.get(record.name) || [];
+      const names = odd.length ? `The book says it is for ${inWords(odd)}, and no class here has that name.` : '';
+      if (state === 'new' && !record.classes?.length && whose !== 'all') left.push(`${record.name}: ${names || 'The book does not say which class it is for.'} Open it in the spell maker and tick who has it.`);
+      else if (state === 'no') left.push(`${record.name}: ${say}`);
       else if (state !== 'new' || !(await db.add(KIND, record)).made) here.push(record.name); // eslint-disable-line no-await-in-loop
-      else kept += 1;
+      else { kept += 1; if (odd.length) notes.push(`${inWords(odd)} (${record.name})`); }
     }
     const say = [kept ? `${many(kept)} kept. You find ${kept === 1 ? 'it' : 'them'} among the spells. ${kept === 1 ? 'It is' : 'Each is'} cast as its words until you say how it works, in World, "Spells".` : 'No spell was kept.',
       here.length ? `${many(here.length)} ${here.length === 1 ? 'is' : 'are'} here already and stayed as ${here.length === 1 ? 'it is' : 'they are'}: ${inWords(here)}.` : '',
+      notes.length ? `No class here has these names, so they were left out: ${notes.join('; ')}.` : '',
       left.length ? `${many(left.length)} could not be kept:` : ''].filter(Boolean).join(' ');
     spellsKept.set(document, { say, left });
     if (kept) await readOwn();
@@ -754,7 +849,11 @@ async function keepAllSpells(document) {
 /** The button over the spells of a book, and what the last press came to. */
 function allSpellsRow(doc, n) {
   const was = spellsKept.get(doc.document) || {};
-  return [el('div', { class: 'btnrow' }, el('button', { type: 'button', class: 'act small', 'data-keep-spells': doc.document, disabled: Boolean(was.busy),
+  const known = classNames(doc.other?.class);
+  const here = new Set((own?.find((x) => x.store === 'custom-spells')?.rows || []).map((s) => String(s.name).toLowerCase()));
+  const nobodys = (doc.other?.spell || []).filter((r) => Array.isArray(r.classes) && !here.has(String(r.title).toLowerCase()) && !plainClasses(r.classes, known).classes.length).length;
+  return [nobodys ? el('p', { style: 'font-size:13px', 'data-nobodys': nobodys }, `${nobodys === 1 ? '1 spell is' : `${nobodys} spells are`} for no class that is here. You are asked what to do with ${nobodys === 1 ? 'it' : 'them'} when you add all.`) : null,
+    el('div', { class: 'btnrow' }, el('button', { type: 'button', class: 'act small', 'data-keep-spells': doc.document, disabled: Boolean(was.busy),
     onClick: () => keepAllSpells(doc.document) }, was.busy ? 'Keeping them...' : n === 1 ? 'Keep this spell' : `Keep all ${n} spells`)),
   was.say ? el('p', { role: 'status', style: 'font-size:13px' }, was.say) : null,
   was.left?.length ? el('ul', { style: 'font-size:13px' }, was.left.map((words) => el('li', {}, words))) : null].filter(Boolean);

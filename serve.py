@@ -122,6 +122,7 @@ from shelf import file_hash, now_iso  # noqa: E402
 from table import (PICTURE_FIELD, PICTURE_TYPES, Damaged, FileBusy,  # noqa: E402
                    light_record, list_map, patiently, picture_of, plain_json, read_map, read_page,
                    read_record, set_aside, write_whole)
+import adding  # noqa: E402
 import buying  # noqa: E402
 import ending  # noqa: E402
 import landing  # noqa: E402
@@ -3701,6 +3702,26 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._send_json({"error": "bad json body"}, 400)
             return self._send_json(*read_pictures(str(payload.get("hash") or "")))
 
+        if parsed.path == "/api/shelf/adding":
+            # Around "Add all to the library": {act: "begin", document}, then {act: "going", key} while it
+            # lasts, then {act: "end", document, key, report}. tools/adding.py says what each is for.
+            payload = self._read_json()          # drain before judging
+            allowed, err = self._shelf_guard()
+            if not allowed:
+                return self._send_json(*err)
+            if not isinstance(payload, dict):
+                return self._send_json({"error": "bad json body"}, 400)
+            act, document, key = payload.get("act"), payload.get("document"), str(payload.get("key") or "")
+            if act == "going":
+                return self._send_json({"ok": adding.going(key)})
+            if act not in ("begin", "end") or not isinstance(document, str) or not safe_name(document):
+                return self._send_json({"error": "bad request"}, 400)
+            if act == "end":
+                return self._send_json(*adding.end(EXTRACTED / document, key, payload.get("report")))
+            if not (EXTRACTED / document).is_dir():
+                return self._send_json({"error": "That book is not in the library."}, 404)
+            return self._send_json(*adding.begin(DATA, document, key))
+
         if parsed.path == "/api/shelf/remove":
             # Undo an accidental drop. ONLY for uploads: an uploaded file's
             # source still sits wherever the user dragged it from, but a book
@@ -5112,6 +5133,8 @@ class Handler(SimpleHTTPRequestHandler):
                                  "chars": len(r.get("text") or ""),
                                  "confidence": r.get("confidence"),
                                  "page": r.get("page"),
+                                 # Whose spell the book says it is: the page counts those that are nobody's.
+                                 **({"classes": r["record"].get("classes") or []} if kind == "spell" and isinstance(r.get("record"), dict) else {}),
                                  **(like if isinstance(like, dict) else {"looks": like} if like else {})}
                                 for r, like in zip(rows, looks)
                             ]
@@ -5131,6 +5154,7 @@ class Handler(SimpleHTTPRequestHandler):
                         "contents": contents,
                         "subclasses": seen["subclasses"],
                         "other": other,
+                        "added": adding.last(d),               # what came of "Add all to the library"
                         "url": f"/library/extracted/{d.name}",
                     })
 

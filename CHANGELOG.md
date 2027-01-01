@@ -30,6 +30,17 @@ and are left as they are.
 - **A hit knows whom it is for.** With the stage on, a hit comes with the foe that the player tapped: "Land 4 on Ogre" is
   one press, and "Somebody else" has the others. A spell that asks for a save ticks that foe. A foe goes on at whoever it
   stands beside. A player who aimed at nobody is asked "At whom?" before the roll.
+- **"Add all to the library" gives spells their numbers.** The app reads the attack, the save and the dice out of each
+  spell's words, as the spell maker does, and marks them to be looked over. A spell whose words ask for a roll that the
+  app could not read is added as its words, and is named under "What needs you".
+- **Classes by their plain names.** A spell for "Wizards" is the Wizard's. A name that is no class here, such as a
+  subclass, is shown and not kept as a class. The page of a book counts the spells that are for no class. "Add all"
+  and "Keep all spells" ask once: leave them for you, or give them to everybody. Before, they were everybody's without a word.
+- **A copy before "Add all".** Your homebrew, spells, monsters and items are copied first, to a folder in `data/copies`
+  named for the day and the book, and the page says where. The newest 12 stay. Without the copy nothing is added.
+- **"Add all" keeps its report.** What was added, what was here and what needs you stays with the book, also when the
+  page was left.
+- **One "Add all" at a time.** A second tab, or another computer, is told which book is being added and why it waits.
 
 ### Fixed
 - **The roll is read before the damage.** On the DM's screen the number rolled stands first and large.
@@ -53,6 +64,8 @@ and are left as they are.
   `docs/ARENA-WIRING.html`, part 6 of `docs/ART-HANDOFF.md` and set E of `docs/SFX-HANDOFF.md`.
 - **A shopping list for sounds.** `docs/SFX-SHOPPING-LIST.md`: 130 sounds with the words to paste, what
   they cost, and which the app can play. Since 3.27 that is all but the 25 of set E.
+- **One damaged book does not hide the others.** A book whose folder had no report that could be read made the whole list
+  of the library fail.
 
 ## [3.34.0] - 2027-01-01
 
