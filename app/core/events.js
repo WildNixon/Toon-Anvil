@@ -253,6 +253,8 @@ export async function setReaders(line, to) {
  */
 const AIMED = ['attack', 'spell_cast'];
 let aimFor = null;
+let lastBlow = null;           // the last attack this page rolled in a fight: { id, who, fight, at }
+const RIDES_MS = 90 * 1000;
 /** Who says whom this player's next roll is for, in the fight with that id: modes/fight/stage.js. */
 export function aimsWith(fn) { aimFor = fn; }
 
@@ -265,6 +267,14 @@ export async function log(type, payload = {}, opts = {}) {
   // an attack that has one is settled, and the DM is not asked about it.
   const aim = AIMED.includes(type) && ev.fightId && ev.payload && !ev.payload.target ? aimFor?.(ev.fightId) : null;
   if (aim) ev.payload = { ...ev.payload, aim };
+  // Extra dice "when you hit" say which attack they go with, so that the DM is asked once for both.
+  if (ev.payload?.rider) {
+    const { rider, ...rest } = ev.payload;
+    const mine = lastBlow && ev.fightId && lastBlow.fight === ev.fightId && lastBlow.who === ev.characterId && Date.now() - lastBlow.at < RIDES_MS;
+    ev.payload = { ...rest, ...(mine ? { rides: lastBlow.id } : {}) };
+  }
+  // Before it is saved: on a slow line the extra dice may be pressed while the attack is still on its way.
+  if (type === 'attack' && ev.fightId && ev.characterId) lastBlow = { id: ev.id, who: ev.characterId, fight: ev.fightId, at: Date.now() };
   await db.appendEvents([ev]);
   for (const fn of subscribers) {
     try { fn(ev); } catch (err) { console.error('[events] subscriber threw', err); }

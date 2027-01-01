@@ -293,7 +293,7 @@ export function phone(parts) {
   if (!foes.some((c) => c.id === aim)) aim = foes.length === 1 ? foes[0].id : null;
   const target = foes.find((c) => c.id === aim) || null;
   // On the stage the next attack says whom it is for, and the DM's page walks the hero there.
-  setAim(fight && onStage(fight) ? fight : null, target?.id);
+  setAim(fight && onStage(fight) ? fight : null, target?.id, foes, (id) => { aim = id; picked = id; redraw(); });
   const watching = Boolean(fight) && !list.some(isMine);
   const playing = Boolean(d && d.hp.max > 0);
   const dying = playing && d.hp.current === 0;

@@ -425,7 +425,7 @@ const block = (id, name, crText, cr, xp, ac, hp, mods, actions) => ({
     .map((ab, i) => [ab, { mod: mods[i], save: mods[i] }])),
   actions, bonusActions: [], reactions: [], legendaryActions: [], traits: [],
 });
-const strike = (name, bonus, avg, dice, type, reach = 'reach 5 ft.') => ({ name,
+export const strike = (name, bonus, avg, dice, type, reach = 'reach 5 ft.') => ({ name,
   text: `_${/range/.test(reach) ? 'Ranged' : 'Melee'} Attack Roll:_ +${bonus}, ${reach} _Hit:_ ${avg} (${dice}) ${type} damage.` });
 export const QUICK_FOES = [
   block('weak', 'Weakling', '1/8', 0.125, 25, 12, 9, [0, 1, 0, 0, 0, 0],
@@ -488,6 +488,56 @@ export function flankGives(rules) {
   const plus = { plus2: 2, plus1: 1 }[rule.gives] || 0;
   return { advantage: !plus, plus, words: plus ? `+${plus}` : 'Advantage' };
 }
+
+const costs = (v) => (v === 'dis' ? { disadvantage: true } : { plus: -Number(String(v).slice(5)) || 0 });
+/**
+ * The other ticks on an attack: who ticks one says that it applies, for no map
+ * is here. `gives(attack, rule)` is { advantage, disadvantage, plus }, or null
+ * where it does nothing to that one. `once` is for one attack, and then gone.
+ * An attack is { ranged, weapon, types: [damage], pb, swims }; `pb` is null for a foe.
+ */
+const TICKS = [
+  { id: 'into-melee', on: (rules) => settingsOf(rules, 'into-melee'), name: 'Into a fight', hint: 'when a friend stands close to the foe you shoot at',
+    gives: (a, rule) => (a.ranged ? costs(rule.costs) : null) },
+  { id: 'called-shots', on: (rules) => settingsOf(rules, 'called-shots'), name: 'Called shot', once: true, hint: 'for one attack. Say what you aim at before you roll',
+    gives: (a, rule) => costs(rule.costs) },
+  { id: 'aim-first', on: (rules) => settingsOf(rules, 'aim-first'), name: 'I did not aim', hint: 'no Bonus Action went into this shot',
+    gives: (a) => (a.ranged && a.weapon && a.pb ? { plus: -a.pb } : null) },
+  { id: 'unseen', on: (rules) => settingsOf(rules, 'light'), name: 'I cannot see it', foe: 'It cannot see them', hint: 'you guess where it stands',
+    gives: () => ({ disadvantage: true }) },
+  { id: 'hidden', on: (rules) => settingsOf(rules, 'light'), name: 'It cannot see me', foe: 'They cannot see it', hint: 'it does not know where the blow comes from',
+    gives: () => ({ advantage: true }) },
+  { id: 'underwater', on: (rules) => settingsOf(rules, 'underwater'), name: 'Under water', hint: 'for shots, and for a melee weapon that does not pierce when you have no Swim Speed',
+    gives: (a) => (a.weapon && (a.ranged || !(a.swims || a.types.includes('piercing'))) ? { disadvantage: true } : null) },
+];
+const giveWords = (g) => (g.plus ? `${g.plus > 0 ? '+' : ''}${g.plus}` : g.advantage ? 'Advantage' : 'Disadvantage');
+
+/** The ticks this table plays that do something to one of these attacks: [{ id, name, foe, hint, once, words }]. */
+export function ticksFor(rules, attacks) {
+  return TICKS.flatMap((t) => {
+    const rule = t.on(rules);
+    const does = rule?.on ? attacks.map((a) => t.gives(a, rule)).find(Boolean) : null;
+    return does ? [{ id: t.id, name: t.name, foe: t.foe || t.name, hint: t.hint, once: Boolean(t.once), words: giveWords(does) }] : [];
+  });
+}
+
+/** What the ticked ones do to this attack together: { advantage, disadvantage, plus, ids, said: ["Called shot -5"] }, or null for nothing. */
+export function tickedOn(rules, attack, ticked, { foe = false } = {}) {
+  const out = { advantage: false, disadvantage: false, plus: 0, ids: [], said: [] };
+  for (const t of TICKS) {
+    const rule = ticked.has(t.id) ? t.on(rules) : null;
+    const does = rule?.on ? t.gives(attack, rule) : null;
+    if (!does) continue;
+    out.advantage ||= Boolean(does.advantage);
+    out.disadvantage ||= Boolean(does.disadvantage);
+    out.plus += does.plus || 0;
+    out.ids.push(t.id);
+    out.said.push(`${(foe && t.foe) || t.name} (${giveWords(does)})`);
+  }
+  return out.ids.length ? out : null;
+}
+/** The names of what a hero ticked, from the ids a phone wrote down. Anything else in there is not read. */
+export const tickNames = (ids) => TICKS.filter((t) => Array.isArray(ids) && ids.includes(t.id)).map((t) => t.name);
 
 /**
  * One place earlier (-1) or later (+1). Whoever moves takes the number of
@@ -984,7 +1034,7 @@ const spellOf = (ev) => ({ id: ev.id, characterId: ev.characterId || null, spell
 export function openAsks(events, fight) {
   const done = new Set(fight?.asked || []);
   return castsOf(events, fight).filter((ev) => !done.has(ev.id))
-    .map((ev) => ({ ...spellOf(ev), ask: ev.payload.ask, ...(typeof ev.payload.act === 'string' && ev.payload.act ? { act: ev.payload.act } : {}),
+    .map((ev) => ({ ...spellOf(ev), ask: ev.payload.ask, ...(typeof ev.payload.aim === 'string' ? { aim: ev.payload.aim } : {}), ...(typeof ev.payload.act === 'string' && ev.payload.act ? { act: ev.payload.act } : {}),
       ...(isWhole(ev.payload.level, 1, 9) ? { level: ev.payload.level } : {}), ...(ev.fightId ? {} : { early: true }) }));
 }
 
@@ -1049,13 +1099,19 @@ function byKind(parts) {
 /**
  * What the players of this fight rolled to hit, or cast without a save, and
  * the DM has not seen to: [{ id, characterId, what, total, crit, parts }],
- * oldest first. `total` is null for one that never misses. A natural 1 is not
+ * oldest first. `total` is null for one that rolls nothing: it never misses, or
+ * with `ifHit` it goes with an attack and counts only if that one hit. `aim` is
+ * the foe it was for, as far as anybody said, and `riders` the extra dice that
+ * go with that very attack: [{ id, what, parts }]. Missed, they go with it. A natural 1 is not
  * among them: it missed whoever it was for.
  */
 const FLANKS = ['Advantage', '+2', '+1'];
+const RIDES_MS = 90 * 1000;      // as long as extra dice look for their attack: lastBlow in core/events.js
 export function openHits(events, fight, now = Date.now()) {
   if (!fight?.started || !fight.fightId) return [];
   const done = new Set(fight.struck || []);
+  const blows = fight.blows || {};
+  const swung = (events || []).filter((ev) => ev?.type === 'attack' && ev.fightId === fight.fightId && ev.payload && !ev.payload.target);
   const back = takenBack(events);
   const out = [];
   for (const ev of events || []) {
@@ -1067,11 +1123,28 @@ export function openHits(events, fight, now = Date.now()) {
       const id = swing ? ev.id : `${ev.id}:${i}`;
       if (done.has(id) || !soundParts(h?.parts) || (h.total !== null && !isWhole(h.total, -20, 99))) return;
       out.push({ id, at: ev.ts, characterId: ev.characterId || null, what: String((swing ? p.weapon : p.spell) || 'An attack').slice(0, 60),
-        total: h.total, crit: h.crit === true, parts: byKind(h.parts),
-        ...(FLANKS.includes(p.flank) ? { flank: p.flank } : {}) });
+        total: h.total, crit: h.crit === true, parts: byKind(h.parts), ...(h.ifHit === true ? { ifHit: true } : {}),
+        ...(FLANKS.includes(p.flank) ? { flank: p.flank } : {}), ...(tickNames(p.ticks).length ? { ticks: tickNames(p.ticks) } : {}),
+        ...(typeof p.aim === 'string' ? { aim: p.aim } : {}),
+        ...(h.ifHit === true && typeof p.rides === 'string' ? { rides: p.rides } : {}) });
     });
   }
-  return out.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
+  const sorted = out.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
+  const rows = sorted.map(({ rides, ...hit }) => ({ rides, hit }));
+  return rows.flatMap(({ rides, hit }) => {
+    const on = rides && swung.find((ev) => ev.id === rides && (ev.characterId || null) === hit.characterId);
+    if (!on) return [hit];
+    const missed = (ev) => ev.payload.hit === false || blows[ev.id] === '';
+    // A miss takes its dice with it, unless another swing of theirs about then may have been the one.
+    if (missed(on)) {
+      return swung.some((ev) => ev.characterId === on.characterId && !missed(ev) && Math.abs(Date.parse(ev.ts) - Date.parse(hit.at)) < RIDES_MS) ? [hit] : [];
+    }
+    if (blows[on.id]) { const { ifHit, ...sure } = hit; return [{ ...sure, aim: blows[on.id] }]; }
+    const host = rows.find((r) => r.hit.id === on.id)?.hit;
+    if (!host) return [hit];
+    host.riders = [...(host.riders || []), { id: hit.id, what: hit.what, parts: hit.parts }];
+    return [];
+  });
 }
 
 /* ---------- the call ---------- */

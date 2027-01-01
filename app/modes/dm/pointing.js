@@ -19,7 +19,7 @@ import { showSheet } from '../../ui/kit.js';
 import { isDesk } from './desk-fit.js';
 import { attackLines, slotsLeft, speedOf } from './fighter.js';
 import { passive } from './party.js';
-import { bookLink, openMonster } from './shared.js';
+import { bookLink, openMonster, openPack } from './shared.js';
 import { checkName, percent } from './screen-parts.js';
 
 let S = null;
@@ -98,7 +98,8 @@ async function put(kind, id) {
   if (!all) return;
   let last = all;            // somebody who is gone meanwhile keeps the numbers they had
   const text = () => {
-    const host = selfPainting('data-about', () => { last = ABOUT[kind](id) || last; return [...last.slice(1), kind === 'person' ? el('p', {}, bookLink('people', id, 'Open in the World book')) : null]; }, { class: 'about-card' });
+    const host = selfPainting('data-about', () => { last = ABOUT[kind](id) || last; return [...last.slice(1), kind === 'person' ? el('p', {}, bookLink('people', id, 'Open in the World book')) : null,
+      kind === 'hero' ? el('p', {}, el('button', { type: 'button', class: 'act ghost small', 'data-keep': `about:pack:${id}`, onClick: () => openPack(id) }, 'Open the pack')) : null]; }, { class: 'about-card' });
     card = { host, kind, id, scene: S.scene?.id };
     return host;
   };

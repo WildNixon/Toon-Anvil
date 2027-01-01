@@ -15,6 +15,7 @@ import { areaOf, commandsOf, pinAt, threeOf } from '../core/commands.js';
 import { saveCharacter } from '../app.js';
 import { castHow, castPlan, otherTime, spellNumbers } from '../modes/sheet/cast.js';
 import { addedDice, swingTerms } from '../modes/sheet/extras.js';
+import { atWhom } from '../modes/fight/stage.js';
 import { wouldAsk } from '../modes/sheet/agree.js';
 import { reachWord, spellFar, standing, weaponFar } from '../modes/fight/stage.js';
 import { arm, armed, takeRollMode } from '../modes/sheet/rollmode.js';
@@ -136,9 +137,12 @@ export function readyAttack(c, { d, does, fight = null, at = null, redraw, extra
     const own = getState().derived || d;
     const atk = own.attacks.find((a) => a.name === c.atk.name) || c.atk;
     const again = () => { sheetToo(); };
-    return [forecastPanel(workOut({ kind: 'attack', terms: termsOf({ ...c, atk }, own), fight, at, mode: armed() })),
+    const terms = termsOf({ ...c, atk }, own);
+    // The number on the button is the one that is rolled, with what the ticks add or take.
+    const toHit = atk.attackBonus + (terms.how.flank?.plus || 0) + (terms.how.ticks?.plus || 0);
+    return [forecastPanel(workOut({ kind: 'attack', terms, fight, at, mode: armed() })), atWhom(again),
       switcher('How it is rolled', [['', 'Normal'], ['adv', 'Advantage'], ['dis', 'Disadvantage']], armed() || '', (m) => { arm(m || null); again(); }), extras?.(own, again), does.wordsOf?.(atk, own),
-      el('button', { type: 'button', class: 'act f-main sheet-act', onClick: async () => { done(true); await does.rollAttack(atk, own); redraw(); } }, `Roll ${atk.name} ${sign(atk.attackBonus)}`)];
+      el('button', { type: 'button', class: 'act f-main sheet-act', onClick: async () => { done(true); await does.rollAttack(atk, own); redraw(); } }, `Roll ${atk.name} ${sign(toHit)}`)];
   }).then((yes) => { if (!yes) takeRollMode(); });
 }
 
@@ -151,7 +155,8 @@ function readyRows(c, { d, does, fight, at, foes, redraw, change }) {
     // How it is rolled can be changed in there, and that stands here too.
     onClick: () => card(c, d, does, fight, at, redraw).then((cast) => { if (!cast) redraw(); }) }, 'Spell card') : null,
     rolls && (c.kind === 'attack' || one.f.kind === 'attack') ? el('button', { type: 'button', class: 'f-link', 'data-keep': 'ready:change', onClick: change }, 'Change') : null].filter(Boolean);
-  const aims = rolls && !at && foes > 1 && one.key ? 'Tap a foe to aim at it.' : '';
+  const whom = rolls && !at && one.key ? atWhom() : null;
+  const aims = rolls && !at && foes > 1 && one.key && !whom ? 'Tap a foe to aim at it.' : '';
   const panel = one ? forecastPanel(one, { more, warn: isSpell(c) && way ? warnOf(c, way, does) : '', note: [aims, one.f.note].filter(Boolean).join(' ') })
     : el('div', { class: 'f-cast' }, el('div', { class: 'f-odds is-text' }, icon(PICS[c.kind], 34)), el('div', { class: 'f-cast-words' }, el('p', {}, el('strong', {}, c.name)),
       el('p', {}, c.kind === 'stance' ? (c.on ? 'It ends, and what it gave ends with it.' : `Spends 1 of the ${c.pool?.current} left. The bonus goes into your Strength attacks.`)
@@ -165,7 +170,7 @@ function readyRows(c, { d, does, fight, at, foes, redraw, change }) {
     onClick: () => { if (performance.now() - ready.at > BOUNCE_MS) run(c, way, does, redraw); } },
   el('span', { class: 'f-cmd-pic' }, picOf(c)), el('span', { class: 'f-cmd-words' }, el('strong', {}, `${yes} ${c.name}`), el('small', {}, off || (way?.how.ritual ? 'As a Ritual, no slot' : yes === 'Use' ? 'Tap again to use it' : `Tap again to ${yes.toLowerCase()}${way && isFree(way) ? ', free' : way?.how.pool ? `, ${way.words.split(', ').at(-1)}` : ''}`))));
   const back = el('button', { type: 'button', class: 'f-cmd', 'data-keep': 'ready:back', onClick: () => { const { place } = ready; unready(); redraw(); focusOn(place); } }, el('span', { class: 'f-cmd-words' }, el('strong', {}, 'Back'), el('small', {}, 'nothing is spent')));
-  return { say: panel, act: [c.ways.length > 1 ? waysRow(c.ways, c.ways.indexOf(way), wordsFor(c, d), (i) => { ready.way = wayKey(c.ways[i]); redraw(); }) : null, el('div', { class: 'f-cmds is-ready' }, go, back)] };
+  return { say: panel, act: [whom, c.ways.length > 1 ? waysRow(c.ways, c.ways.indexOf(way), wordsFor(c, d), (i) => { ready.way = wayKey(c.ways[i]); redraw(); }) : null, el('div', { class: 'f-cmds is-ready' }, go, back)] };
 }
 
 /**

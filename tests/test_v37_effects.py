@@ -236,7 +236,7 @@ class AtTheTable(Effects):
         self.overview(bob)
         dm.click("button[data-keep='fight:give']")
         dm.fill(".give-form label:has-text('Name') input", "Blessing of the well")
-        dm.fill(".give-form label:has-text('AC') input", "2")
+        dm.fill(".give-grid label:has-text('AC') input", "2")
         dm.select_option(".give-form label:has-text('How long?') select", "r")
         self.shoot(dm, "dm-own", ".give-form")
         self.pick(dm, "Bob")
@@ -255,6 +255,39 @@ class AtTheTable(Effects):
         for door in ("defences", "features", "spells", "attacks"):
             hero_page(bob, door)
             self.assertEqual(bob.locator("main button:has-text('Give an effect')").count(), 0, door)
+
+    def test_the_dm_writes_a_condition_and_keeps_it(self):
+        self.table()
+        dm = self.desk()
+        dm.click("button[data-keep='fight:give']")
+        dm.select_option(".give-form label:has-text('Start from') select", "Shackled")
+        self.assertEqual(dm.input_value(".give-form label:has-text('Name') input"), "Shackled")
+        ticked = lambda: dm.locator(".give-does label:has(input:checked)").all_inner_texts()
+        self.assertEqual(ticked(), ["Disadvantage on attacks", "Disadvantage on Dexterity saves"])
+        self.shoot(dm, "dm-shackled", ".give-form")
+        self.pick(dm, "Bob")
+        self.came(lambda: [(e["name"], e.get("harm"), [r["type"] for r in e["rules"]]) for e in self.disk("characters", "bob").get("effects") or []],
+                  [("Shackled", True, ["advantage_rule", "advantage_rule"])])
+        bob = self.phone("bob", self.bob)
+        self.assertEqual(bob.evaluate("""async () => { const { derive } = await import('/core/derive.js'); const s = await import('/core/store.js');
+          const on = derive(s.getState().character, s.sources()); return [on.speeds.walk, on.attacks[0].disadvantage === true || JSON.stringify(on).includes('Shackled')]; }"""), [30, True])
+        # It is kept with the campaign, no player is sent it, and the next time it is one press on a row.
+        self.came(lambda: [e["name"] for e in self.disk("campaigns", "c").get("ownEffects") or []], ["Shackled"])
+        sent = self.request("GET", "/api/campaigns/c", token=self.bob)
+        self.assertEqual((sent.status, "ownEffects" in sent.body), (200, False))
+        goblin = dm.locator(".combatant", has_text="Goblin 5")
+        goblin.locator("button[data-keep='more:c5']").click()
+        mine = dm.locator("button[data-keep='own:c5:Shackled']")
+        mine.click()
+        self.until(dm, "() => document.querySelector(\"[data-keep='own:c5:Shackled']\")?.getAttribute('aria-pressed') === 'true'")
+        mine.click()
+        self.until(dm, "() => document.querySelector(\"[data-keep='own:c5:Shackled']\")?.getAttribute('aria-pressed') === 'false'")
+        # Opened again it is as it was written, and one that stops them says so.
+        dm.click("button[data-keep='fight:give']")
+        dm.select_option(".give-what", label="Shackled")
+        self.assertEqual(ticked(), ["Disadvantage on attacks", "Disadvantage on Dexterity saves"])
+        dm.click(".give-form button:has-text('Take it out of your list')")
+        self.came(lambda: self.disk("campaigns", "c").get("ownEffects"), [])
 
     def test_a_die_to_spend_is_offered_at_the_roll(self):
         self.table()

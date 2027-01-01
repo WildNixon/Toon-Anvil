@@ -89,11 +89,12 @@ export const needs = (own, dc) => ((own.dice || []).length ? null : dc - (own.mo
 /** What a table may show of a chance against a foe. The first is what a table has that never chose. */
 export const ODDS = ['numbers', 'words', 'hidden'];
 
-/** What asks a foe: one key for one blow, so a phone finds the answer to its own. */
+/** What asks a foe: one key for one blow, so a phone finds the answer to its own. "+0" at its end is a blow at Half Cover. */
 export const blowKey = (toHit) => ['hit', toHit.mod, toHit.critFrom || 20, leanOf(toHit),
-  ...(toHit.dice || []).map((x) => `${x.less ? '-' : '+'}${x.dice}`).sort()].join(' ');
-/** The same blow at somebody with Half Cover. */
-export const behindCover = (toHit) => ({ ...toHit, mod: toHit.mod - 2 });
+  ...(toHit.dice || []).map((x) => `${x.less ? '-' : '+'}${x.dice}`).sort(), ...(toHit.behind ? ['+0'] : [])].join(' ');
+/** The same blow at somebody with Half Cover, and the way back for one whose Armor Class has its cover in it. */
+export const behindCover = (toHit) => ({ ...toHit, mod: toHit.mod - 2, behind: true });
+export const outOfCover = (toHit) => (toHit.behind ? { ...toHit, mod: toHit.mod + 2, behind: false } : toHit);
 export const saveKey = (save, dc) => `save ${save} ${dc}`;
 
 /** One chance as this table shows it: { p, need } or { word }, or null for nothing at all. */

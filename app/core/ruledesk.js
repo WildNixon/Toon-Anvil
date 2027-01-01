@@ -337,7 +337,7 @@ export const overAttuned = (heroes, sources) => heroes.map((h) => ({ h, d: deriv
 export function whoItIsAbout(rule, heroes, sources) {
   const asks = dict(rule.asks);
   const who = (h) => ({ id: h.id, name: h.name });
-  if (asks.attack === 'melee') return { heroes: heroes.filter((h) => derive(h, sources).attacks.some((a) => !a.ranged)).map(who) };
+  if (asks.attack) return { attack: asks.attack, heroes: heroes.filter((h) => derive(h, sources).attacks.some((a) => (asks.attack === 'any' ? true : asks.attack === 'ranged' ? a.ranged : !a.ranged))).map(who) };
   if (!asks.words) return null;
   const spoken = new RegExp(asks.words.replace(/[^a-z ]/gi, ''), 'i');
   return { features: heroes.flatMap((h) => derive(h, sources).features.filter((f) => spoken.test(f.text || ''))

@@ -44,10 +44,37 @@ and are left as they are.
   - In play, "Seen and heard here" at the side plays the narrator and the sounds of the scene, and a person's own lines
     stand above the app's. New pictures of places stay hidden from the players until you show them. The recordings
     lie in `data/studio/`, which is not in git.
+- **Dice for the DM.** "Dice" in the bar of a fight, or key Q on any tab, rolls any die, with a number to add and
+  advantage. For a foe it has each check and save. Only the DM sees it. Before, there was one d20, two folds deep.
+- **An attack for a foe with no stat block.** "Write its attack" asks for a name, the bonus and the dice, and then it
+  rolls and lands like any other.
+- **Conditions of your own.** In "Give an effect", start from a condition and change what it does: "Shackled" is
+  Restrained with the feet free. Kept, it stands among the conditions of each row, and is one press. No player is sent the list.
+- **A spell says what casting it needs.** The card names the words, the gesture and the material.
+- **With the stage on, the four places are the list.** The DM had two lists of the same fighters, and the lower one was
+  mostly out of sight. Now each row stands in its place, with hit points, Armor Class, feet, the same menu and the same keys.
+  Four heroes and six foes fit a laptop. Key P and then 1 to 4 puts the picked one in a place. "Undo" is there until the
+  next turn, and each older move has "Put back", which moves only that one.
+- **A hit knows whom it is for.** With the stage on, a hit comes with the foe that the player tapped: "Land 4 on Ogre" is
+  one press, and "Somebody else" has the others. A spell that asks for a save ticks that foe. A foe goes on at whoever it
+  stands beside. A player who aimed at nobody is asked "At whom?" before the roll.
 
 ### Changed
 - On Campaign, Books and Campaigns share one button, "Books and campaigns". Campaigns has its key inside.
 - The note in Settings that no service reads your own text aloud is gone: with the switch for books, one may now.
+
+### Fixed
+- **The roll is read before the damage.** On the DM's screen the number rolled stands first and large.
+- **Extra dice go with their attack.** The DM answered twice, once for the attack and once for the 1d8 "when you hit". Now
+  it is one line and one press, and a miss clears both.
+- **A foe with no Armor Class is not hit by everything.** The DM is asked for the number, and the roll is read again.
+- **A roll that misses does no damage.** When a player's hit waited on the DM's screen, pressing a foe landed it even
+  where the button said "misses". Now the line says that it misses, with the foe's Armor Class, and nobody is hurt.
+  "It hits after all" is there for a die that was added late. A player's card says "8 damage if it hits", because
+  their phone does not know the foe's Armor Class.
+- **Extra damage "when you hit" waits for the hit.** A feature with its own button, such as 1d8 or a flat 5 more when
+  you hit, was sent to the DM as damage that never misses. Now the line says "only if the attack hit", and asks the DM
+  if it did before anybody is hurt. The same goes for a feature that makes an attack of its own.
 
 ### Planned
 - **The rest of the arena.** The stage is built (3.30.0), and distance counts on it (3.32.0). Still a plan: setups, goals and roles for fights, a real board copied
@@ -55,6 +82,64 @@ and are left as they are.
   `docs/ARENA-WIRING.html`, part 6 of `docs/ART-HANDOFF.md` and set E of `docs/SFX-HANDOFF.md`.
 - **A shopping list for sounds.** `docs/SFX-SHOPPING-LIST.md`: 130 sounds with the words to paste, what
   they cost, and which the app can play. Since 3.27 that is all but the 25 of set E.
+
+## [3.34.0] - 2027-01-01
+
+Reload any page that is still open. The DM can open a hero's pack from the Screen and the Stage, to give, take and change things.
+
+### Added
+- **The heroes' packs in the DM's hand.** Under the party, on every tab of the Screen and on the Stage, stands a button for
+  each hero: "Open a pack, to give, take or change things". Until now a fold at the foot showed what they carry, and
+  nothing there could be changed. In the window you
+  - give a thing by its name, as many as you like, as itself or veiled. What no book has can be given as a plain thing,
+  - give and take coins, with change made,
+  - take one or all of a thing, and put it back if it was a slip,
+  - change a thing: its name, how many, your own words about it, in use, attuned, and the charges it has left,
+  - go from one hero to the next, hand a thing on, or go to Treasure and the drawer.
+  The player has it at once. The Story says what was given and taken, unless you untick that. A hero's numbers, Find,
+  Treasure, Trades and "What they carry" lead to the same window.
+
+### Fixed
+- Going to Treasure from another screen no longer throws away a hoard you have rolled, unless it brings a reward along.
+
+### Not yet
+- A bag inside a pack, and what the party holds together, are not kept apart.
+- Tried in one browser only.
+
+## [3.33.0] - 2027-01-01
+
+Reload any page that is still open. This is the work that 3.31.0 was held for: 26 more rules on the page Mechanics have a switch, and the DM has a button for what a place does.
+
+### Added
+- **"Dangers and moves" beside every tab of the Screen.** 94 things in the app's own words: falls, no air, great heat and
+  cold, moulds and quicksand, traps, poisons as goods, frights, siege gear, the moves a tavern or a rooftop offers, breaking
+  into a device, games and a tournament. Choose one, tick who is in it and press "It happens". The dice are rolled once, and
+  nothing lands until you say for each of them how it went. In a fight the save can be asked with everything filled in.
+- **Dangers of your own.** Write them on Mechanics, or start from one that is there. No player is sent them.
+- **Things to break.** Armor Class and hit points by what it is made of and how big it is. Poison does nothing to a door, and
+  one press puts it in the fight.
+- **Marks on a line of the fight.** Cover (+2 or +5, to Armor Class and Dexterity saves), Surprised, Grapple and Shove with the
+  number worked out, "Knocked out" for a foe that is beaten and lives, luck on loan, and armor that counts against one kind
+  of attack.
+- **Ticks on one attack,** for heroes and foes: into a fight, a called shot, not aimed, unseen, hidden, under water. The
+  forecast and the odds count them, and a called shot costs once.
+- **Taking 10 or 20.** With that rule on, "A check" says beside the odds what each hero gets without a roll.
+
+### Changed
+- A table that is older than this release is offered the 14 of these rules that are in the 2024 rules, and has none of them on
+  until you say so. A new campaign starts with them.
+- One of your own effects can give a bonus to some saves alone.
+- Cover that you say and Half Cover from the stage never add up: what you said counts.
+
+### Fixed
+- The button under an attack on a phone says the number that is rolled. With flanking for +2 it left that out.
+- A rule switched on or off in another window is at once on the fight that is open on the Stage. Until now it came with the
+  next press there.
+
+### Not yet
+- Who cannot see and how far somebody fell is for you to say, and so is cover off the stage. A hero's spell attack has no ticks.
+- A foe has no Exhaustion. What a broken thing has left is gone when you load the page again, unless it is in the fight.
+- Tried in one browser only.
 
 ## [3.32.0] - 2027-01-01
 

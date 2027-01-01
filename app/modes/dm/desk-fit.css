@@ -195,9 +195,12 @@
   .fit-col > .has-bar .fight-head .act { min-height: 28px; padding: 2px 8px; }
   .fit-col > .has-bar .credit { gap: 3px; }
   .fit-col > .has-bar .credit-one { min-height: 26px; padding-inline: 8px; }
+  :root[data-seat='dm'] .fit-col > .has-bar .credit .stage-switch > * { height: 26px; }
   .fit-col > .has-bar .fight-bar { gap: 2px 10px; padding: 3px 8px; }
   .fit-col > .has-bar .bar-acts { gap: 4px; }
-  :root[data-seat='dm'] .fit-col > .has-bar .bar-acts .act.small { padding-inline: 6px; }
+  :root[data-seat='dm'] .fit-col > .has-bar .bar-acts .act.small { padding-inline: 4px; }
+  /* Its key is in its title: the seven and the name stand in one line. */
+  .fit-col > .has-bar [data-keep='bar:dice'] kbd { display: none; }
 
   .fit-col .is-short { padding: 1px 0; }
   .fit-col .is-short .scr-check-head > .act { min-height: 26px; padding-block: 1px; }

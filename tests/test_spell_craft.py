@@ -102,8 +102,8 @@ class Made(unittest.TestCase):
           say([['attack', '', ''], ['attack', 'cold', 'fire'], ['save', 'thunder', ''], ['save', 'cold', 'fire']].map(([way, a, b]) => { const p = plan(two(way, a, b));
             const r = sc.rollSpell(p, {}, { rng: { die: (n) => n / 2 + 1 } }); return [sc.planWords(p).replace(/, CON.*/, ''), r.sum, r.line.replace(/, CON.*/, ''), r.rolls[0].extra]; }));""")
         self.assertEqual(got, [
-            ["1d6 and 2d8", 14, "14 damage of the type you choose", "14 damage of the type you choose"],
-            ["1d6 cold and 2d8 fire", 14, "4 cold and 10 fire damage", "4 cold and 10 fire damage"],
+            ["1d6 and 2d8", 14, "14 damage of the type you choose if it hits", "14 damage of the type you choose if it hits"],
+            ["1d6 cold and 2d8 fire", 14, "4 cold and 10 fire damage if it hits", "4 cold and 10 fire damage if it hits"],
             ["1d6 thunder and 2d8", 14, "4 thunder damage and 10 damage of the type you choose", "4 thunder damage and 10 damage of the type you choose"],
             ["1d6 cold and 2d8 fire", 14, "4 cold and 10 fire damage", "4 cold and 10 fire damage"]])
 
@@ -210,6 +210,7 @@ class Lays(unittest.TestCase):
             out.append(r)
         for lays in ({"who": "all"}, {"time": {"rounds": 0}}, {"time": {"rounds": 5, "minutes": 5}}, {"time": {"rest": "long"}}, {"time": None}, {"rules": []},
                      {"rules": "x"}, {"rules": [{"type": "max_hp"}]}, {"rules": [None]}, {"says": "x" * 401}, {"rules": [{"type": "condition", "condition": "Exhaustion"}]},
+                     *({"rules": [{"type": "save_bonus", "value": 2, **of}]} for of in ({}, {"abilities": ["dex"]}, {"abilities": []}, {"abilities": ["luck"]}, {"abilities": "dex"}, {"abilities": ["str"] * 7})),
                      {"rules": [{"type": "resistance", "types": ["fire", "cold"]}]}, {"rules": [{"type": "speed_times", "value": 0.5}]},
                      {"rules": [{"type": "ac_bonus", "value": 1}] * 13}):
             r = copy.deepcopy(good)

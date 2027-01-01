@@ -1,10 +1,11 @@
 /**
- * The stage on the DM's desk: four lanes, and who stands in each.
+ * The stage on the DM's desk: four lanes, and who stands in each. While it is on they are the list of the fight:
+ * the rows are the ones that runner.js draws, with their hit points, their fields and their keys.
  *
  * The rules are core/arena.js, and the places are on the rows of the fight
  * (runner.js). This file is what moves people: a foe when it attacks whoever the
  * DM chose, a hero when the player's roll comes in with the foe they tapped, and
- * anybody when the DM taps them and then a lane. Only this page writes places.
+ * anybody when the DM says so in the small menu (row-menu.js). Only this page writes places.
  *
  * Distance counts: the long range, a foe on a shooter and Half Cover go into the
  * rolls of fightdesk.js from here (look, tilt), a blast has those who stand in it
@@ -36,7 +37,6 @@ const pref = { on: false, gap: arena.GAP, homes: {}, ...(() => { try { return JS
 const remember = (more) => { Object.assign(pref, more); try { localStorage.setItem(KEY, JSON.stringify(pref)); } catch { /* it lasts the page */ } };
 
 let ctx = { characters: [], sources: {}, monsters: [], statOf: () => null };
-let held = null;          // whom the DM tapped, to put them somewhere
 const find = (id) => fight.combatants.find((c) => c.id === id) || null;
 const sideOf = (c) => (c.side === 'enemy' ? 'enemy' : 'ally');
 const heroOf = (c) => (c.kind === 'pc' && (ctx.characters || []).find((x) => x.id === c.characterId)) || null;
@@ -127,12 +127,15 @@ function farOf(act) {
 }
 export const spellFar = arena.spellReach;
 
+/** Did the DM say a cover for this one? It is in its Armor Class and its saves by then, and the stage adds nothing to it. */
+export const coverSaid = (c) => Boolean(runner.ownOn(c, 'Cover'));
+
 function aim(c, to, far, what) {
   if (!isOn() || !fight.started || !c || !to || !far) return null;
   const it = arena.aimAt(fight.combatants, c.id, to.id, far, leftOf(c) ?? Infinity, hinders);
   if (!it) return null;
   const spared = arena.sparedBy(textsOf(c), what);
-  return { ...it, far: it.far && !spared.long, held: it.held && !spared.close, half: it.half && !spared.cover };
+  return { ...it, far: it.far && !spared.long, held: it.held && !spared.close, half: it.half && !spared.cover && !coverSaid(to) };
 }
 /** How an attack of this foe at that one stands, aimAt() of core/arena.js, or null when the stage is off. */
 export const look = (c, to, act) => aim(c, to, farOf(act), act && 'far' in act ? null : act?.name || '');
@@ -149,11 +152,11 @@ export function tilt(c, to, act) {
   return { up: [way === 'advantage' && `${to.name} is ${condsOf(to).join(' and ')}`, pack && 'a friend beside the target'].filter(Boolean),
     down: [at.far && 'long range', at.held && `a foe on ${c.name}`, way === 'disadvantage' && `${to.name} is ${condsOf(to).join(' and ')}`].filter(Boolean) };
 }
-/** One small word for the button of an attack, or ''. */
+/** One small word for the button of an attack, or ''. That it reaches whoever it stands beside is said by its row. */
 export function tag(c, to, act) {
   const at = look(c, to, act);
   if (!at) return '';
-  return [at.short ? `${at.short} ft short` : at.far ? 'long range' : at.walked ? `after ${at.walked} ft` : 'reaches', at.held && 'a foe on it', at.half && 'half cover'].filter(Boolean).join(', ');
+  return [at.short ? `${at.short} ft short` : at.far ? 'long range' : at.walked ? `after ${at.walked} ft` : (c.on || []).includes(to.id) ? '' : 'reaches', at.held && 'a foe on it', at.half && 'half cover'].filter(Boolean).join(', ');
 }
 /** Does it flank, by where they stand? Null when the stage cannot say. */
 export const flanksNow = (c, to) => (isOn() && fight.started && to && arena.isPlaced(c) && arena.isPlaced(to) ? arena.flanks(fight.combatants, c, to) : null);
@@ -179,21 +182,24 @@ export function blast({ by, text, range = null }, at = null) {
   const from = area.range ? { at: got?.spot } : me;
   const ids = got ? [...got.foes, ...got.friends] : [];
   return { area, spot: got?.spot ?? null, foes: got?.foes || [], friends: got?.friends || [], ids, far: Boolean(to && area.range && Math.abs(to.at - me.at) > area.range),
-    coverFor: (id) => !NO_COVER.test(text || '') && Boolean(got) && arena.halfCover(fight.combatants, from, find(id)) };
+    coverFor: (id) => !NO_COVER.test(text || '') && Boolean(got) && !coverSaid(find(id)) && arena.halfCover(fight.combatants, from, find(id)) };
 }
 /** Who of these has Half Cover from one that makes a save of them, with no area to it. */
 export function covered(by, text, ids) {
   const me = find(by);
   if (!isOn() || !fight.started || !me || NO_COVER.test(text || '')) return [];
-  return ids.filter((id) => find(id) && sideOf(find(id)) !== sideOf(me) && arena.halfCover(fight.combatants, me, find(id)));
+  return ids.filter((id) => find(id) && sideOf(find(id)) !== sideOf(me) && !coverSaid(find(id)) && arena.halfCover(fight.combatants, me, find(id)));
 }
 /** What keeps a friend of this caster safe in a blast, by its name on their sheet. */
 export const sparing = (by) => { const hero = find(by) && heroOf(find(by)); return hero ? (sheetOf(hero).features || []).map((f) => f.name).filter((n) => /^(Careful Spell|Sculpt Spells)$/i.test(n)) : []; };
 
+/** ", 35 ft" between two of them, for a list of names. Nothing where the stage is off. */
+export const feetTo = (a, b) => (isOn() && arena.isPlaced(a) && arena.isPlaced(b) ? `, ${arena.feet(a, b)} ft` : '');
+
 /* ---------- moving ---------- */
 
-function noted(words, before) {
-  const moves = [...(fight.arenaDm?.moves || []), { id: `m${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`, words, before }].slice(-MOVES_KEPT);
+function noted(words, before, who) {
+  const moves = [...(fight.arenaDm?.moves || []), { id: `m${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`, words, before, who, turn: turnKey() }].slice(-MOVES_KEPT);
   fight.arenaDm = { ...(fight.arenaDm || { heard: [], since: Date.now() }), moves };
   return moves.at(-1).id;
 }
@@ -213,11 +219,11 @@ function attackMoves(c, to, at) {
   const left = leftOf(c);
   // Nobody can walk closer and it still does not reach: a foe is on them, or it is too far.
   const stuck = at.short && !at.walked ? `${c.name} is ${at.short} feet short of ${to.name}, and stays where they are: a foe is on them. Yours to say.` : '';
-  if (at.rows === fight.combatants) { if (stuck) { noted(stuck, arena.placesOf(fight.combatants)); return true; } return false; }
+  if (at.rows === fight.combatants) { if (stuck) { noted(stuck, arena.placesOf(fight.combatants), c.id); return true; } return false; }
   const was = fight.combatants.map((x) => ({ ...x }));
   const before = arena.placesOf(fight.combatants);
   runner.placeRows(at.rows.map((r) => (r.id === c.id ? { ...r, walked: (c.walked || 0) + at.walked } : r)));
-  if (at.walked) offer(c, was, noted(walkWords(c, to, at, left), before));
+  if (at.walked) offer(c, was, noted(walkWords(c, to, at, left), before, c.id));
   return true;
 }
 
@@ -322,18 +328,37 @@ function heard(events) {
 /** Half Cover that row had against a hit of a player's that waits, as it was when they rolled: 0 or 2. */
 export function coverWas(hitId, rowId) {
   const shot = isOn() && (fight.arenaDm?.shots || []).find((x) => hitId === x.id || hitId.startsWith(`${x.id}:`));
-  return shot && shot.to === rowId ? shot.cover : 0;
+  return shot && shot.to === rowId && !coverSaid(find(rowId)) ? shot.cover : 0;
 }
 
-/** The DM tapped somebody and then a lane. */
-function byHand(id, place) {
+/** The DM said where somebody stands. */
+export function put(id, place) {
   const c = find(id);
   if (!c || !arena.isPlaced(c)) return;
   const before = arena.placesOf(fight.combatants);
   runner.placeRows(arena.stand(fight.combatants, id, place, gap()));
-  noted(`You put ${c.name} in ${arena.PLACE_NAMES[place].toLowerCase()}.`, before);
+  noted(`You put ${c.name} in ${arena.PLACE_NAMES[place].toLowerCase()}.`, before, c.id);
   // On their own side it is where they start the next fight too.
   if (place.startsWith(sideOf(c) === 'enemy' ? 'their' : 'your')) remember({ homes: { ...pref.homes, [homeKey(c)]: place.endsWith('back') ? 'back' : 'front' } });
+  save();
+}
+
+/** The four places for one of them, to be picked from: [{ id, name, here }]. Null off the stage. */
+export function placesFor(id) {
+  const c = find(id);
+  if (!isOn() || !c || !arena.isPlaced(c)) return null;
+  const now = arena.placeOf(c, gap());
+  return arena.PLACES.map((place) => ({ id: place, name: arena.PLACE_NAMES[place], here: place === now }));
+}
+
+/** An older move, taken back for the one who made it and for nobody else. They are close again to whoever still stands beside them. */
+function putBackOne(move) {
+  const was = move.before?.[move.who];
+  if (!was || !find(move.who)) return;
+  const rows = arena.leave(fight.combatants, move.who).map((c) => (c.id === move.who ? { ...c, at: was.at } : c));
+  const on = (was.on || []).filter((id) => rows.some((c) => c.id === id && Number(c.hp) > 0 && arena.isPlaced(c) && Math.abs(c.at - was.at) <= 5));
+  runner.placeRows(rows.map((c) => (c.id === move.who ? { ...c, on } : on.includes(c.id) ? { ...c, on: [...(c.on || []), move.who] } : c)));
+  fight.arenaDm = { ...fight.arenaDm, moves: fight.arenaDm.moves.filter((m) => m.id !== move.id), offers: (fight.arenaDm.offers || []).filter((o) => o.move !== move.id) };
   save();
 }
 
@@ -390,58 +415,77 @@ runner.stage.heard = heard;
 
 /* ---------- drawing ---------- */
 
+/** The last move, for as long as the turn it was made in. */
+function lastMove() {
+  const last = fight.arenaDm?.moves?.at(-1);
+  return last && last.turn === turnKey() ? last : null;
+}
+
 /** The switch, beside what the players are shown. */
 export function stageSwitch(redraw) {
   const on = isOn();
-  return el('button', { class: 'act ghost small', type: 'button', 'data-keep': 'stage:switch', 'aria-pressed': String(on),
+  const press = el('button', { class: 'act ghost small', type: 'button', 'data-keep': 'stage:switch', 'aria-pressed': String(on),
     title: 'The app keeps where everybody stands, in four places, and moves them as they attack. Range, cover and blasts count from there. Nothing is stopped by it.',
     onClick: () => { turn(!on); redraw(); } }, on ? 'Stage: on' : 'Stage: off');
+  const pick = on ? el('select', { 'aria-label': 'Feet between the front lines', title: 'How many feet the two front lines stand apart', 'data-keep': 'stage:gap' },
+    arena.GAPS.map((g) => el('option', { value: String(g), selected: g === gap() || null }, `${g} ft`))) : null;
+  pick?.addEventListener('change', () => { setGap(Number(pick.value)); redraw(); });
+  const rough = on ? el('button', { class: `act ${isRough() ? '' : 'ghost '}small`, type: 'button', 'data-keep': 'stage:rough', 'aria-pressed': String(isRough()),
+    'aria-label': 'Rough ground', title: 'Rough ground: every foot costs two, for the whole fight', onClick: () => { setRough(!isRough()); redraw(); } }, 'Rough') : null;
+  const last = on ? lastMove() : null;
+  // Undo is here and not beside its words: these are in the list, and may be scrolled out of sight.
+  return el('span', { class: 'stage-switch' }, last ? el('button', { type: 'button', class: 'act ghost small', 'data-keep': 'stage:undo', 'data-press': `undo|${last.id}`,
+    title: last.words, 'aria-label': `Undo: ${last.words}`, onClick: () => { undo(); redraw(); } }, 'Undo') : null, rough, pick, press);
 }
 
-function chip(c, up, redraw) {
+/** What a row says of where its fighter stands: the feet they have, and whom they trade blows with. */
+function feetSaid(c, up) {
   const speed = feetOf(c);
-  const other = held && held !== c.id ? find(held) : null;
   const on = (c.on || []).map((id) => find(id)?.name).filter(Boolean);
-  const down = Number(c.hp) <= 0;
-  const feet = other && arena.isPlaced(other) ? `${arena.feet(other, c)} ft from ${other.name}` : '';
-  const walk = speed === null ? '' : c.id === up?.id ? `${Math.max(0, speed - (c.walked || 0))} of ${speed} ft left` : `speed ${speed}`;
-  const said = [c.name, sideOf(c) === 'enemy' ? 'foe' : c.kind === 'pc' ? 'hero' : 'ally', down ? 'down' : '', walk, on.length ? `close to ${on.join(' and ')}` : '', feet].filter(Boolean).join(', ');
-  return el('li', {}, el('button', { type: 'button', class: `lane-one is-${sideOf(c)}${c.id === up?.id ? ' is-up' : ''}${down ? ' is-down' : ''}`, 'data-keep': `lane:${c.id}`, 'data-lane-of': c.id,
-    'aria-pressed': String(held === c.id), 'aria-label': said, onClick: () => { held = held === c.id ? null : c.id; redraw(); } },
-  el('span', { class: 'lane-mark', 'aria-hidden': 'true' }), el('strong', {}, c.name),
-  el('small', {}, [feet || walk, on.length ? `on ${on.join(', ')}` : ''].filter(Boolean).join(' · '))));
+  const mine = c.id === up?.id;
+  const words = speed === null ? '' : mine ? `${Math.max(0, speed - (c.walked || 0))} of ${speed} ft left` : `${speed} ft`;
+  return el('span', { class: 'c-feet', 'data-lane-of': c.id, title: speed === null || mine ? null : `Speed ${speed}` },
+    words, on.length ? el('span', { class: 'c-on' }, `${words ? ' \u00b7 ' : ''}on ${on.join(', ')}`) : null);
 }
 
-/** The four lanes, over the order. Nothing when the stage is off. */
-export function panel(given) {
-  ctx = { ...ctx, ...given };
-  if (!fight.combatants.length || !isOn()) return [];
+/** The last move, for as long as the turn it was made in, and the older ones under a fold. */
+function moved(redraw) {
+  const all = fight.arenaDm?.moves || [];
+  const last = lastMove();
+  const old = all.filter((m) => m !== last && m.who && find(m.who)).reverse();
+  return [last ? el('p', { class: 'lanes-last', role: 'status' }, last.words) : null,
+  old.length ? el('details', { class: 'lanes-old', 'data-keep': 'stage:old', 'data-opened': 'false' }, el('summary', {}, 'Older moves'),
+    el('ul', {}, old.map((m) => el('li', {}, el('span', {}, m.words), el('button', { type: 'button', class: 'act ghost small', 'data-press': `back|${m.id}`,
+      'aria-label': `Put ${find(m.who).name} back to before: ${m.words}`, onClick: () => { putBackOne(m); redraw(); } }, 'Put back'))))) : null];
+}
+
+/** What the desk knows of them, for whoever asks before the list is drawn. */
+export const know = (given) => { ctx = { ...ctx, ...given }; };
+
+let seenMove = null;       // the last move that was drawn
+
+/** The fight as four lanes: `rowOf` has the row of each by id. Null when the stage is off, and then the rows stand under each other. */
+export function list(rowOf, given) {
+  know(given);
+  if (!fight.combatants.length || !isOn()) return null;
   if (settle()) queueMicrotask(save);
   const { redraw } = ctx;
-  if (held && !find(held)) held = null;
   const up = fight.started ? fight.combatants[fight.turn] : null;
-  const who = held ? find(held) : null;
-  const lanes = arena.PLACES.map((place) => {
-    const here = fight.combatants.filter((c) => arena.isPlaced(c) && arena.placeOf(c, gap()) === place);
-    const name = arena.PLACE_NAMES[place];
-    return el('div', { class: `lane is-${place}`, role: 'group', 'aria-label': name },
-      who ? el('button', { type: 'button', class: 'lane-head is-open', 'data-keep': `lane-to:${place}`, 'data-lane': place, onClick: () => { byHand(held, place); held = null; redraw(); } }, `${name}: put ${who.name} here`)
-        : el('h5', { class: 'lane-head' }, name),
-      el('ul', {}, here.map((c) => chip(c, up, redraw))));
-  });
-  const pick = el('select', { 'aria-label': 'Feet between the front lines', 'data-keep': 'stage:gap' },
-    arena.GAPS.map((g) => el('option', { value: String(g), selected: g === gap() || null }, `${g} feet`)));
-  pick.addEventListener('change', () => { setGap(Number(pick.value)); redraw(); });
-  const moves = fight.arenaDm?.moves || [];
-  const last = moves.at(-1);
-  return [el('section', { class: 'lanes', 'aria-label': 'The stage' },
-    el('div', { class: 'lanes-top' }, el('h4', {}, 'The stage'), el('label', { class: 'lanes-gap' }, 'Front lines', pick, 'apart'),
-      el('label', { class: 'check' }, el('input', { type: 'checkbox', checked: isRough(), 'data-keep': 'stage:rough', onChange: (e) => { setRough(e.target.checked); redraw(); } }), 'Rough ground'),
-      up && arena.isPlaced(up) ? el('button', { class: `act ${dashed(up) ? '' : 'ghost '}small`, type: 'button', 'data-keep': 'stage:dash', 'aria-pressed': String(dashed(up)), onClick: () => { setDash(up.id, !dashed(up)); redraw(); } }, `${up.name} dashes`) : null,
-      el('button', { class: 'act ghost small', type: 'button', 'data-keep': 'stage:off', onClick: () => { turn(false); redraw(); } }, 'Turn off'),
-      el('span', { class: 'muted fine' }, fight.started ? (who ? `Tap a place for ${who.name}, or tap them again.` : 'Tap somebody, then a place, to move them by hand.')
-        : 'The players see nobody\u2019s place until you roll initiative.')),
-    el('div', { class: 'lanes-row' }, lanes),
-    last ? el('p', { class: 'lanes-last', role: 'status' }, el('span', {}, last.words),
-      el('button', { type: 'button', class: 'act ghost small', 'data-keep': 'stage:undo', onClick: () => { undo(); redraw(); } }, 'Undo')) : null)];
+  const move = fight.arenaDm?.moves?.at(-1)?.id;
+  // Whoever walked is brought into sight, where the bar has taken some of the height.
+  if (move && seenMove && move !== seenMove) requestAnimationFrame(() => document.querySelector('.lanes .combatant.is-picked')?.scrollIntoView({ block: 'nearest' }));
+  seenMove = move || 'none';
+  const top = [...moved(redraw), fight.started ? null : el('span', { class: 'muted fine' }, 'The players see nobody\u2019s place until you roll initiative.')].filter(Boolean);
+  for (const c of fight.combatants) rowOf.get(c.id)?.querySelector('.c-ac')?.after(feetSaid(c, up));
+  if (up && arena.isPlaced(up)) {
+    rowOf.get(up.id)?.querySelector('.c-act')?.append(el('button', { class: `act ${dashed(up) ? '' : 'ghost '}small`, type: 'button', 'data-keep': 'stage:dash', 'aria-pressed': String(dashed(up)),
+      'aria-label': `${up.name} dashes`, title: 'Their speed once more, this turn', onClick: () => { setDash(up.id, !dashed(up)); redraw(); } }, 'Dash'));
+  }
+  return el('section', { class: 'order lanes', 'aria-label': 'The stage' },
+    top.length ? el('div', { class: 'lanes-top' }, top) : null,
+    el('div', { class: 'lanes-row' }, arena.PLACES.map((place) => {
+      const here = fight.combatants.filter((c) => arena.isPlaced(c) && arena.placeOf(c, gap()) === place);
+      return el('div', { class: `lane is-${place}${here.length ? '' : ' is-empty'}`, role: 'group', 'aria-label': arena.PLACE_NAMES[place] },
+        el('h5', { class: 'lane-head' }, arena.PLACE_NAMES[place]), here.map((c) => rowOf.get(c.id)));
+    })));
 }

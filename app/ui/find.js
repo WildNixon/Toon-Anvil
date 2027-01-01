@@ -414,7 +414,7 @@ function ofDesk(e, record) {
     case 'fights':
       return [walk('Go to Combat', 'dm-screen/combat'), { label: 'Add to the fight', main: () => toFight((record.monsters || [])
         .map((m) => ({ monster: box.finds.record('monsters', m.monsterId) || QUICK_FOES.find((q) => q.id === m.monsterId), count: m.count })), record.name) }];
-    case 'heroes': return [walk('Go to Combat', 'dm-screen/combat')];
+    case 'heroes': return [walk('Go to Combat', 'dm-screen/combat'), { label: 'Open the pack', main: leaveTo((s) => s.openPack(e.id)) }];
     case 'spells':
       return [{ label: record.custom ? 'Change it' : 'Make one like it',
         main: leaveTo((s) => s.openInWorld('spells', { id: record.shadowed || record.id, name: record.name, from: record.custom ? 'change' : 'copy' })) }];

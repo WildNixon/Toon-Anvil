@@ -17,6 +17,7 @@ import { counted } from '../../core/laid.js';
 import { combatRows, hand, newAct, readHeroes, restEnds, shownFight } from '../../core/hand.js';
 import { given, giveBack, nowOver, owe } from '../../core/owed.js';
 import { db } from '../../core/db.js';
+import { activeCampaign, changeCampaign } from '../../core/campaign.js';
 import { saveWorked } from '../../app.js';
 import { askSheet, holdFocus, keepFocus, loadSheet } from '../kit.js';
 import { safeRollPayload } from './dicerail.js';
@@ -495,7 +496,59 @@ const ROLLS = [['attack rolls', 'attack rolls'], ['saving throws', 'saving throw
 const NUMBERS = [['ac_bonus', 'AC', 10], ['attack_bonus', 'To hit', 10], ['damage_bonus', 'Damage', 20], ['save_bonus', 'Saves', 10],
   ['check_bonus', 'Checks', 10], ['speed_bonus', 'Speed, feet', 120], ['hp_max', 'Most hit points raised by', 200], ['hp_less', 'Most hit points lowered by', 999], ['temp_hp', 'Temporary HP', 500]];
 
-const fresh = () => ({ key: '', name: '', says: '', numbers: {}, die: '', dieOn: ROLLS[3][0], lean: '', leanOn: ROLLS[0][0], resist: '',
+/** What an effect of the DM's own may do with one tick: the words on it, and the rule it is. */
+const DOES = {
+  attack: ['Disadvantage on attacks', { type: 'advantage_rule', mode: 'disadvantage', on: 'attack rolls' }],
+  check: ['Disadvantage on ability checks', { type: 'advantage_rule', mode: 'disadvantage', on: 'ability checks' }],
+  dex: ['Disadvantage on Dexterity saves', { type: 'advantage_rule', mode: 'disadvantage', on: 'Dexterity saving throws' }],
+  stop: ['Cannot move: speed 0', { type: 'speed_times', value: 0 }],
+  half: ['Half speed', { type: 'speed_times', value: 0.5 }],
+};
+const AGAINST = 'Attacks against them have advantage.';
+/** What one may start from, to change a thing or two: the ticks, and the line for what no tick does. */
+const STARTS = {
+  Shackled: { does: ['attack', 'dex'], says: `The feet are free: they can walk. ${AGAINST}` },
+  Restrained: { does: ['attack', 'dex', 'stop'], says: AGAINST },
+  Grappled: { does: ['stop'], says: 'Attacks against anybody but the grappler have disadvantage.' },
+  Poisoned: { does: ['attack', 'check'], says: '' },
+  Frightened: { does: ['attack', 'check'], says: 'Only while they can see what they fear. They cannot move closer to it.' },
+  Blinded: { does: ['attack'], says: `Checks that need sight fail. ${AGAINST}` },
+  Prone: { does: ['attack'], says: 'They crawl, or spend half their speed to stand up. Attacks from within 5 feet have advantage, from farther away disadvantage.' },
+};
+
+const KEPT_MOST = 40;
+let kept = { of: null, list: [] };
+/** What the DM wrote and keeps, for the campaign that is on: [{ name, says, rules, harm? }]. */
+export const keptEffects = () => kept.list;
+export async function readKept() {
+  const c = await activeCampaign().catch(() => null);
+  kept = { of: c, list: Array.isArray(c?.ownEffects) ? c.ownEffects.filter((e) => e && typeof e.name === 'string' && Array.isArray(e.rules)) : [] };
+  return kept.list;
+}
+const sameName = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
+/** Keep it under its name, in place of one of that name. `own` null takes it out. */
+async function keepOwn(name, own) {
+  if (!kept.of) return;
+  const saved = await changeCampaign(kept.of, (c) => ({ ...c, ownEffects: [...(c.ownEffects || []).filter((e) => !sameName(e.name, name)), ...(own ? [own] : [])].slice(-KEPT_MOST) }));
+  kept = { of: saved, list: saved.ownEffects || [] };
+}
+/** The sheet as it was filled in for one that is kept. */
+function formFor(own) {
+  const out = { ...fresh(), name: own.name, says: own.says || '', numbers: {} };
+  const ticked = new Set();
+  for (const r of own.rules) {
+    const tick = Object.entries(DOES).find(([k, [, rule]]) => !ticked.has(k) && JSON.stringify(Object.entries(rule).sort()) === JSON.stringify(Object.entries(r).sort()));
+    if (tick) ticked.add(tick[0]);
+    else if (r.type === 'roll_die') { out.die = `${r.less ? '-' : ''}${r.dice}`; out.dieOn = r.on; }
+    else if (r.type === 'advantage_rule') { out.lean = r.mode; out.leanOn = r.on; }
+    else if (r.type === 'resistance') [out.resist] = r.types;
+    else if (r.type === 'condition') out.condition = r.condition;
+    else out.numbers[r.type] = r.value;
+  }
+  return { ...out, does: [...ticked] };
+}
+
+const fresh = () => ({ start: '', does: [], keep: true, key: '', name: '', says: '', numbers: {}, die: '', dieOn: ROLLS[3][0], lean: '', leanOn: ROLLS[0][0], resist: '',
   condition: '', time: '', rounds: '3', by: '', level: null, amount: null, choice: null });
 /** What the DM had filled in stays until it was given. */
 let form = fresh();
@@ -517,13 +570,14 @@ function ownRules(f) {
   if (f.lean) rules.push({ type: 'advantage_rule', mode: f.lean, on: f.leanOn });
   if (f.resist) rules.push({ type: 'resistance', types: [f.resist] });
   if (f.condition) rules.push({ type: 'condition', condition: f.condition });
+  for (const k of f.does) if (!rules.some((r) => JSON.stringify(r) === JSON.stringify(DOES[k][1]))) rules.push({ ...DOES[k][1] });
   return rules;
 }
 
 /** Does it only take away, or bring a condition nobody wants? Then it is shown as a bad one. */
 function isBad(rules) {
   const takes = (r) => (r.type === 'condition' ? r.condition !== 'Invisible' : r.type === 'advantage_rule' ? r.mode === 'disadvantage'
-    : r.type === 'hp_less' ? true : r.type === 'roll_die' ? Boolean(r.less) : r.value < 0);
+    : r.type === 'hp_less' ? true : r.type === 'speed_times' ? r.value < 1 : r.type === 'roll_die' ? Boolean(r.less) : r.value < 0);
   return rules.length > 0 && rules.every(takes);
 }
 
@@ -532,7 +586,7 @@ function isBad(rules) {
  * `prepare(by, spell)` puts a foe's concentration on its row first.
  */
 export async function dmGive({ to = [], live = null, rows = null, prepare = null } = {}) {
-  await ready();
+  await Promise.all([ready(), readKept()]);
   const fight = fightOf(rows, live);
   const all = people(null, fight, { everybody: true });
   const picked = [...to];
@@ -565,8 +619,21 @@ export async function dmGive({ to = [], live = null, rows = null, prepare = null
           span ? field(spec.dice ? 'Die' : 'How much', picker(span.map((n) => [n, spec.dice ? `d${n}` : n]), die ?? form.amount, (v) => { form.amount = +v; say(); })) : null]
           .filter(Boolean);
       };
-      const own = () => [field('Name', typed('name', { maxLength: 60, placeholder: 'Blessing of the well' })),
+      const tick = (on, words, run, more = {}) => el('label', { class: 'check' }, el('input', { type: 'checkbox', checked: on, ...more, onChange: (e) => run(e.target.checked) }), words);
+      const own = () => [field('Start from', picker([['', 'nothing'], ...Object.keys(STARTS).map((k) => [k, k])], form.start, (k) => {
+        form.start = k;
+        if (!STARTS[k]) return;
+        form.does = [...STARTS[k].does];
+        form.says = STARTS[k].says;
+        if (!form.name.trim() || form.name in STARTS) form.name = k;
+        paint();
+      })), field('Name', typed('name', { maxLength: 60, placeholder: 'Blessing of the well' })),
         field('What it does, in a line', typed('says', { maxLength: 400 })),
+        el('div', { class: 'give-does', role: 'group', 'aria-label': 'What it does' }, Object.entries(DOES).map(([k, [words]]) => tick(form.does.includes(k), words, (on) => { form.does = [...form.does.filter((x) => x !== k), ...(on ? [k] : [])]; }))),
+        kept.of ? tick(form.keep, 'Keep it, for the next time', (on) => { form.keep = on; }, { 'data-keep': 'give:keep' }) : '',
+        kept.list.some((e) => sameName(e.name, form.name)) ? el('button', { type: 'button', class: 'act ghost small', onClick: async () => {
+          try { await keepOwn(form.name, null); form = fresh(); done(null); toast('Taken out of your list. Who has it keeps it', 'ok'); } catch (err) { toast(String(err.message || err), 'bad'); }
+        } }, 'Take it out of your list') : '',
         el('div', { class: 'give-grid' }, NUMBERS.map(([k, words, most]) => field(words, el('input', { type: 'number', inputmode: 'numeric',
           min: /^(hp_|temp_)/.test(k) ? 0 : -most, max: most, value: form.numbers[k] || '', placeholder: '0', onInput: (e) => { form.numbers[k] = e.target.value; if (k === 'hp_less') lowering(); } })))),
         drained,
@@ -597,8 +664,12 @@ export async function dmGive({ to = [], live = null, rows = null, prepare = null
       };
       go.onclick = () => done(true);
       paint();
-      return [field('What?', el('select', { class: 'give-what', onChange: (e) => { form.key = e.target.value; form.time = ''; form.amount = null; form.level = null; form.choice = null; paint(); } },
+      return [field('What?', el('select', { class: 'give-what', onChange: (e) => { const mine = /^kept:/.test(e.target.value) && kept.list[+e.target.value.slice(5)];
+        if (mine) { form = formFor(mine); paint(); return; }
+        if (!e.target.value) form = fresh();
+        form.key = e.target.value; form.time = ''; form.amount = null; form.level = null; form.choice = null; paint(); } },
         el('option', { value: '', selected: !form.key }, 'My own effect'),
+        kept.list.length ? el('optgroup', { label: 'Yours' }, kept.list.map((e, i) => el('option', { value: `kept:${i}`, selected: (!form.key && sameName(e.name, form.name)) || null }, e.name))) : '',
         group('Good for them', kinds.filter(([, s]) => !s.harm)), group('Bad for them', kinds.filter(([, s]) => s.harm)))),
       body, whoBoxes(all, picked, 60, check), go];
     });
@@ -614,12 +685,26 @@ export async function dmGive({ to = [], live = null, rows = null, prepare = null
     // eslint-disable-next-line no-await-in-loop
     if (await once('dm-give', () => send(ask, rows))) {
       toast(`${spec?.name || form.name.trim()} given`, 'ok');
+      // It is given by now: a list that could not be written is said, and nothing is given twice.
+      // eslint-disable-next-line no-await-in-loop
+      if (!spec && form.keep && kept.of) await keepOwn(form.name, { name: form.name.trim(), says: form.says.trim(), rules, ...(isBad(rules) ? { harm: true } : {}) })
+        .catch((err) => toast(`It is not in your list: ${err.message || err}`, 'warn'));
       form = fresh();
       return true;
     }
     // Refused: the sheet opens again as it was filled in.
   }
 }
+
+/** One of the DM's list laid on somebody with one press, until it is taken off. `who` is { row } or { hero }. */
+export async function giveKept(own, who, rows) {
+  const { name, says, rules, harm } = own;
+  return once('dm-give', () => send({ do: 'give', to: [who], own: { name, says: says || '', rules, ...(harm ? { harm: true } : {}) }, time: {} }, rows));
+}
+/** Take every one of that name off somebody. */
+export const endKept = (own, who, effects, rows) => Promise.all(keptOn(own, effects).map((e) => takeOff(who, e.id, rows)));
+/** Those of that name that are on somebody. */
+export const keptOn = (own, effects) => (effects || []).filter((e) => !e.over && e.key === `own:${own.name.trim().toLowerCase()}`);
 
 const askOf = (spec) => ({ key: form.key, ...(spec.level ? { level: form.level } : {}),
   ...(spec.amount ? { amount: form.amount ?? spec.amount[0] } : {}), ...(spec.choices ? { choice: form.choice } : {}) });

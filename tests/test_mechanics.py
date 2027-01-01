@@ -141,7 +141,7 @@ class ThePage(Desk):
         self.assertEqual(names, [f["name"] for f in FILE["families"]])
         self.assertEqual(page.locator(".mech-row").count(), 0, "a folded family draws no rows")
         fight = page.locator(".mech-family", has=page.locator(".mech-name:text-is('Fighting')"))
-        self.assertIn("6 on", fight.locator("> summary .mech-count").inner_text())
+        self.assertIn("10 on", fight.locator("> summary .mech-count").inner_text())
         fight.locator("> summary").click()
         ready = [r["id"] for r in FILE["rules"] if r["family"] == "fighting" and not r.get("waits")]
         self.assertEqual(fight.locator(".mech-row").count(), len(ready), "what is not built has a fold of its own")
@@ -281,9 +281,9 @@ class ThePage(Desk):
     def test_what_the_book_has_and_this_table_never_used_is_offered_once(self):
         self.camp(seen=0)
         page = self.open()
-        self.shows(page, "In use at this table (2)", ".mech-tabs")
+        self.shows(page, "In use at this table (16)", ".mech-tabs")
         offered = page.eval_on_selector_all(".mech-row[data-rule]", "(rows) => rows.map((r) => r.dataset.rule)")
-        self.assertEqual(sorted(offered), ["curses", "instant-death"], "what the book has on and came after this table")
+        self.assertEqual(sorted(offered), sorted(r["id"] for r in FILE["rules"] if r.get("since")), "what the book has on and came after this table")
         page.click(".mech-row[data-rule='instant-death']")
         self.foot(page, "Leave it off, and do not offer it again")
         self.until(page, "() => !document.querySelector('.mech-side').textContent.includes('do not offer')")

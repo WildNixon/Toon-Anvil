@@ -13,6 +13,7 @@ import {
 } from './engine.js';
 import { roll } from './dice.js';
 import { resolveFormula } from './formula.js';
+import { ridesOnHit, waitsForHit } from './featurecards.js';
 
 /**
  * What one attack roll is made of: [the attack, how it is rolled], as resolveAttack
@@ -23,14 +24,17 @@ import { resolveFormula } from './formula.js';
  * critical hit doubles. `target` is {ac, name} when somebody knows it.
  *
  * `crits` is what a critical hit does at this table (roll() in dice.js), and
- * `flank` is what flanking gives this attack (flankGives() in fight.js).
+ * `flank` is what flanking gives this attack (flankGives() in fight.js), and
+ * `ticks` what the other ticks do to it (tickedOn() there).
  */
 export function attackTerms(atk, d, {
-  advantage = false, disadvantage = false, extraDamage = [], target = null, flank = null, crits, rng,
+  advantage = false, disadvantage = false, extraDamage = [], target = null, flank = null, ticks = null, crits, rng,
 } = {}) {
-  return [flank?.plus ? { ...atk, attackBonus: atk.attackBonus + flank.plus } : atk, {
+  const plus = (flank?.plus || 0) + (ticks?.plus || 0);
+  return [plus ? { ...atk, attackBonus: atk.attackBonus + plus } : atk, {
     attackerName: d.name, critRange: d.critRange || 20,
-    advantage: advantage || Boolean(atk.advantage) || Boolean(flank?.advantage), disadvantage: disadvantage || Boolean(atk.disadvantage),
+    advantage: advantage || Boolean(atk.advantage) || Boolean(flank?.advantage) || Boolean(ticks?.advantage),
+    disadvantage: disadvantage || Boolean(atk.disadvantage) || Boolean(ticks?.disadvantage),
     extraDamage, target, crits, rng, dice: atk.dice || [],
   }];
 }
@@ -42,9 +46,13 @@ export function attackTerms(atk, d, {
 export function rollAttack(atk, d, how = {}) {
   const res = resolveAttack(...attackTerms(atk, d, how));
   if (how.flank) res.events[0].payload.flank = how.flank.words;
+  if (how.ticks) res.events[0].payload.ticks = how.ticks.ids;
   const set = natTriggers(d, res.roll.nat, how.rng);
   return { ...res, told: set.told, events: [...res.events, ...set.events] };
 }
+
+/** What a swing did, for the card of whoever rolled it. Their phone does not know the foe's Armor Class, so it never says that the damage landed. */
+export const harmWords = (res) => (res.hit === false ? 'Misses: a natural 1' : `${res.total} damage${res.hit ? '' : ' if it hits'}`);
 
 const weapon = (a) => a.kind === 'weapon';
 
@@ -401,10 +409,12 @@ function useCard(a, hero, d, rng, { again = false, type = null } = {}) {
   }
   const line = said.join(', ');
   const ask = a.save && Number.isInteger(a.saveDc) ? { save: a.save.ability, dc: a.saveDc, half: card.half, damage: parts.slice(0, 3), ...(card.targets ? { targets: card.targets } : {}) } : null;
-  const hits = !a.save && parts.length ? [{ total: null, nat: null, crit: false, parts }] : null;
+  // Dice that ride on an attack are worth nothing when it misses, and the app did not see that roll: the DM is asked.
+  const ifHit = card.when === 'hit' || waitsForHit(a.text);
+  const hits = !a.save && parts.length ? [{ total: null, nat: null, crit: false, parts, ...(ifHit ? { ifHit: true } : {}) }] : null;
   events.push(ask || hits
-    ? { type: 'spell_cast', payload: { spell: a.name, feature: true, ...(line ? { result: line } : {}), ...(ask ? { ask } : {}), ...(hits ? { hits } : {}) } }
+    ? { type: 'spell_cast', payload: { spell: a.name, feature: true, ...(line ? { result: line } : {}), ...(ask ? { ask } : {}), ...(hits ? { hits } : {}), ...(hits && ridesOnHit(a.text) ? { rider: true } : {}) } }
     : { type: 'homebrew_trigger', payload: { feature: a.name, result: line || 'used' } }, ...back);
   const foe = a.save ? `${a.save.ability.toUpperCase()} save, DC ${a.saveDc ?? 'from the DM'}${card.half ? ', half on a success' : ''}` : '';
-  return { patch, events, ask, told: [{ text: `${a.name}: ${[line, foe, card.conditions?.join(' and ')].filter(Boolean).join('. ') || 'used'}`, tone: 'info' }] };
+  return { patch, events, ask, told: [{ text: `${a.name}: ${[line, foe, card.conditions?.join(' and '), hits && ifHit ? 'Only if the attack hits' : ''].filter(Boolean).join('. ') || 'used'}`, tone: 'info' }] };
 }

@@ -271,7 +271,7 @@ The readers named 66 as new. Read against the plan: 11 are a detail of a row tha
 | **P4** | 14 of 35 rows. Build the tracker's four shapes; do not build honour, sanity, stress, piety and the like as ready records first: none was found. First users: wear (3 books), later guns (3), things that grow (2), ranks in a group (2) |
 | **P5** | The most marks: 22 of 36 rows, 50 marks, 9 new rows. Your books mostly bring rules that a person runs. It should come as soon as what it waits for is done |
 | **P6** | 4 of 6 rows, and as many new ones. The list work must also open weapon properties, creature types, schools of magic and goods. The older exhaustion and the older encounter difficulty were asked for by none |
-| **P7** | 10 of 23 rows. First: traps (5 books), weather and dangers of the land (3), fear (3), cover and breaking things (2 each). Called shots, siege gear, taking 10 or 20: none |
+| **P7** | 10 of 23 rows. First: traps (5 books), weather and dangers of the land (3), fear (3), cover and breaking things (2 each). Called shots, siege gear, taking 10 or 20: none. **Built in 3.33.0** |
 | **P8** | 7 of 9 rows. Madness (6 books) and lasting wounds (4) first; fumbles last (none). One thing to add: **a pile that remembers what was drawn** (M-49), which M-19 and M-50 also stand on. **Built in 3.23.0** |
 | **P9** | The densest: 7 of 8 rows, 26 marks. The lowered maximum (8 books) first, then curses, diseases, poisons, coatings, states a hero can catch. It earns an earlier place, but waits for P4, P8 and LOOT-b. **Built in 3.25.0**, but for the curses of items (LOOT-b) |
 | **P10** | 7 of 12 rows. Land vehicles with stations (3 books) and companions (2) first. Ships of the sea and mounts with their own turn: none |

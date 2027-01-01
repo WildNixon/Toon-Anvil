@@ -40,17 +40,25 @@ export function closeWords(c, list) {
 
 /* ---------- the aim ---------- */
 
-let aimed = { fight: null, id: null, hero: null };
+let aimed = { fight: null, id: null, hero: null, foes: [], pick: null };
 let off = null;          // the fight and foe where the player said that the place changes nothing
 const spot = () => `${aimed.fight}|${aimed.id}`;
 /** The foe this player tapped, in this fight. It goes out with their next attack, as a hint to the DM's page. With no fight there is no aim. */
-export function setAim(fight, id) { aimed = { fight: fight?.fightId || null, id: fight?.fightId && id ? id : null, hero: getState().characterId }; }
+export function setAim(fight, id, foes = [], pick = null) { aimed = { fight: fight?.fightId || null, id: fight?.fightId && id ? id : null, hero: getState().characterId, foes: fight?.fightId ? foes : [], pick }; }
 /** The fight as it is now, when the aim is still one in it and of the hero in hand. A roll from any other page asks it too. */
 function aimedIn() {
   const fight = liveRecord();
   return aimed.id && aimed.hero === getState().characterId && fight?.started && fight.fightId === aimed.fight && onStage(fight) ? fight : null;
 }
 aimsWith((fightId) => (aimed.fight === fightId && aimedIn() ? aimed.id : null));
+
+/** "At whom?" with the foes as buttons, for a roll that is ready and has nobody to go to. Null when it has, and off the stage. */
+export function atWhom(then = null) {
+  const { fight, id, foes, pick } = aimed;
+  if (!fight || id || foes.length < 2 || !pick) return null;
+  return el('div', { class: 'f-ways at-whom', role: 'group', 'aria-label': 'At whom?' }, el('strong', {}, 'At whom?'),
+    foes.map((c) => el('button', { type: 'button', 'data-keep': `aim:${c.id}`, onClick: () => { pick(c.id); then?.(); } }, c.name)));
+}
 
 const canHinder = (c) => !conditionRules(c.conditions || []).idle.length && !(c.conditions || []).includes('Blinded');
 /** What a weapon reaches, and a spell by its range. Null for one with nothing to measure. */

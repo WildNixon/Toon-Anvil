@@ -13,6 +13,7 @@ import re
 import unittest
 
 import tests.test_words as words
+from tests._harness import without_chance
 from tests.doors import you
 from tests.test_checks_sheet import CARDS, FALL
 from tests.test_link import hero
@@ -81,7 +82,7 @@ class Asked(Phone):
         # The table's dice see the roll, as every roll: its total, and no DC.
         (rolled,) = self.story("roll")
         self.assertEqual((rolled["payload"]["label"], rolled["payload"]["total"]), ("Stealth", 17))
-        self.assertNotIn("15", json.dumps(rolled["payload"]))
+        self.assertNotIn("15", without_chance(json.dumps(rolled["payload"])))
         self.shows(page, "Passed against DC 15", CARDS)
         # The line goes when the DM closes the check.
         self.close()

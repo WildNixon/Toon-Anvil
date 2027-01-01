@@ -749,6 +749,19 @@ class Played(Room):
         self.assertEqual(self.cast()["clock"], mine)
         self.assertEqual(two.evaluate("() => import('./core/db.js').then((m) => m.CLIENT_ID)"), mine)
 
+    def test_the_lands_lie_where_the_dms_own_map_has_their_pins(self):
+        """That map is asked for when the world is opened, not by the Screen (tests/test_evening.py)."""
+        camp = self.disk("campaigns", "c")
+        regions = [{"id": r, "name": r.title()} for r in ("north", "south", "east", "west")]
+        at = {"north": (50, 8), "south": (50, 92), "east": (92, 50), "west": (8, 50)}
+        self.keep("campaigns", {**camp, "regions": regions, "currentRegionId": "north", "mapId": "map-w"})
+        self.keep("maps", {"id": "map-w", "name": "W", "campaignId": "c", "pins": [{"id": f"p-{r}", "linkKind": "region", "linkId": r, "x": x, "y": y} for r, (x, y) in at.items()]})
+        desk = self.desk("world")
+        def lies():
+            p = desk.evaluate("() => import('./modes/dm/map-desk.js').then((m) => Object.fromEntries(m.desk().now.lands.map((l) => [l.name.toLowerCase(), [l.x, l.y]])))")
+            return [p["north"][1] < p["east"][1] < p["south"][1], p["west"][0] < p["north"][0] < p["east"][0]]
+        self.came(lies, [True, True])
+
     def test_the_words_go_when_nothing_follows_them(self):
         desk = self.desk()
         desk.evaluate("() => { const go = window.setTimeout; window.setTimeout = (fn, ms, ...a) => go(fn, ms > 1500 ? ms / 12 : ms, ...a); }")

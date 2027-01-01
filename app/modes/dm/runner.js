@@ -36,11 +36,11 @@ import { bringing, rulesNow } from '../../core/given.js';
 import { derive } from '../../core/derive.js';
 import {
   applyDamage, DAMAGE_TYPES, settleDeathSaves, gainTemp, setExhaustion,
-  conditionEnds, dropStances, endConcentration, keeps, oweSave, savesDue, startConcentration,
+  conditionEnds, dropStances, endConcentration, keeps, oweSave, savesDue, startConcentration, upAgain,
 } from '../../core/engine.js';
 import { activeCampaign, rulesWait } from '../../core/campaign.js';
 import { actionSheet, sheetPrompt } from '../../ui/kit.js';
-import { addedWords, rollOwn } from '../../core/dice.js';
+import { addedWords, average, rollOwn } from '../../core/dice.js';
 import { counted, laidOn } from '../../core/laid.js';
 import { againstWords } from '../../core/conditions.js';
 import { asHolder, fromHolder, instantiate } from '../../core/combatant.js';
@@ -95,6 +95,7 @@ export const state = {
   casts: {},
   // Hits of the players that the DM has put on somebody, or put away.
   struck: [],
+  blows: {},          // what became of the players' attacks: { [attack id]: the row it landed on, or '' for a miss }
   // Calls for a reaction the DM has answered: no other window asks again.
   heard: [],
   // What lies on whoever has no sheet, by row. At a table the server writes it.
@@ -133,6 +134,7 @@ export function reset() {
   begun = null;
   state.heard = [];
   state.struck = [];
+  state.blows = {};
   steps = [];
   lastHp.clear();
   state.effects = null;
@@ -229,6 +231,7 @@ export function snapshot() {
     ...(Object.keys(state.casts).length ? { casts: state.casts } : {}),
     heard: state.heard,
     struck: state.struck,
+    ...(Object.keys(state.blows).length ? { blows: state.blows } : {}),
     ...(state.effects ? { effects: state.effects } : {}),
     ...(state.odds ? { odds: state.odds } : {}),
     ...(Object.keys(state.near).length ? { near: state.near } : {}),
@@ -240,7 +243,7 @@ export function snapshot() {
 
 /** Every field snapshot() can have. A new one goes in here too, or it is never taken away again. */
 const FIELDS = ['round', 'turn', 'started', 'showMonsterHp', 'showMonsterAc', 'fightId', 'gone', 'timers', 'call', 'notes', 'asked', 'early', 'casts', 'odds', 'near',
-  'arena', 'arenaDm', 'heard', 'struck', 'effects', 'combatants'];
+  'arena', 'arenaDm', 'heard', 'struck', 'blows', 'effects', 'combatants'];
 
 /** Replace local state with what the server has. */
 export function adopt(record) {
@@ -263,6 +266,7 @@ export function adopt(record) {
   state.casts = record.casts && typeof record.casts === 'object' ? record.casts : {};
   state.heard = Array.isArray(record.heard) ? record.heard : [];
   state.struck = Array.isArray(record.struck) ? record.struck : [];
+  state.blows = record.blows && typeof record.blows === 'object' ? record.blows : {};
   state.effects = record.effects || null;
   state.odds = record.odds || null;
   state.near = record.near && typeof record.near === 'object' ? record.near : {};
@@ -1016,7 +1020,7 @@ export function addMonsters(monster, count = 1) {
   }
 }
 
-export function addCustom({ name, ac = 12, hp = 10, initMod = 0 }) {
+export function addCustom({ name, ac = 12, hp = 10, initMod = 0, immunities = [] }) {
   admit({
     id: nextId(), kind: 'custom', name: name || 'Combatant',
     // An ally by default: a combatant the DM types in mid-fight is usually
@@ -1028,7 +1032,7 @@ export function addCustom({ name, ac = 12, hp = 10, initMod = 0 }) {
     concentrating: null,
     ac: Number(ac) || 10, hp: Number(hp) || 1, hpMax: Number(hp) || 1, temp: 0,
     initMod: Number(initMod) || 0, init: null,
-    conditions: [], resistances: [], immunities: [], notes: '',
+    conditions: [], resistances: [], immunities, notes: '',
   });
 }
 
@@ -1067,6 +1071,7 @@ export function rollInitiative() {
   rolled = new Map();   // they were for this fight
   state.heard = [];
   state.struck = [];
+  state.blows = {};
   state.odds = null;
   state.near = {};
   sort();
@@ -1098,6 +1103,8 @@ export async function startFight() {
     // Where nothing waits the fight begins with the press, as it always has.
     if (rulesWait()) await waitedFor();
     rollInitiative();
+    // Who was surprised rolled with that. It is over with the roll.
+    await noLongerSurprised();
     const { xp, unrated, difficulty } = fightReport();
     log('encounter_start', { combatants: state.combatants.length, xp, unrated, difficulty }, { characterId: null });
   } finally { beginning = false; }
@@ -1148,7 +1155,7 @@ export function fightReport() {
   const all = [...state.combatants, ...state.gone];
   const foes = all.filter((c) => c.side === 'enemy');
   const party = all.filter((c) => c.kind === 'pc');
-  const isDown = (c) => (c.hp ?? 0) <= 0;
+  const isDown = isBeaten;
   const standing = state.combatants.filter((c) => c.side === 'enemy' && !isDown(c)).length;
   const defeated = foes.filter(isDown).length;
   let outcome = 'ended';
@@ -1178,7 +1185,7 @@ export function fightXp() {
   const foes = all.filter((c) => c.side === 'enemy' && c.kind !== 'pc');
   if (!foes.length) return null;
   const sum = (some) => some.reduce((n, c) => n + (c.xp || 0), 0);
-  const [beaten, up] = [foes.filter((c) => (c.hp ?? 0) <= 0), foes.filter((c) => c.hp > 0)];
+  const [beaten, up] = [foes.filter(isBeaten), foes.filter((c) => !isBeaten(c))];
   // Taken out and put back in, a hero is there twice and shares once.
   const heroes = new Set(all.filter((c) => c.kind === 'pc').map((c) => c.characterId || c.name || c)).size;
   const earned = sum(beaten);
@@ -1584,6 +1591,63 @@ export async function applyToHero(id, delta, damageType = null, parts = null) {
   return outcome(res, delta);
 }
 
+/* ---------- what a place does, in a fight or out of one ---------- */
+
+const inFight = (to) => state.combatants.find((c) => (to.row ? c.id === to.row : c.characterId === to.hero)) || null;
+/** A hero of the table who is in no fight, as the functions above read a row. */
+function awayHero(id) {
+  const hero = (getState().characters || []).find((h) => h.id === id);
+  if (!hero) throw new Error('That hero is not at this table.');
+  return { kind: 'pc', characterId: id, name: hero.name || 'Unnamed' };
+}
+
+/** `parts` of harm to somebody, { hero } or { row }: a trap, a fall, a poison. It is nobody's blow. Resolves to how much landed. */
+export async function hurt(to, parts) {
+  const total = parts.reduce((n, p) => n + p.amount, 0);
+  if (!total) return 0;
+  const c = inFight(to);
+  if (c) return (await blow(c.id, -total, null, { parts, from: null }))?.landed ?? total;
+  if (!to.hero) throw new Error('They are not in the fight any more.');
+  const who = awayHero(to.hero);
+  let out = null;
+  await changeHero(who, (hero) => {
+    const struck = strikeHero(hero, sourcesNow(), -total, null, parts);
+    out = outcome(struck.res, -total);
+    return struck.hero;
+  });
+  sfx.play(sfx.hitOf(parts));
+  if (out.killed) toast(out.killed, 'bad');
+  else if (out.downed) toast(`${who.name} is down`, 'bad');
+  else if (out.concentrationDc) toast(`${who.name} must make a DC ${out.concentrationDc} Constitution save to keep their concentration`, 'warn');
+  await logAfter('damage_taken', { target: who.name, amount: out.landed, via: 'dm' }, { characterId: to.hero });
+  await tellEnds(who, [...(out.ended ? [out.ended] : []), ...out.toll]);
+  if (out.downed) await logAfter('downed', { name: who.name, target: who.name }, { characterId: to.hero });
+  return out.landed;
+}
+
+/** So many levels of Exhaustion more or less, for a hero in the fight or out of it. Resolves to the level they have. */
+export const tireHero = (hero, by) => tire(inFight({ hero }) || awayHero(hero), by);
+
+/**
+ * Knocked out and not killed: 1 hit point and Unconscious. Whoever is spared
+ * counts as beaten (isBeaten()) until they are up again.
+ */
+export async function knockOut(id) {
+  const c = find(id);
+  if (!c || c.hp > 0) return false;
+  if (isLinked(c)) {
+    await changeHero(c, (hero) => conditioned({ ...hero, hp: { ...hero.hp, current: 1 }, ...(hero.deathSaves ? { deathSaves: upAgain(hero.deathSaves) } : {}) }, 'Unconscious', true).hero);
+    await log('condition_gained', { condition: 'Unconscious' }, { characterId: c.characterId });
+    return true;
+  }
+  c.hp = 1;
+  c.spared = true;
+  if (!c.conditions.includes('Unconscious')) toggleCondition(id, 'Unconscious');
+  return true;
+}
+/** Out of the fight: at nothing, or knocked out and not up again. */
+const isBeaten = (c) => (c.hp ?? 0) <= 0 || (c.spared === true && (c.conditions || []).includes('Unconscious'));
+
 /** A hero with that condition, or without it: { hero, moved, ended }. Nothing is saved. */
 function conditioned(hero, condition, on) {
   const had = (hero.conditions || []).filter((x) => x !== condition);
@@ -1621,12 +1685,14 @@ export async function setHeroCondition(id, condition, on) {
 /** One level of exhaustion more or less, on the hero. Resolves to the level. */
 export async function changeHeroExhaustion(id, by) {
   const c = state.combatants.find((x) => x.id === id);
-  if (!c) return null;
+  return c ? tire(c, by) : null;
+}
+async function tire(c, by) {
   let was = 0;
   let level = 0;
   let ended = [];
   await changeHero(c, (hero) => {
-    was = derive(hero, rules || {}).exhaustion;
+    was = derive(hero, rules || sourcesNow()).exhaustion;
     const now = conditionEnds(setExhaustion(hero, was + by), 'Exhaustion');
     level = now.hero.exhaustion;
     ended = now.events;
@@ -1750,6 +1816,16 @@ export function useUp(id, { key, max, lair = 0 }, by = 1) {
   if (!c) return;
   const n = Math.max(-lair, Math.min(max, (c.used?.[key] || 0) + by));
   c.used = { ...c.used, [key]: n };
+}
+
+/** An attack the DM writes for one that came with none. It is a stat block of its own from then on, and no player is sent it. */
+export function writeAttack(id, { name, bonus, dice, type, far }) {
+  const c = find(id);
+  if (!c || c.kind === 'pc') return;
+  const made = rules3.strike(name, bonus, Math.round(average(dice)), dice.replace(/([+-])/, ' $1 '), title(type), far ? 'range 80/320 ft.' : 'reach 5 ft.');
+  made.text = made.text.replace('+-', '-');
+  const was = c.stat || { id: `own-${id}`, name: c.name, speed: '30 ft.', actions: [], bonusActions: [], reactions: [], legendaryActions: [], traits: [] };
+  c.stat = { ...was, written: true, actions: [...(was.actions || []).filter((a) => a.name !== name), made] };
 }
 
 /** Their reaction is spent until their own turn begins. */
@@ -2309,21 +2385,34 @@ export function putCastAway(id) { state.casts = { ...state.casts, [id]: { ...sta
 /** What the players rolled that nobody has taken yet: openHits() in core/fight.js. */
 export const hitsWaiting = () => rules3.openHits(castLines || [], state);
 
-/** These are seen to: they landed, or they missed. */
-export function answerHits(ids) {
+/** These are seen to: they landed on that row, or they missed. Extra dice that go with one of them read it from here. */
+export function answerHits(ids, on = '') {
   state.struck = [...state.struck.filter((x) => !ids.includes(x)), ...ids].slice(-rules3.ASKED_KEPT);
+  state.blows = Object.fromEntries([...Object.entries(state.blows).filter(([id]) => !ids.includes(id)), ...ids.map((id) => [id, on])].slice(-rules3.ASKED_KEPT));
+}
+/** A hit and the dice that go with it: their ids, and what they do together. */
+export const hitIds = (hit) => [hit.id, ...(hit.riders || []).map((r) => r.id)];
+export const hitParts = (hit) => [...hit.parts, ...(hit.riders || []).flatMap((r) => r.parts)];
+
+/** The DM said the Armor Class of one that had none written down. */
+export function setAc(id, ac) {
+  const c = find(id);
+  if (c && Number.isInteger(ac) && ac >= 1 && ac <= 99) c.ac = ac;
 }
 
 /** Put one on somebody. Resolves to what blow() says, or null when it was seen to already. */
 export async function landHit(hit, id) {
   if (!find(id) || state.struck.includes(hit.id)) return null;
-  answerHits([hit.id]);          // now: a second press is no second blow
-  const total = hit.parts.reduce((n, p) => n + p.amount, 0);
+  const ids = hitIds(hit);
+  const parts = hitParts(hit);
+  answerHits(ids, id);           // now: a second press is no second blow
+  const total = parts.reduce((n, p) => n + p.amount, 0);
   if (!total) return { landed: 0 };
   try {
-    return await blow(id, -total, null, { quiet: true, parts: hit.parts, from: hit.characterId });
+    return await blow(id, -total, null, { quiet: true, parts, from: hit.characterId });
   } catch (err) {
-    state.struck = state.struck.filter((x) => x !== hit.id);
+    state.struck = state.struck.filter((x) => !ids.includes(x));
+    state.blows = Object.fromEntries(Object.entries(state.blows).filter(([x]) => !ids.includes(x)));
     throw err;
   }
 }
@@ -2347,7 +2436,7 @@ export function ritualSeen(id) { seenRituals.add(id); }
 
 /** Take the casts in, and the lines of those that were taken back. True when what waits, or a Ritual to tell of, is not what it was. */
 export function takeCasts(events) {
-  const key = () => JSON.stringify([castsWaiting().map((x) => x.id), hitsWaiting().map((x) => x.id), ritualsHeard().map((x) => x.id), momentsWaiting().map((x) => x.id)]);
+  const key = () => JSON.stringify([castsWaiting().map((x) => x.id), hitsWaiting().map(hitIds), ritualsHeard().map((x) => x.id), momentsWaiting().map((x) => x.id)]);
   const was = key();
   // A Ritual from before this page was opened is in the Story. The clocks are
   // asked once, for the first read: what comes after that is new.
@@ -2490,6 +2579,7 @@ function heldNote(c, characters, redraw, notSaved) {
 /* ---------- effects ---------- */
 
 let fx = null;      // ui/components/effects.js, for the first who needs it
+let keptFor = null; // the fight that the DM's own conditions were read for
 let redrawFight = () => {};
 const needEffects = () => import('../../ui/components/effects.js').then(async (m) => { await m.ready(); fx = m; return m; });
 
@@ -2537,11 +2627,27 @@ export async function layOwn(to, ask) {
   redrawFight();
 }
 
-/** Take an effect off a hero, by its id. Throws what the server said. */
-export async function endOwn(hero, effect) {
-  await hand({ do: 'end', on: { hero }, effect }, ownRows());
+/** Take an effect off a hero by its id, or off { hero } or { row }. Throws what the server said. */
+export async function endOwn(who, effect) {
+  await hand({ do: 'end', on: typeof who === 'string' ? { hero: who } : who, effect }, ownRows());
   if (isShared()) await hearFight();
   redrawFight();
+}
+
+/** What the DM laid on one in the fight, by its name: the effect, or null. */
+export function ownOn(c, name) {
+  const all = isLinked(c) ? (getState().characters || []).find((h) => h.id === c.characterId)?.effects : lain(c);
+  return (all || []).find((e) => e?.key === `own:${name.toLowerCase()}` && !e.over) || null;
+}
+export const SURPRISED = 'Surprised';
+async function noLongerSurprised() {
+  const all = state.combatants.map((c) => [c, ownOn(c, SURPRISED)]).filter(([, e]) => e);
+  // The door looks at the fight as it was sent, so that it has begun goes first.
+  if (all.length && isShared()) await publish();
+  for (const [c, e] of all) {
+    // eslint-disable-next-line no-await-in-loop
+    await endOwn(isLinked(c) ? { hero: c.characterId } : { row: c.id }, e.id).catch((err) => toast(`${c.name} is still marked as surprised: ${err.message}`, 'warn'));
+  }
 }
 
 /** A short line per combatant, for pasting into notes or the chronicle. */
@@ -2655,6 +2761,11 @@ export function runnerPanel({ characters = [], sources, monsters = [], redraw,
   followHeroes(characters, sources);
   redrawFight = redraw;
   if (!fx && anyEffects()) needEffects().then(redraw, () => {});
+  // The conditions that the DM wrote stand with the others. Asked for once in each fight.
+  if (!readOnly && state.combatants.length && keptFor !== (state.fightId || 'next')) {
+    keptFor = state.fightId || 'next';
+    activeCampaign().then((c) => (c?.ownEffects?.length ? needEffects().then((m) => m.readKept()).then(redraw) : null)).catch(() => {});
+  }
   if (fx && !readOnly) for (const c of state.combatants) if (!isLinked(c)) fx.rowHp(c, state.effects?.[c.id]);
   // Once per render, before any row: which row just became active, and
   // whether the round has turned.
@@ -2663,13 +2774,15 @@ export function runnerPanel({ characters = [], sources, monsters = [], redraw,
   const empty = !state.combatants.length;
   const current = state.combatants[state.turn];
   const rows = () => {
+    // On the stage the rows stand in four lanes, and these are the list: fightdesk.js.
+    const rowOf = new Map(state.combatants.map((c, i) => [c.id, combatantRow(c, i, redraw, { readOnly, mine, characters, desk, sources, monsters })]));
+    const staged = !readOnly && desk?.asLanes?.(rowOf, { characters, sources, monsters, redraw });
+    if (staged) return staged;
     const list = el('div', { class: `order${readOnly ? ' is-read' : ''}` });
     list.append(el('div', { class: 'order-head', 'aria-hidden': 'true' },
       el('span', {}, 'Turn'), el('span', {}, 'Name'), el('span', {}, 'Hit points'),
       el('span', {}, 'AC'), readOnly ? null : el('span', {}, 'Damage or healing')));
-    for (const [i, c] of state.combatants.entries()) {
-      list.append(combatantRow(c, i, redraw, { readOnly, mine, characters, desk, sources, monsters }));
-    }
+    list.append(...rowOf.values());
     return list;
   };
 
@@ -2782,6 +2895,9 @@ export function runnerPanel({ characters = [], sources, monsters = [], redraw,
     }
     if (desk) panel.append(...desk.top({ characters, sources, monsters, redraw }));
     const credit = creditRow(characters, redraw);
+    // Among the buttons of the turn there is no room for the switch of the stage on a laptop, and here there is.
+    const stageAt = desk?.stageSwitch && isShared() ? desk.stageSwitch(redraw) : null;
+    if (credit && stageAt) credit.append(stageAt); else if (stageAt) controls.append(stageAt);
     if (credit) panel.append(credit);
     panel.append(rows());
   }
@@ -2795,9 +2911,6 @@ function builder({ characters, sources, monsters, redraw, desk }) {
   const make = el('div', { class: 'builder-make' });
   box.append(make, el('div', { class: 'builder-gauge' }, difficultyGauge(characters, sources)));
   make.append(el('h3', {}, 'Add'));
-  // The switch of the stage is here and not among the buttons of the turn: that row has no room to spare on a laptop.
-  const stageRow = desk?.stageSwitch && isShared() && state.combatants.length
-    ? el('p', { class: 'builder-stage' }, desk.stageSwitch(redraw), el('span', { class: 'muted fine' }, 'Keeps where everybody stands, in four places with no board.')) : null;
 
   const addRow = el('div', { class: 'btnrow' });
   const out = characters.filter((ch) => !state.combatants.some((c) => c.characterId === ch.id));
@@ -2868,7 +2981,6 @@ function builder({ characters, sources, monsters, redraw, desk }) {
       },
     }, 'Add')));
   if (desk) make.append(...desk.build({ characters, sources, monsters, redraw }));
-  if (stageRow) make.append(stageRow);
   return box;
 }
 
@@ -3224,6 +3336,19 @@ function combatantRow(c, index, redraw, { readOnly = false, mine = null, charact
         toggleCondition(c.id, name); redraw();
       },
     }, from.length ? `${name}, from ${inWords(from.map((e) => e.name))}` : name));
+  }
+  for (const own of fx?.keptEffects() || []) {
+    const on = fx.keptOn(own, laid).length > 0;
+    const who = linked ? { hero: c.characterId } : { row: c.id };
+    conds.append(el('button', { class: `act ${on ? '' : 'ghost '}small`, type: 'button', 'aria-pressed': String(on), title: own.says || null, 'data-keep': `own:${c.id}:${own.name}`,
+      onClick: async () => {
+        try {
+          if (isShared()) await publish();
+          await (on ? fx.endKept(own, who, laid, ownRows()) : fx.giveKept(own, who, ownRows()));
+          if (isShared()) await hearFight();
+          redraw();
+        } catch (err) { notSaved(err); }
+      } }, own.name));
   }
   conds.append(el('span', { class: 'c-gap' }), el('button', {
     class: 'act ghost small',

@@ -1005,6 +1005,9 @@ DAMAGE = ("acid", "bludgeoning", "cold", "fire", "force", "lightning", "necrotic
           "psychic", "radiant", "slashing", "thunder")
 
 
+ABILITIES = ("str", "dex", "con", "int", "wis", "cha")
+
+
 def _number(low, high):
     return lambda v: isinstance(v, int) and not isinstance(v, bool) and low <= v <= high
 
@@ -1015,7 +1018,8 @@ def _words(v) -> bool:
 
 OWN = {
     "ac_bonus": {"value": _number(-10, 10)}, "attack_bonus": {"value": _number(-10, 10)},
-    "damage_bonus": {"value": _number(-20, 20)}, "save_bonus": {"value": _number(-10, 10)},
+    "damage_bonus": {"value": _number(-20, 20)}, "save_bonus": {
+        "value": _number(-10, 10), "abilities": lambda v: isinstance(v, list) and 0 < len(v) <= 6 and all(a in ABILITIES for a in v)},
     "check_bonus": {"value": _number(-10, 10)},
     "speed_bonus": {"value": _number(-120, 120)}, "speed_times": {"value": lambda v: v in (0, 0.5, 2)},
     "hp_max": {"value": _number(1, 200)}, "hp_less": {"value": _number(1, 999)}, "temp_hp": {"value": _number(1, 500)},
@@ -1025,7 +1029,7 @@ OWN = {
     "resistance": {"types": lambda v: isinstance(v, list) and 0 < len(v) <= 13 and all(x in DAMAGE for x in v)},
     "condition": {"condition": lambda v: v in CONDITIONS},
 }
-OPTIONAL = {("roll_die", "less")}
+OPTIONAL = {("roll_die", "less"), ("save_bonus", "abilities")}
 
 
 def own_effect(ask) -> dict:
@@ -1057,6 +1061,8 @@ def own_effect(ask) -> dict:
         out["harm"] = True
     if ask.get("one") is True:
         out["one"] = True
+    if ask.get("group") == "half-cover":        # cover, as that of a spell: the better of the two counts
+        out["group"] = "half-cover"
     return out
 
 
