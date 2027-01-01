@@ -23,7 +23,7 @@ import {
   answer, choiceChanges, levelChanges, openQuestions, pickBackground, pickSpecies,
 } from '../../core/levelup.js';
 import { askSecondClass, whyNotClass } from './second-class.js';
-import { lookAhead, remember, stepsView, takenBack, undone, wayOf, wayRow } from './steps.js';
+import { before, lookAhead, remember, stepsView, takenBack, undone, wayOf, wayRow } from './steps.js';
 import { isOn, reaches } from '../../core/tablerules.js';
 import { saveCharacter, selectCharacter, go } from '../../app.js';
 import * as session from '../../core/session.js';
@@ -142,8 +142,21 @@ function forSteps(ch, compendium, homebrew) {
     name: () => nameField(ch), tongues: () => tonguesField(ch), scores: () => abilitiesPanel(ch), skills: () => skillsPanel(ch, compendium),
     choiceBoxes, spells: () => spellsPanel(ch, compendium, true), gear: () => equipmentPanel(ch, compendium), features: () => featuresPanel(),
     openSheet: () => go('sheet'),
-    undo: (was) => saveCharacter((c) => takenBack(c, was)).then(() => { undone(was); draw(); }, () => {}),
+    undo: () => takeBackLast(ch.id),
   };
+}
+
+let takingBack = Promise.resolve();
+/** One pick back for each press. A second press that comes while the first is being saved waits for it: it used to take the same pick back again. */
+function takeBackLast(id) {
+  takingBack = takingBack.then(async () => {
+    const now = getState().character;
+    const was = now?.id === id ? before(now) : null;
+    if (!was) return;
+    await saveCharacter((c) => takenBack(c, was));
+    undone(was);
+    draw();
+  }).catch(() => {});       // saveCharacter() said why
 }
 
 /**

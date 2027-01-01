@@ -60,6 +60,7 @@ and are left as they are.
   stands beside. A player who aimed at nobody is asked "At whom?" before the roll.
 
 ### Fixed
+- Undo in the Build tab, pressed twice quickly, takes two picks back. The second press used to do nothing.
 - **The roll is read before the damage.** On the DM's screen the number rolled stands first and large.
 - **Extra dice go with their attack.** The DM answered twice, once for the attack and once for the 1d8 "when you hit". Now
   it is one line and one press, and a miss clears both.

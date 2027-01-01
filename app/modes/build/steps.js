@@ -88,7 +88,7 @@ export function takenBack(now, was) {
 }
 
 /** The hero before the last pick that changed anything, or null. A pick that is still being saved looks like none: it stays on the list. */
-function before(ch) {
+export function before(ch) {
   if (past.some((p) => p.id !== ch.id)) past = [];
   const now = picksOf(ch);
   return past.findLast((p) => picksOf(p.hero) !== now)?.hero || null;
@@ -312,7 +312,7 @@ export function stepsView(ch, t) {
   const last = before(ch);
   const foot = el('div', { class: 'build-foot' }, strip(), el('div', { class: 'build-go' },
     el('button', { type: 'button', class: 'act ghost', 'data-keep': 'build:back', disabled: n === 0, onClick: () => to(there[n - 1][0]) }, 'Back'),
-    el('button', { type: 'button', class: 'act ghost', 'data-keep': 'build:undo', disabled: !last, onClick: () => t.undo(last) }, 'Undo'),
+    el('button', { type: 'button', class: 'act ghost', 'data-keep': 'build:undo', disabled: !last, onClick: t.undo }, 'Undo'),
     n < there.length - 1
       ? el('button', { type: 'button', class: 'act build-next', 'data-keep': 'build:next', onClick: () => to(there[n + 1][0]) }, `Next: ${there[n + 1][1]}`)
       : el('button', { type: 'button', class: 'act build-next', 'data-keep': 'build:next', onClick: openSheet }, 'Open the sheet')));
