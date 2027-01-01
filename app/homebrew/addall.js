@@ -23,10 +23,11 @@ export const countOf = (doc) => ORDER.reduce((n, k) => n + (k === 'subclass' ? d
  * Keep all of `kinds`: { kind: [thing] }. `keep[kind](thing)` answers 'new', 'balanced', 'here' or 'rules' (the rules have one of that name), or throws in words;
  * an error with `lost` says that no answer came, and ends it there. For one that was kept and has something to say it answers
  * { did, read, look }: `read` that a machine read its numbers, `look` what somebody has to see to, in words.
- * → { kept: { kind: n }, balanced, here, rules, read, left: [{ name, kind, why }], lost, untried }
+ * → { kept: { kind: n }, balanced, here, rules, read, left: [{ name, kind, why }], lost, untried, there }
+ * `there` is what is in the library now, as 'kind|name'.
  */
 export async function addAll(kinds, keep, step = () => {}) {
-  const out = { kept: {}, balanced: 0, here: 0, rules: 0, read: 0, left: [], lost: false, untried: 0 };
+  const out = { kept: {}, balanced: 0, here: 0, rules: 0, read: 0, left: [], lost: false, untried: 0, there: [] };
   const all = ORDER.filter((k) => keep[k]).flatMap((kind) => (kinds[kind] || []).map((thing) => ({ kind, thing })));
   for (const [i, { kind, thing }] of all.entries()) {
     step(i, all.length);
@@ -36,6 +37,7 @@ export async function addAll(kinds, keep, step = () => {}) {
       const { did, read, look } = typeof said === 'string' ? { did: said } : said;
       if (did === 'here' || did === 'rules') out[did] += 1;
       else { out.kept[kind] = (out.kept[kind] || 0) + 1; if (did === 'balanced') out.balanced += 1; }
+      if (did !== 'rules') out.there.push(`${kind}|${name}`);
       if (read) out.read += 1;
       if (look) out.left.push({ name, kind, why: look });
     } catch (err) {

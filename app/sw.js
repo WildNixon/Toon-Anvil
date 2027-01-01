@@ -241,6 +241,8 @@ const SHELL = [
   './homebrew/talk-score.js',
   './homebrew/addall.js',
   './homebrew/spell-in.js',
+  './homebrew/stands.js',
+  './homebrew/book-page.js',
   './homebrew/balance-ui.js',
   './homebrew/balance-lanes.js',
   './homebrew/balance-worker.js',

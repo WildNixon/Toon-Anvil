@@ -58,6 +58,11 @@ and are left as they are.
 - **A hit knows whom it is for.** With the stage on, a hit comes with the foe that the player tapped: "Land 4 on Ogre" is
   one press, and "Somebody else" has the others. A spell that asks for a save ticks that foe. A foe goes on at whoever it
   stands beside. A player who aimed at nobody is asked "At whom?" before the roll.
+- **How a book stands.** Open a book in the library and six steps say where it is: read, read back, names, in the
+  library, works, balance. Each says Done, Needs you, Cannot be done here or Not yet, with a count, and shows the things
+  behind it. Every saved thing is held against its page: whole, partly (a feature, a level or words are missing) or lost.
+  "Works" counts spells with numbers, subclasses that can be measured and limited uses that nothing counts. It only
+  looks: nothing is changed by it.
 - **"Add all to the library" gives spells their numbers.** The app reads the attack, the save and the dice out of each
   spell's words, as the spell maker does, and marks them to be looked over. A spell whose words ask for a roll that the
   app could not read is added as its words, and is named under "What needs you".

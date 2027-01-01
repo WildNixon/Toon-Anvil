@@ -110,7 +110,8 @@ def tidy(report) -> dict | None:
         return None
     left = report.get("left") if isinstance(report.get("left"), list) else []
     rows = [{k: _words(x.get(k), 400) for k in ("name", "kind", "why")} for x in left[:MOST_LEFT] if isinstance(x, dict)]
-    return {"at": int(time.time() * 1000), "say": _words(report["say"], 2000), "left": rows,
+    kept = report.get("kept") if isinstance(report.get("kept"), list) else []
+    return {"at": int(time.time() * 1000), "say": _words(report["say"], 2000), "left": rows, "kept": [_words(x, 400) for x in kept[:MOST_LEFT]],
             "unmeasured": report.get("unmeasured") is True, "copy": _words(report.get("copy"), 400)}
 
 

@@ -37,7 +37,8 @@ const out = await addAll({ subclass: [{ name: 'A' }, { name: 'B' }], class: [{ n
 console.log(JSON.stringify([seen, out, saysOf(out)]));""")
         self.assertEqual(got[0], ["C", "E", "A", "B", "D"], "a class before its subclasses")
         self.assertEqual(got[1], {"kept": {"class": 1, "subclass": 2}, "balanced": 2, "here": 0, "rules": 1, "read": 0, "lost": False, "untried": 0,
-                                  "left": [{"name": "D", "kind": "spell", "why": "Not found in its words: range."}]})
+                                  "left": [{"name": "D", "kind": "spell", "why": "Not found in its words: range."}],
+                                  "there": ["class|C", "subclass|A", "subclass|B"]})
         self.assertEqual(got[2], "Added: 1 class and 2 subclasses. 2 subclasses have the balanced numbers. "
                                  "1 has the name of something in the rules, and the app keeps its own. 1 needs you.")
 
@@ -169,11 +170,12 @@ class TheServersPart(LiveServer):
 
     def test_the_report_stays_with_the_book(self):
         key = self.adding(act="begin", document="Kettle").body["key"]
-        self.adding(act="end", document="Kettle", key=key, report={"say": "Added: 1 feat.", "left": [{"name": "A", "kind": "spell", "why": "w" * 999, "x": 1}, 7], "copy": "data/copies/x", "more": 1})
+        self.adding(act="end", document="Kettle", key=key, report={"say": "Added: 1 feat.", "left": [{"name": "A", "kind": "spell", "why": "w" * 999, "x": 1}, 7], "copy": "data/copies/x", "kept": ["feat|A", 7], "more": 1})
         (self.book / "_report.json").write_text("{}")                    # a report that says nothing does not stop the list
         kept = serve.adding.last(self.book)
         self.assertEqual((kept["say"], kept["copy"], kept["unmeasured"]), ("Added: 1 feat.", "data/copies/x", False))
         self.assertEqual(kept["left"], [{"name": "A", "kind": "spell", "why": "w" * 400}])
+        self.assertEqual(kept["kept"], ["feat|A", ""])
         self.assertNotIn("more", kept)
         [row] = [d for d in self.get("/api/library").body["documents"] if d["document"] == "Kettle"]
         self.assertEqual(row["added"]["say"], "Added: 1 feat.")

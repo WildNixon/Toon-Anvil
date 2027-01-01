@@ -42,6 +42,7 @@ import { scanSteps } from '../ui/scan-steps.js';
 import { sheetJson, downloadSheet } from './sheet.js';
 import { addAll, countOf as thingsIn, NAMES, ORDER, saysOf } from './addall.js';
 import { plainClasses, spellForLibrary } from './spell-in.js';
+import { bookPage, useBookPage } from './book-page.js';
 import { balanceButton, balancePanel, bookRead, changedSince, keepable, listedBrews, classSaved, howGoodFold, libraryRead, measureOne, offerCard, oldNotice, pagesRead, useBalance } from './balance-ui.js';
 import { cautionsOf, classTitle, doubtsOf, isClassGuess, isConfirmed, isThatClass, keyOf, leftWords, notJudgedWords, offWords, ownClassOf, thinWords, tunedOf, useSpells, whyNoClass, whyNot, withOwn } from './balance.js';
 import { askFeature, askRest, atWork, beginAsk, changing, chipOf, doubts, forgetAsked, hasKept, keptIsSaved, layAsked, proposals, toFirst, useAsk } from './ask-ui.js';
@@ -427,6 +428,7 @@ function dropPanel() {
       panel.append(head, ...addedRows(doc.document));
 
       if (open) {
+        if (thingsIn(doc)) panel.append(bookPage(doc, own, [...added.values()].some((x) => x.busy)));
         const box = el('div', {
           style: 'margin:4px 0 10px 16px;max-height:max(280px,60vh);overflow-y:auto',
         });
@@ -680,7 +682,7 @@ async function addWhole(document) {
     if (res && unended === key) unended = '';
     if (!(await res?.json().catch(() => null))?.kept) return;
     const row = dropListing?.documents?.find((d) => d.document === document);
-    if (row) row.added = { ...now, at: Date.now() };
+    if (row) { row.added = { ...now, at: Date.now() }; if (container?.isConnected) draw(); }
   };
   try {
     const { parseBlock } = await import('./parse-content.js');
@@ -742,8 +744,8 @@ async function addWhole(document) {
     const one = await addAll({ class: kinds.class, species: kinds.species, background: kinds.background, feat: kinds.feat }, keep, step);
     const subs = one.lost ? [] : (listed ? listed.subclasses?.length : true) ? await itemsOfBook(document).catch(() => []) : [];
     const two = one.lost ? one : await addAll({ ...kinds, class: [], species: [], background: [], feat: [], subclass: subs }, keep, step);
-    const both = one.lost ? one : { kept: { ...one.kept, ...two.kept }, balanced: two.balanced, here: one.here + two.here, rules: one.rules + two.rules, read: two.read, left: [...one.left, ...two.left], lost: two.lost, untried: two.untried };
-    await report({ say: saysOf(both), left: both.left, unmeasured: Boolean(both.kept.subclass > both.balanced), copy: turn.copy });
+    const both = one.lost ? one : { kept: { ...one.kept, ...two.kept }, balanced: two.balanced, here: one.here + two.here, rules: one.rules + two.rules, read: two.read, left: [...one.left, ...two.left], lost: two.lost, untried: two.untried, there: [...one.there, ...two.there] };
+    await report({ say: saysOf(both), left: both.left, kept: both.there, unmeasured: Boolean(both.kept.subclass > both.balanced), copy: turn.copy });
     if (both.kept.spell || both.kept.monster || both.kept.magic_item) await readOwn().catch(() => {});
     const n = Object.values(both.kept).reduce((a, b) => a + b, 0);
     toast(n ? `${n} added to the library` : 'Nothing new was added', n && !both.lost ? 'ok' : 'warn');
@@ -1115,6 +1117,13 @@ async function keepItem(item, books = new Map()) {
   else if (staged?._saved && staged.id === record.id && !isTouched(staged)) staged = reopen(record);
   Object.assign(item, { where: 'saved', id: record.id });
 }
+
+useBookPage({
+  draw: () => { if (container?.isConnected) draw(); },
+  readFrom, readBook, asSaved,
+  withOwn: (items, siblings) => withOwn(items, getState().homebrew, siblings),
+  savedOf, open: openThing,
+});
 
 useBalance({
   draw: () => { if (container?.isConnected) draw(); },
@@ -2137,6 +2146,28 @@ function stageOrigin(from, make, focus = 'h3') {
   panel?.querySelector(focus)?.focus({ preventScroll: true });
 }
 const panelOf = (o) => [...container.querySelectorAll('.hb-origin')].find((n) => n.dataset.brew === o._uid);
+
+/** A thing of a book, from its page (book-page.js): the saved one, which may have been changed since, or else the one of the book. */
+async function openThing(doc, { kind, index, name, id }) {
+  const url = `/library/extracted/${doc.document}/${kind === 'subclass' ? 'subclasses' : kind}.json`;
+  if (kind === 'spell' || (kind === 'monster' && id)) {
+    if (!id) { spellToMaker(doc.document, index, name); return; }
+    const { openInWorld } = await import('../modes/dm/shared.js');
+    const record = (await db.list(kind === 'spell' ? 'custom-spells' : 'custom-monsters')).find((r) => r.id === id);
+    if (!record) toast('It is no longer in the library.', 'warn');
+    else if (kind === 'spell') openInWorld('spells', { id, name: record.name, from: 'change' });
+    else openInWorld('bestiary', record);
+  } else if (id) {
+    const now = inLibrary(id);
+    if (!now) toast('It is no longer in your homebrew.', 'warn');
+    else if (isOrigin(now)) stageOrigin(now.id, () => openOrigin(now));
+    else openSaved(now);
+  } else if (isOrigin({ kind })) {
+    const rows = doc.other?.[kind] || [];
+    const row = rows[index];
+    await openRow(kind, url, index, doc.document, name, `p${row?.page} ${rows.slice(0, index).filter((x) => x.title === row?.title && x.page === row?.page).length}`);
+  } else await ingestDropFile({ name, index, url, kind: kind === 'subclass' ? 'subclass' : 'content', contentKind: kind });
+}
 
 /** One of a PDF book, by its words there. */
 async function openRow(kind, url, at, book, name, place) {

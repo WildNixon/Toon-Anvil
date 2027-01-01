@@ -177,7 +177,7 @@ step of the handoff is gone for those two.
 ## 5. Order
 
 1. **A1, A2, A4, B1, B2, B5.** Built, apart from one piece: A2 is done where things are saved, and the reader itself still hands over "Wizards" on some of its ways. Spells read with an older reader come out right as well. The book with every trap is `tests/trap_book.py`.
-2. **C1 and D1.** The page exists and says whole, partly, lost.
+2. **C1 and D1.** Built. The page stands where a book is opened in the library, and says whole, partly, lost. "Lost" is only what the last "Add all" had in the library and is not there now. A saved magic item has no button there, because nothing in the app opens one.
 3. **A3 and A5.** The two code changes go into the app, with a review for `derive.js`.
 4. **A6, A7, A8, D4.** Classes and names.
 5. **B3, B4, D2.** Try first, take back, and repairs that are put on again. D2 is the large one, and it is what makes a second import safe.

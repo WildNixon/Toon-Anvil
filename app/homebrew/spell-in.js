@@ -30,6 +30,7 @@ export function plainClasses(said, known) {
 
 // A spell that has one of these in its words, and no numbers of its own after the reading, was not understood.
 const ROLLS = /\b\d+d\d+\b|\bsaving\s+throw|\b(?:strength|dexterity|constitution|intelligence|wisdom|charisma)\s+save\b|\bspell\s+attack|\bmakes?\s+an?\s[^.]{0,30}attack/i;
+export const asksForARoll = (text) => ROLLS.test(String(text || ''));
 
 /**
  * The record as it is kept. → { record, works }: `works` is 'numbers' when they were read out of its words, 'words' when it has
@@ -43,5 +44,5 @@ export function spellForLibrary(from, missing, classes) {
   // What the page itself lacks is said elsewhere. Numbers that do not hold together are not kept.
   const before = new Set(spellProblems(record).map((p) => p.say));
   if (made && spellProblems(made).every((p) => before.has(p.say))) return { record: made, works: 'numbers' };
-  return { record, works: ROLLS.test(record.text || '') ? 'unsure' : 'words' };
+  return { record, works: asksForARoll(record.text) ? 'unsure' : 'words' };
 }
