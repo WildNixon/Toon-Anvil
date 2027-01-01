@@ -39,12 +39,14 @@ import { extrasBar } from '../sheet/extras.js';
 import { armed, rollModeBar } from '../sheet/rollmode.js';
 import { onThem, restSheet } from '../sheet/phone.js';
 import { face, isMine, itemsPanel, remember, shape } from './room.js';
+import { closeWords, feetWords, onStage, placesOf, setAim } from './stage.js';
 
 let tab = 'act';
 let picked = null;        // whose line is told
 let aim = null;           // the foe a blow is meant for
 let of = null;            // the fight these two are of
 let before = null;          // the last roll from before it, which says nothing of it
+let wide = null;          // the place of the stage whose crowd stands open
 const TABS = [['act', 'Act'], ['powers', 'Powers'], ['items', 'Items'], ['checks', 'Checks']];
 
 /* ---------- what changed since it was drawn last ---------- */
@@ -94,7 +96,7 @@ const isHeld = (c) => isMine(c) && c.characterId === getState().characterId;
 const picture = (terrain) => landScene(terrain) || landScene('forest');
 
 /** A fight: whoever stands against the party on the left, the party on the right. */
-function fightScene(list, up, asks, on, openYou, redraw) {
+function fightScene(fight, list, up, asks, on, openYou, redraw) {
   const press = (c) => () => {
     if (isHeld(c)) { openYou(); return; }
     if (c.side === 'enemy' && c.id !== aim) { aim = c.id; picked = c.id; } else picked = picked === c.id ? null : c.id;
@@ -104,12 +106,35 @@ function fightScene(list, up, asks, on, openYou, redraw) {
   const foes = list.filter((c) => c.side === 'enemy');
   const party = list.filter((c) => c.side !== 'enemy');
   const box = el('div', { class: 'scene' }, picture(currentRegion(liveCampaign())?.terrain));
+  if (onStage(fight)) return stageScene(box, fight, list, up, token, asks, redraw);
   // The more of them, the smaller each: a hero's number stays as long as it has the room.
   const crowd = (some) => (some.length > 4 ? ' is-full' : some.length > 2 ? ' is-many' : '');
   box.append(el('ul', { class: `scene-side is-foes${crowd(foes)}`, 'aria-label': 'Foes' }, foes.map(token)), el('ul', { class: `scene-side${crowd(party)}`, 'aria-label': 'Your side' }, party.map(token)));
   // Wide enough for as many as there are: 6 against 4 is not half and half.
   box.style.setProperty('--foes', String(Math.max(1, Math.min(3, Math.ceil(foes.length / 3)))));
   box.style.setProperty('--party', String(Math.max(1, Math.min(3, Math.ceil(party.length / 3)))));
+  box.append(asks || '');
+  return box;
+}
+
+/** Three stand in a place at 360 pixels. With more, whoever is up, aimed at or the player's own stays, and the rest open on a tap. */
+const SHOWN = 3;
+/** The stage: their back, their front, your front and your back, each drawn where their feet are. */
+function stageScene(box, fight, list, up, token, asks, redraw) {
+  box.classList.add('is-stage');
+  if (wide && !placesOf(fight, list).some(([place, , here]) => place === wide && here.length > SHOWN)) wide = null;
+  for (const [place, name, here] of placesOf(fight, list)) {
+    const first = (c) => (c === up ? 0 : c.id === aim || isHeld(c) ? 1 : isMine(c) ? 2 : shape(c).part <= 0 ? 4 : 3);
+    const sorted = here.slice().sort((a, b) => first(a) - first(b));
+    const open = wide === place;
+    const shown = open || sorted.length <= SHOWN ? sorted : sorted.slice(0, SHOWN - 1);
+    const rest = sorted.length - shown.length;
+    box.append(el('div', { class: `stage-place is-${place}${open ? ' is-open' : ''}${sorted.length > SHOWN ? ' is-crowd' : ''}`, role: 'group', 'aria-label': name },
+      el('small', { class: 'stage-name', 'aria-hidden': 'true' }, name),
+      el('ul', {}, shown.map(token), rest || open ? el('li', {}, el('button', { type: 'button', class: 'stage-more', 'data-keep': `stage-more:${place}`, 'aria-expanded': String(open),
+        'aria-label': open ? `Show fewer in ${name.toLowerCase()}` : `${rest} more in ${name.toLowerCase()}: ${sorted.slice(shown.length).map((c) => c.name).join(', ')}`,
+        onClick: () => { wide = open ? null : place; redraw(); } }, open ? 'Fewer' : `+${rest}`)) : null)));
+  }
   box.append(asks || '');
   return box;
 }
@@ -143,21 +168,23 @@ const allRolls = () => liveSheet('Your rolls', () => el('ul', { class: 'f-rows' 
   el('span', { class: 'f-row-words' }, el('strong', {}, r.label), el('small', {}, [sumOf(r), r.why, r.extra].filter(Boolean).join('. '))), el('span', { class: 'f-row-side' }, String(r.total)))))));
 
 /** What a press on one of them says. */
-function closer(c) {
+function closer(c, fight, list) {
   const is = shape(c);
+  const me = fight && onStage(fight) ? list.find(isHeld) : null;
+  const where = fight && onStage(fight) ? [me ? feetWords(me, c) : '', closeWords(c, list)].filter(Boolean).join(' ') : '';
   const conds = c.conditions || [];
   const against = againstWords(conds);
   return el('p', { class: 'room-closer', role: 'status' }, el('strong', {}, c.name), `: ${is.said ? `${is.said.toLowerCase()}, ` : ''}${is.word}${is.said ? ' hit points' : ''}. `,
     // Sent only when the DM shows it.
     c.side === 'enemy' && Number.isFinite(c.ac) ? `Armor Class ${c.ac}. ` : '',
-    conds.length ? `${conds.join(', ')}. ` : '', against ? `${against} ` : '', c.concentrating ? `Concentrating on ${c.concentrating}.` : '');
+    where ? `${where} ` : '', conds.length ? `${conds.join(', ')}. ` : '', against ? `${against} ` : '', c.concentrating ? `Concentrating on ${c.concentrating}.` : '');
 }
 
 /** The one thing worth a line now. */
 function words({ d, fight, list, watching }) {
   // Whom this player pressed is what they ask about; a hit still stands on whoever took it.
   const one = list.find((c) => c.id === picked);
-  if (one) return closer(one);
+  if (one) return closer(one, fight, list);
   const hit = landed.at(-1);
   if (hit) return el('p', { role: 'status', class: 'say-hit' }, el('strong', {}, hit.words));
   const tell = list.find((c) => c.tell);
@@ -254,13 +281,15 @@ export function phone(parts) {
   const d = parts.d && session.mayEdit(character) ? parts.d : null;
   const fight = liveRecord()?.started && fightIsOn() ? fightAsItIs() : null;
   if (fight) remember(liveRecord());
-  if (of !== (fight?.fightId || null)) { of = fight?.fightId || null; picked = null; aim = null; tab = 'act'; was = new Map(); landed = []; before = fight ? rollHistory().at(-1) : null; unready(); }
+  if (of !== (fight?.fightId || null)) { of = fight?.fightId || null; picked = null; aim = null; wide = null; tab = 'act'; was = new Map(); landed = []; before = fight ? rollHistory().at(-1) : null; unready(); }
   const list = fight?.combatants || [];
   const up = list[Math.min(fight?.turn || 0, Math.max(0, list.length - 1))];
   compare(list, redraw);
   const foes = list.filter((c) => c.side === 'enemy' && shape(c).part > 0);
   if (!foes.some((c) => c.id === aim)) aim = foes.length === 1 ? foes[0].id : null;
   const target = foes.find((c) => c.id === aim) || null;
+  // On the stage the next attack says whom it is for, and the DM's page walks the hero there.
+  setAim(fight && onStage(fight) ? fight.fightId : null, target?.id);
   const watching = Boolean(fight) && !list.some(isMine);
   const playing = Boolean(d && d.hp.max > 0);
   const dying = playing && d.hp.current === 0;
@@ -281,7 +310,7 @@ export function phone(parts) {
   // The numbers of the hero in hand come first; the others are as the table has them.
   const party = (session.isOpen() ? getState().characters || [] : []).filter((h) => h.id !== character?.id);
   const heroes = character ? [{ ...character, hp: d?.hp || character.hp }, ...party].slice(0, 6) : party.slice(0, 6);
-  const scene = () => (fight ? fightScene(list, up, over, on.filter((x) => !(d?.conditions || []).includes(x)), openYou, redraw) : campScene(heroes, over, on, openYou));
+  const scene = () => (fight ? fightScene(fight, list, up, over, on.filter((x) => !(d?.conditions || []).includes(x)), openYou, redraw) : campScene(heroes, over, on, openYou));
 
   const top = fight ? turnRow(fight, list, up, redraw) : worldRow();
   const row = tabs({ items: TABS.map(([id, label]) => ({ id, label })), active: tab, onSelect: (id) => { tab = id; unready(); redraw(); } });

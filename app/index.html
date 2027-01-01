@@ -63,10 +63,10 @@ modes/lobby/close.js modes/dm/wind-down.js ui/life-row.js modes/dm/voice.js mode
 core/ties.js core/adventure.js core/combatant.js core/hand.js modes/dm/trades.js modes/dm/board.js
 modes/dm/fightdesk.js modes/dm/party.js modes/dm/hidden.js core/providers.js modes/dm/soundboard.js
 modes/dm/look.js core/speak.js modes/dm/lines.js core/reveal.js core/quests.js core/prep.js
-modes/dm/callit.js core/timeline.js core/social.js core/scenes.js core/talkhelp.js core/calendar-text.js
-core/strikes.js modes/dm/landing.js ui/beside.js modes/dm/draft-keys.js modes/dm/fight-bar.js
-modes/dm/fighter.js modes/dm/get-ready.js core/fit.js modes/dm/crossrefs.js modes/dm/talk-web.js
-modes/dm/lots.js modes/dm/counting.js modes/dm/region.js core/play-works.js
+modes/dm/callit.js core/timeline.js core/social.js core/scenes.js core/talkhelp.js
+core/calendar-text.js core/strikes.js modes/dm/landing.js ui/beside.js modes/dm/draft-keys.js
+modes/dm/fight-bar.js modes/dm/fighter.js modes/dm/get-ready.js core/fit.js modes/dm/crossrefs.js
+modes/dm/talk-web.js modes/dm/lots.js modes/dm/counting.js modes/dm/region.js core/play-works.js
 modes/dm/helper-offers.js modes/dm/long-work.js modes/dm/after.js core/portraits.js
 core/book-voice.js ui/words.js modes/lobby/begin.js modes/dm/ruletables.js modes/dm/afflictions.js modes/dm/dangers.js
 modes/dm/marks.js core/dangers.js
@@ -74,18 +74,18 @@ modes/dm/news.js modes/dm/spoken-note.js modes/dm/picked.js modes/dm/adventure-p
 core/suggestions.js modes/dm/book-data.js modes/dm/met.js core/life.js core/campaign-works.js
 modes/dm/campaign-acts.js modes/dm/whole-check.js core/shelf.js core/books-read.js ui/clock-row.js
 ui/scan-steps.js modes/dm/founding.js core/book-world.js core/spellings.js homebrew/parse-content.js
-core/giving.js core/foemagic.js core/spellshelf.js core/nextsession.js modes/lobby/invite.js
-modes/dm/next-form.js core/crossrefs.js ui/prose.js ui/web.js core/book-works.js
-modes/dm/generators.js core/recap.js core/words.js core/ruletables.js core/afflictions.js
-core/moves.js core/moves-words.js core/spoken.js modes/dm/adventure.js modes/dm/names-check.js
-core/campaign-file.js version.js core/passing.js ui/qr.js modes/dm/bench.js core/misread.js
-ui/vendor/qrcodegen.js homebrew/adapters.js data/compendium/glossary.json
+core/giving.js core/foemagic.js modes/dm/lanes.js core/spellshelf.js core/nextsession.js
+modes/lobby/invite.js modes/dm/next-form.js core/crossrefs.js ui/prose.js ui/web.js
+core/book-works.js modes/dm/generators.js core/recap.js core/words.js core/ruletables.js
+core/afflictions.js core/moves.js core/moves-words.js core/spoken.js modes/dm/adventure.js
+modes/dm/names-check.js core/campaign-file.js version.js core/passing.js ui/qr.js modes/dm/bench.js
+core/misread.js ui/vendor/qrcodegen.js homebrew/adapters.js data/compendium/glossary.json
 data/compendium/magic-items.json data/compendium/monsters.json data/dm-tables.json`
 :`modes/now/now.js modes/sheet/sheet.js modes/fight/phone.js ui/counts.js modes/sheet/rollmode.js
 modes/sheet/agree.js modes/sheet/heal.js modes/sheet/cast.js modes/sheet/phone.js
 modes/sheet/extras.js modes/sheet/use.js modes/sheet/marks.js modes/sheet/craft.js ui/checks.js
-ui/commands.js ui/frame.js modes/fight/room.js core/sorcery.js core/commands.js ui/forecast.js
-core/charges.js ui/fight-begins.js data/compendium/spells.json`;
+ui/commands.js ui/frame.js modes/fight/room.js modes/fight/stage.js core/sorcery.js core/commands.js
+ui/forecast.js core/charges.js ui/fight-begins.js data/compendium/spells.json`;
 list.split(/\s+/).forEach(function(f){
 var l=document.createElement('link');l.href='./'+f;
 if(/json$/.test(f)){l.rel='preload';l.as='fetch';l.crossOrigin=''}else l.rel='modulepreload';
@@ -197,6 +197,7 @@ document.head.append(l)})})()</script>
 <link rel="modulepreload" href="./core/foeodds.js">
 <link rel="modulepreload" href="./ui/logo.js">
 <link rel="modulepreload" href="./core/worldtime.js">
+<link rel="modulepreload" href="./core/arena.js">
 </head>
 <body>
 <div id="app">

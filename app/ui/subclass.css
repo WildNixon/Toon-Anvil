@@ -1,0 +1,24 @@
+/* A subclass as a card, and two of them side by side (subclass.js). */
+.sub-card { margin: 10px 0; padding: 12px 14px; border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: var(--radius); background: var(--panel); color: var(--ink); }
+.class-row > .sub-card { grid-column: 1 / -1; margin: 0; }
+.class-row > [data-look] { grid-column: 1 / -1; justify-self: start; }
+.sub-head-row { display: flex; gap: 12px; align-items: flex-start; flex-wrap: wrap; }
+.sub-head-row > div { flex: 1 1 120px; min-width: 0; }
+.sub-head-row h4 { margin: 0; overflow-wrap: anywhere; }
+.sub-intro { margin: 4px 0 0; }
+.sub-part { padding: 8px 0; border-top: 1px dashed var(--etch); }
+.sub-parts { margin-top: 10px; }
+.sub-part > summary { cursor: pointer; min-height: 28px; line-height: 1.4; }
+.sub-later { color: var(--muted); font-size: 14px; }
+
+.sub-compare { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 14px; align-items: start; }
+.sub-compare > select { width: 100%; min-width: 0; min-height: 44px; }
+.sub-compare > .sub-row { grid-column: 1 / -1; margin: 8px 0 0; padding-top: 8px; border-top: 1px solid var(--line); }
+.sub-compare .sub-cell { min-width: 0; overflow-wrap: anywhere; }
+.sub-compare .sub-cell .sub-part:first-child { border-top: 0; padding-top: 0; }
+.sub-compare .sub-sum { margin: 0 0 4px; }
+.sub-compare > .act { width: 100%; min-width: 0; white-space: normal; }
+@media (max-width: 480px) {
+  .sub-compare { gap: 8px 10px; font-size: 15px; }
+  .sub-compare .sub-head-row { display: block; }
+}

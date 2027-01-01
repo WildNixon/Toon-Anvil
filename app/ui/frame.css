@@ -328,3 +328,22 @@ button.h-number { border-width: 2px; border-bottom-width: 4px; cursor: pointer; 
   :root[data-seat='player'] .frame .left-bar button { font-size: 13px; padding-inline: 4px; }
   :root[data-seat='player'] :is(.frame, .action-sheet) .panel h3 { font-size: 22px; }
 }
+
+/* The stage: four places in a line, their back on the left and your back on the right. */
+.scene.is-stage { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: stretch; gap: 3px; padding: 2px 4px 4px; }
+.stage-place { position: relative; z-index: 2; min-width: 0; min-height: 0; display: flex; flex-direction: column; border-radius: 8px; background: rgba(16, 10, 6, .28); }
+.stage-place:is(.is-their-front, .is-your-front) { background: rgba(16, 10, 6, .12); }
+.stage-place.is-their-front { border-right: 2px dashed rgba(255, 255, 255, .35); border-radius: 8px 0 0 8px; }
+.stage-name { flex: none; padding: 2px 0 1px; text-align: center; font-size: .68rem; letter-spacing: .02em; color: rgba(255, 255, 255, .85); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stage-place > ul { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 3px; padding: 0 2px 2px; overflow: hidden; }
+.stage-place.is-open > ul { justify-content: flex-start; overflow: hidden auto; }
+.stage-place li { width: 100%; display: flex; justify-content: center; }
+.scene.is-stage .room-one, .scene.is-stage .room-one.is-up { width: 100%; max-width: 86px; min-height: 0; padding: 3px 2px; }
+.scene.is-stage .room-face { height: 28px; }
+.scene.is-stage .room-face :is(img, svg, .crest) { width: 28px; height: 28px; }
+.scene.is-stage .room-word { display: none; }
+.scene.is-stage .room-name { font-size: .72rem; }
+.stage-place.is-open .room-face, .stage-place.is-crowd .room-face { height: 22px; }
+.stage-place:is(.is-open, .is-crowd) .room-face :is(img, svg, .crest) { width: 22px; height: 22px; }
+.stage-more { width: 100%; max-width: 86px; min-height: 32px; border: 1px solid rgba(255, 255, 255, .55); border-radius: 8px; background: rgba(30, 22, 15, .85); color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
+.scene.is-stage > .frame-asks { grid-column: 1 / -1; }

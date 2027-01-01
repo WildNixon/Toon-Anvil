@@ -21,12 +21,15 @@ import * as live from '../../core/live.js';
 import {
   answer, choiceChanges, levelChanges, openQuestions, pickBackground, pickSpecies,
 } from '../../core/levelup.js';
+import { askSecondClass, whyNotClass } from './second-class.js';
 import { lookAhead, remember, stepsView, takenBack, undone, wayOf, wayRow } from './steps.js';
+import { isOn, reaches } from '../../core/tablerules.js';
 import { saveCharacter, selectCharacter, go } from '../../app.js';
 import * as session from '../../core/session.js';
 import { carry } from '../shop/stock.js';
 import { CLASSES, classOf, crest, otherClasses } from '../../ui/classes.js';
-import { art, scene } from '../../ui/art.js';
+import { art, ownPicture, scene } from '../../ui/art.js';
+import { compareButton, subclassCard } from '../../ui/subclass.js';
 import {
   asCopy, blankHero, clashFor, readFile, tidyHero,
 } from '../../core/transfer.js';
@@ -723,6 +726,9 @@ function goodAt(cls, level) {
     [`At level ${level}:`, columnsAt(cls.columns, level).map((c) => `${c.name} ${c.value}`).join(', ')]].filter(([, b]) => b);
 }
 
+/** Why this class may not stand beside `others`, or ''. Alone, any class may. */
+const whyBeside = (cls, others) => (others.length ? whyNotClass(cls, { classes: listsHere().classes, had: [], abilities: getState().derived?.abilities, loose }) : '');
+
 function galleryPanel(ch, compendium, always = false) {
   const rows = ch.classes || [];
   if (gallery.id !== ch.id) gallery = { id: ch.id, open: null, at: 0 };
@@ -747,8 +753,9 @@ function galleryPanel(ch, compendium, always = false) {
     const look = CLASSES[cls.id] || CLASSES[cls.basedOn];
     const mine = cls.id === now;
     const held = !mine && rows.some((r) => String(r.class).toLowerCase() === cls.id);
+    const why = held ? 'You have this class already' : mine ? '' : whyBeside(cls, rows.filter((_, i) => i !== at));
     return el('button', {
-      disabled: held, title: held ? 'You have this class already' : null,
+      disabled: Boolean(why), title: why || null,
       type: 'button', class: `class-card gallery-card${mine ? ' is-mine' : ''}`,
       ...(look ? { 'data-class': look.id } : {}), 'aria-pressed': String(mine),
       onClick: () => {
@@ -759,7 +766,7 @@ function galleryPanel(ch, compendium, always = false) {
           return c;
         });
       },
-    }, look ? art('class', look.id, 64) || crest(look.id, { size: 56 }) : null,
+    }, classPicture(cls),
     el('span', { class: 'gallery-name' }, marked(cls).name),
     look && !cls.custom ? el('span', { class: 'gallery-voice' }, look.voice) : null,
     el('span', { class: 'gallery-facts' }, goodAt(cls, rows[at]?.level || 1).map(([a, b]) => el('span', {}, el('b', {}, a), ` ${b}`))),
@@ -832,6 +839,10 @@ function identityPanel(ch, compendium, homebrew) {
   return panel;
 }
 
+/** Does this table play with a second class? Who has two already keeps both. */
+const maySecond = (ch) => { const { tableRules } = getState(); return isOn(tableRules, 'second-class', true) && (!tableRules?.get('second-class') || reaches(tableRules.get('second-class'), ch.id)); };
+const classPicture = (cls) => { const look = CLASSES[cls.id] || CLASSES[cls.basedOn]; return ownPicture(cls) || (look ? art('class', look.id, 64) || crest(look.id, { size: 56 }) : null); };
+
 /** Each class with its subclass and level, and the way to another one. */
 function classesPart(ch, compendium, homebrew) {
   const panel = el('div', {});
@@ -840,14 +851,25 @@ function classesPart(ch, compendium, homebrew) {
   }
   const most = topLevel(ch);
   const full = totalLevel(ch) >= most;
+  if (!maySecond(ch)) {
+    panel.append(el('p', { class: 'fine is-locked' }, 'Heroes at this table have one class each. Your DM decides that in Mechanics.'));
+    return panel;
+  }
+  const take = (id) => {
+    const was = getState().derived;
+    const before = totalLevel(getState().character);
+    return update((c) => {
+      if (totalLevel(c) < most && !c.classes.some((x) => String(x.class).toLowerCase() === id)) c.classes.push({ class: id, subclass: null, level: 1 });
+      return c;
+    }, () => noteLevel(was)).then((next) => {
+      const after = totalLevel(next);
+      if (after > before) { log('level_up', { level: after, class: id }); tellGains(was); }
+    });
+  };
   panel.append(el('button', {
     class: 'act ghost small gap-above', disabled: full,
-    onClick: () => update((c) => {
-      const has = (id) => c.classes.some((x) => String(x.class).toLowerCase() === id);
-      const next = ['fighter', ...listsHere().classes.map((x) => x.id)].find((id) => !has(id));
-      if (next && totalLevel(c) < most) c.classes.push({ class: next, subclass: null, level: 1 });
-      return c;
-    }),
+    onClick: () => askSecondClass(getState().character, { classes: listsHere().classes, marked, goodAt, loose, take, picture: classPicture,
+      spends: seated() && !session.forgeOpen() && totalLevel(getState().character) + 1 >= most }),
   }, '+ Multiclass'));
   if (full) panel.append(el('p', { class: 'fine is-locked' }, most < 20 ? `Level ${most} is as far as the DM has let you go.` : 'Level 20 is the highest there is.'));
 
@@ -862,7 +884,7 @@ function classRow(entry, index, compendium, homebrew) {
 
   const { character } = getState();
   const others = (character.classes || []).filter((_, i) => i !== index);
-  row.append(field('Class', picker(classes.filter((c) => !others.some((o) => String(o.class).toLowerCase() === c.id)).map(marked), String(entry.class).toLowerCase(),
+  row.append(field('Class', picker(classes.filter((c) => !others.some((o) => String(o.class).toLowerCase() === c.id) && (c.id === cls?.id || !whyBeside(c, others))).map(marked), String(entry.class).toLowerCase(),
     (v) => update((c) => { c.classes[index].class = v; c.classes[index].subclass = null; return c; }), cls ? undefined : 'Not chosen yet')));
 
   // SRD subclasses for this class, plus any ingested homebrew that targets it.
@@ -876,12 +898,12 @@ function classRow(entry, index, compendium, homebrew) {
   // Chosen at its level and not before. One that was picked early may be changed or taken back.
   const from = cls ? subclassAt(cls) : 0;
   const early = !loose && !entry.subclass && Number.isFinite(from) && (entry.level || 1) < from;
-  const subclass = field('Subclass', picker(subs, entry.subclass,
-    (v) => {
-      const was = getState().derived;
-      return update((c) => { c.classes[index].subclass = v || null; return c; })
-        .then(() => { if (v) tellGains(was); });
-    },
+  const choose = (v) => {
+    const was = getState().derived;
+    return update((c) => { c.classes[index].subclass = v || null; return c; })
+      .then(() => { if (v) tellGains(was); });
+  };
+  const subclass = field('Subclass', picker(subs, entry.subclass, choose,
     early ? `At level ${from}` : subs.length ? 'Choose...' : 'None available'), `subclass:${index}`);
   subclass.querySelector('select').disabled = early;
   row.append(subclass);
@@ -912,11 +934,19 @@ function classRow(entry, index, compendium, homebrew) {
     },
   })));
 
+  // What it is, once one is picked, and two of them side by side before or after.
+  const whole = [...(cls?.subclasses || []), ...(homebrew || []).filter((h) => subs.some((s) => s.id === h.id))];
+  const mine = whole.find((s) => s.id === entry.subclass);
+  const compare = compareButton(whole, () => ({ first: entry.subclass, hero: getState().character, index, look,
+    onPick: early || row.querySelector('select').disabled ? null : choose }));
+
   row.append(el('button', {
     class: `act ghost small${(getState().character.classes || []).length < 2 ? ' is-only' : ''}`,
     disabled: (getState().character.classes || []).length < 2,
     onClick: () => { climb = null; update((c) => { c.classes.splice(index, 1); return c; }); },
   }, 'Remove'));
+  if (compare) row.append(compare);
+  if (mine) row.append(subclassCard(mine, { look, now: entry.level || 1 }));
 
   return row;
 }

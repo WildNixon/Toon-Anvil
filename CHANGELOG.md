@@ -16,16 +16,14 @@ and are left as they are.
 ## [Unreleased]
 
 ### Planned
-- **The arena, and a screen for talks.** A plan and its drawings: four places in a line with real
-  feet underneath, people moved by the attacks they make, and a talk drawn around the one person
-  to win over. One look for the players and one for the DM, the wiring and the flows, and the
-  pictures and sounds the players' screens will want. Nothing of it is built. See
-  `docs/ACTION-PLAN-ARENA.md`, `docs/ARENA-DRAWINGS.html`, `docs/ARENA-WIRING.html`, part 6 of
-  `docs/ART-HANDOFF.md` and set E of `docs/SFX-HANDOFF.md`.
+- **The rest of the arena.** The stage is built (3.30.0). Still a plan: distance that counts (speed, range,
+  Disadvantage, strikes in passing, half cover, blasts), setups, goals and roles for fights, a real board copied
+  by hand, and what is left of the talk screen. See `docs/ACTION-PLAN-ARENA.md`, `docs/ARENA-DRAWINGS.html`,
+  `docs/ARENA-WIRING.html`, part 6 of `docs/ART-HANDOFF.md` and set E of `docs/SFX-HANDOFF.md`.
 - **A shopping list for sounds.** `docs/SFX-SHOPPING-LIST.md`: 130 sounds with the words to paste, what
   they cost, and which the app can play. Since 3.27 that is all but the 25 of set E.
 
-## [3.30.0] - 2026-12-31
+## [3.31.0] - 2027-01-01
 
 Reload any page that is still open: 26 more rules on the page Mechanics have a switch, and the DM has a button for what a place does.
 
@@ -43,6 +41,22 @@ Reload any page that is still open: 26 more rules on the page Mechanics have a s
 - **Ticks on one attack,** for heroes and foes: into a fight, a called shot, not aimed, unseen, hidden, under water. The
   forecast and the odds count them, and a called shot costs once.
 - **Taking 10 or 20.** With that rule on, "A check" says beside the odds what each hero gets without a roll.
+- **A subclass says what it is.** Pick one in Build or on the sheet, and a card shows its picture, what it says of
+  itself, and each thing it gives with its level.
+- **Two subclasses side by side.** "Compare two subclasses" sets two of one class next to each other, level by level,
+  with what each would change on your own sheet. Choose one there, or just look: also before the level is reached.
+- **Pictures for your homebrew.** Each subclass, class, species and background in your library has "Picture". You
+  say what to show, see it first, and keep it or throw it away. Players see it on the cards in Build. Only its name,
+  its kind and your words are sent, never its rules or text. It is drawn on your computer, or by a service you choose.
+- **A table with one class each.** "A second class" on Mechanics has its switch. Turned off, Build offers none and the
+  table refuses one that a phone sends anyway. Who has two classes keeps both.
+- **What a homebrew subclass is worth in a talk.** "Balance all" has a new line for each subclass, "In talks":
+  how many talks of 100 the same hero wins with it and without, at levels 5, 11 and 17, and what training in
+  Persuasion would give. "Measure balance" on the bench and the printed page say it too. It is not in the number
+  of the fights, it changes nothing, and your old answers stay as they are. What a feature always adds
+  to a roll in a talk is counted. What waits for a tick, or changes no roll, is named and not counted.
+- **How to lay out a book so that the app reads all of it**: `docs/PDF-HANDOFF.md`, for player options, a campaign,
+  people and talks, with two sample books to copy. It lists sentences that work and sentences that do not.
 
 ### Changed
 - A table that is older than this release is offered the 14 of these rules that are in the 2024 rules, and has none of them on
@@ -53,9 +67,47 @@ Reload any page that is still open: 26 more rules on the page Mechanics have a s
 - The button under an attack on a phone says the number that is rolled. With flanking for +2 it left that out.
 
 ### Not yet
-- The app has no map: you say who has cover, who cannot see and how far somebody fell. A hero's spell attack has no ticks.
+- The stage changes no roll yet, so you say who has cover, who cannot see and how far somebody fell. A hero's spell attack has no ticks.
 - A foe has no Exhaustion. What a broken thing has left is gone when you load the page again, unless it is in the fight.
 - Tried in one browser only.
+
+## [3.30.0] - 2027-01-01
+
+Reload any page that is still open. The stage is off until the DM turns it on, and a fight with it off is as it was.
+
+### Added
+- **The stage: where everybody stands, with no board.** A switch under "Add to the fight", "Stage", that starts off. With it on
+  the app keeps four places in a line (their back, their front, your front, your back) and counts the book's own
+  feet between people. The front lines start 30 feet apart, or 15, 60, 90 or 120.
+- **People walk by attacking.** A foe walks up to whoever the DM has it attack, hit or miss. A hero walks up to the
+  foe their player tapped when the roll comes in. A bow or a spell steps up only as far as its range needs, and
+  whoever has a foe on them stays. A reach of 10 feet strikes past a friend. Whoever falls or leaves trades blows
+  with nobody.
+- **The DM's desk has four lanes**: a circle for a hero, a square for a foe, each with its speed, the feet left
+  for whoever is up, and whom they are close to. Tap somebody and then a lane to move them by hand: the others
+  then say how many feet away they are. Every move the app made stands under the lanes with Undo. A hero or a
+  kind of foe put in back by hand starts the next fight there.
+- **The players' fight screen draws the four places.** Three faces fit a place on a small phone, and a crowd
+  opens on a tap. A tap on anybody says how far they are ("60 feet from you, far") and whom they trade blows
+  with. A wide screen has the places as four lists.
+- **Nothing is stopped by it yet.** An attack is never refused for want of feet. When a foe walked more than
+  its speed, the desk says by how much: a Dash, or the DM's to say.
+
+### Changed
+- An attack a player rolls in a fight on the stage says which foe they tapped. It is a hint for the DM's
+  page and never a hit: the DM still says whom it landed on.
+- `docs/ACTION-PLAN-ARENA.md` is brought up to 3.29.0, with what is built and what the next steps are.
+
+### Kept from the players
+- No phone is sent a place before initiative, of a hero or of a foe. After it everybody's place goes out, and
+  not how far a foe walked (that says its speed) nor the list of moves on the DM's desk.
+- A player says whom an attack is for of their own hero only. From a line about anybody else the server takes
+  the aim off and keeps the line, so nobody walks another player's hero.
+
+### Not yet
+- Distance changes no roll: no Disadvantage at long range, no cover, no strike in passing. That is the next step.
+- A heal by touch and a spell with no attack roll move nobody. The DM moves them by hand.
+- The app remembers who stands in back on the DM's own browser, not in the campaign.
 
 ## [3.29.0] - 2026-12-31
 
@@ -83,6 +135,9 @@ Reload any page that is still open: what a book gives your heroes can be pressed
 - The library counts a feature as live when it has a rule or a button, and says how many have a reminder.
 
 ### Fixed
+- **"+ Multiclass" asks which class.** It took Fighter, or the next one on the list, and at a table that spent the
+  level the DM had granted, with no way back. Now it shows the classes, says why one is closed (13 in the main ability
+  of each class, as the rules have it), and shows what the first level brings. Only "Take" saves it.
 - **A rest on a phone that is behind asks again.** A phone that had not heard of a hit took a short rest
   without asking about Hit Dice, and no hit points came back. A long rest left conditions it had not heard of.
   Now it says that something happened, shows the hero as they are, and asks.

@@ -148,7 +148,7 @@ not built.
 | PU-55 | P4 | Trackers: counts, things that grow, wear, points to spend | L | **done** in 3.19.0 (`mechanics-next`, with 3.16.0 in it; reviewed and mended). Open, and in the plan: counts on a foe, clocks, skill challenges, firearms, gifts that come back by a deed, mutations, lists with a count |
 | PU-56 | P5 | Rules as words out of your books | L | in 3.22.0 |
 | PU-57 | P6 | Lists that are closed today | M | **open**, after PU-54 |
-| PU-58 | P7 | The DM's presses: cover, falling, traps | M | in 3.30.0 |
+| PU-58 | P7 | The DM's presses: cover, falling, traps | M | in 3.31.0 |
 | PU-59 | P8 | Tables that do something | M | in 3.23.0 |
 | PU-60 | P9 | Poisons, diseases, afflictions. "Most hit points lowered by" was made early, in 3.19.0 | M | in 3.25.0. The curses of items stay with PU-20 |
 | PU-61 | P10, E10 | Companions, mounts and vehicles, and beasts for Wild Shape and familiars | L | **open** |
@@ -193,7 +193,7 @@ not built.
 | PU-90 | no test | The two faces for each species in Build have code and no test of their own | S | **open** |
 | PU-91 | no test | The same for "Always do this after an import" | S | **open** |
 | PU-92 | no test | The same for the line that says how many lines the DM's export left out | S | **open** |
-| PU-93 | new | The arena: four places in a line, real feet underneath, and a screen for talks. Designed, not built: `docs/ACTION-PLAN-ARENA.md` on `claude/bold-franklin-o752iv` | L | **elsewhere** (another session) |
+| PU-93 | new | The arena: four places in a line, real feet underneath, and a screen for talks. The stage is built (3.30.0): places, and people walking by their attacks. Distance that counts, setups and a real board are still a plan: `docs/ACTION-PLAN-ARENA.md` | L | **partly built** |
 
 ## What was said, and is true only in part
 

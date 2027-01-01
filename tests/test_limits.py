@@ -116,6 +116,9 @@ class Limits(Screens):
     def test_levels_stop_at_twenty_and_a_class_is_had_once(self):
         page = self.build(classes=[{"class": "fighter", "level": 18, "subclass": None}])
         page.click("button:text-is('+ Multiclass')")
+        self.assertEqual(page.locator("[data-second='fighter']").count(), 0)
+        page.click("[data-second]:enabled >> nth=0")
+        page.click(".second-class button:text-matches('^Take ')")
         self.came(lambda: len(self.kim()["classes"]), 2)
         self.assertNotEqual(self.kim()["classes"][1]["class"], "fighter")
         level = page.locator(".class-row input[type=number]").nth(1)

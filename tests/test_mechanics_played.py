@@ -545,6 +545,22 @@ class Clinging(Played):
         self.assertEqual(self.page_.crashed, [])
 
 
+class Building(Played):
+    def test_one_class_each(self):
+        """What Build does with it is in tests/test_second_class.py. Here a phone sends one all the same."""
+        families = {f["id"]: f["name"] for f in data("table-rules.json")["families"]}
+        two = [{"class": "fighter", "subclass": None, "level": 3}, {"class": "rogue", "subclass": None, "level": 1}]
+        send = lambda: self.put("/api/characters/kim", {**self.disk("characters", "kim"), "classes": two}, token=self.kim)
+        self.change("second-class", families["building"], "Turn it off")
+        self.post("/api/table/forge", {"open": True}, token=self.dm)
+        got = send()
+        self.assertEqual(got.status, 403)
+        self.assertIn("one class each", got.body["error"])
+        self.change("second-class", families["building"], "Turn it on")
+        self.assertEqual(send().status, 200)
+        self.assertEqual(self.page_.crashed, [])
+
+
 class ZNothingLeftOut(unittest.TestCase):
     """Last in the file, so that every test before it has run."""
 

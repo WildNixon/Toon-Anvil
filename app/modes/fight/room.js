@@ -36,8 +36,10 @@ import { betweenTurns, leftPanel } from '../../ui/components/fightside.js';
 import { rollModeBar } from '../sheet/rollmode.js';
 import { grownLines } from '../sheet/marks.js';
 import { useRow } from '../sheet/use.js';
+import { closeWords, feetWords, onStage, setAim, strip } from './stage.js';
 
 let show = 'act';         // which of the hero's four panels a phone shows
+let aimAt = { fight: null, id: null };   // the foe a blow is meant for, on the stage
 let picked = null;        // whose line stands open under the order
 let last = null;          // the fight that was on when this was last drawn
 let report = null;        // how it ended, once the Story has said so
@@ -79,12 +81,15 @@ function token(c, { up, redraw }) {
 }
 
 /** What a press on one of them says: the names of what is on them, and what that means for a blow. */
-function closer(c) {
+function closer(c, fight, list) {
   const is = shape(c);
   const conds = c.conditions || [];
   const against = againstWords(conds);
+  const me = onStage(fight) ? list.find((x) => isMine(x) && x.characterId === getState().characterId) : null;
+  const where = onStage(fight) ? [feetWords(me, c), closeWords(c, list)].filter(Boolean).join(' ') : '';
   return el('div', { class: 'room-closer', role: 'status' },
     el('strong', {}, c.name), ` ${is.said ? `${is.said.toLowerCase()}, ` : ''}${is.word}${is.said ? ' hit points' : ''}`,
+    where ? el('span', { class: 'room-where' }, where) : null,
     conds.length ? el('span', {}, conds.join(', ')) : null, against ? el('small', {}, against) : null,
     c.concentrating ? el('span', {}, `Concentrating on ${c.concentrating}`) : null,
     isMine(c) && c.characterId !== getState().characterId ? el('button', { type: 'button', class: 'act small', onClick: () => selectCharacter(c.characterId) }, `Play ${c.name}`) : null);
@@ -114,8 +119,15 @@ function stage(fight, redraw) {
     order.append(token(c, { up: i === 0, redraw }));
   });
   box.append(order);
+  // On the stage: who stands where. A press on a foe aims at it, as on a phone.
+  if (onStage(fight)) {
+    const foes = list.filter((c) => c.side === 'enemy' && shape(c).part > 0);
+    if (aimAt.fight !== fight.fightId || !foes.some((c) => c.id === aimAt.id)) aimAt = { fight: fight.fightId, id: foes.length === 1 ? foes[0].id : null };
+    setAim(list.some((c) => isMine(c) && c.characterId === getState().characterId) ? fight.fightId : null, aimAt.id);
+    box.append(strip(fight, { isMine, aim: aimAt.id, onPick: (c) => { if (c.side === 'enemy' && shape(c).part > 0) aimAt = { fight: fight.fightId, id: c.id }; picked = c.id; redraw(); } }));
+  } else setAim(null);
   const one = list.find((c) => c.id === picked);
-  if (one) box.append(closer(one));
+  if (one) box.append(closer(one, fight, list));
   // What everyone can see coming.
   for (const c of list.filter((x) => x.tell)) box.append(el('p', { class: 'room-tell' }, el('strong', {}, `${c.name}: `), c.tell));
   return box;

@@ -35,6 +35,7 @@ import {
 } from '../../core/fight.js';
 import { castsOf, damageOf, dayUses, resists, spellNamed, spellPuts, sureOf, usesLeft, workOf } from '../../core/foemagic.js';
 import * as runner from './runner.js';
+import * as lanes from './lanes.js';
 import { marksOf, wardAgainst } from './marks.js';
 import { momentLines } from './ruletables.js';
 
@@ -655,7 +656,7 @@ export function top(ctx) {
     draft.targets = new Set([...draft.targets].filter(find));
     if (draft.fight && draft.fight !== fight.fightId) draft = null;
   }
-  const out = [...phoneLines(ctx), ...shockLines(ctx.redraw), ...momentLines(ctx.redraw), ...reactionLines(ctx.redraw), ...hitLines(ctx), ...againLines(ctx), ...castLines(ctx), ...owedLines(ctx)];
+  const out = [...lanes.panel({ ...ctx, statOf }), ...phoneLines(ctx), ...shockLines(ctx.redraw), ...momentLines(ctx.redraw), ...reactionLines(ctx.redraw), ...hitLines(ctx), ...againLines(ctx), ...castLines(ctx), ...owedLines(ctx)];
   if (runner.callShown()) out.push(callPanel(ctx));
   else if (draft) out.push(callForm(ctx));
   else {
@@ -734,7 +735,13 @@ function swing(c, act, monsters) {
     hit: r.isCrit ? true : r.isFumble ? false : target ? r.total >= runner.nowOf(target).ac + (ward?.plus || 0) : null, ward: ward?.words });
   // A called shot is for one attack.
   for (const t of also ? ticksFor(getState().tableRules, [asHit(c, act, monsters)]) : []) if (t.once) ticks.get(c.id).delete(t.id);
+  // On the stage it walks up to whoever it attacks, hit or miss.
+  lanes.foeSwung(c, target, act);
 }
+
+/** The switch of the stage, for the fight's own row of buttons: lanes.js. */
+export const stageSwitch = (redraw) => lanes.stageSwitch(redraw);
+
 
 /** A spell that hits without a roll: each dart is a line of its own. */
 function lands(c, name, work) {

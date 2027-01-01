@@ -1,4 +1,4 @@
-For Toon Anvil 3.30, with the checks.
+For Toon Anvil 3.31, with the checks.
 
 # One evening to try it out
 
@@ -190,7 +190,7 @@ table does not use. Put back what you changed: "What changed" on Mechanics has "
 7. World, "Spells", when something stands under "Missing spells": **Leave it out**. It is gone from the
    list, and can be asked for again below.
 8. Setup, **Open library**. Beside a book with subclasses press **Balance all**, let a few be measured
-   and press **Stop**. Each has a number and words, or says why it is not judged. Open
+   and press **Stop**. Each has a number and words, or says why it is not judged. A line "In talks" says what it does in a talk. Open
    **How good this measure is**. No number of yours is changed. Nothing in your inbox and no book:
    the example is offered there, one press away.
 9. Settings, at the end: "Credits", with whose work ships with the app.

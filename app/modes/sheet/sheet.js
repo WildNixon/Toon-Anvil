@@ -39,7 +39,7 @@ import { tradesOf } from '../../ui/trade.js';
 import { actionSheet, tabs, askSheet } from '../../ui/kit.js';
 import { countNotes, countsPanel } from '../../ui/counts.js';
 import { abilityShape, bars, draw as chart, flask, gems } from '../../ui/charts/index.js';
-import { classOf, crest, otherClasses } from '../../ui/classes.js';
+import { CLASSES, classOf, crest, otherClasses } from '../../ui/classes.js';
 import { art, conditionArt, itemArt, scene } from '../../ui/art.js';
 import { cardModel, pushRollCard } from '../../ui/components/rollcard.js';
 import { newTap, oneAtATime, secondTap } from '../../ui/taps.js';
@@ -1795,6 +1795,9 @@ function choicesPanel(d, owed = []) {
  * empty one: with the forge closed the server takes the first answer and no
  * second, so it waits for the button, and a slip of the thumb picks nothing.
  */
+const lookedAt = new Map();
+// Only when there is one to choose: the first screen of a phone does not wait for it.
+const cards = (use) => import('../../ui/subclass.js').then(use, () => toast('That did not open. Try again.', 'bad'));
 function subclassPanels() {
   const { character, homebrew } = getState();
   const { classes } = listsHere();
@@ -1808,9 +1811,19 @@ function subclassPanels() {
       return [el('div', { class: 'panel rivets accent' }, el('span', { class: 'lvl accent' }, `${def.name} subclass`),
         el('p', {}, 'It is chosen at this level. Your DM opens the forge for this, and then it is chosen in Build.'))];
     }
-    const pick = el('select', { 'aria-label': `${def?.name || id} subclass` },
+    // Looked at and not chosen yet. It is kept while the page is drawn again.
+    const key = `${character.id} ${id}`;
+    const card = el('div', {});
+    const show = (value) => {
+      if (value) lookedAt.set(key, value); else lookedAt.delete(key);
+      const s = all.find((x) => x.id === value);
+      if (!s) { card.replaceChildren(); return; }
+      cards((m) => { if (pick.value === value) card.replaceChildren(m.subclassCard(s, { look: CLASSES[id]?.id, now: entry.level })); });
+    };
+    const pick = el('select', { 'aria-label': `${def?.name || id} subclass`, onChange: () => show(pick.value) },
       el('option', { value: '' }, 'Not chosen yet'),
-      ...all.map((s) => el('option', { value: s.id }, s.name)));
+      ...all.map((s) => el('option', { value: s.id, selected: s.id === lookedAt.get(key) }, s.name)));
+    show(pick.value);
     return [el('div', { class: 'panel rivets accent' },
       el('span', { class: 'lvl accent' }, `${def?.name || id} subclass`),
       el('div', { class: 'choice choice-row' }, pick, el('button', {
@@ -1828,6 +1841,9 @@ function subclassPanels() {
           draw();
         },
       }, 'Choose')),
+      card, all.length < 2 ? null : el('button', { type: 'button', class: 'act ghost small',
+        onClick: () => cards((m) => m.compareSubclasses(all, { first: pick.value, hero: getState().character, index: i, look: CLASSES[id]?.id,
+          onPick: (value) => { pick.value = value; show(value); } })) }, 'Compare two subclasses'),
       el('p', { class: 'fine' },
         'This is part of who they are. Changing it later is done in Build.'))];
   });

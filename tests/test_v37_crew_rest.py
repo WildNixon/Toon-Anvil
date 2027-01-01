@@ -226,8 +226,9 @@ class ThePhone(Fight):
         ann.set_viewport_size(PHONE)
         self.shows(ann, "You are next", ".f-top")
         for part in (".f-top .room-up", ".react-bar .react"):
-            box = ann.locator(part).bounding_box()
-            self.assertLess(box["y"] + box["height"], PHONE["height"], part)
+            # Found and measured in one go: news of the table may draw it anew in between.
+            low = ann.wait_for_function("(q) => document.querySelector(q)?.getBoundingClientRect().bottom", arg=part).json_value()
+            self.assertLess(low, PHONE["height"], part)
         crew.fight.shoot(ann, "first-screen")
 
     def test_two_heroes_of_one_player_are_told_apart(self):

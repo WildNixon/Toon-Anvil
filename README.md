@@ -82,12 +82,13 @@ raw JSON, and a play guide — every line tagged with where it came from:
 
 ---
 
-## Status: v3.30.0 (see [CHANGELOG.md](https://github.com/WildNixon/Toon-Anvil/blob/main/CHANGELOG.md))
+## Status: v3.31.0 (see [CHANGELOG.md](https://github.com/WildNixon/Toon-Anvil/blob/main/CHANGELOG.md))
 
 The newest version gives the DM a box of dangers and moves (falls, traps, poisons, what
 a place offers), and marks for cover, surprise and more on each line of the fight. The
-ones before it make buttons out of the features of your own books, in a fight and in a
-talk, add a whole book to the library in one press, check
+ones before it have a stage for fights with no board, where the app walks everybody to
+whoever they attack, make buttons out of the features of your own books, in a fight and
+in a talk, add a whole book to the library in one press, check
 the spelling of a campaign book and link its parts, have 47 more places for a sound of
 your own, keep track of sickness, poison, curses and other things that cling to a hero,
 build a hero one step at a time, and take a character out of a PDF sheet.
@@ -104,7 +105,7 @@ What is not finished, in one list, with the order and how far each thing is:
 | Area | What it does |
 |---|---|
 | **Characters from a PDF** | In the Lobby. A player sends their filled-in sheet, answers what could not be read, and the DM gets them fitted to the rules, adds notes, and approves or sends back. The player saves the approved sheet as a new PDF. Needs the packages of `requirements.txt` on the DM's computer. |
-| **Homebrew** | Ingests PDF / HTML / Markdown / JSON / text, by file, folder or paste, with everything correctable before it is saved. What the app cannot read in a power, a model can propose as rules, if you ask it to; none counts until you keep it. Balance verdict, auto-balance (one, or all of a book at once), play guide, and all four outputs (page, sheet HTML, sheet PDF, JSON). |
+| **Homebrew** | Ingests PDF / HTML / Markdown / JSON / text, by file, folder or paste, with everything correctable before it is saved. What the app cannot read in a power, a model can propose as rules, if you ask it to; none counts until you keep it. Balance verdict, auto-balance (one, or all of a book at once), what a subclass is worth in a talk, play guide, and all four outputs (page, sheet HTML, sheet PDF, JSON). |
 | **Emulator** | Campaigns 1→20, seeded and reproducible. Per-feature ablation with bootstrap confidence intervals. "Plays most like" on measured behaviour, once you have measured the reference corpus again (see the limits below). |
 | **Build** | One step at a time or all on one page. Roster, identity, class / level / multiclass, four ability methods, proficiencies, and the skills a species gives. Species, backgrounds, feats and whole classes of your own, and spells you make. |
 | **The encounter room** | Opens by itself on each phone when the DM rolls initiative, in the place of Now: the turn order, everybody in one scene, your three commands with what each will do, your odds against the foe you aim at as far as the DM shows them, what you can spend, potions, checks and saves, your reaction, and what the DM asks. It says how the fight went and leads back. |
@@ -674,6 +675,9 @@ and files it under `library/shelf/<category>/`: **settings**, **adventures**,
 because an honest "couldn't tell" beats a confident wrong guess. Every
 verdict comes with its evidence, and every listing offers a one-click refile.
 Dropping the same book twice is a no-op: the shelf is keyed by content hash.
+
+Making a book of your own? [docs/PDF-HANDOFF.md](docs/PDF-HANDOFF.md) says how to lay it out so that
+all of it is read, with two sample books to copy.
 
 What each category is *for*: settings and adventures are Deck material — "On
 the shelf" in the Deck's ingest panel turns them into review rows (regions,
