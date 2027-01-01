@@ -6,14 +6,14 @@
  * The panels paint themselves again, as those of quests.js do.
  */
 
-import { el, toast, inTurn, plainLinks, repaint, selfPainting } from '../../core/store.js';
+import { el, inWords, toast, inTurn, plainLinks, repaint, selfPainting } from '../../core/store.js';
 import * as live from '../../core/live.js';
 import * as session from '../../core/session.js';
 import { changeCampaign } from '../../core/campaign.js';
 import { changePage, keepPages, pagesOf } from '../../core/pages.js';
 import { calendarOf, dayWords } from '../../core/calendar.js';
 import { dueOf, hear, isOut, lineOf } from '../../core/timeline.js';
-import { isSecret } from '../../core/world-history.js';
+import { isSecret, unheardIn } from '../../core/world-history.js';
 import { named } from './shared.js';
 
 const kept = keepPages({ kind: 'event' });
@@ -60,14 +60,18 @@ export async function once(key, work, said = '') {
   return did;
 }
 
-/** Before the players are shown a line that the world engine gave the DM alone. */
-export const sureToShow = (page) => !isSecret(page)
-  || window.confirm('Show this to the players?\n\nThe history gave you this line as only for you: nobody in the world is meant to know it yet.');
+/** Before the players are shown a line of the world engine's: one it gave the DM alone, or one with a faction or a region in it that they have not heard of. */
+export function sureToShow(page, campaign) {
+  const unheard = unheardIn(page, campaign);
+  const why = [isSecret(page) ? 'The history gave you this line as only for you: nobody in the world is meant to know it yet.' : '',
+    unheard.length ? `It is about what the players have not heard of: ${inWords(unheard.map((x) => `the ${x.what} ${x.name}`))}.` : ''].filter(Boolean);
+  return !why.length || window.confirm(`Show this to the players?\n\n${why.join('\n\n')}`);
+}
 
-export const showButton = (page) => el('button', {
+export const showButton = (page, campaign) => el('button', {
   class: 'act ghost small', type: 'button', 'aria-pressed': String(isOut(page)), 'data-keep': `event:show:${page.id}`,
   'aria-label': `${isOut(page) ? 'Shown to players' : 'Show to players'}: ${plainLinks(lineOf(page)).slice(0, 60)}`,
-  onClick: () => (isOut(page) || sureToShow(page)) && once(page.id, async () => { kept.put(await changePage(page, (n) => ({ ...n, shown: !isOut(page) }))); },
+  onClick: () => (isOut(page) || sureToShow(page, campaign)) && once(page.id, async () => { kept.put(await changePage(page, (n) => ({ ...n, shown: !isOut(page) }))); },
     isOut(page) ? 'Hidden from players' : 'Players can see it'),
 }, isOut(page) ? 'Shown to players' : 'Show to players');
 
@@ -94,7 +98,7 @@ export function dueStrip(desk) {
     const cal = calendarOf(campaign);
     return [el('div', { class: 'strip due-strip', role: 'status' },
       el('div', { class: 'grow' }, due.map((p) => el('p', {},
-        el('strong', {}, p.day === todayOf(campaign) ? 'Today: ' : `${dayWords(cal, p.day)}: `), named(lineOf(p)), ' ', isOut(p) ? null : showButton(p)))),
+        el('strong', {}, p.day === todayOf(campaign) ? 'Today: ' : `${dayWords(cal, p.day)}: `), named(lineOf(p)), ' ', isOut(p) ? null : showButton(p, campaign)))),
       el('button', { class: 'act small', type: 'button', 'data-keep': 'due:read',
         onClick: () => once('due', async () => keep(await changeCampaign(campaign, hear))) }, 'I have read it'))];
   });

@@ -1,12 +1,17 @@
 /**
  * A HISTORY FOR THE WORLD - an offer the DM keeps lines of.
  *
- * The server works eight made-up realms year by year (worldengine/, asked by
- * tools/world_history.py): harvests, sickness, towns, houses, wars. Nothing is
- * asked of any service. What comes back is a list of sentences with their
+ * The server works the DM's own regions year by year, or eight made-up realms
+ * (worldengine/, asked by tools/world_history.py): harvests, sickness, towns,
+ * wars. Nothing is asked of any service. What comes back is a list of sentences with their
  * years. A line the DM keeps becomes an event of the timeline
  * (core/timeline.js), hidden from players like any other, and from then on it
  * is the DM's own: changed, shown and removed in the World book.
+ *
+ * MY REGIONS. What the engine has to know of them is worked out of the campaign
+ * (core/world-land.js). Much of it is a guess, so "What the history goes by"
+ * shows it and the DM puts it right. That is kept beside what was asked for.
+ * Nothing here changes a region, a faction or anything else of the campaign.
  *
  * WHAT IS REMEMBERED is what was asked for, on the campaign
  * (core/world-history.js). The same asking gives the same history on any
@@ -25,20 +30,28 @@
  */
 
 import { el, toast } from '../../core/store.js';
-import { authHeaders, serverBase } from '../../core/db.js';
-import { changeCampaign } from '../../core/campaign.js';
+import { authHeaders, db, serverBase } from '../../core/db.js';
+import * as live from '../../core/live.js';
+import { changeCampaign, listMaps } from '../../core/campaign.js';
 import { calendarOf, dateOf } from '../../core/calendar.js';
 import { addEvent } from '../../core/timeline.js';
-import { askedOf, folded, keptAs, markOf, MOST_DATE, MOST_SEED, MOST_YEARS, toKeep, yearOf } from '../../core/world-history.js';
+import { askedOf, folded, keptAs, markOf, MOST_DATE, MOST_SEED, MOST_YEARS, remember, toKeep, yearOf } from '../../core/world-history.js';
+import { forgetPlace, landOf, MOST_PLACES, onMap, rightedOf, sameLand, setPlace, setTouch, SIZES } from '../../core/world-land.js';
 import { eventsOf, keepEvent, once, repaintDays, dayPanel } from './days.js';
 
 const OLD = 900;             // the years that are always worked: LEAST_WORKED in tools/world_history.py
 const STEP = 30;             // lines of an open row, before "Later"
+const THIN = 4;              // fewer places than this have little to do with each other
+const MANY = 40;             // regions on the list, before "Show all"
+const FROM = { you: 'yours', file: 'from the map file', pins: 'from your pins', guess: 'a guess' };
 const ABOUT = { all: 'Everything', war: 'Wars', land: 'Harvests and sickness', realm: 'Realms and towns', house: 'Houses' };
 
 /** What the DM has asked for, what came back, and how it is looked at. It outlives a repaint. `was` is what the campaign remembers. */
 const view = { campaignId: null, years: '300', seed: '', ends: '', realms: '', small: false, about: 'all',
-  open: new Map(), made: null, was: null, busy: false, said: '' };
+  mine: false, open: new Map(), made: null, was: null, busy: false, said: '',
+  land: { open: false, at: null, all: false } };      // what the history goes by: one region is open at a time
+/** What the panel stands on, for what is not pressed on it. */
+let desk = () => ({});
 /** What is being worked, by campaign: { said, asked }. The DM may look at another campaign and come back before it is done. */
 const doing = new Map();
 
@@ -57,6 +70,36 @@ function lastYearOf(campaign, years) {
   return cal ? dateOf(cal, Number(campaign.day) || 1).year - 1 : years;
 }
 
+/* ---- the DM's own land ---- */
+
+const hasRegions = (campaign) => (campaign.regions || []).some((r) => r?.id);
+
+/** The DM's own map, for where the pins are. Nobody asks for it before a history of their regions is looked at. */
+let sheet = { of: null, map: null, read: null };
+let hearing = false;
+function readMap(campaign, again = false) {
+  if (!hearing) {
+    hearing = true;
+    live.subscribe(['maps'], () => { const { campaign: now } = desk(); if (now && sheet.of === now.id) readMap(now, true); });
+  }
+  if (sheet.of === campaign.id && !again) return sheet.read;
+  const mine = { of: campaign.id, map: sheet.of === campaign.id ? sheet.map : null, read: null };
+  sheet = mine;
+  mine.read = (async () => {
+    try {
+      const id = campaign.mapId || (await listMaps(campaign))[0]?.id;
+      const map = id ? await db.get('maps', id) : null;
+      mine.map = map && { w: map.w, h: map.h, pins: map.pins };      // not its picture, which can be 8 MB
+    } catch { return; }                                  // without it the places stand as they come
+    if (sheet === mine && mine.map) repaintDays();
+  })();
+  return mine.read;
+}
+const landNow = (campaign) => landOf(campaign, onMap(sheet.of === campaign.id ? sheet.map : null, campaign));
+
+/** What the campaign says by now: a record that was read again is another object. */
+const newest = (campaign) => { const now = desk().campaign; return now?.id === campaign.id ? now : campaign; };
+
 async function ask(body) {
   let res;
   try {
@@ -72,6 +115,7 @@ async function ask(body) {
 
 /** `story()` is { campaign }, asked for at each paint. */
 export function worldHistoryPanel(story) {
+  desk = story;
   return dayPanel(() => {
     const { campaign } = story();
     if (!campaign) return [];
@@ -81,14 +125,22 @@ export function worldHistoryPanel(story) {
       const job = doing.get(campaign.id);
       const from = job?.asked ?? was;
       Object.assign(view, { campaignId: campaign.id, made: null, was, busy: Boolean(job), said: job?.said ?? '', small: false, about: 'all', open: new Map(),
+        mine: from ? from.mine === true : true, land: { open: false, at: null, all: false },
         years: String(from?.years ?? 300), ends: String(from?.ends ?? ''), realms: [from?.names ?? []].flat().join(', '), seed: String(from?.seed ?? anySeed()) });
       // Once: after that it is asked for again only by the DM.
-      if (was && !job) { Object.assign(view, { busy: true, said: 'Bringing your history back.' }); work('back', campaign, was); }
+      if (was?.mine && !job && !landNow(campaign).land.places.length) view.said = 'The history you made was of your regions, and there are none that somebody lives in now.';
+      else if (was && !job) { Object.assign(view, { busy: true, said: 'Bringing your history back.' }); work('back', campaign, was); }
     }
+    const own = hasRegions(campaign);
+    const mine = own && view.mine;
+    if (mine) readMap(campaign);
+    const keep = 'It is free and nothing leaves this computer. Keep the lines that suit your campaign. They go to the timeline, hidden from players.';
     return [el('span', { class: 'lvl' }, 'A history for this world'),
-      el('p', { class: 'muted fine' }, 'Eight made-up realms, worked year by year: harvests, sickness, towns, houses and wars. '
-        + 'It is free and nothing leaves this computer. Keep the lines that suit your campaign. They go to the timeline, hidden from players.'),
-      asking(campaign), ...answer(campaign)];
+      own ? whose() : el('p', { class: 'muted fine' }, 'Add regions on Campaign, and the history can be of your own.'),
+      el('p', { class: 'muted fine' }, mine ? 'The regions of your campaign and who holds them, worked year by year: harvests, sickness, towns and wars. '
+        + `Nothing in your campaign is changed by it. ${keep}`
+        : `Eight made-up realms, worked year by year: harvests, sickness, towns, houses and wars. ${keep}`),
+      ...(mine ? landPart(campaign) : []), asking(campaign, mine), ...answer(campaign, mine)];
   }, { class: 'panel rivets world-history-panel' });
 }
 
@@ -96,7 +148,110 @@ export function worldHistoryPanel(story) {
 const button = (keep, label, press, { off = false, ...more } = {}) => el('button', { class: 'act ghost small', type: 'button',
   'data-keep': `worldhistory:${keep}`, 'aria-disabled': off ? 'true' : null, onClick: () => { if (!off) press(); }, ...more }, label);
 
-function asking(campaign) {
+/** My regions, or the made-up ones. */
+const whose = () => el('div', { class: 'btnrow', role: 'group', 'aria-label': 'Whose history' },
+  [[true, 'My regions'], [false, 'Made-up realms']].map(([mine, label]) => button(`whose:${mine ? 'mine' : 'made-up'}`, label, () => {
+    if (view.mine === mine) return;
+    Object.assign(view, { mine, about: 'all' });
+    repaintDays();
+  }, { 'aria-pressed': String(view.mine === mine) })));
+
+/* ---- what the history goes by ---- */
+
+/** Save what the DM put right, and draw it. The list that is shown stays: it is made again when they say so. */
+const right = (campaign, change, said) => once(`worldland:${Math.random()}`, async () => {
+  const saved = await changeCampaign(newest(campaign), change);
+  const now = newest(campaign);
+  if (saved.worldHistory) now.worldHistory = saved.worldHistory; else delete now.worldHistory;
+}, said);
+
+const cap = (s) => s[0].toUpperCase() + s.slice(1);
+const from = (what) => el('span', { class: 'muted fine' }, FROM[what]);
+
+function landPart(campaign) {
+  const { land } = view;
+  const got = landNow(campaign);
+  const n = got.land.places.length;
+  return [
+    n && n < THIN ? el('p', { class: 'fine' }, `${n === 1 ? 'With one place' : `With ${n} places`} the history will be thin: there are few to trade with and few to fight.`) : null,
+    got.left ? el('p', { class: 'fine' }, `The history takes ${MOST_PLACES} regions at most. ${count(got.left, 'region is', 'regions are')} left out, the smallest.`) : null,
+    el('div', {}, button('land', ['What the history goes by', mark(land.open)], () => { land.open = !land.open; repaintDays(); }, { 'aria-expanded': String(land.open) })),
+    land.open ? el('div', { class: 'world-land' }, el('p', { class: 'fine' }, 'How large a region is, whether it lies on the coast and who its neighbours are decide who trades with whom and who fights whom. '
+      + 'Much of it may be a guess. Open a region and put it right. The region itself is not changed.'), regionList(campaign, got)) : null,
+  ].filter(Boolean);
+}
+const mark = (open) => el('span', { 'aria-hidden': 'true' }, open ? '\u00a0\u25b4' : '\u00a0\u25be');
+
+function regionList(campaign, got) {
+  const { land } = view;
+  const rows = [...got.all].sort((a, b) => a.name.localeCompare(b.name) || (a.id < b.id ? -1 : 1));
+  const some = land.all || rows.length <= MANY ? rows : rows.filter((r, i) => i < MANY || r.id === land.at);
+  return [el('ol', { class: 'world-land-rows' }, some.map((r) => regionRow(campaign, got, r))),
+    some.length < rows.length ? button('land:all', `Show all ${rows.length}`, () => {
+      const first = rows.find((r) => !some.includes(r));
+      land.all = true;
+      repaintDays();
+      fieldOf(`land:${first.id}`)?.focus({ preventScroll: true });
+    }) : null];
+}
+
+/** One region: a button that says all of it in a line, and below it what can be put right. */
+function regionRow(campaign, got, r) {
+  const { land } = view;
+  const open = land.at === r.id;
+  const near = Object.entries(got.guesses[r.id].touch);
+  const says = r.wild ? 'nobody lives here' : [r.size, r.coast ? 'on the coast' : '', r.sent ? count(near.length, 'neighbour', 'neighbours') : 'left out'].filter(Boolean).join(', ');
+  return el('li', {}, button(`land:${r.id}`, [`${r.name}: ${says}`, mark(open)], () => { land.at = open ? null : r.id; repaintDays(); }, { 'aria-expanded': String(open) }),
+    open ? regionCard(campaign, got, r, near) : null);
+}
+
+function regionCard(campaign, got, r, near) {
+  const { size, coast } = got.guesses[r.id];
+  const called = new Map(got.all.map((x) => [x.id, x.name]));
+  const key = (name) => `land:${r.id}:${name}`;
+  const wild = r.held ? null : button(key('wild'), 'Nobody lives here', () => right(campaign, (c) => setPlace(c, r.id, { wild: !r.wild })), { 'aria-pressed': String(r.wild) });
+  const righted = rightedOf(campaign);
+  const touched = Object.keys(righted.touch).some((k) => k.startsWith(`${r.id}|`) || k.endsWith(`|${r.id}`));
+  const back = Object.hasOwn(righted.places, r.id) || touched ? button(key('back'), 'Take back what I put right', async () => {
+    await right(campaign, (c) => forgetPlace(c, r.id), `${r.name} is as it was before you put it right`);
+    landAt(r.id);
+  }) : null;
+  const pick = el('select', { 'data-keep': `worldhistory:${key('size')}`, 'aria-label': `How large ${r.name} is`,
+    onChange: async () => {
+      const typed = pick.value;
+      if (await right(campaign, (c) => setPlace(c, r.id, { size: typed }))) return;
+      const field = fieldOf(key('size'));                // not saved: it says again what is so
+      if (field) field.value = r.size;
+    } }, SIZES.map((s) => el('option', { value: s, selected: s === r.size }, cap(s))));
+  const more = got.all.filter((x) => x.sent && x.id !== r.id && !near.some(([id]) => id === x.id)).sort((a, b) => a.name.localeCompare(b.name));
+  const add = el('select', { 'data-keep': `worldhistory:${key('who')}`, 'aria-label': `Another neighbour of ${r.name}` },
+    el('option', { value: '' }, 'Choose a region'), more.map((x) => el('option', { value: x.id }, x.name)));
+  return el('div', { class: 'world-land-card', role: 'group', 'aria-label': r.name },
+    r.wild ? el('p', { class: 'fine' }, 'It is not in the history.') : [
+      el('div', { class: 'world-land-line' }, el('label', {}, el('span', { class: 'fine' }, 'Size'), pick), from(size)),
+      el('div', { class: 'world-land-line' }, button(key('coast'), 'On the coast', () => right(campaign, (c) => setPlace(c, r.id, { coast: !r.coast })), { 'aria-pressed': String(r.coast) }), from(coast))],
+    wild ? el('div', { class: 'world-land-line' }, wild) : null,
+    r.sent ? [el('p', { class: 'fine' }, near.length ? 'Its neighbours:' : 'It touches nobody.'),
+      el('ul', { class: 'world-land-near' }, near.sort((a, b) => called.get(a[0]).localeCompare(called.get(b[0]))).map(([id, why]) => el('li', {}, el('span', { class: 'grow' }, called.get(id), ' ', from(why)),
+        button(key(`off:${id}`), 'Take off', async () => {
+          await right(campaign, (c) => setTouch(c, r.id, id, false), `${r.name} and ${called.get(id)} no longer touch`);
+          landAt(r.id);
+        }, { 'aria-label': `Take off ${called.get(id)}` })))),
+      more.length ? el('div', { class: 'world-land-line' }, add, button(key('add'), 'Add as a neighbour', async () => {
+        const id = add.value;
+        if (!id) { toast('Choose a region first', 'warn'); return; }
+        add.value = '';                                  // used up, or the redraw would put it back
+        await right(campaign, (c) => setTouch(c, r.id, id, true), `${r.name} and ${called.get(id)} are neighbours`);
+        landAt(r.id);
+      })) : null] : null,
+    back);
+}
+/** What was pressed is gone: the keyboard goes back to the region's own row. */
+const landAt = (id) => { if (!document.activeElement || document.activeElement === document.body) fieldOf(`land:${id}`)?.focus({ preventScroll: true }); };
+
+/* ---- what is asked ---- */
+
+function asking(campaign, mine) {
   const field = (key, label, attrs) => el('label', { class: 'world-history-field' }, el('span', { class: 'fine' }, label),
     el('input', { ...attrs, value: view[key], 'data-keep': `worldhistory:${key}`, 'aria-label': label,
       onInput: (e) => { view[key] = e.target.value; },
@@ -107,9 +262,9 @@ function asking(campaign) {
     field('ends', 'The year it ends in', { type: 'text', inputmode: 'numeric', maxlength: '7',
       placeholder: String(lastYearOf(campaign, years || 300)) }),
     field('seed', 'Seed: the same number gives the same history', { type: 'text', inputmode: 'numeric', maxlength: '10' }),
-    field('realms', 'Your names for the realms, with commas between', { type: 'text', maxlength: '400',
+    mine ? null : field('realms', 'Your names for the realms, with commas between', { type: 'text', maxlength: '400',
       placeholder: 'Up to eight. Left empty: Amber, Birch, Cedar...' }),
-    button('make', view.busy ? 'Working the years...' : view.made ? 'Make it again' : 'Make the history', () => make(campaign),
+    button('make', view.busy ? 'Working the years...' : isHere(mine) ? 'Make it again' : 'Make the history', () => make(campaign),
       { off: view.busy, class: 'act' }),
     el('p', { class: 'muted fine', role: 'status' }, view.said));
 }
@@ -124,20 +279,22 @@ async function make(campaign) {
   }
   const seed = whole(view.seed, 0, MOST_SEED);
   const ends = view.ends.trim() === '' ? lastYearOf(campaign, years || 0) : whole(view.ends, -MOST_DATE, MOST_DATE);
+  const mine = view.mine && hasRegions(campaign);
   const wrong = years === null ? `Write how many years, from 1 to ${MOST_YEARS.toLocaleString('en')}`
     : seed === null ? `The seed is a whole number from 0 to ${MOST_SEED.toLocaleString('en')}`
-      : ends === null ? 'Write the year it ends in as a whole number' : '';
+      : ends === null ? 'Write the year it ends in as a whole number'
+        : mine && !landNow(campaign).land.places.length ? 'Nobody lives in any of your regions, so there is nothing to tell' : '';
   if (wrong) { toast(wrong, 'warn'); return; }
   view.busy = true;
   view.said = `Working the years. ${years > OLD ? 'A long history takes longer' : 'It takes a few seconds'}.`;
   repaintDays();
-  await work('made', campaign, { years, ends, seed, names: view.realms });
+  await work('made', campaign, { years, ends, seed, names: mine ? [] : view.realms, mine });
 }
 
 /** Ask for one and show it. Only one that is 'made' is remembered: what comes 'back', or with the 'small' things, is on the campaign already. */
-async function work(why, campaign, { years, ends, seed, names }, small = view.small) {
+async function work(why, campaign, { years, ends, seed, names, mine = false, sent = null }, small = view.small) {
   const here = () => view.campaignId === campaign.id;
-  const job = { said: view.said, asked: { years, ends, seed, names } };
+  const job = { said: view.said, asked: { years, ends, seed, names, mine } };
   doing.set(campaign.id, job);
   let made = null;
   const show = () => {
@@ -147,11 +304,15 @@ async function work(why, campaign, { years, ends, seed, names }, small = view.sm
     Object.assign(view, { made, small, said: '', ends: why === 'made' ? String(ends) : view.ends });
   };
   try {
-    made = { ...await ask({ seed, years, realms: names, small }), ends };
+    if (mine) await readMap(newest(campaign));
+    // The small things are those of the history that is here, whatever was put right since.
+    const land = mine ? sent || landNow(newest(campaign)).land : null;
+    made = { ...await ask({ seed, years, small, ...(mine ? { land } : { realms: names }) }), ends, ...(mine ? { sent: land } : {}) };
     show();
     if (why === 'made') {
       const keep = toKeep(made);
-      campaign.worldHistory = (await changeCampaign(campaign, (c) => { c.worldHistory = keep; })).worldHistory;
+      campaign.worldHistory = (await changeCampaign(campaign, (c) => remember(c, keep))).worldHistory;
+      newest(campaign).worldHistory = campaign.worldHistory;
       if (here()) view.was = keep;
     }
   } catch (err) {
@@ -221,15 +382,32 @@ function foldRow(campaign, kept, { key, lines, words }) {
       lines.length > shown ? el('li', {}, button(`more:${key}`, `Later: ${(lines.length - shown).toLocaleString('en')} more`, later)) : null) : null);
 }
 
-function answer(campaign) {
+/** Is the list that is here of this choice? The other one waits until the DM comes back to it. */
+const isHere = (mine) => Boolean(view.made) && (view.made.mine === true) === mine;
+
+/** Whose years these are, in words: forty names are no sentence. */
+const whoseYears = ({ realms, mine }) => (mine && realms.length > 8 ? `${realms.length} realms` : realms.join(', '));
+
+/** What the list was made from, and what is so by now. */
+function landMoved(campaign, { mine, land, sent }, was) {
+  if (!mine) return null;
+  const now = landNow(campaign).land;
+  const names = (l) => JSON.stringify([l.places, l.powers].map((all) => all.map((x) => x.name)));
+  const words = !sameLand(sent, now) ? 'What the history goes by has changed since this list was made. Make it again, and the list follows. The lines you kept stay as they are.'
+    : was?.mine && was.mark !== String(land || '') ? 'Your regions have changed since you made this history, so its lines may differ now. The lines you kept stay as they are.'
+      : names(sent) !== names(now) ? 'A name has changed since this list was made. Make it again to read the new one.' : '';
+  return words ? el('p', { class: 'fine' }, words) : null;
+}
+
+function answer(campaign, mine) {
   const { made, was } = view;
-  if (!made) return [];
+  if (!isHere(mine)) return [];
   const kept = eventsOf(campaign);
-  const { great, rest } = folded(view.about === 'all' ? made.events : made.events.filter((e) => e.about === view.about));
+  const { great, rest } = folded(view.about === 'all' ? made.events : made.events.filter((e) => e.about === view.about), mine);
   const part = (name, rows) => (rows.length ? [el('h3', { class: 'world-history-part' }, name),
     el('ol', { class: 'timeline-rows world-history-rows' }, rows.map((r) => (r.line ? lineRow(campaign, kept, r.line) : foldRow(campaign, kept, r))))] : []);
   const chips = el('div', { class: 'btnrow', role: 'group', 'aria-label': 'Which lines' },
-    Object.entries(ABOUT).map(([about, label]) => button(`about:${about}`, label, () => { view.about = about; repaintDays(); },
+    Object.entries(ABOUT).filter(([about]) => !mine || about !== 'house').map(([about, label]) => button(`about:${about}`, label, () => { view.about = about; repaintDays(); },
       { 'aria-pressed': String(view.about === about) })),
     // Of the history that is here, whatever stands in the fields by now.
     button('small', 'The small things too', () => {
@@ -238,7 +416,7 @@ function answer(campaign) {
       work('small', campaign, made, !view.small);
     }, { off: view.busy, 'aria-pressed': String(view.small) }));
   return [
-    el('p', { class: 'fine' }, `${count(made.years, 'year', 'years')} of ${made.realms.join(', ')}, from year ${made.ends - made.years + 1} to ${made.ends}. `
+    el('p', { class: 'fine' }, `${count(made.years, 'year', 'years')} of ${whoseYears(made)}, from year ${made.ends - made.years + 1} to ${made.ends}. `
       + `${count(made.events.length, 'line', 'lines')}${made.left_out ? `; ${count(made.left_out, 'small one is', 'small ones are')} left out` : ''}.`),
     made.years > OLD ? el('p', { class: 'fine' }, `Past ${OLD} years the world is worked on beyond where a shorter history stops. `
       + `So a line you know from a shorter one stands ${count(made.years - OLD, 'year', 'years')} earlier here. What you kept stays where it is on the timeline.`) : null,
@@ -246,6 +424,7 @@ function answer(campaign) {
       + `With ${made.years} or more as the year it ends in, none has.`) : null,
     was && was.rules !== made.rules ? el('p', { class: 'fine' },
       'The world engine has changed since you made this history, so its lines may differ now. The lines you kept stay as they are.') : null,
+    landMoved(campaign, made, was),
     made.faults ? el('p', { class: 'warn fine', role: 'alert' },
       `The engine's own checker found ${count(made.faults, 'fault', 'faults')} in this history. Its lines can still be kept, but try another seed.`) : null,
     chips, ...part('The great events', great), ...part('What else happened', rest),

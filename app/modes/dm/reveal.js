@@ -98,7 +98,7 @@ function deed(page, what) {
  */
 export async function tellNow(page, item, who, { act, redraw, campaign }, { what = [item.id], now = false } = {}) {
   // Every road to the players comes by here. What was chosen on the way is put back.
-  if (!sureToShow(page)) { redraw(); return null; }
+  if (!sureToShow(page, campaign)) { redraw(); return null; }
   const key = keyOf(page, item);
   const from = document.activeElement;
   const names = Object.fromEntries(who === 'party' ? [] : who.map((id) => [id, heroName(id, item, campaign)]));

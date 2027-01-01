@@ -84,7 +84,7 @@ function dayCard({ campaign, cal, day, today, planned, played, goTo, desk }) {
     away && day >= 1 ? el('button', { class: 'act ghost small', type: 'button', 'data-keep': 'cal:go', onClick: () => goTo(day) }, 'Make this today') : null),
     facts.length ? el('p', { class: 'fine' }, `${facts.join('. ')}.`) : null,
     played.length ? el('ul', { class: 'cal-played' }, played.slice(0, 12).map((x) => el('li', {}, x.text))) : null,
-    planned.map(ownLine),
+    planned.map((p) => ownLine(p, campaign)),
     adder(() => desk().campaign, { day, key: `cal:add:${day}`, label: `Add something on ${dayWords(cal, day)}`,
       placeholder: away > 0 ? 'The tax collector comes' : 'What happened' }),
     away > 0 ? el('p', { class: 'muted fine' }, 'You are told when the day comes. Players are not, unless you show it.') : null);
