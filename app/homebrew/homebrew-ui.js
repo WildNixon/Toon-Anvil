@@ -633,6 +633,8 @@ function nobodyFor(spell) {
   if (!spell.classes?.length) return null;
   const its = listsHere().classes.flatMap((c) => [{ c, n: c.name }, ...[...(c.subclasses || []), ...(getState().homebrew || []).filter((h) => h && !h._error && (h.kind || 'subclass') === 'subclass' && h.class === c.id)]
     .flatMap((x) => listNames({ subclass: x.id }, { ...c, subclasses: [x] }).slice(1).map((n) => ({ c, n })))]).filter(({ n }) => namesList(spell, [n]));
+  // One on the written list of a class of the table's own needs no name of it.
+  if (listsHere().classes.some((c) => c.custom && (c.spellList || []).some((s) => s.name === spell.name))) return null;
   const who = inWords(spell.classes);
   return !its.length ? `It is for ${who}, and no class or subclass here has that name, so nobody can choose it.`
     : its.some(({ c }) => spellBudget(c, 20)) ? null : `It is for ${who}, who picks no spells, so nobody can choose it.`;

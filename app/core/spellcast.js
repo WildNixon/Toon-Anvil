@@ -17,6 +17,7 @@
 import { tiltWords } from './tilts.js';
 import { parse, roll } from './dice.js';
 import { moreDice, pickSlot, resolveAttack, spellDice, useSlot } from './engine.js';
+import { ofClass } from './rules2024.js';
 import { castingFor, listedBy, natTriggers } from './heroacts.js';
 
 /** Played from their text: nothing is rolled at the moment of casting. */
@@ -128,7 +129,7 @@ export function planSpell(spell, mech, d, { slotLevel = spell.level } = {}) {
   // Agonizing Blast and Potent Spellcasting are the hero's, not the spell's.
   const own = (made ? m.addsMod : modInWords(text)) ? by.mod : 0;
   const bonus = (d.spellcasting?.damageBonuses || []).filter((b) => b.spell === spell.name
-    || (spell.level === 0 && (spell.classes || []).includes(b.cantripsOf)))
+    || (spell.level === 0 && ofClass(spell, b.cantripsOf)))
     .reduce((n, b) => n + b.bonus, 0);
   const grown = (x) => (x.per ? moreDice(x.damage, x.per, steps) : x.damage);
   return { ...base, dice: sumOf(damage, (m.damageFlat || 0) + own + bonus),
@@ -319,6 +320,18 @@ export function pointChoices(d, spell) {
     if (!pointsLack(d, spell, level)) out.push({ level, n: by.cost(level) });
   }
   return out;
+}
+
+/**
+ * What pays for this spell when nobody says: 'points' or 'slot', or null when neither can now. A hero of several
+ * classes may have both, and then it is the way of the class whose numbers it is cast with, while that lasts.
+ */
+export function paidFirst(d, spell) {
+  const by = pointsOf(d, spell);
+  const points = Boolean(by) && pointChoices(d, spell).length > 0;
+  const slot = Boolean(d.spellcasting) && (!by || d.spellcasting.prepared.includes(spell.id)) && Boolean(pickSlot(d.spellcasting, spell.level));
+  if (points && slot) return castingFor(d, spell)?.points ? 'points' : 'slot';
+  return points ? 'points' : slot ? 'slot' : null;
 }
 
 /**

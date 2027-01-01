@@ -88,6 +88,16 @@ class OneSubclass(unittest.TestCase):
         self.assertEqual(got, [its] * 6 + ["Kettler: The Spout", ["Wizard: Copper Circle"], ["Tin Circle"], "Druid", ["Cleric: Tin Domain"]])
 
 
+    def test_a_cantrip_for_a_subclass_is_one_of_its_class(self):
+        got = play("say([['Cleric'], ['Cleric: Life Domain'], ['Druid: Copper Circle'], 'Cleric', null].map((classes) => r.ofClass({ classes }, 'Cleric')).concat(r.namesList({ classes: 'Wizard' }, ['Wizard'])));")
+        self.assertEqual(got, [True, True, False, True, False, True])
+
+    def test_names_in_other_letters(self):
+        got = play("""const { plainClasses } = await import(app + 'homebrew/spell-in.js'); const subs = [{ class: 'Druid', name: 'Луна' }, { class: 'Druid', name: 'Солнце' }];
+            say([r.namesList({ classes: ['Druid: Солнце'] }, ['Druid: Луна']), r.namesList({ classes: ['Druid: ЛУНА'] }, ['Druid: Луна']), plainClasses(['Жрец', 'луна'], ['Druid'], subs)]);""")
+        self.assertEqual(got, [False, True, {"classes": ["Druid: Луна"], "odd": ["Жрец"]}])
+
+
 class OwnSlots(unittest.TestCase):
     def test_the_sheet_has_the_slots_of_its_table(self):
         got = play("""const s = put(BREWER);
@@ -146,6 +156,24 @@ class OwnSlots(unittest.TestCase):
         none = {"title": "Kettler", "text": "Kettler\nHit Die: d8 per Kettler level\nLevel 1: First Boil\nAt level 1st you pour 2 cups, and at level 2 you pour 3."}
         self.assertNotIn("slots", run("say(((o) => own.finishedOrigin(o).casting)(own.readOrigin({ kind: 'class', name: 'Kettler', _row: ROW })));", ROW=none))
 
+    def test_the_table_of_a_subclass_is_not_the_class_s(self):
+        page = ("# Kettler\n\n**Hit Die:** d10 per Kettler level\n\n**Saving Throws:** Strength and Constitution\n\n## Level 1: First Boil\n\nYou can pour a cup.\n\n"
+                "## Kettle Knight\n\n| Kettler Level | 1st | 2nd |\n|---|---|---|\n| 3 | 2 | - |\n| 4 | 3 | - |\n| 7 | 4 | 2 |\n")
+        for text in (page, page.replace("## Level 1: First Boil", "## First Boil")):
+            self.assertEqual(run("say(own.finishedOrigin(bench(PAGE)).casting);", PAGE=text), {"castsAs": None, "ability": None, "points": None})
+
+    def test_nothing_is_asked_for_before_the_first_slot(self):
+        got = play("const s = put(own.finishedOrigin(bench(PAGE))); say([1, 2].map((level) => [r.spellBudget(s.classes.find((c) => c.id === 'lamplighter'), level).prepared, r.spellReach(hero([{ class: 'lamplighter', level }]), s.classes, spellOf('bless'))]));", PAGE=LAMPLIGHTER)
+        self.assertEqual(got[0], [0, 0])
+        self.assertGreater(got[1][0], 0)
+        self.assertEqual(got[1][1], 1)
+
+    def test_one_that_borrows_from_nobody_stays_so(self):
+        mine = brewer()
+        got = run("const o = own.openOrigin(C); const c = own.finishedOrigin(o); say([c.casting, c.spellList.map((s) => s.name), cls.classWarns(o)]);", C=mine)
+        self.assertEqual([got[0], got[1]], [mine["casting"] | {"slots": ROWS}, ["Bless", "Fly"]])
+        self.assertIn("borrows nothing", " ".join(got[2]))
+
     def test_the_server_lets_them_cast_as_high_as_their_table(self):
         mine = brewer(casting={"castsAs": "wizard", "slots": [[2, 1, 1, 1]] * 20})
         giver = {"classes": [{"class": "brewer", "level": 3}]}
@@ -163,6 +191,17 @@ class PointsForAPickedSpell(unittest.TestCase):
             say([cast.pointChoices(d, bless), waysOf(d, bless).map((w) => w.words), pay.patch.resourceState, acts.castingFor(d, bless).ability, cast.pointsOf(d, spellOf('fly')),
               r.spellReach(h, s.classes, spellOf('fly')), r.spellReach({ ...h, classes: [{ class: 'sipper', level: 9 }] }, s.classes, spellOf('fly')), d.spellcasting.slots]);""", SIPPER=sipper())
         self.assertEqual(got, [[{"level": 1, "n": 2}, {"level": 2, "n": 3}], ["Level 1, 2 points", "Level 2, 3 points"], {"Sips": 4}, "int", None, 2, 3, []])
+
+    def test_no_spell_is_offered_that_no_points_can_pay(self):
+        got = play("""const reach = (points, more = {}, level = 1) => { const s = put({ ...SIPPER, ...more, casting: { ...SIPPER.casting, points: { ...SIPPER.casting.points, ...points } } }); return r.spellReach(hero([{ class: 'sipper', level }]), s.classes, spellOf('fly')); };
+            say([reach({ most: 'late', cost: 'level' }, { columns: [{ key: 'late', name: 'Late', kind: 'number', steps: [[2, 3]] }] }), reach({ most: null }), reach({ most: null, cost: 'level' }), reach({ most: 2, cost: 'level' })]);""", SIPPER=sipper())
+        self.assertEqual(got, [0, 3, 6, 2], "none yet, by the price list, by how many there are, by the limit")
+
+    def test_a_hero_with_both_pays_as_the_class_it_is_cast_with(self):
+        got = play("""const s = put(SIPPER); const at = (wis, more = {}) => { const h = hero([{ class: 'cleric', level: 5 }, { class: 'sipper', level: 3 }], { spells: { known: [], prepared: ['bless'] }, ...more });
+              h.abilities.wis = wis; const d = derive(h, s); const bless = spellOf('bless'); return [acts.castingFor(d, bless).name, cast.paidFirst(d, bless), waysOf(d, bless)[0].words]; };
+            say([at(20), at(8), at(8, { resourceState: { Sips: 0 } }), at(20, { slotState: { 1: 4, 2: 3, 3: 2 } })]);""", SIPPER=sipper())
+        self.assertEqual(got, [["Cleric", "slot", "Level 1"], ["Sipper", "points", "Level 1, 2 points"], ["Sipper", "slot", "Level 1"], ["Cleric", "points", "Level 1, 2 points"]])
 
     def test_one_that_is_anybodys_or_names_the_class(self):
         got = play("""const s = put(SIPPER); const of = (classes, more = []) => { const spell = { id: 'mash', name: 'Mash', level: 1, custom: true, classes };

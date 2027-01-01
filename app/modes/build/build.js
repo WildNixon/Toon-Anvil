@@ -732,7 +732,7 @@ function goodAt(cls, level, second = false) {
     : /medium/i.test(armour) ? 'medium armour'
       : /light/i.test(armour) ? 'light armour' : 'no armour';
   const top = Math.max(0, ...(cls.spellList || []).map((x) => x.level || 0));
-  const casts = cls.casting?.points ? `magic for ${cls.casting.points.pool}` : cls.custom && !cls.casting?.castsAs ? 'no magic' : top > 5 ? 'strong magic' : top ? 'some magic' : 'no magic';
+  const casts = cls.casting?.points ? `magic for ${cls.casting.points.pool}` : cls.custom && !cls.casting?.castsAs && !cls.casting?.slots ? 'no magic' : top > 5 ? 'strong magic' : top ? 'some magic' : 'no magic';
   const first = (cls.features || []).filter((f) => f.level === 1
     && !/^(spellcasting|weapon mastery)$/i.test(f.name)).map((f) => f.name);
   return [['Leads with', cls.primaryAbility],

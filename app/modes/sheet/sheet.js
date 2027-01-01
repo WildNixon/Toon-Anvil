@@ -16,7 +16,7 @@ import { aboutItem } from '../shop/describe.js';
 import { fmt, makesIt, roll, rollOwn } from '../../core/dice.js';
 import {
   shortRest as engineShortRest, longRest as engineLongRest, nightDice, OUTLASTS_A_NIGHT,
-  useSlot as engineUseSlot, slotForSpell, pickSlot, pactLeft, useRecovery,
+  useSlot as engineUseSlot, pickSlot, pactLeft, useRecovery,
   keeps, suggestHitDice, gainTemp, setExhaustion, conditionEnds, savesDue,
 } from '../../core/engine.js';
 import * as acts from '../../core/heroacts.js';
@@ -24,7 +24,7 @@ import { noteOf } from '../../core/featurecards.js';
 import { readRolls, slowedSays, tiltWords } from '../../core/tilts.js';
 import { bringing, lowerWords } from '../../core/given.js';
 import {
-  ABILITIES, ABILITY_NAMES, columnsOf, fromCopper, CONDITIONS, isExhaustion, leapSays, subclassAt,
+  ABILITIES, ABILITY_NAMES, columnsOf, fromCopper, CONDITIONS, isExhaustion, leapSays, subclassAt, ofClass,
 } from '../../core/rules2024.js';
 import { compendiumWithCustom, db } from '../../core/db.js';
 import { buildMetric } from '../../core/chartdata.js';
@@ -52,7 +52,7 @@ import { openTray } from '../../ui/dice-tray.js';
 import { hitFirst, holdBlow } from '../../core/twostep.js';
 import { gearLack } from '../../core/materials.js';
 import { tonguesPart } from '../../ui/tongues.js';
-import { pointChoices, pointsLack, pointsOf, pointWords } from '../../core/spellcast.js';
+import { paidFirst, pointChoices, pointsLack, pointsOf, pointWords } from '../../core/spellcast.js';
 import { forgetTry } from './agree.js';
 import { handsButton } from './heal.js';
 import { castSpell, fontButton, holdSpell, otherTime, ritualButton } from './cast.js';
@@ -1623,7 +1623,7 @@ function actBar({ mine = true } = {}) {
     const always = new Set(sc.alwaysPrepared.map((s) => s.name));
     const castable = [...new Set([...[...sc.known, ...sc.prepared].map((id) => byId.get(id)),
       ...[...byName.values()].reverse().filter((s) => always.has(s.name))])].filter(Boolean)
-      .filter((s) => s.level === 0 || freeCast(d, s.name) || (pointsOf(d, s) ? pointChoices(d, s).length : slotForSpell(sc, s.level) !== null))
+      .filter((s) => s.level === 0 || freeCast(d, s.name) || paidFirst(d, s) !== null)
       .slice(0, 8);
     if (castable.length) {
       const wrap = row('Spells');
@@ -1632,7 +1632,7 @@ function actBar({ mine = true } = {}) {
           class: 'act ghost small',
           title: s.concentration ? 'Concentration' : null,
           // The free casting first: it is there to save a slot.
-          onClick: () => cast(s, (s.level && (freeCast(d, s.name) || (pointsOf(d, s) && { points: true }))) || {}),
+          onClick: () => cast(s, (s.level && (freeCast(d, s.name) || (paidFirst(d, s) === 'points' && { points: true }))) || {}),
         }, s.level === 0 ? s.name : `${s.name} L${s.level}`));
       }
     }
@@ -2121,7 +2121,7 @@ function spellPanel(d) {
 
   const damageChip = (s) => {
     const plus = (sc.damageBonuses || []).filter((b) => b.spell === s.name
-      || (s.level === 0 && (s.classes || []).includes(b.cantripsOf)));
+      || (s.level === 0 && ofClass(s, b.cantripsOf)));
     const n = plus.reduce((sum, b) => sum + b.bonus, 0);
     return n ? el('span', { class: 'chip ok', title: plus.map((b) => b.from).join(', ') },
       `${sign(n)} damage`) : null;

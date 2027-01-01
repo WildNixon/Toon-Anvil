@@ -124,7 +124,7 @@ function open(saved) {
   });
   o._had = list(d.columns).map((c) => ({ key: c.key, name: c.name }));
   const { castsAs, ability, points, slots: its } = obj(d.casting);
-  o.cast = { ...o.cast, how: points ? 'points' : CASTS_AS.includes(castsAs) || ownSlotsAt(its, 1) ? 'as' : 'none', as: castsAs || 'wizard', slots: ownSlotsAt(its, 1) ? slotLines(its) : null, ability: ability || '',
+  o.cast = { ...o.cast, how: points ? 'points' : CASTS_AS.includes(castsAs) || ownSlotsAt(its, 1) ? 'as' : 'none', as: castsAs || (ownSlotsAt(its, 1) ? '' : 'wizard'), slots: ownSlotsAt(its, 1) ? slotLines(its) : null, ability: ability || '',
     pool: o.pools.find((p) => p.name === points?.pool)?.uid || '', cost: points?.cost && typeof points.cost === 'object' ? points.cost : null, most: byKey(o, points?.most) };
   const borrowed = o.cast.how === 'as' ? borrowedClass(castsAs)?.spellList : [];
   o.spells = sameNames(d.spellList, borrowed) ? '' : spellLines(d.spellList);
@@ -222,27 +222,32 @@ function slotsIn(head, at) {
   return { slots: Math.max(0, ...slotAt.map(([n]) => n)), slotRows, missing: LEVELS.filter((n) => !at.has(n)) };
 }
 
-/** A table of spell slots that stands apart from the level table: a level in its first column, "1st", "2nd" ... over the others, and no features. Null without one. */
-function slotTable(blocks) {
+/**
+ * A table of spell slots that stands apart from the level table: a level in its first column, "1st", "2nd" ... over the others, and no features. A
+ * subclass further down may have one too, so it is taken only from before the first feature, or from under the class's own
+ * name: "Kettler Spell Slots". Null without one.
+ */
+function slotTable(all, name) {
+  const words = (b) => String(b.lead || b.text || '').trim();
+  const first = all.findIndex((b) => b.t !== 'table' && /^(?:level \d+\b|\d+(?:st|nd|rd|th)[- ]level)\s*[:.\u2013\u2014-]|\(level \d+\)$/i.test(words(b)));
+  const titled = new RegExp(`^${escaped(String(name || '').trim())} spell slots?\\b`, 'i');
+  const blocks = all.filter((b, i) => i < first || (name && (titled.test(words(b)) || (i && titled.test(words(all[i - 1]))))));
   const tables = blocks.filter((b) => b.t === 'table').map((b) => b.rows.map((r) => r.map((c) => plain(String(c ?? '')).trim())));
   // In plain text it is words in a row: "Level 1st 2nd 1 2 - 2 3 -".
-  for (const b of blocks) {
-    if (b.t !== 'p') continue;
-    const all = String(b.text || '').trim().split(/\s+/);
-    all.forEach((w, at) => {
-      if (!/^level$/i.test(w)) return;
-      let wide = 1;
-      while (/^\d(?:st|nd|rd|th)$/.test(all[at + wide] || '')) wide += 1;
-      const rows = [all.slice(at, at + wide)];
-      for (let i = at + wide, was = 0; wide > 1; i += wide) {
-        const row = all.slice(i, i + wide);
-        if (row.length < wide || !row.every((c, n) => (n ? /^(?:\d{1,2}|[-\u2013\u2014])$/ : /^\d{1,2}(?:st|nd|rd|th)?$/).test(c)) || parseInt(row[0], 10) <= was) break;
-        was = parseInt(row[0], 10);
-        rows.push(row);
-      }
-      tables.push(rows);
-    });
-  }
+  const loose = blocks.filter((b) => b.t !== 'table').map((b) => b.text || '').join(' ').trim().split(/\s+/);
+  loose.forEach((w, at) => {
+    if (!/^level$/i.test(w)) return;
+    let wide = 1;
+    while (/^\d(?:st|nd|rd|th)$/.test(loose[at + wide] || '')) wide += 1;
+    const rows = [loose.slice(at, at + wide)];
+    for (let i = at + wide, was = 0; wide > 1; i += wide) {
+      const row = loose.slice(i, i + wide);
+      if (row.length < wide || !row.every((c, n) => (n ? /^(?:\d{1,2}|[-\u2013\u2014])$/ : /^\d{1,2}(?:st|nd|rd|th)?$/).test(c)) || parseInt(row[0], 10) <= was) break;
+      was = parseInt(row[0], 10);
+      rows.push(row);
+    }
+    tables.push(rows);
+  });
   for (const [head = [], ...rows] of tables) {
     if (!/^(?:\w+ )?levels?$/i.test(head[0] || '') || head.slice(1).some((h) => !/^\d(?:st|nd|rd|th)?$/.test(h)) || head.length < 2) continue;
     const at = new Map(rows.map((r) => [Number(/\d+/.exec(r[0] || '')?.[0]), r]).filter(([n]) => n >= 1 && n <= 20));
@@ -450,7 +455,7 @@ function read(found) {
     if (its.length > 2) { o._left.push(...kept.filter((f) => !its.includes(f))); kept = its; }
   }
   o._table = table?.features || null;
-  readCasting(o, all, table?.slots ? table : { ...table, ...slotTable(blocks) });
+  readCasting(o, all, table?.slots ? table : { ...table, ...slotTable(blocks, found.name) });
   o._pools = o.pools.map((p) => p.name);
   const guessed = new Map(kept.map((f) => [f.name, f._guess]));
   const parts = [...kept.map((f) => ({ ...f, ...part(f.name, f.text), level: f.level, costs: f.costs })), ...entries];
@@ -776,6 +781,10 @@ function lacks(o) {
   if (nameless) return { say: o.pools.includes(nameless) ? 'One thing it can spend has no name yet.' : 'One list has no name yet.', at: at(`${nameless.uid}:name`) };
   const odd = o.pools.find((p) => poolProblem(o, p));
   if (odd) return { say: `${odd.name}: ${poolProblem(o, odd)}.`, at: at(`${odd.uid}:formula`) };
+  if (o.cast.how === 'as' && !o.cast.as) {
+    if (o.cast.slots === null) return { say: 'Choose the class whose spell slots it has.', at: at('cast:as') };
+    if (!o.cast.ability) return { say: 'Choose the ability it casts with.', at: at('cast:ability') };
+  }
   if (o.cast.how === 'points') {
     if (!o.pools.some((p) => p.uid === o.cast.pool)) return { say: 'The pool that pays for spells is not in the list of what it can spend.', at: at('cast:pool') };
     if (!o.cast.ability) return { say: 'Choose the ability it casts with.', at: at('cast:ability') };
@@ -831,7 +840,8 @@ export function classWarns(o, made = []) {
     out.push(`${o._mind ? `The page names ${ABILITY_NAMES[o._mind]} as its spellcasting ability` : 'Its features give it spells'}, and it is set to "It does not cast". Choose how it casts.`);
   }
   out.push(...orphans(o));
-  if (o.cast.how === 'as') {
+  if (o.cast.how === 'as' && !o.cast.as) out.push('It has spell slots of its own and borrows nothing. Its spell list is the one below, and its numbers by level say how many it prepares. Beside another class with slots, its own are added.');
+  else if (o.cast.how === 'as') {
     const as = nameOf(o.cast.as);
     const mind = ABILITY_NAMES[o.cast.ability || MIND[o.cast.as]];
     const spells = o.spells.trim() ? 'the list below' : `the ${as}'s`;
@@ -929,7 +939,7 @@ export function finish(o, on = null) {
     skillChoices: !o.skills.n ? '' : all || !names.length ? `Choose any ${o.skills.n} skills` : `Choose ${o.skills.n}: ${names.length > 1 ? `${names.slice(0, -1).join(', ')}${names.length > 2 ? ',' : ''} or ${names.at(-1)}` : names.join('')}`,
     weaponProficiencies: o.weaponProficiencies.trim() || 'None', toolProficiencies: o.toolProficiencies.trim() || 'None',
     armorTraining: [armour, o.armour.includes('Shields') ? 'Shields' : ''].filter(Boolean).join(' and ') || 'None', startingEquipment: o.startingEquipment.trim(),
-    subclassLevel: o.subclassLevel, columns, casting: { castsAs: how === 'as' ? as : null, ability: ability || null, ...(how === 'as' && slots !== null ? { slots: slotsSaid(slots).rows } : {}),
+    subclassLevel: o.subclassLevel, columns, casting: { castsAs: how === 'as' ? as || null : null, ability: ability || null, ...(how === 'as' && slots !== null ? { slots: slotsSaid(slots).rows } : {}),
       points: how === 'points' && pool ? { pool: pool.name.trim(), cost: cost || 'level', most: keyFor(o, o.cast.most) } : null },
     spellList: typed.length ? typed : how === 'as' ? structuredClone(borrowedClass(as)?.spellList || []) : [],
     options, features: features.map(({ _id, ...f }) => f).sort((a, b) => a.level - b.level), subclasses: [], basedOn: o.basedOn || null, ...(o.bookName ? { bookName: o.bookName } : {}), progression: progressionOf(o, columns, features),
@@ -946,10 +956,12 @@ export function countedOn(o) {
 /** The level table, as feats.js and spellBudget() read it: the feats, and how many spells are prepared. */
 function progressionOf(o, columns, features) {
   const lent = o.cast.how === 'as' ? borrowedClass(o.cast.as)?.progression || [] : [];
+  // Where its own table has no slots yet, there is nothing to prepare a spell for.
+  const own = o.cast.how === 'as' && o.cast.slots !== null ? slotsSaid(o.cast.slots).rows : null;
   const budget = (o.cast.how === 'none' ? [] : ['Cantrips', 'Prepared Spells']).map((name) => {
-    const own = columns.find((c) => SPELL_COLUMN.test(c.name) && /cantrip/i.test(c.name) === (name === 'Cantrips'));
+    const its = columns.find((c) => SPELL_COLUMN.test(c.name) && /cantrip/i.test(c.name) === (name === 'Cantrips'));
     const at = lent[0]?.indexOf(name) ?? -1;
-    return own || at >= 0 ? { name, say: (l) => (own ? atSteps(own.steps, l) : lent.find((r) => r[0] === String(l))?.[at] ?? '') } : null;
+    return its || at >= 0 ? { name, say: (l) => (its ? atSteps(its.steps, l) : own && name === 'Prepared Spells' && !own[l - 1].length ? '0' : lent.find((r) => r[0] === String(l))?.[at] ?? '') } : null;
   }).filter(Boolean);
   return [['Level', 'Proficiency Bonus', 'Class Features', ...budget.map((b) => b.name)], ...LEVELS.map((l) => [String(l), `+${2 + Math.floor((l - 1) / 4)}`,
     [...features.filter((f) => f.level === l).map((f) => f.name), l === o.subclassLevel ? `${o.name.trim()} Subclass` : '', o.feats.includes(l) ? 'Ability Score Improvement' : '',

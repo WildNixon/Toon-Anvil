@@ -638,9 +638,13 @@ export function listNames(entry, def, homebrew = []) {
   const sub = (homebrew || []).find((h) => h?.id === id && String(h.class || '').toLowerCase() === def.id) || (def.subclasses || []).find((s) => s.id === id);
   return [def.name, ...new Set([sub?.name, String(id)].filter(Boolean).map((n) => `${def.name}: ${n}`))];
 }
-const sameList = (said, list) => said === list || (said.includes(':') && list.includes(':') && slug(said) === slug(list));
+/** A name to hold beside another, whatever its capitals and marks are. slug() knows no letters beyond a to z. */
+export const nameKey = (name) => String(name ?? '').normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '');
+const sameList = (said, list) => said === list || (said.includes(':') && list.includes(':') && nameKey(said) === nameKey(list));
 /** Does this spell name one of these lists? */
-export const namesList = (s, lists) => (s.classes || []).some((n) => lists.some((l) => sameList(String(n), l)));
+export const namesList = (s, lists) => [s.classes || []].flat().some((n) => lists.some((l) => sameList(String(n), l)));
+/** Is it a spell of this class, be it for one subclass of it alone? */
+export const ofClass = (s, name) => [s.classes || []].flat().some((n) => n === name || oneSubclass(n)?.class === name);
 
 /**
  * Is this spell on one of these class lists? A custom spell read from a book
@@ -648,10 +652,16 @@ export const namesList = (s, lists) => (s.classes || []).some((n) => lists.some(
  */
 export const onLists = (s, lists) => (s.classes?.length ? namesList(s, lists) : Boolean(s.custom));
 
-/** The highest level of a spell that points can pay for, by the class's own price list and by the most one may take. */
+/** The highest level of a spell that points can pay for, by the class's own price list, the most that one may take and how many there are. */
 function pointsReach(points, def, level) {
-  const column = (def.columns || []).find((c) => c.key === points.most);
-  const most = Number(column ? atSteps(column.steps, level) : points.most) || Infinity;
+  // A number of the class at this level. What only the whole sheet can work out is no limit here.
+  const at = (v) => {
+    const column = (def.columns || []).find((c) => c.key === v);
+    const n = Array.isArray(v) || column ? atSteps(column ? column.steps : v, level) : v === 'classlevel' ? level : v;
+    return typeof n === 'number' || /^\d+$/.test(n) ? Number(n) : Infinity;
+  };
+  const pool = (def.features || []).flatMap((f) => f?.effects || []).find((e) => e?.type === 'resource' && e.name === points.pool);
+  const most = Math.min(at(points.most), pool ? at(pool.max) : Infinity);
   const table = points.cost && typeof points.cost === 'object' ? points.cost : null;
   return Math.max(0, ...[1, 2, 3, 4, 5, 6, 7, 8, 9].filter((l) => { const n = table ? Number(table[l]) : l; return n > 0 && n <= most; }));
 }

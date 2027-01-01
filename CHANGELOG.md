@@ -23,7 +23,8 @@ and are left as they are.
   Paladin. It can be looked over and changed under "Magic". Beside another class with slots the rules for several classes count, and
   the hero never has fewer than the class's own table gives.
 - **Points pay for a spell that a player picked**, not only for one that a feature gives. A class that pays with points and says how
-  many spells are known has a spellbook in Build, up to the level its points can pay for.
+  many spells are known has a spellbook in Build, up to the level its points can pay for. A hero of two classes pays the way of the
+  class whose numbers the spell is cast with, and the other way stays one press further.
 - **"Hit" or "Missed" on the phone.** The DM's screen compares the roll with the foe the player tapped and sends the phone the one
   word, never the Armor Class. With nobody tapped the DM presses whom it was for, and can change any answer. Mechanics has "Who says
   if it hits", for a DM who wants to say it.

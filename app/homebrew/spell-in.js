@@ -7,7 +7,7 @@
  * as the reader of PDFs took it.
  */
 import { recordForm, sourceLine } from '../core/spellread.js';
-import { oneSubclass, slug } from '../core/rules2024.js';
+import { nameKey, oneSubclass } from '../core/rules2024.js';
 import { recordOf, spellProblems } from '../core/spellwork.js';
 
 const flat = (s) => String(s).trim().toLowerCase();
@@ -22,7 +22,7 @@ const flat = (s) => String(s).trim().toLowerCase();
  */
 export function plainClasses(said, known, subs = []) {
   const names = new Map(known.map((n) => [flat(n), n]));
-  const bare = (s) => slug(String(s).replace(/^\s*the\s+/i, ''));
+  const bare = (s) => nameKey(String(s).replace(/^\s*the\s+/i, ''));
   const ofSub = (raw) => {
     const two = oneSubclass(raw) || (([, a, b] = []) => a && { class: a, subclass: b })(/^(.+?)\s*\((.+)\)\s*$/.exec(raw) || undefined);
     const inClass = (s, name) => [bare(s.class), `${bare(s.class)}s`].includes(bare(name));
