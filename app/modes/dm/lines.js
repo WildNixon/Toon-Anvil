@@ -200,5 +200,49 @@ function drawing(at, find) {
 export function linesBox(at, find) {
   return selfPainting(MARK, () => drawing(at, find), { class: 'lines-host' });
 }
+/* ---- one line at a press, for somebody of the scene ---- */
+
+const QUICK = ['meet', 'news', 'yes', 'no'];
+const SHORT = { news: 'News' };
+
+function quick(find) {
+  if (!book) {
+    readLines().catch(() => {});
+    return [fine('Reading the lines...')];
+  }
+  const { key, it, name } = find();
+  const who = speakerOf(key, it);
+  const { lines } = book.speakers[who];
+  const st = view.get(key) || {};
+  const all = FIRST.talk.filter((k) => lines[k]);
+  const first = QUICK.filter((k) => lines[k]);
+  // Another one of that moment at each press, and one that is recorded before one that is not.
+  const say = (kind) => {
+    const each = lines[kind].map((_, i) => i);
+    const heard = each.filter((i) => made[lineId(who, kind, i)]);
+    const fresh = (heard.length ? heard : each).filter((i) => !(st.kind === kind && st.i === i));
+    const from = fresh.length ? fresh : each;
+    const i = from[Math.floor(Math.random() * from.length)];
+    view.set(key, { ...st, kind, i, said: true });
+    const id = lineId(who, kind, i);
+    if (made[id] && playing?.id !== id) playLine(id); else { hush(); repaint(MARK); }
+  };
+  const said = st.said && lines[st.kind]?.[st.i] !== undefined ? { id: lineId(who, st.kind, st.i), text: lines[st.kind][st.i] } : null;
+  const on = said && playing?.id === said.id;
+  return [el('div', { class: 'line-quick', role: 'group', 'aria-label': `A line for ${name || 'them'}` },
+    first.map((k) => btn(SHORT[k] || book.kinds[k], () => say(k), { keep: `quick:${key}:${k}`, name: `${book.kinds[k]}: a line for ${name || 'them'}`, pressed: st.said && st.kind === k })),
+    el('select', { class: 'line-more', 'aria-label': `Another moment for ${name || 'them'}`, 'data-keep': `quick:${key}:more`, onChange: (e) => { if (e.target.value) say(e.target.value); } },
+      el('option', { value: '' }, 'More'), all.filter((k) => !first.includes(k)).map((k) => el('option', { value: k, selected: (st.said && st.kind === k) || null }, book.kinds[k]))),
+    el('span', { class: 'muted fine line-as', title: 'Who they sound like. Talk has the whole of their lines, and changes it.' }, `as ${book.speakers[who].label.toLowerCase()}`)),
+  said ? el('p', { class: `line-said${on ? ' is-on' : ''}` },
+    made[said.id] ? btn(on ? 'Stop' : 'Play', () => playLine(said.id), { kind: on ? 'small' : 'ghost small', name: `${on ? 'Stop' : 'Play'} the line`, keep: `quick:${key}:play`, pressed: on })
+      : el('span', { class: 'chip' }, 'Read it out'),
+    el('span', {}, ` \u201c${made[said.id]?.text || shown(said.text)}\u201d`)) : null];
+}
+/** Six moments as buttons, and the line that was picked under them. `find` as for linesBox(). Played where it is recorded. */
+export function quickLines(find) {
+  return selfPainting(MARK, () => quick(find), { class: 'lines-host lines-quick' });
+}
+
 export const anyLines = () => linesBox('any', () => ({ key: 'any' }));
 export const shopLines = (shop) => linesBox('market', () => ({ key: `shop:${shop.id}`, name: shop.name, it: { shop: shop.type || 'general' } }));

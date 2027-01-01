@@ -14,6 +14,9 @@ import { turnKeyOf } from '../core/fight.js';
 import * as live from '../core/live.js';
 import * as session from '../core/session.js';
 import { forMe, namesOf } from '../core/words.js';
+import { dieLabel, diceWords, effectAt, readDieWord, throwDice } from '../core/dice-asks.js';
+import { log } from '../core/events.js';
+import { safeRollPayload } from './components/dicerail.js';
 import { classOf } from './classes.js';
 import { askTurn, drop, dropKind, has, lookAgain, offer } from './cards.js';
 import { knock, onChecks, readChecks, wantsCheck } from './components/checkside.js';
@@ -145,6 +148,16 @@ async function talks() {
   }
 }
 
+/** Roll the die the DM sent, for the hero it was sent to, and say what it does. */
+function rollAsked(die, to) {
+  const mine = heroIds();
+  const hero = mine.includes(to) ? to : mine.includes(getState().characterId) ? getState().characterId : mine[0] || null;
+  const r = throwDice(die.dice);
+  const does = effectAt(die.effects, r.total);
+  toast(`${diceWords(die.dice)}: ${r.total}.${does ? ` ${does}.` : ''}`, 'ok');
+  log('roll', safeRollPayload({ kind: 'asked', label: dieLabel(die.dice), faces: r.faces, total: r.total }), { characterId: hero }).catch(() => toast('The roll did not reach the table. Tell the DM the number.', 'warn'));
+}
+
 const KEY = 'toonanvil.words';
 const OLD = 12 * 3600 * 1000;     // what came last week is no news
 let read = new Set();
@@ -158,7 +171,10 @@ async function words() {
     const { from } = namesOf(ev, getState().characters || []);
     read.add(ev.id);
     try { localStorage.setItem(KEY, JSON.stringify([...read].slice(-200))); } catch { /* this page remembers */ }
-    offer({ id: `word:${ev.id}`, kind: 'word', title: from, text: ev.payload.text, yes: { label: 'Answer', run: () => write(ev.characterId || 'dm') } });
+    // A die the DM sent (core/dice-asks.js): the word has a button that rolls it, and the roll is in the log as every roll is.
+    const die = ev.characterId ? null : readDieWord(ev.payload.text);
+    offer({ id: `word:${ev.id}`, kind: 'word', title: from, text: ev.payload.text,
+      yes: die ? { label: `Roll ${diceWords(die.dice)}`, run: () => rollAsked(die, ev.payload.to) } : { label: 'Answer', run: () => write(ev.characterId || 'dm') } });
   }
 }
 

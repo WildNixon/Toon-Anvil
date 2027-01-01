@@ -601,6 +601,83 @@ function weighPart(paint) {
 const answerNote = (a) => [a.first !== a.total && `was ${a.first}`, a.with && (/^nothing /.test(a.with) ? a.with : `with ${a.with}`),
   a.by === 'dm' && 'typed by you'].filter(Boolean).join(', ');
 
+/** What this hero's total is: the answer of the call, or else their roll in the log. */
+function heardOf(mine, h) {
+  const sent = Boolean(mine.call);
+  const one = sent ? mine.calls.get(h.id) : null;
+  if (one && one.call !== mine.call) return { other: true };
+  if (one?.answer) return { total: one.answer.total, nat: one.answer.nat, note: answerNote(one.answer) };
+  const rolled = mine.got.get(h.id) || null;
+  if (!sent || !rolled) return rolled;
+  // The phones were asked, and this is a roll of the log and no answer. The
+  // server lets nobody roll for another player's hero, but a hero nobody
+  // plays is anybody's to write a roll for: that one is typed in by the DM.
+  // For the others it is said where the total is from.
+  return played(h.id) ? { total: rolled.total, nat: rolled.nat, note: [rolled.note, 'rolled on their sheet'].filter(Boolean).join(', ') } : null;
+}
+
+/* ---- the same check, for a tab that asks with one press (screen-out.js) ---- */
+
+const ears = new Set();
+/** Hear whenever a check is asked, answered or over. Gives back how to stop hearing. */
+export function onAnswers(fn) { ears.add(fn); return () => ears.delete(fn); }
+const tell = () => { for (const fn of ears) { try { fn(); } catch { /* a tab that is gone */ } } };
+/** Can the phones be asked, or does the DM type the totals? */
+export const canAskPhones = () => phones();
+export const checkIsOut = () => Boolean(watch || asking);
+
+/**
+ * Ask this check now on the phones, of everybody or of `only` these heroes.
+ * False when it could not: no table, another check is out, or the party's
+ * panel is not on this screen.
+ */
+export async function askNow(ask, dc, only = null) {
+  if (watch || asking) { toast('Finish the check that is on first.', 'warn'); return false; }
+  if (!shown || !atDesk.length || !phones()) return false;
+  // One press never tells the DC: whoever wants it told ticks that in the fold and asks from there.
+  const was = { out: check.out, said: check.said };
+  Object.assign(check, { skill: ask.save ? null : ask.skill || null, tool: ask.save ? null : ask.tool || null, ability: ask.save ? '' : ask.ability || '', save: ask.save || null,
+    open: true, said: false, out: new Set(only ? atDesk.filter((h) => !only.includes(h.id)).map((h) => h.id) : []) });
+  check.dc = Number.isInteger(dc) ? String(dc) : '';
+  await askPhones();
+  // Whom the DM took out by hand, and what they chose about the DC, is theirs for the next check of the fold.
+  Object.assign(check, was);
+  if (watch) shown?.paint();
+  tell();
+  return Boolean(watch);
+}
+
+/** No table: watch the rolls made on this computer for the check that "Call it" put into the fold. Nothing is sent. */
+export async function watchNow(only = null) {
+  if (watch || asking || !shown) return false;
+  check.out = new Set(only ? atDesk.filter((h) => !only.includes(h.id)).map((h) => h.id) : []);
+  await startWatch();
+  tell();
+  return Boolean(watch);
+}
+
+/** The check that is out, to show anywhere: who rolled what, and whether that is enough. Null with none. */
+export function answersNow() {
+  const mine = watch;
+  if (!mine) return null;
+  const dc = dcOf(mine);
+  const sent = Boolean(mine.call);
+  const rows = inIt().map((h) => {
+    const got = heardOf(mine, h);
+    const has = Boolean(got) && !got.other;
+    const own = has && dc ? heroCheck(h.d, check, gear, dc, getState().tableRules)?.own : null;
+    return { id: h.id, name: h.name, total: has ? got.total : null, pass: has && dc ? madeIt(own, got, dc) : null,
+      note: has ? got.note || '' : got?.other ? 'asked something else since' : sent && !played(h.id) ? 'nobody plays them here' : 'still to roll' };
+  });
+  const t = tally(rows.map((r) => r.pass));
+  return { words: askWords(check, gear), ask: { skill: check.skill, tool: check.tool, ability: check.ability, save: check.save }, dc, told: Boolean(mine.said), sent, rows,
+    made: t.made, asked: t.asked, group: mine.group && dc && rows.length > 1 ? t.group : null };
+}
+/** Over, for everybody still in it. */
+export const finishNow = () => finishCheck();
+/** The fold "A check" itself, where a total is typed and somebody is taken out. */
+export const showCheck = () => { if (shown?.fold.isConnected) { check.open = true; shown.paint(); bringUp(shown.fold); } };
+
 /** After it is asked: who rolled what, and whether that is enough. */
 function watchPart(paint) {
   const mine = watch;
@@ -645,19 +722,7 @@ function watchPart(paint) {
       el('button', { class: 'act ghost small', type: 'button', 'aria-label': `Take ${h.name} out of the check`, onClick: takeOut }, 'Take out')));
     return { h, line, said, hides, typing: [field, counts] };
   });
-  /** What this hero's total is: the answer of the call, or else their roll in the log. */
-  const gotOf = (h) => {
-    const one = sent ? mine.calls.get(h.id) : null;
-    if (one && one.call !== mine.call) return { other: true };
-    if (one?.answer) return { total: one.answer.total, nat: one.answer.nat, note: answerNote(one.answer) };
-    const rolled = mine.got.get(h.id) || null;
-    if (!sent || !rolled) return rolled;
-    // The phones were asked, and this is a roll of the log and no answer. The
-    // server lets nobody roll for another player's hero, but a hero nobody
-    // plays is anybody's to write a roll for: that one is typed in by the DM.
-    // For the others it is said where the total is from.
-    return played(h.id) ? { total: rolled.total, nat: rolled.nat, note: [rolled.note, 'rolled on their sheet'].filter(Boolean).join(', ') } : null;
-  };
+  const gotOf = (h) => heardOf(mine, h);
   /** A Stealth total of 15 or more may be kept as what it takes to find them. Never by itself. */
   const hideButtons = (h, got) => {
     if (!stealth || !got || got.other) return [];
@@ -730,10 +795,11 @@ function checkFold(party, equipment) {
     keeping(fold, draw);
     // The button that was pressed may be gone with its half of the fold.
     if (inside && !fold.contains(document.activeElement)) fold.querySelector('summary').focus({ preventScroll: true });
+    tell();
   } };
   const draw = () => {
     const { parts, fresh } = (watch ? watchPart : weighPart)(mine.paint);
-    mine.fresh = fresh;
+    mine.fresh = () => { fresh(); tell(); };
     fold.replaceChildren(el('summary', {}, watch ? `A check: watching for ${askWords(check, gear)}` : 'A check'),
       el('div', { class: watch ? 'call' : '' }, parts));
   };

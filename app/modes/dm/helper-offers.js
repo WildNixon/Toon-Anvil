@@ -385,6 +385,21 @@ export const OFFERS = [
   idea('item', 'out', 'A magic item to find here'),
   idea('map', 'out', 'A map of this place'),
   {
+    // What the DM tells the players, of the place or of a check that was made (tell.js). Asked from the tab, so it is no offer of the card.
+    id: 'tell', job: 'dm_ask', rung: 'quick', scene: true, when: () => 0,
+    words: (f) => ({ title: 'A description for the players', leaves: 'what it is of', from: f.here && f.scene ? `what it is of and ${nameOf(f.scene)}` : 'what it is of' }),
+    needs: () => 'What to describe, short',
+    build: (f) => ({ maxTokens: 160, temperature: 0.8, known: `${f.typed}\n${numbersOf(f.here ? f.scene : null, f.S.level)}`, about: f.about || null,
+      system: `You write what a Dungeon Master of a fantasy tabletop game tells the players. Speak to the characters as "you". Two or three short sentences, under 280 characters, with no headings and no lists. Only what they can see, hear, smell or find out: nothing they could not know, and nothing they decide or feel. ${NO_NUMBERS}${f.here && f.scene ? ' Do not contradict the scene.' : ''}`,
+      prompt: f.here && f.scene ? `THE SCENE: ${nameOf(f.scene)}\n${wordsOf(f.scene)}\n\nDESCRIBE: ${f.typed}` : `DESCRIBE: ${f.typed}` }),
+    put: async (draft, S) => {
+      const page = S.pages.find((p) => p.id === draft.scene);
+      if (!page) return toScene(draft, S);
+      await S.write(page, (now) => keepLine(now, { id: draft.about?.line || draft.id, tab: 'out', kind: 'tell', when: draft.about?.when || draft.typed, text: draft.text, by: 'ai' }));
+      return draft.about?.line ? `It stands with ${draft.about.when} now` : 'It stands under "Tell the players" now';
+    },
+  },
+  {
     // The box in the card. It is always there, so it is no offer of its own.
     id: 'ask', job: 'dm_ask', rung: 'quick', scene: true, when: () => 0,
     words: (f) => ({ title: 'Your question', leaves: 'what you type', from: f.here && f.scene ? `your question and ${nameOf(f.scene)}` : 'your question' }),
