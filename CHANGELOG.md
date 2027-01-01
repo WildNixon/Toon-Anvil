@@ -56,7 +56,7 @@ and are left as they are.
   knows, then one list on the DM's desk, then each attack says whether it reaches.
 - **Backdrops made for a fight.** An order for 16 pictures, with size, words and price: `docs/ART-HANDOFF.md`, part 7.
 - **A miss that costs nothing.** What is left of misses, in five steps: `docs/ACTION-PLAN-ARENA.md`, section 0b.
-  What is needed from you is in `docs/HANDOFF-ARENA.md`.
+  What is needed from you is in section 0c.
 - **The rest of the arena.** The stage is built (3.30.0). Still a plan: distance that counts (speed, range,
   Disadvantage, strikes in passing, half cover, blasts), setups, goals and roles for fights, a real board copied
   by hand, and what is left of the talk screen. See `docs/ACTION-PLAN-ARENA.md`, `docs/ARENA-DRAWINGS.html`,

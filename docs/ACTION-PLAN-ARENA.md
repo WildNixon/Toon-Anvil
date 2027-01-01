@@ -6,7 +6,7 @@ the attacks they make, and a screen of its own for talks. **The stage is built, 
 is a plan.** Section 0 says what is there, and section 0a what comes next. The drawings of the screens, the flow
 and the wiring are in [ARENA-DRAWINGS.html](ARENA-DRAWINGS.html). What joins to what, and how each
 turn goes on the screens, is in [ARENA-WIRING.html](ARENA-WIRING.html). **What to do next is in section 0a**, misses are in
-section 0b, and what is needed from you is in [HANDOFF-ARENA.md](HANDOFF-ARENA.md).
+section 0b, and what is needed from you is in section 0c.
 
 Your seven decisions stand and are not asked again: the app may know where people stand, with a
 switch that starts off; turns, not timer bars; friends in a blast are hit; no half damage for the
@@ -162,6 +162,42 @@ sends both. That is quick, and it stays. But then the DM's page has to hold the 
 | **E** | A foe with no Armor Class asks the DM for it at the first attack | M8 | S | No roll lands on a foe whose Armor Class nobody knows, unless the DM says so |
 
 **Order:** E and A first, then C, then D and B. A goes well with step 1 of section 0a, which touches the same line on the DM's desk.
+
+## 0c. Handoff: what is needed, and from whom
+
+### Needed from you
+
+| No. | What | Why | Without an answer |
+|---|---|---|---|
+| 1 | Read the pull request and merge it | The mended misses reach the table only then. Afterwards, load every open page again | Misses go on doing damage |
+| 2 | A yes to build: **E and A** of 0b with **steps 1 and 2** of 0a | They touch the same screen, so together is less work than apart | Nothing more is built |
+| 3 | Who orders the backdrops: you, from the list in [ART-HANDOFF.md](ART-HANDOFF.md), part 7, or the app's builder with your key in the secure form. Never put the key in a chat or a file | Nothing is bought without your word. Three first is about $3, all 16 about $17 at four tries each | Step 6 waits. No other step does |
+| 4 | Divine Smite on a miss: may the slot come back by itself, or should it be asked for after the hit? | Step D. Advised: ask after the hit, as the rules have it | D waits |
+| 5 | May a player's phone say "Hit" or "Missed"? | Step C. It tells them a little about the Armor Class, as a DM does aloud. Advised: yes | C and D wait |
+
+### To try at the table
+
+1. A player rolls low. Press the foe: no hit points go, and the line says that it misses.
+2. A player uses a feature that adds damage when they hit. The line says "only if the attack hit".
+3. Magic Missile, or another spell that never misses: it still lands with one press.
+4. A foe attacks and misses: there is no button that applies damage.
+
+If damage still goes through somewhere, note **the name of the weapon, spell or feature**, the number rolled and the
+foe's Armor Class. A feature is known by its words, so words we have not met can still slip by.
+
+### For whoever builds next
+
+| What | Where |
+|---|---|
+| Does a hit land? One place decides | `gets()` and `aimedAt()` in `app/modes/dm/fightdesk.js` |
+| What waits for the DM | `openHits()` in `app/core/fight.js`. `ifHit` marks what rides on an attack |
+| Which words wait for a hit | `waitsForHit()` in `app/core/featurecards.js` |
+| What a feature sends | `useCard()` in `app/core/heroacts.js` |
+| What a smite costs, and when | `swingNow()` in `app/modes/sheet/extras.js` |
+| Tests | `OnTheDesk` in `tests/test_v37_reach.py`, and `tests/test_feature_cards.py` |
+
+Keep to these: nothing lands without a press, a foe's Armor Class never goes to a phone unless the DM shows it, and a
+double press answers once.
 
 ## 1. What I checked, and what it changed
 
