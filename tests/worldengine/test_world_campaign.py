@@ -284,6 +284,68 @@ class CampaignYear(unittest.TestCase):
         self.assertEqual(captured(campaign.main, ["--years", "-1"])[0], 2)
 
 
+class CampaignField(unittest.TestCase):
+    """What each side has won in a war, which the peace reads."""
+    AT = 5 * (AMBER * 8 + BIRCH)
+
+    def score(self, lists):
+        self.assertEqual(sum(lists["war_field"]), sum(lists["war_field"][self.AT:self.AT + 5]))
+        return lists["war_field"][self.AT:self.AT + 5]
+
+    def test_a_battle_counts_for_the_side_that_had_the_field(self):
+        seen = set()
+        for men in ((9000, 8000), (9000, 4000), (4000, 9000)):
+            for seed in range(6):
+                _, after, out = year(called=called(Amber=men[0], Birch=men[1]), store=[60000] * 24, seed=seed)
+                e = next(e for e in out if e["kind"] == "battle")
+                lines = [x.format(a=e["other"], d="Birch" if e["other"] == "Amber" else "Amber", p=e["subject"])
+                         for x in campaign.FOUGHT]
+                how = lines.index(e["line"])
+                amber = (how == 0) == (e["other"] == "Amber")
+                self.assertEqual(self.score(after.lists), [0] * 5 if how == 2 else [9, int(amber), int(not amber), 0, 0])
+                seen.add(amber)
+        self.assertEqual(seen, {True, False})
+
+    def test_a_place_counts_once_whether_the_dm_keeps_it_or_not_and_a_dropped_one_does_not(self):
+        begun = {"siege": [345 if p == SEAT else 0 for p in range(24)],
+                 "siege_by": [AMBER if p == SEAT else -1 for p in range(24)]}
+        given = dict(lists=begun, called=called(Amber=9000), store=[60000] * 24, pop=[60000] * 24)
+        for more, want in (({}, [9, 0, 0, 1, 0]), ({"pins": [pin("taking", "Birch seat", "Amber")]}, [9, 0, 0, 1, 0]),
+                           ({"holds": [drop("taking", "Birch seat")]}, [0] * 5)):
+            self.assertEqual(self.score(year(**given, **more)[1].lists), want)
+
+    def test_the_count_goes_with_its_war(self):
+        old = [0] * (5 * 64)
+        old[self.AT:self.AT + 5] = [9, 2, 1, 0, 1]
+        for now, want in ((war(), [9, 2, 1, 0, 1]), (war(since=8), [0] * 5), ([0] * 256, [0] * 5)):
+            self.assertEqual(self.score(year(lists={"war_field": old}, war_now=now, called=[0] * 8)[1].lists), want)
+        _, after, _ = year(war_now=[0] * 256, called=called(Amber=9000, Birch=8000), store=[60000] * 24,
+                           pins=[pin("battle", "Birch seat", "Amber")])
+        self.assertEqual(self.score(after.lists), [0] * 5)                           # a battle the DM pinned in peace
+
+    def test_the_last_year_of_a_war_counts_in_its_peace(self):
+        """Wars of one year: their only battle is fought in the year of the peace."""
+        run = campaign.alone(fields(), 300, 7, {**OFTEN, "war_longest": 1})
+        both = [(e, [b for b in run.events[e["year"]] if b["kind"] == "battle" and b["other"] in (e["subject"], e["other"])])
+                for e in run.told() if e["kind"] == "peace"]
+        both = [(peace, fights) for peace, fights in both if fights and "neither had" not in fights[0]["line"]]
+        self.assertGreater(len(both), 5)
+        for peace, _ in both:
+            self.assertRegex(" ".join(peace["causes"]), "won the field|opened gates|the field was even")
+        self.assertEqual(run.faults, [])
+
+    def test_a_battle_is_great_by_the_realms_own_armies_and_not_by_heads(self):
+        rank = lambda **more: [e["rank"] for e in year(store=[60000] * 24, **more)[2] if e["kind"] == "battle"]
+        small = dict(called=called(Amber=900, Birch=800), pop=[2000] * 24)
+        self.assertEqual(rank(**small), [2])
+        self.assertEqual(rank(**small, over={"campaign_great": 1000}), [3])          # some were lost on the march
+        both = war()
+        for i, v in enumerate(war(pair=(BIRCH, 2))):                                 # Birch fights on two sides, and a
+            both[i] = both[i] or v                                                   # part of its army is a small thing
+        men = dict(called=called(Amber=20000, Birch=90000, Cedar=40000), war_now=both, pop=[60000] * 24)
+        self.assertEqual([e["rank"] for e in year(**men, store=[10 ** 7] * 24)[2] if e["kind"] == "battle"], [3, 2])
+
+
 class CampaignSiege(unittest.TestCase):
     MEN = dict(called=called(Amber=9000), store=[60000] * 24)
 

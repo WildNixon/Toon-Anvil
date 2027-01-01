@@ -162,7 +162,7 @@ def _work(seed: int, years: int, names: list[str]) -> dict:
     from worldengine import history
     from worldengine.rulings import Rulings
     parts = [name for name, _switch in history.PARTS]
-    world = history.made_up(parts)
+    world = history.made_up(parts, seed)
     if names:
         world = _renamed(world, names)
     try:

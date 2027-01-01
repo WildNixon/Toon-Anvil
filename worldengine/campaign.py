@@ -14,11 +14,13 @@ the year is fought by who held what when it began, so that keeping a taking undo
 The dead are taken from the provinces the soldiers came from.
 
 It writes `fallen`, `eaten` and `siege`, and for itself `siege_by` (who sits before a place, or -1) and `siege_fell`
-(the first year of the war in which the place last fell: it is not fought over twice in one war). It moves no people
-and no food: the granary takes both off. A list that is not there gets a plain default (land.py `has`). A realm
-crosses water only with ships, rung 1 of the ladder or more. `world["commanders"]`, if given, is {realm: {"name",
-"skill" 0 to 3}} (commander.py); a province's own `fort`, 0 to 4, may be given, and town walls that stand
-(towns.py) count as one grade more.
+(the first year of the war in which the place last fell: it is not fought over twice in one war). For the peace it
+keeps `war_field`, what each side has won in a war that is on: the battles it had the better of and the places that
+opened their gates to it. The war's last year counts, since the year's campaigns come before its peace (relations.py).
+It moves no people and no food: the granary takes both off. A list that is not there gets a plain default (land.py
+`has`). A realm crosses water only with ships, rung 1 of the ladder or more. `world["commanders"]`, if given, is
+{realm: {"name", "skill" 0 to 3}} (commander.py); a province's own `fort`, 0 to 4, may be given, and town walls that
+stand (towns.py) count as one grade more.
 
 What it does not do: no single days are told, no fleets fight, nobody is taken prisoner, allies do not come, nobody
 hires soldiers, and an army remembers nothing but the war's years. A pinned battle is fought and told in the DM's
@@ -46,7 +48,7 @@ DEFAULTS = {"campaign_share": 20, "campaign_pace": 1600, "campaign_carry": 10, "
             "campaign_forage": 400, "campaign_turn_back": 12, "campaign_hunger": 10, "campaign_camp": 30,
             "campaign_slain": 600, "campaign_tired_day": 3, "campaign_tired_hungry": 15, "campaign_tired_year": 25,
             "campaign_tired_most": 400, "campaign_refuse": 400, "campaign_guard": 10, "campaign_bands": 12,
-            "campaign_band": 100, "campaign_great": 3000, "campaign_foot": 5, "campaign_pikes": 2, "campaign_riders": 2,
+            "campaign_band": 100, "campaign_great": 500, "campaign_foot": 5, "campaign_pikes": 2, "campaign_riders": 2,
             "campaign_archers": 3, "campaign_behind": 300, "campaign_refuge": 300, "campaign_wall_days": 30,
             "campaign_fort_days": 60, "campaign_siege_most": 900, "campaign_rain": 3,
             **FRONTS_DEFAULTS, **COMMANDER_DEFAULTS}
@@ -56,7 +58,7 @@ LIMITS = {"campaign_share": (0, 300), "campaign_pace": (100, 20000), "campaign_c
           "campaign_tired_day": (0, 100), "campaign_tired_hungry": (0, 1000), "campaign_tired_year": (0, 1000),
           "campaign_tired_most": (0, 900), "campaign_refuse": (0, 1000), "campaign_guard": (0, 1000),
           "campaign_bands": (1, 40),
-          "campaign_band": (1, 100000), "campaign_great": (0, 10 ** 9), "campaign_foot": (0, 100),
+          "campaign_band": (1, 100000), "campaign_great": (0, 1000), "campaign_foot": (0, 100),
           "campaign_pikes": (0, 100), "campaign_riders": (0, 100), "campaign_archers": (0, 100),
           "campaign_behind": (0, 1000), "campaign_refuge": (1, 1000), "campaign_wall_days": (0, 365),
           "campaign_fort_days": (0, 1000), "campaign_siege_most": (1, 3650), "campaign_rain": (0, 6),
@@ -64,6 +66,8 @@ LIMITS = {"campaign_share": (0, 300), "campaign_pace": (100, 20000), "campaign_c
 MIX = (("heavy_foot", "campaign_foot"), ("pikes", "campaign_pikes"), ("light_riders", "campaign_riders"),
        ("archers", "campaign_archers"))                  # the plain order: the first named stand in front
 OWN = ("fallen", "eaten", "siege", "siege_by", "siege_fell")
+FIELD = "war_field"                                      # a pair at FIVE * (i * realms + j), the lower realm first: the
+FIVE = 5                                                 # war's first year, battles won by i, by j, places by i, by j
 NOW, LAST = ("yield", "walls", "called", "sick", "wet", "ill"), ("pop", "store", "rung", "war_now", "built")
 KINDS = ("battle", "siege", "retreat")
 LANDING, YEAR = "ford", 365
@@ -130,12 +134,14 @@ def forts(world: dict) -> list[int]:
 
 def lists(world: dict) -> dict:
     size = len(land.check(world)["provinces"])
-    return {name: [-1 if name == "siege_by" else 0] * size for name in OWN}
+    return {**{name: [-1 if name == "siege_by" else 0] * size for name in OWN},
+            FIELD: [0] * (FIVE * len(world["realms"]) ** 2)}
 
 
 def bounds(world: dict) -> dict:
     return {"fallen": (0, 10 ** 9), "eaten": (0, 10 ** 12), "siege": (0, LIMITS["campaign_siege_most"][1]),
-            "siege_by": (-1, len(world["realms"]) - 1), "siege_fell": (0, 2 ** 40)}
+            "siege_by": (-1, len(world["realms"]) - 1), "siege_fell": (0, 2 ** 40),
+            FIELD: (0, 2 ** 40)}
 
 
 def fed(men: int, days: int, carried: int, larder: int) -> tuple:
@@ -199,9 +205,23 @@ def steps(world: dict) -> list:
         pins = {(kind, p["subject"], p.get("other", "")): p["line"] for kind in KINDS for p in hand.pinned(kind)
                 if p["subject"] in names}
         kept = [p["subject"] for p in hand.pinned(land.TAKING) if p.get("other") in realms]
-        war = hand.last("war_now") if "war_now" in last else [0]
+        war = hand.last("war_now") if "war_now" in last else [0] * (4 * count * count)
+        field = hand.write(FIELD)
+        for at in [at for at in range(0, len(field), FIVE) if field[at]]:            # a war that is over leaves it
+            if field[at] != war[at // FIVE * 4 + 1]:
+                field[at:at + FIVE] = [0] * FIVE
         if not any(war) and not pins:
             return
+
+        def won_by(x: int, y: int, place: bool = False) -> None:
+            """A battle, or a place, that x won from y: kept only while the two are at war."""
+            at = min(x, y) * count + max(x, y)
+            if war[4 * at]:
+                field[FIVE * at] = war[4 * at + 1]
+                field[FIVE * at + 1 + 2 * place + (x > y)] += 1
+        for pin in hand.pinned(land.TAKING):             # a place the DM ruled taken, whoever sat before it
+            if pin["subject"] in names and pin.get("other") in realms:
+                won_by(realms.index(pin["other"]), holder[names.index(pin["subject"])], True)
 
         def given(name: str, plain):
             """A list another part writes, or the plain default where that part is not there."""
@@ -259,6 +279,11 @@ def steps(world: dict) -> list:
                     for s, m in enumerate((men, foe))]
             return got["winner"], dead, said
 
+        def great(men: int, a: int, d: int) -> int:
+            """The rank of a battle or a siege: notable when so large a part of all the soldiers of both realms is in
+            it. It goes by their own armies and not by heads, so a small world has its great battles too."""
+            return 2 if men * 1000 >= n["campaign_great"] * (under[a] + under[d]) else 3
+
         def march(a: int, start: int, p: int, men: int, foe: int, how: str, since: int, why: str) -> None:
             """One army of a's goes from `start` into p; `foe` soldiers were sent to meet it. An event the DM
             dropped leaves the year as if this army had not gone, and a siege as it stood."""
@@ -288,8 +313,10 @@ def steps(world: dict) -> list:
                 won, dead, said = meet(a, p, start, left, stands, how, tired, wear)
                 causes = (why, *said)
                 if not say("battle", p, a, FOUGHT[2 if won is None else won], causes,
-                           2 if left + stands >= n["campaign_great"] else 3):
+                           great(left + stands, a, d)):
                     return as_it_was()
+                if won is not None:
+                    won_by(*((a, d) if won == 0 else (d, a)))
                 met, cost, left = True, [cost[0] + dead[0], cost[1] + dead[1]], left - dead[0]
                 if (won != 0 or left < 1) and not must:
                     return close()
@@ -302,7 +329,7 @@ def steps(world: dict) -> list:
                     ate, cost[0] = ate + more, cost[0] + min(left, left * hungry * n["campaign_hunger"] // 1000)
                     return close()
                 return close(sat) if met else as_it_was()
-            if (not sat or pinned("siege", p, a)) and not say("siege", p, a, SIEGE, causes, 3):
+            if (not sat or pinned("siege", p, a)) and not say("siege", p, a, SIEGE, causes, great(left, a, d)):
                 return close(sat) if met else as_it_was()
             ate, long = ate + more, sat + max(1, stay - hungry)
             stout = strong[p] + ("built" in last and built[p * len(towns.KINDS) + towns.WALLS] == towns.STANDING)
@@ -310,6 +337,8 @@ def steps(world: dict) -> list:
                 if names[p] in kept or hand.offer(
                         land.TAKING, names[p], TAKING.format(a=realms[a], d=realms[d], p=names[p]), other=realms[a],
                         causes=(*causes, "the food inside was gone"), rank=1):
+                    if names[p] not in kept:             # a kept one is counted above
+                        won_by(a, d, True)
                     fell[p] = since
                     return close()
                 long = max(1, sat)                       # the DM dropped it: the place holds out, still shut up
@@ -350,7 +379,7 @@ def steps(world: dict) -> list:
         for x in range(count):
             for p, dead in enumerate(land.share(lost[x], homes[x])):
                 fallen[p] += min(dead, max(0, pop[p] - ill[p]))
-    return [turn.Step("campaign", campaigns, last=("holder", *last, "siege", "siege_by"), now=now, writes=OWN)]
+    return [turn.Step("campaign", campaigns, last=("holder", *last, "siege", "siege_by"), now=now, writes=(*OWN, FIELD))]
 
 
 def made_up() -> dict:
@@ -369,7 +398,7 @@ def alone(world: dict, years: int, seed: int = 7, over: dict | None = None, ruli
     under the yearly checker."""
     over, extra = over or {}, extra or {}
     world = {**world, "reads": tuple(sorted({*extra, "holder", "war_now"}))}
-    between = {**world, "reads": ()}                     # relations knows no list but contact and people
+    between = {**world, "reads": (FIELD,)}               # of these lists relations knows this one only
     edges = {**land.bounds(world), **bounds(world), **relations.bounds(between)}
     run = turn.Run(State(0, {**extra, **land.lists(world), **lists(world), **relations.lists(between)}),
                    [turn.Step("given", lambda hand: None, writes=sorted(extra)), *land.steps(world), *steps(world),

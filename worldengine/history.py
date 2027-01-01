@@ -25,12 +25,12 @@ import sys
 from importlib import import_module
 from pathlib import Path
 
-from . import ROOT, age, events, hexes, land, turn
+from . import ROOT, age, events, hexes, land, relations, turn
 from .rulings import Rulings
 from .state import State
 
 FOLDER = "out/world"
-RULES = "world-history-1"
+RULES = "world-history-2"                               # 2: a peace reads the war, and wars come more often
 MOST = age.LIMITS["years"][1]                           # the most years one history may run
 # The year's order. Each part: its module and its switch. land and the age are the ground the others stand on.
 PARTS = (("weather", "world_weather"), ("sickness", "world_sickness"), ("choices", "world_choices"),
@@ -61,10 +61,17 @@ def able(parts) -> list[str]:
     return [name for name in known if name in parts]
 
 
-def made_up(parts) -> dict:
-    """The made-up world with what each part asks of a world."""
+def made_up(parts, seed: int | None = None) -> dict:
+    """The made-up world with what each part asks of a world. With a seed, who hates, claims and helps whom is drawn
+    from it (relations.py `drawn`), so that another world has other enemies; with none it is as age.py wrote it."""
     world = land.made_up()
     world.update({k: v for k, v in sorted(age.peopled().items()) if k not in ("reads", "shared")})
+    if seed is not None:
+        of = [p["realm"] for p in world["provinces"]]
+        pairs = lambda rows: sorted({(min(p), max(p)) for p in rows if p[0] != p[1]})
+        touch = pairs((of[a], of[b]) for a, b, _sides, _how in world["borders"])
+        rivers = [p for p in pairs(world["rivers"]) if p not in touch]
+        world.update(relations.drawn(world["realms"], touch, rivers, seed, world["opening"], age.DEFAULTS["years"]))
     for name in parts:
         extra = getattr(import_module(f"{__package__}.{name}"), "extras", None)
         if extra is not None:                            # what this part needs of a world beyond the land
@@ -122,8 +129,8 @@ def joined(world: dict, parts) -> tuple:
 
 
 def _for(name: str, world: dict) -> dict:
-    """The world as one part is to see it: relations refuses any shared list but the two it knows."""
-    return {**world, "reads": ("contact", "people")} if name == "relations" else world
+    """The world as one part is to see it: relations refuses any shared list but those it knows."""
+    return {**world, "reads": tuple(n for n in relations.READS if land.has(world, n))} if name == "relations" else world
 
 
 def begin(world: dict, parts, seed: int = 1600) -> turn.Run:

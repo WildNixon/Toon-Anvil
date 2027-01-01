@@ -7,8 +7,12 @@ in contact, not under a truce and with no friend's tie between them is weighed b
 to war, the side that weighs more began it, and its heaviest term is the war's cause and its sentence. With no named
 cause anywhere there is no war that year. A war's length is drawn when it starts. Its peace comes from a table: the
 cause named at the start is the goal, and the goal fixes the terms. Every peace makes a truce (a veto, not a cost), a
-memory for each side and a toll. A term that would change who holds something is only ever OFFERED ("claim pressed");
-it happens only when the DM pins "holding passes" for the claimant, and the claim then stands settled.
+memory for each side and a toll. Who prevailed goes by what each side won in the field, where the campaigns keep count
+of it (campaign.py `war_field`: battles, and places that opened their gates), and beside that by size and luck: the
+side with more in the field nearly always has the better peace, and the peace's causes say why. Of a war with no
+battle in it, or with as much won on either side, only size and luck decide. A term that would change who holds
+something is only ever OFFERED ("claim pressed"); it happens only when the DM pins "holding passes" for the claimant,
+and the claim then stands settled.
 
 The world is a plain dict of words; the state holds whole numbers only:
   realms   names, no digit in any            ties   {"kind", "a", "b", "since", "until"}: kind one of TIES; a claim or
@@ -16,7 +20,8 @@ The world is a plain dict of words; the state holds whole numbers only:
            against b from before year 0 (year 0 or less; size -200 to 200; fade in years)              on b; until may
   opening  with no contact list, the first year any two realms can meet (0)                            be left out
   memory   {realm: years} for how long that people remembers a war (else the number fade_war)
-  reads    which shared lists the state has, of "contact" (realms x realms, 1 when i reaches j) and "people"
+  reads    which shared lists the state has, of "contact" (realms x realms, 1 when i reaches j), "people" and
+           "war_field" (campaign.py: what each side won in the war that is on, read as it stands this year)
 Its own lists, a pair at index i * R + j: tie_cause (for each side of each pair, SLOTS slots of kind, year made, size,
 years to fade: a new cause takes the slot of its own kind, else an empty one, else the faintest today, the oldest
 first), tie_truce (lower realm first: the truce's last year), tie_closed (1: a's claim on b is settled; 2: a's
@@ -43,13 +48,16 @@ SLOTS, MOST_FADE, SCALE, MOST_REALMS = 3, 2000, 200, 200
 LISTS = ("tie_cause", "tie_truce", "tie_closed", "war_now", "war_toll")
 DEFAULTS = {"op_bloc": 25, "op_alliance": 20, "op_marriage": 20, "op_guarantee": 15, "op_trade": 10, "op_truce": 0,
             "op_embargo": -25, "op_rival": -100, "op_claim": -25, "op_war": -30, "fade_war": 30, "truce": 10,
-            "war_odds": 1, "war_out_of": 230, "war_longest": 4, "war_most": 8, "w_claim": 60, "w_rival": 50,
-            "w_embargo": 40, "w_wrong": 100, "w_even": 5, "peace_neither": 34, "toll_most": 3}
+            "war_odds": 1, "war_out_of": 140, "war_longest": 4, "war_most": 8, "w_claim": 60, "w_rival": 50,
+            "w_embargo": 40, "w_wrong": 100, "w_even": 5, "peace_neither": 34, "peace_field": 70,
+            "peace_field_most": 90, "toll_most": 3}
 LIMITS = {**{key: (0, SCALE) for key in ("op_bloc", "op_alliance", "op_marriage", "op_guarantee", "op_trade")},
           **{key: (-SCALE, 0) for key in ("op_embargo", "op_rival", "op_claim", "op_war")}, "op_truce": (-SCALE, SCALE),
           "fade_war": (1, MOST_FADE), "truce": (1, 1000), "war_odds": (0, 1000000), "war_out_of": (1, 1000000),
-          "war_longest": (1, 100), "war_most": (1, 100), "peace_neither": (0, 100), "toll_most": (1, 100),
+          "war_longest": (1, 100), "war_most": (1, 100), "peace_neither": (0, 100),
+          "peace_field": (0, 100), "peace_field_most": (0, 100), "toll_most": (1, 100),
           **{key: (0, 1000) for key in ("w_claim", "w_rival", "w_embargo", "w_wrong", "w_even")}}
+READS = ("contact", "people", "war_field")               # the shared lists this file knows
 TIES = ("bloc", "alliance", "marriage", "guarantee", "trade", "truce", "rival", "claim", "embargo")
 FRIENDS = ("bloc", "alliance", "guarantee", "truce")     # with one of these in force a pair is not weighed for war
 WORDS = {"bloc": ("op_bloc", "of one bloc"), "alliance": ("op_alliance", "allied"), "truce": ("op_truce", "a truce"),
@@ -129,8 +137,8 @@ def _world(world) -> dict:
         if realms.count(name) > 1:
             raise no(f"two realms are both named {name}")
     reads, opening, memory = tuple(world.get("reads", ())), world.get("opening", 0), world.get("memory", {})
-    if any(n not in ("contact", "people") for n in reads):
-        raise no("reads may name only the shared lists contact and people")
+    if any(n not in READS for n in reads):
+        raise no(f"reads may name only the shared lists {', '.join(READS[:-1])} and {READS[-1]}")
     if not turn.whole(opening) or opening < 0:
         raise no("opening must be a whole year, 0 or more")
     if not isinstance(memory, dict) or any(k not in realms or not turn.whole(memory[k])
@@ -237,7 +245,7 @@ def band(total: int) -> str:
 def _weigh(w: dict, num, year: int, i: int, j: int, got: tuple) -> tuple:
     """What pushes i toward war with j: (the sum, the named terms heaviest first). Near-equal strength is added only
     to a pair that has a cause already: by itself it is no cause."""
-    causes, _, closed, _, _, people = got
+    causes, closed, people = got[0], got[2], got[5]
     ties = _standing(w, year, i, j, closed)
     wrong = sum(-v for k, v in _live(causes, w["count"], year, i, j) if k in WRONGS and v < 0)
     terms = [("claim", num("w_claim") * ("claim" in ties)), ("rival", num("w_rival") * ("rival" in ties)),
@@ -272,20 +280,51 @@ def _begin(hand, w: dict, got: tuple, i: int, j: int, pin: dict | None = None) -
     return True
 
 
+def _won(field, war: list, count: int, a: int, d: int) -> tuple:
+    """What a won in the field beyond what d won there, this war, and whether either won anything:
+    (battles, places, True or False)."""
+    at = min(a, d) * count + max(a, d)
+    if not field or not war[4 * at] or field[5 * at] != war[4 * at + 1]:
+        return 0, 0, False
+    one, two, three, four = field[5 * at + 1:5 * at + 5]
+    sign = 1 if a < d else -1
+    return sign * (one - two), sign * (three - four), any((one, two, three, four))
+
+
+def _why(names: list, people: list, lead: tuple, a: int, d: int, won: int) -> tuple:
+    """Why the peace went as it did, in words that are true of this war. `won` is as in _peace."""
+    battles, places, fought = lead
+    if not fought:
+        return ()
+    if battles + places == 0:
+        return (("the field was even", "neither could go on") if won == 0 else ("the field was even",))
+    x, y, s = (a, d, 1) if battles + places > 0 else (d, a, -1)
+    did = (f"{names[x]} won the field",) * (s * battles > 0) + (f"{names[y]} opened gates to {names[x]}",) * (s * places > 0)
+    if won == 0:
+        return (*did, "neither could go on")
+    if (won == 1) == (x == a):
+        return did
+    return (*did, f"{names[y]} was the greater realm" if people[y] > people[x] else f"{names[y]} was lucky in the peace")
+
+
 def _peace(hand, w: dict, got: tuple, i: int, j: int) -> None:
-    """End the war between i and j: who prevailed is drawn, the goal named at the start fixes the terms, and every
-    peace makes a truce, a memory for each side and a toll. A change of holder is only offered."""
-    causes, truce, closed, war, toll, people = got
+    """End the war between i and j: who prevailed goes by the field, size and luck, the goal named at the start fixes
+    the terms, and every peace makes a truce, a memory for each side and a toll. A change of holder is only offered."""
+    causes, truce, closed, war, toll, people, field = got
     count, year, num, realms = w["count"], hand.year, hand.number, w["realms"]
     at = 4 * (i * count + j)
     a, d = (i, j) if war[at + 2] == 1 else (j, i)
     key = KEYS[war[at + 3] - 1] if war[at + 3] else ""
     luck = hand.draws("peace", i, j, count=3)
-    won = 0 if luck[0] % 100 < num("peace_neither") else \
-        1 if luck[1] * (people[a] + people[d]) < people[a] * chance.TOP else 2
+    lead = _won(field, war, count, a, d)
+    more = lead[0] + lead[1]                             # a point for a battle, a point for a place
+    sure = min(num("peace_field_most"), abs(more) * num("peace_field"))              # the field's part, in the hundred
+    both = people[a] + people[d]
+    won = 0 if luck[0] % 100 * 100 < num("peace_neither") * (100 - sure) else \
+        1 if luck[1] * both * 100 < (people[a] * (100 - sure) + (both * sure if more > 0 else 0)) * chance.TOP else 2
     line = (PEACE[0] if won == 0 else PEACE[1] if won == 2 else WON.get(key, WON[""])).format(a=realms[a], d=realms[d])
     if not hand.offer("peace", realms[i], line, other=realms[j], rank=1,
-                      causes=(TERMS[KEYS.index(key)][0] if key else PIN,)):
+                      causes=(*_why(realms, people, lead, a, d, won), TERMS[KEYS.index(key)][0] if key else PIN)):
         if year - war[at + 1] < num("war_most"):
             war[at] = year + 1                           # the DM dropped this peace: the war goes on a year
             return
@@ -315,7 +354,8 @@ def _year(hand, w: dict) -> None:
     causes, truce, closed, war, toll = (hand.write(n) for n in LISTS)
     people = hand.last("people") if "people" in w["reads"] else [1] * count
     met = hand.last("contact") if "contact" in w["reads"] else None
-    got = (causes, truce, closed, war, toll, people)
+    field = hand.now("war_field") if "war_field" in w["reads"] else None
+    got = (causes, truce, closed, war, toll, people, field)
     if any(toll):
         toll[:] = [0] * count
     for s in range(0, len(causes), 4):                   # a spent cause leaves the state
@@ -367,7 +407,48 @@ def bounds(world: dict) -> dict:
 def steps(world: dict) -> list:
     """The year's one step for relations. Give the Run `numbers()` as its base."""
     w = _world(world)
-    return [turn.Step("relations", lambda hand: _year(hand, w), last=w["reads"], writes=LISTS)]
+    return [turn.Step("relations", lambda hand: _year(hand, w), last=[n for n in w["reads"] if n != "war_field"],
+                      now=[n for n in w["reads"] if n == "war_field"], writes=LISTS)]
+
+
+def drawn(realms: list, touch: list, rivers: list, seed: int, opening: int, last: int) -> dict:
+    """The `ties` and `facts` of a world, drawn from its seed: {"ties", "facts"}. `touch` is the pairs of realms (by
+    place, the lower first) that share a border by land or sea, so that an army can go from one to the other; `rivers`
+    the pairs that only a river joins: they meet, but no army gets across, so one such pair at most falls out.
+    `opening` is the first year any two can meet, and `last` the last year worth drawing for.
+
+    Two in three of the pairs that touch may fall out, the others are friends. One rivalry is as old as the world and
+    never ends, so no year is without a cause for war; one old wrong is carried over the founding and fades; and about
+    every 150 years from the opening on another pair falls out, for a century or two. Which pair then goes to war is
+    for the weighing."""
+    pick = lambda of, *keys: chance.pick(seed, "ties", *keys, of=of)
+    mixed = lambda pairs: sorted(pairs, key=lambda p: (chance.draws(seed, "ties", "order", *p)[0], p))
+    order = mixed(touch)
+    foes, friends = order[:len(order) - len(order) // 3], order[len(order) - len(order) // 3:]
+    if len(foes) > 1 and rivers:                         # never the oldest rivalry or the old wrong
+        foes.insert(2 + pick(3, "river"), mixed(rivers)[0])
+    ties, facts = [], []
+
+    def sides(p: tuple, *keys) -> dict:
+        """Who claims, shuts out or was wronged, and by whom."""
+        a, b = p if pick(2, "side", *keys) else p[::-1]
+        return {"a": realms[a], "b": realms[b]}
+    if foes:
+        ties.append({"kind": "rival", **sides(foes[0], "old"), "since": 0, "until": None})
+        facts.append({"kind": "old wrong", **sides(foes[1 % len(foes)], "wrong"), "year": -pick(40, "wrong year"),
+                      "size": -100 - 10 * pick(7, "wrong size"), "fade": opening + 500 + 100 * pick(6, "wrong fade")})
+    for k, year in enumerate(range(opening, last, 150) if foes else ()):
+        since = year + pick(100, "since", k)
+        ties.append({"kind": ("claim", "rival", "embargo")[pick(3, "kind", k)], **sides(foes[(k + 2) % len(foes)], k),
+                     "since": since, "until": since + 100 + pick(100, "until", k)})
+    for k, p in enumerate(friends):
+        since = opening + pick(200, "friends", k)
+        ties.append({"kind": ("alliance", "bloc", "guarantee", "trade")[pick(4, "friend", k)], **sides(p, "friend", k),
+                     "since": since, "until": since + 200 + pick(300, "friends until", k)})
+    if friends:
+        facts.append({"kind": "old kindness", **sides(friends[0], "kindness"), "year": -pick(40, "kindness year"),
+                      "size": 50 + 10 * pick(6, "kindness size"), "fade": opening + 100 * (1 + pick(5, "kindness fade"))})
+    return {"ties": ties, "facts": facts}
 
 
 def made_up() -> dict:
