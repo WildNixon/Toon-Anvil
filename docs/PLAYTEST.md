@@ -353,8 +353,8 @@ of the steps to this table, and this table to the code.
 | How good this measure is | `app/homebrew/balance-ui.js` | `howGoodFold` |
 | Only write the words | `app/modes/dm/studio.js` | `inside` |
 | Make everything | `app/modes/dm/studio.js` | `inside` |
-| Map of this scene | `app/modes/dm/map-room.js` | `mapStrip` |
-| World map | `app/modes/dm/map-room.js` | `mapStrip` |
+| Map of this scene | `app/modes/dm/map-room.js` | `stripRow` |
+| World map | `app/modes/dm/map-room.js` | `stripRow` |
 | Put it on a screen | `app/modes/dm/map-room.js` | `topRow` |
 | Open a second window | `app/modes/dm/map-room.js` | `screensSheet` |
 | Play | `app/modes/dm/map-room.js` | `topRow` |
