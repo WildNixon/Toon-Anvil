@@ -7,7 +7,7 @@
  * homebrew-ui.js hands over what it has, with useBookPage().
  */
 import { compendia, dataFile, db } from '../core/db.js';
-import { el, getState, listsHere } from '../core/store.js';
+import { el, getState, keeping, listsHere } from '../core/store.js';
 import { isThatClass, useSpells, whyNoClass, whyNot } from './balance.js';
 import { mappingStats } from './mapping.js';
 import { NAMES, ORDER } from './addall.js';
@@ -17,13 +17,22 @@ import { balancedNumbers } from './rules.js';
 import { inShort, standing, STATES } from './stands.js';
 
 let app = null;
-/** { draw, readFrom, readBook, savedOf, nobodyFor, asSaved, withOwn, open(doc, { kind, index, name, id }) } */
+/** { readFrom, readBook, savedOf, nobodyFor, asSaved, withOwn, open(doc, { kind, index, name, id }) } */
 export const useBookPage = (tools) => { app = tools; };
 
 const STORES = { spell: ['custom-spells', 'spells'], monster: ['custom-monsters', 'monsters'], magic_item: ['custom-items', 'magic-items'] };
 const ORIGINS = { class: 'classes', species: 'species', background: 'backgrounds', feat: 'feats' };
 const low = (s) => String(s ?? '').trim().toLowerCase();
 const rest = () => new Promise((r) => { setTimeout(r, 0); });
+
+/** The section that stands on the screen, by book: { node, again }. */
+const shown = new Map();
+
+/** Draw this section alone. The rest of the page has not changed, and somebody may be pressing a button of it. */
+function redraw(document) {
+  const at = shown.get(document);
+  if (at?.node.isConnected) keeping(at.node.parentElement, () => at.node.replaceWith(at.again()));
+}
 
 /** What was worked out, by book: { of, steps, busy, error }. `of` is what it was worked out from. */
 const known = new Map();
@@ -123,7 +132,7 @@ async function work(doc, of) {
     mine.error = `It could not be counted: ${err.message}`;
   }
   mine.busy = false;
-  if (known.get(doc.document) === mine) app.draw();
+  if (known.get(doc.document) === mine) redraw(doc.document);
 }
 
 const LONG = 100;
@@ -142,7 +151,8 @@ export function bookPage(doc, own, waits = false) {
   const busy = waits || was.busy;
   const box = el('section', { class: 'hb-stands', 'aria-label': `How ${doc.document} stands`, 'aria-busy': busy ? 'true' : 'false' },
     el('h4', {}, 'How this book stands', was.steps ? el('span', { class: 'muted' }, busy ? ': counting again...' : `: ${inShort(was.steps)}`) : null));
-  if (was.error) { box.append(el('p', { role: 'status' }, was.error), busy ? null : el('button', { type: 'button', class: 'act ghost small', onClick: () => { known.delete(doc.document); app.draw(); } }, 'Count again')); return box; }
+  shown.set(doc.document, { node: box, again: () => bookPage(doc, own, waits) });
+  if (was.error) { box.append(el('p', { role: 'status' }, was.error), busy ? null : el('button', { type: 'button', class: 'act ghost small', onClick: () => { known.delete(doc.document); redraw(doc.document); } }, 'Count again')); return box; }
   if (!was.steps) { box.append(el('p', { class: 'muted', role: 'status' }, waits ? 'It is counted when the book has been added.' : 'Counting...')); return box; }
   box.append(el('ol', {}, was.steps.map((s) => el('li', { 'data-step': s.key, 'data-state': s.state },
     el('strong', {}, s.title), el('span', { class: 'hb-stands-say' }, s.say), el('span', { class: `chip ${LOOK[s.state]}` }, STATES[s.state]),

@@ -23,7 +23,7 @@ and are left as they are.
   Paladin. It can be looked over and changed under "Magic". Beside another class with slots the rules for several classes count, and
   the hero never has fewer than the class's own table gives.
 - **Points pay for a spell that a player picked**, not only for one that a feature gives. A class that pays with points and says how
-  many spells are known has a spellbook in Build, up to the level its points can pay for. A hero of two classes pays the way of the
+  many spells are known has a spellbook in Build, up to the most that one spell may take. A hero of two classes pays the way of the
   class whose numbers the spell is cast with, and the other way stays one press further.
 - **A living map of every scene, and of the world.** Out of combat, "Map of this scene" and "World map". Each is drawn
   by itself from what the scene says, with no service and no key: its rooms or its ground, the light and the weather, the

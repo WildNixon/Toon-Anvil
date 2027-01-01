@@ -238,6 +238,21 @@ class ThePage(AddAll):
         self.press(page, "Open library")
         self.until(page, "() => document.querySelector('.hb-stands [data-step=read]')?.innerText.includes('2 things in 1 list')")
 
+    def test_the_end_of_the_count_leaves_the_rest_of_the_page(self):
+        page = self.trapped()
+        held = []
+        page.route("**/_report.json", held.append)
+        page.click(f".hb-library span:text-is('{trap_book.NAME}')")
+        page.wait_for_selector(".hb-stands[aria-busy='true']")
+        page.evaluate("() => { window.was = [...document.querySelectorAll('main button')].filter((b) => !b.closest('.hb-stands')); }")
+        for _ in range(50):
+            if held:
+                break
+            page.wait_for_timeout(100)
+        held[0].continue_()
+        self.counted(page)
+        self.assertEqual(page.evaluate("() => [was.length > 3, was.every((b) => b.isConnected)]"), [True, True])
+
     def test_a_count_that_failed_can_be_asked_for_again(self):
         page = self.trapped()
         page.route("**/feat.json", lambda r: r.abort())

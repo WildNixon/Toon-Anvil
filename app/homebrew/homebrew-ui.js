@@ -1140,7 +1140,6 @@ async function keepItem(item, books = new Map()) {
 }
 
 useBookPage({
-  draw: () => { if (container?.isConnected) draw(); },
   readFrom, readBook, asSaved, nobodyFor,
   withOwn: (items, siblings) => withOwn(items, getState().homebrew, siblings),
   savedOf, open: openThing,
