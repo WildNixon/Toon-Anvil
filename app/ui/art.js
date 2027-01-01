@@ -21,6 +21,7 @@ export const ART = {
   items: [32, 32, words('amulet armor-heavy armor-light armor-medium arrows axe book bottle bow cloak clothes crossbow dagger greatsword hammer instrument lantern pack potion rations ring rod rope scroll shield sling spear staff sword tools trinket wand')],
   moments: [112, 56, words('back-up down level-up long-rest session-begins short-rest')],
   lands: [176, 48, words('arctic coast desert forest graveyard mountain planes swamp town underground')],
+  fights: [384, 256, words('hall swamp town')],
   empty: [80, 60, words('empty-pack no-hero no-party no-record no-shop no-spells no-words nobody-met')],
   shops: [176, 48, words('alchemist arcane general smith')],
   first: [176, 96, words('hero-door waiting welcome')],
@@ -65,6 +66,17 @@ export const conditionArt = (name) => art('conditions', String(name).toLowerCase
 // The app's own words for a land, a coin and a pin, and the picture of each.
 const LANDS = { underdark: 'underground', cave: 'underground', urban: 'town', grave: 'graveyard', planar: 'planes' };
 export const landScene = (terrain) => scene('lands', LANDS[terrain] || terrain);
+/** Where a fight can be, as the DM picks it, and what it is called. With none picked it is in the land of the region. */
+export const FIGHT_PLACES = { forest: 'Forest', swamp: 'Swamp', town: 'Town', mountain: 'Mountains', coast: 'Coast', desert: 'Desert', arctic: 'Snow and ice',
+  graveyard: 'Graveyard', underground: 'Underground', planes: 'Another plane', hall: 'Dungeon hall' };
+/** Behind a fight: the large picture where there is one, or the strip of that land. `place` is from the DM's own page, and may be of a newer app. */
+export function fightScene(place, terrain) {
+  for (const name of [Object.hasOwn(FIGHT_PLACES, place || '') ? place : null, LANDS[terrain] || terrain, 'forest']) {
+    const picture = name && (scene('fights', name) || scene('lands', name));
+    if (picture) return picture;
+  }
+  return null;
+}
 const COINS = { pp: 'platinum', gp: 'gold', ep: 'electrum', sp: 'silver', cp: 'copper' };
 export const coinArt = (coin) => art('coins', COINS[coin]);
 const PINS = { location: 'place', npc: 'person', faction: 'faction', quest: 'quest', party: 'party' };

@@ -220,7 +220,7 @@ E4 and E5 are replaced by part 7.
 
 ## 7. Backdrops for a fight: the order
 
-Added 2027-01-01. **Not ordered yet.** It is step 6 of `docs/ACTION-PLAN-ARENA.md`, section 0a. It takes the place
+Added 2027-01-01. **The pilot is ordered, kept and built: swamp, town and hall.** The other 13 are not ordered. It is step 6 of `docs/ACTION-PLAN-ARENA.md`, section 0a. It takes the place
 of E4 (ten bands of ground) and E5 (a hall and a door), because the ground is now part of the picture: 12 fewer to make.
 
 **Why new ones.** The ten strips are 176 by 48, made for the top of Party and Market, and they stay there. A fight
@@ -280,13 +280,20 @@ Pro is $0.18 a picture up to 256 pixels and $0.26 above that, Core is $0.10 at a
 Start on Pro, as the strips were. Ask the price first with `check_cost: true`, which is free. Read the terms again
 before the order: those in `ATTRIBUTION.md` are of 22 December 2026.
 
-**What it weighs.** By the weight of the strips, each is about 40 KB and all 16 about 650 KB. `tests/test_art.py` allows
-6 KB a picture and 400 KB in all, and every file is fetched when the app is installed. So the test gets a limit of its own
-for this set, 48 KB each and 700 KB in all. If that is too much for a phone on slow wifi, cut the colours to 16 first.
+**What the pilot taught.** It cost $3.12, as written above. The seed and the words of each are in `docs/art-sources.json`.
 
-**When putting it in:** the DM picks the place where the fight is set up, and it starts with the land of the region. A name
-the phone does not know falls back to the strip. The name of the place goes to phones only with the fight itself: before
-initiative it could say where the party is about to be led.
+- **Look at a reference before it is sent.** `moments/down` has a sword on the floor, and so had all four halls. It is covered in the one
+  that was kept, with floor from the same picture. Send `fights/hall` for the rooms indoors, and nothing with a thing lying in it.
+- **Say the colours of the leaves.** Three swamps of four came back as a wood in autumn. For H1 add "dark green needles only, no autumn colours".
+- **The opening words hold.** The ground is empty and flat in all twelve, and names and bars are easy to read in front of it.
+
+**What it weighs.** The three are 22 to 28 KB each, so all 16 come to about 420 KB. Every file is fetched when the app is installed.
+`tests/test_art.py` has a limit of its own for this set: 48 KB each and 700 KB in all.
+
+**How it is put in:** the DM picks the place where the fight is set up (`where` on the fight), and it starts with the land of the region. A name
+the phone does not know falls back to the land of the region, and a land with no large picture to its strip. The name of the place goes to phones
+only with the fight itself: before initiative it could say where the party is about to be led. A new one needs its file, its name in
+`ART.fights` (and in `FIGHT_PLACES`, for a place that is no land) in `app/ui/art.js`, a line in `app/sw.js` and its order in `docs/art-sources.json`.
 
 ## Sources
 

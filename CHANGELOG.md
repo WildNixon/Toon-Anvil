@@ -16,6 +16,9 @@ and are left as they are.
 ## [Unreleased]
 
 ### Added
+- **Backdrops made for a fight.** Swamp, town and dungeon hall have a large picture of their own behind the fighters, never stretched, with
+  empty ground where they stand. "Where it is", over the list before initiative and in "Add to the fight" after it, picks the place;
+  left alone it is the land of the region. The phones hear of it when initiative is rolled. The other lands keep the strip they had, until theirs is drawn.
 - **"Hit" or "Missed" on the phone.** The DM's screen compares the roll with the foe the player tapped and sends the phone the one
   word, never the Armor Class. With nobody tapped the DM presses whom it was for, and can change any answer. Mechanics has "Who says
   if it hits", for a DM who wants to say it.

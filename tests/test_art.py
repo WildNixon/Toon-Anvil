@@ -38,9 +38,18 @@ class Pictures(unittest.TestCase):
         self.assertEqual(shell, there)
 
     def test_they_stay_small(self):
-        files = list(ART.rglob("*.png"))
+        files = [p for p in ART.rglob("*.png") if p.parent.name != "fights"]
         self.assertLess(sum(p.stat().st_size for p in files), 400 * 1024)
         self.assertEqual([p.name for p in files if p.stat().st_size > 6 * 1024], [])
+        # Behind a fight they fill the screen, so they have a limit of their own: for 16 of them in the end.
+        large = list((ART / "fights").glob("*.png"))
+        self.assertLess(sum(p.stat().st_size for p in large), 700 * 1024)
+        self.assertEqual([p.name for p in large if p.stat().st_size > 48 * 1024], [])
+
+    def test_every_place_of_a_fight_has_a_picture(self):
+        got = node("""globalThis.document = { documentElement: { dataset: {} } };
+          const { ART, FIGHT_PLACES } = await import('./app/ui/art.js'); console.log(JSON.stringify([Object.keys(FIGHT_PLACES), [...ART.fights[2], ...ART.lands[2]]]));""")
+        self.assertEqual(set(got[0]), set(got[1]))
 
     def test_each_says_how_it_was_made(self):
         told = json.loads((ROOT / "docs/art-sources.json").read_text())

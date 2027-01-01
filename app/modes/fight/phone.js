@@ -22,7 +22,7 @@ import { nextUp } from '../../core/fight.js';
 import { slowedSays } from '../../core/tilts.js';
 import * as session from '../../core/session.js';
 import { go, selectCharacter } from '../../app.js';
-import { art, conditionArt, landScene } from '../../ui/art.js';
+import { art, conditionArt, fightScene as backdrop } from '../../ui/art.js';
 import { lookAgain } from '../../ui/cards.js';
 import { checksBoard } from '../../ui/checks.js';
 import { commandRows, isReady, unready } from '../../ui/commands.js';
@@ -94,7 +94,6 @@ function figure(c, { up, mine, foe, conds, is, name, open, onClick }) {
 
 /** The hero in hand: a press on them opens what is on them. */
 const isHeld = (c) => isMine(c) && c.characterId === getState().characterId;
-const picture = (terrain) => landScene(terrain) || landScene('forest');
 
 /** A fight: whoever stands against the party on the left, the party on the right. */
 function fightScene(fight, list, up, asks, on, openYou, redraw) {
@@ -106,7 +105,7 @@ function fightScene(fight, list, up, asks, on, openYou, redraw) {
   const token = (c) => figure(c, { up: c === up, mine: isHeld(c), foe: c.side === 'enemy', conds: [...(c.conditions || []), ...(isHeld(c) ? on : [])], is: shape(c), name: c.name, open: picked === c.id, onClick: press(c) });
   const foes = list.filter((c) => c.side === 'enemy');
   const party = list.filter((c) => c.side !== 'enemy');
-  const box = el('div', { class: 'scene' }, picture(currentRegion(liveCampaign())?.terrain));
+  const box = el('div', { class: 'scene' }, backdrop(fight.where, currentRegion(liveCampaign())?.terrain));
   if (onStage(fight)) return stageScene(box, fight, list, up, token, asks, redraw);
   // The more of them, the smaller each: a hero's number stays as long as it has the room.
   const crowd = (some) => (some.length > 4 ? ' is-full' : some.length > 2 ? ' is-many' : '');
@@ -143,7 +142,7 @@ function stageScene(box, fight, list, up, token, asks, redraw) {
 /** No fight: the place, and who is on the road together. */
 function campScene(heroes, asks, on, openYou) {
   const world = worldNow();
-  const box = el('div', { class: 'scene is-camp' }, picture(world?.terrain));
+  const box = el('div', { class: 'scene is-camp' }, backdrop(null, world?.terrain));
   box.append(el('ul', { class: 'scene-party', 'aria-label': 'The party' }, heroes.map((h) => {
     const mine = h.id === getState().characterId;
     const hp = h.hp || {};

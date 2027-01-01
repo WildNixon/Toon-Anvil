@@ -23,7 +23,7 @@ import { lowerWords } from '../../core/given.js';
 import { slowedSays } from '../../core/tilts.js';
 import * as session from '../../core/session.js';
 import { go, selectCharacter } from '../../app.js';
-import { art, conditionArt, itemArt, landScene, scene } from '../../ui/art.js';
+import { art, conditionArt, fightScene, itemArt, scene } from '../../ui/art.js';
 import { hurt } from '../../ui/charts/things.js';
 import { classOf, crest } from '../../ui/classes.js';
 import { cameFrom } from '../../ui/fight-begins.js';
@@ -103,7 +103,7 @@ function stage(fight, redraw) {
   const mine = isMyTurn();
   const next = nextUp(fight);
   const box = el('section', { class: `room-stage${mine ? ' is-mine' : ''}`, 'aria-label': 'The fight' },
-    landScene(currentRegion(liveCampaign())?.terrain) || landScene('forest'));
+    fightScene(fight.where, currentRegion(liveCampaign())?.terrain));
   const head = el('div', { class: 'room-head' }, el('span', { class: 'room-round' }, `Round ${fight.round || 1}`));
   // The banner buzzes and sounds at the moment the turn comes, so it is asked for in every drawing.
   const banner = turnBanner();
