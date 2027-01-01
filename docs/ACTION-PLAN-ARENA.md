@@ -6,7 +6,7 @@ the attacks they make, and a screen of its own for talks. **The stage is built, 
 is a plan.** Section 0 says what is there, and section 0a what comes next. The drawings of the screens, the flow
 and the wiring are in [ARENA-DRAWINGS.html](ARENA-DRAWINGS.html). What joins to what, and how each
 turn goes on the screens, is in [ARENA-WIRING.html](ARENA-WIRING.html). **What to do next is in section 0a**, misses are in
-section 0b, and what is needed from you is in section 0c.
+section 0b, and what is needed from you is in section 0c. What the DM said after playing is in section 0d.
 
 Your seven decisions stand and are not asked again: the app may know where people stand, with a
 switch that starts off; turns, not timer bars; friends in a blast are hit; no half damage for the
@@ -207,6 +207,22 @@ foe's Armor Class. A feature is known by its words, so words we have not met can
 
 Keep to these: nothing lands without a press, a foe's Armor Class never goes to a phone unless the DM shows it, and a
 double press answers once.
+
+## 0d. What the DM said after a night of play
+
+From a talk on 2027-01-01. It was taken down by a machine and some answers were lost, so read it as notes and not as decisions.
+Which version was played is not known.
+
+| No. | What was said | What the app does now | What could follow |
+|---|---|---|---|
+| T1 | An attack took one press, and that was almost too fast. The DM wants to see the roll before anything lands | The mended line shows the roll, the Armor Class and the damage, and waits for "Land 4 on Ogre" | Play it again with this version. If it is still too fast: the roll first, and the damage after a second press, as a choice of the table |
+| T2 | Whose turn it is, and the hit points, read clear | The turn strip and the rows | Keep both as they are |
+| T3 | Something confused the players about their turn or whom they can reach. What it was is lost | The phone asks "At whom?" It does not say what reaches | Ask again. Step 3 of 0a is about this |
+| T4 | Restrained in the app follows the rules: speed 0. The adventure had a kind that lets you walk | A foe or hero can be given "My own effect" with a name, a line of words and numbers | See T5 |
+| T5 | Conditions that the DM writes | "Give an effect", then "My own effect" makes one for that moment. It is not among the conditions, and it has to be written again the next time | Keep it under its name, so that it is in the list for the next fight. Start from a condition of the rules and change one thing |
+
+**To ask the DM again:** what felt too fast, the damage or the whole turn? What confused the players (T3)? What was the other
+thing that muddled the night?
 
 ## 1. What I checked, and what it changed
 
