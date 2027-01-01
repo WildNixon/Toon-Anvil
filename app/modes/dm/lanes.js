@@ -125,11 +125,7 @@ function farOf(act) {
   const far = arena.reachOf(act?.text);
   return { reach: far.reach || (far.range ? 0 : 5), range: far.range, long: far.long, ranged: !far.reach && Boolean(far.range) };
 }
-/** A spell by its range: a touch is a strike. Null for one that has no range to measure. */
-export function spellFar(spell) {
-  const ft = spell ? arena.spellFeet(spell.range) : null;
-  return ft === null || ft === Infinity ? null : ft <= 5 ? { reach: 5 } : { range: ft, ranged: true };
-}
+export const spellFar = arena.spellReach;
 
 function aim(c, to, far, what) {
   if (!isOn() || !fight.started || !c || !to || !far) return null;
@@ -250,11 +246,20 @@ function offer(c, was, move) {
 /** The strikes in passing nobody has answered in this turn: [{ id, by, on, left, slips }], with the rows. */
 export const offers = () => (!isOn() || !fight.started ? [] : (fight.arenaDm?.offers || []).filter((o) => o.turn === turnKey())
   .map((o) => ({ ...o, by: find(o.by), on: find(o.on) })).filter((o) => o.by && o.on && Number(o.on.hp) > 0 && canStrike(o.by)));
+/** Is that strike still to be rolled? Until the turn of whoever makes it comes: what they roll then is an attack of that turn. */
+function stillGranted(g) {
+  if (g.turn === turnKey()) return true;
+  const place = (id) => fight.combatants.findIndex((c) => c.id === id);
+  const [own, then] = [place(g.by), place(String(g.turn || '').split('|').slice(1).join('|'))];
+  if (own < 0 || then < 0) return false;
+  const until = own > then ? g.round : g.round + 1;
+  return fight.round < until || (fight.round === until && fight.turn < own);
+}
 /** The DM answered one. With `strikes` the Reaction is spent, and the roll of a hero's player walks nobody. */
 export function answerOffer(o, strikes) {
   const { offers: all = [], grants = [] } = fight.arenaDm;
   fight.arenaDm = { ...fight.arenaDm, offers: all.filter((x) => x.id !== o.id),
-    ...(strikes && o.by.kind === 'pc' ? { grants: [...grants.filter((g) => g.by !== o.by.id), { by: o.by.id, on: o.on.id, round: fight.round }] } : {}) };
+    ...(strikes && o.by.kind === 'pc' ? { grants: [...grants.filter((g) => g.by !== o.by.id), { by: o.by.id, on: o.on.id, round: fight.round, turn: turnKey() }] } : {}) };
   if (strikes) runner.setReacted(o.by.id, true);
   save();
 }
@@ -295,7 +300,7 @@ function heard(events) {
   if (!fresh.length) return false;
   let moved = false;
   const shots = [];
-  let grants = (fight.arenaDm.grants || []).filter((g) => fight.round - g.round < 2);
+  let grants = (fight.arenaDm.grants || []).filter(stillGranted);
   for (const ev of fresh) {
     const c = fight.combatants.find((x) => x.kind === 'pc' && x.characterId === ev.characterId);
     const to = find(ev.payload.aim);

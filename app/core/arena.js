@@ -123,9 +123,10 @@ export const speedNow = (speed, { rough = false, stand = false, dash = 0 } = {})
  * `rows` is how everybody stands after the walk, which is made however far it is:
  * `short` are the feet it was too much. `far` is the long range, `held` a foe on
  * the shooter that can hinder (`hinders(row)`), `half` Half Cover for the target
- * and `near` within 5 feet of it. Null for something that reaches nobody.
+ * and `near` within 5 feet of it. `beside` is a blow that a spell strikes from next
+ * to the target: only how far off it is counts. Null for something that reaches nobody.
  */
-export function aimAt(rows, aId, bId, { reach = 0, range = 0, long = 0, ranged = false }, left = Infinity, hinders = () => true) {
+export function aimAt(rows, aId, bId, { reach = 0, range = 0, long = 0, ranged = false, beside = false }, left = Infinity, hinders = () => true) {
   const a = rows.find((c) => c.id === aId);
   const b = rows.find((c) => c.id === bId);
   if (!isPlaced(a) || !isPlaced(b) || aId === bId || !(reach || range)) return null;
@@ -142,6 +143,7 @@ export function aimAt(rows, aId, bId, { reach = 0, range = 0, long = 0, ranged =
   const s = shot(a, b, left, range, long);
   const stuck = onOf(a).length > 0;
   const walked = s.how !== 'no' ? s.walked : stuck ? 0 : Math.max(0, feet(a, b) - (long || range));
+  if (beside) return { way: 'shot', rows: walked ? walk(rows, aId, bId, walked) : rows, walked, short: s.short || 0, far: false, held: false, half: false, near: true };
   return said('shot', walked ? walk(rows, aId, bId, walked) : rows, { walked, short: s.short || 0,
     far: s.how === 'disadvantage' || (s.how === 'no' && Boolean(long)), held: onOf(a).some((id) => { const c = rows.find((x) => x.id === id); return Boolean(c) && !isFallen(c) && side(c) !== side(a) && hinders(c); }) });
 }
@@ -189,7 +191,8 @@ export const coverBonus = (half, other = 0, ignoresHalf = false) => Math.max(oth
 
 /**
  * Who may strike `id` for the way it went, from `before` to `after`: whoever it
- * traded blows with and left, and whoever it ran past. Ids, in the order of the
+ * traded blows with and left, whoever it ran past, and whoever has a longer reach
+ * that it stood in and left. Ids, in the order of the
  * fight. Whether they have a Reaction left, and can act, is the caller's to say.
  */
 export function strikesAt(before, after, id, reach = () => 5) {
@@ -199,7 +202,8 @@ export function strikesAt(before, after, id, reach = () => 5) {
   return before.filter((c) => {
     if (c.id === id || !isPlaced(c) || isFallen(c) || side(c) === side(was)) return false;
     if (onOf(was).includes(c.id)) return !onOf(now).includes(c.id) && Math.abs(now.at - c.at) > reach(c);
-    return (c.at - was.at) * (c.at - now.at) < 0 && Math.abs(now.at - c.at) > reach(c);
+    const inLong = reach(c) > 5 && Math.abs(was.at - c.at) <= reach(c);
+    return (inLong || (c.at - was.at) * (c.at - now.at) < 0) && Math.abs(now.at - c.at) > reach(c);
   }).map((c) => c.id);
 }
 
@@ -348,6 +352,12 @@ export function spellFeet(range) {
   if (/^touch\b/i.test(t)) return 5;
   const ft = /^(\d{1,5})\s*(?:ft|feet|foot)\b/i.exec(t);
   return ft ? Number(ft[1]) : Infinity;
+}
+/** What a spell reaches, for aimAt(): a touch is a strike. Null for one with no range to measure. */
+export function spellReach(spell) {
+  const ft = spell ? spellFeet(spell.range) : null;
+  if (ft === null || ft === Infinity) return null;
+  return ft <= 5 ? { reach: 5 } : { range: ft, ranged: true, ...(/\bmelee spell attack/i.test(spell.text || '') ? { beside: true } : {}) };
 }
 
 /** Front or back, by what somebody fights with. A guess the DM changes in one tap. */

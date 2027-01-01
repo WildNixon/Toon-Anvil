@@ -125,6 +125,15 @@ class Rules(unittest.TestCase):
         self.assertEqual(got, [["shot", 10, 0, False, False, True, False], ["shot", 0, 0, True, False, True, False], ["shot", 0, 0, False, True, True, False], ["shot", 0, 0, False, False, True, False],
                                ["melee", 25, 5, False, False, False, True], ["shot", 0, 0, True, False, False, False], ["shot", 60, 30, False, False, False, False], None])
 
+    def test_a_blow_that_a_spell_strikes_beside_the_target(self):
+        got = js("const r = base(); const on = m.melee(r, 'w1', 'borin', 40).rows; const far = m.spellReach({ range: '60 feet', text: 'Make a melee spell attack against a creature within 5 feet of the blade.' });"
+                 "const x = m.aimAt(on, 'borin', 'gob', far, 0); return [x.held, x.half, x.near, m.spellReach({ range: '60 feet', text: 'Make a ranged spell attack.' }), m.spellReach({ range: 'Touch', text: 'Make a melee spell attack.' }), m.spellReach({ range: 'Self' }), m.spellReach(null)];")
+        self.assertEqual(got, [False, False, True, {"range": 60, "ranged": True}, {"reach": 5}, None, None])
+
+    def test_leaving_a_longer_reach_is_leaving_it(self):
+        go = "const r = [{id:'big',side:'enemy',hp:9,at:60,on:[]},{id:'me',side:'ally',hp:9,at:%d,on:[]}]; return m.strikesAt(r, r.map((c) => (c.id === 'me' ? {...c, at:10} : c)), 'me', () => %d);"
+        self.assertEqual([js(go % x) for x in ((50, 10), (45, 10), (50, 5))], [["big"], [], []])
+
     def test_areas_and_what_spares_them_are_read_from_words(self):
         self.assertEqual(js("return [m.areaIn('each creature in a 30-foot Cone.'), m.areaIn('each creature in a 60-foot-long, 5-foot-wide Line.'), m.areaIn('a 10-foot-radius Sphere centered on a point within 30 feet'), m.areaIn('a 20-foot-radius Sphere', 150),"
                             " m.areaIn('in a 15-foot Cube originating from you. A boom is heard within 300 feet'), m.areaIn('one creature')];"),
@@ -344,9 +353,45 @@ class Phone(Sent):
         self.until(page, "() => document.querySelector('.f-cast').innerText.includes('Prone')")
         page.keyboard.press("Escape")
         self.until(page, "() => !document.querySelector('.action-sheet')")
+        page.wait_for_timeout(300)            # a second tap within 250 ms of the first is a thumb that bounced
         page.click("[data-keep='ready:go']")
         self.shows(page, "Unarmed Strike", "#rollcards")
         self.assertEqual(page.crashed, [])
+
+    def test_the_aim_is_read_from_the_fight_as_it_is(self):
+        page = self.phone("now")
+        edge = "async () => { const s = await import('/modes/fight/stage.js'); const e = s.edgeOf({ far: { range: 20, long: 200, ranged: true }, what: 'Bow' }); return [e && e.words, Boolean(s.counts())]; }"
+        self.stands(page, p0={"at": 0}, a1={"at": 90})
+        self.tap(page, "a1")
+        page.wait_for_selector(".room-closer")
+        self.assertEqual(page.evaluate(edge), ["long range", True])
+        # Another page is open, and the foe walks up: what was drawn last is not what counts.
+        page.evaluate("async () => { (await import('/app.js')).go('sheet'); }")
+        fight = staged()
+        for c in fight["combatants"]:
+            c.update({"p0": {"at": 0}, "a1": {"at": 10}}.get(c["id"], {}))
+        self.assertEqual(self.request("PUT", "/api/encounters/current", {**fight, "edit": 10}, token=self.dm).status, 200)
+        self.until(page, "async () => { const l = await import('/ui/components/liveside.js'); return l.liveRecord()?.combatants.find((c) => c.id === 'a1')?.at === 10; }")
+        self.assertEqual(page.evaluate(edge), [None, True])
+        # The fight is over: nothing of it is left in a roll.
+        self.assertEqual(self.request("PUT", "/api/encounters/current", {**fight, "started": False, "edit": 11}, token=self.dm).status, 200)
+        self.until(page, "async () => !(await import('/ui/components/liveside.js')).liveRecord()?.started")
+        self.assertEqual(page.evaluate(edge), [None, False])
+        self.assertEqual(page.crashed, [])
+
+    def test_a_swing_in_another_turn_is_from_where_the_foe_was(self):
+        page = self.phone("now")
+        self.stands(page, p0={"at": 0, "on": ["o1"]}, o1={"at": 5, "on": ["p0"]}, a1={"at": 90})
+        self.tap(page, "a1")
+        knife = "async () => { const s = await import('/modes/fight/stage.js'); return s.edgeOf({ far: { reach: 5, range: 20, long: 60 }, what: 'Dagger' })?.words || ''; }"
+        self.assertEqual(page.evaluate(knife), "long range, a foe is on you")
+        fight = staged()
+        for c in fight["combatants"]:
+            c.update({"p0": {"at": 0, "on": ["o1"]}, "o1": {"at": 5, "on": ["p0"]}, "a1": {"at": 90}}.get(c["id"], {}))
+        other = next(i for i, c in enumerate(fight["combatants"]) if c["id"] != "p0")
+        self.assertEqual(self.request("PUT", "/api/encounters/current", {**fight, "turn": other, "edit": 10}, token=self.dm).status, 200)
+        self.until(page, "async (n) => (await import('/ui/components/liveside.js')).liveRecord()?.turn === n", other)
+        self.assertEqual(page.evaluate(knife), "")
 
     def test_a_phone_says_cover_and_how_short_an_attack_is(self):
         page = self.phone("now")
@@ -561,6 +606,39 @@ class Desk(menu.Fight):
         page.evaluate(PRESS, "[data-keep='stage:undo']")
         self.came(lambda: self.rows()["p0"]["at"], 55)
         self.assertEqual(page.locator(".passing-call").count(), 0)
+        self.assertEqual(page.crashed, [])
+
+    def test_a_strike_that_was_not_rolled_does_not_take_the_next_attack(self):
+        page = self.on_stage()
+        self.set_rows(page, p0={"on": ["f3"], "at": 30}, f3={"at": 35, "on": ["p0"]}, p2={"at": 0}, f4={"at": 90})
+        page.evaluate(PRESS, "[data-keep='fight:next']")
+        self.came(lambda: self.disk("encounters", "current")["turn"], 1)
+        self.attack(page, "Ogre", "f3", "Ada Reed", "Greatclub")
+        page.wait_for_selector("[aria-label='Kim Ironhand strikes Ogre in passing']")
+        page.evaluate("() => document.querySelector(\"[aria-label='Kim Ironhand strikes Ogre in passing']\").click()")
+        self.came(lambda: [g["by"] for g in self.disk("encounters", "current")["arenaDm"]["grants"]], ["p0"])
+        for n in (2, 3, 5, 6, 7, 0):
+            page.evaluate(PRESS, "[data-keep='fight:next']")
+            self.came(lambda: self.disk("encounters", "current")["turn"], n)
+        line = {"id": "ev-own-1", "type": "attack", "fightId": "x1", "characterId": "kim", "payload": {"weapon": "Unarmed Strike", "total": 9, "hit": False, "damage": 0, "aim": "f3"}}
+        self.assertEqual(self.request("POST", "/api/events", line, token=self.dm).status, 200)
+        self.came(lambda: self.rows()["p0"]["on"], ["f3"])
+        self.assertEqual(page.crashed, [])
+
+    def test_back_takes_the_offers_and_the_dash_of_that_turn(self):
+        page = self.on_stage()
+        page.evaluate(PRESS, "[data-keep='fight:next']")
+        self.came(lambda: self.disk("encounters", "current")["turn"], 1)
+        self.set_rows(page, p0={"on": ["f3"], "at": 30}, f3={"at": 35, "on": ["p0"]}, p2={"at": 0})
+        page.evaluate(PRESS, "[data-keep='stage:dash']")
+        self.attack(page, "Ogre", "f3", "Ada Reed", "Greatclub")
+        page.wait_for_selector(".passing-call")
+        page.evaluate(PRESS, "[data-keep='fight:back']")
+        self.came(lambda: self.disk("encounters", "current")["turn"], 0)
+        page.evaluate(PRESS, "[data-keep='fight:next']")
+        self.came(lambda: self.disk("encounters", "current")["turn"], 1)
+        dm = self.disk("encounters", "current")["arenaDm"]
+        self.assertEqual((dm["offers"], dm["dash"], page.locator(".passing-call").count()), ([], None, 0))
         self.assertEqual(page.crashed, [])
 
     def test_a_blast_has_those_who_stand_in_it(self):

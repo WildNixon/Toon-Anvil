@@ -38,19 +38,21 @@ In 3.30.0 nothing counted yet. Since then it does:
 | A player's roll | `app/modes/fight/stage.js`, `app/modes/sheet/extras.js`, `cast.js` | The same rules for the foe they tapped, a small word on each button, and a box that takes it off |
 | The measuring | `app/sim/distance.js` | The fights of the written campaign twice, with the same dice: with places and without. The balancer does not use it |
 
-**What it does to fights.** 200 campaigns each way, four plain heroes (two in front, two in back):
+**What it does to fights.** 1,000 campaigns and 10,000 of each built fight, each way with the same dice. Four
+plain heroes, two in front and two in back:
 
 | Fights | Wins in 100, as before | With distance |
 |---|---|---|
-| The written test campaign, levels 1 to 20 | 83.0 | 83.9 |
-| Its whole days, without losing a fight | 69.7 | 72.9 |
-| Built at high difficulty, level 3, up to 3 foes | 92.7 | 94.0 |
-| Built at high difficulty, level 3, up to 5 foes | 54.9 | **62.5** |
-| Built at high difficulty, level 5, up to 5 foes | 94.7 | 97.5 |
+| The written test campaign, levels 1 to 20 | 83.0 | 83.7 |
+| Its whole days, without losing a fight | 69.8 | 72.1 |
+| Built at high difficulty, level 3, up to 3 foes | 91.7 | 93.1 |
+| Built at high difficulty, level 3, up to 5 foes | 54.7 | **60.7** |
+| Built at high difficulty, level 5, up to 5 foes | 94.7 | 96.9 |
 
-The campaign stays within the 5 points. The hardest small fights get easier, by 7 to 8 points, because foes
-need a turn to get there. What a free foe does is a guess (one in four goes for the back line): at none of them
-the campaign is at 80.7, and at all of them at 87.7. Single levels move more than the average, both ways.
+The campaign as a whole stays within the 5 points. The hardest small fights get easier by 6, because foes need a
+turn to get there. Single levels move more, both ways: level 6 from 68.6 to 93.4, level 10 from 68.3 to 60.4.
+What a free foe does is a guess (one in four goes for the back line). If none do, the campaign is at 80.1 and those
+small fights at 48.9. If all do, 87.5 and 72.7.
 
 **Not in it yet:** standing up for half the speed, Careful Spell and Sculpt Spells by themselves (the desk names
 them and the DM unticks), abilities that lengthen a range, and the aim of a feature's own button.
