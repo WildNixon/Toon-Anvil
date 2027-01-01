@@ -730,6 +730,15 @@ function stand(run) {
   runScreen(run);
   if (getState().mode !== 'dm-screen') go('dm-screen');
 }
+/** The DM holds the evening for a moment. */
+function renderPaused() {
+  const host = $('#paused');
+  const on = session.paused() && !session.isDm();
+  if (host.hidden === !on) return;
+  host.hidden = !on;
+  host.replaceChildren(...(on ? [el('strong', {}, 'Paused'), el('span', {}, 'The DM goes on in a moment. Everything stays as it is.')] : []));
+}
+
 function renderStanding() {
   const host = $('#standing');
   const { run } = getState();
@@ -805,6 +814,7 @@ function renderNav() {
   awake?.then((m) => m?.keepAwake());
   renderSeatPlaque();
   renderStanding();
+  renderPaused();
   const nav = $('#modes');
   const dm = session.isDm();
   const { mode, part, marks = {} } = getState();

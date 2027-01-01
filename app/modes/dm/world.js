@@ -12,11 +12,12 @@
  * encounter picker.
  */
 
-import { getState, el, keeping, md, sign, toast } from '../../core/store.js';
+import { getState, el, keeping, md, sign, toast, sources } from '../../core/store.js';
 import { encounterBudget, CR_XP, ABILITIES } from '../../core/rules2024.js';
 import { changeRecord, db } from '../../core/db.js';
 import * as session from '../../core/session.js';
 import { saveCharacter } from '../../app.js';
+import { sharedWith } from '../../core/tongues.js';
 import { tabs, field, statTile } from '../../ui/kit.js';
 import { addMonsters, bringToFight, budgetGauge } from './runner.js';
 import { derive } from '../../core/derive.js';
@@ -27,6 +28,8 @@ import { drawerPanel, readDrawer } from './drawer-panel.js';
 import { readSpells, spellsPanel, startSpell } from './spell-maker.js';
 import { wantedInWorld } from './shared.js';
 import { callButtons } from './callit.js';
+import { castsOf } from '../../core/foemagic.js';
+import { spellLink } from '../../ui/spell-links.js';
 
 let sub = 'bestiary';
 // partyLevels null: nobody has typed any, so it is the party's own.
@@ -422,6 +425,12 @@ function keptBack(m) {
   return box;
 }
 
+/** Who of the party can speak with them. */
+function understood(words) {
+  const heroes = (getState().characters || []).filter((c) => c && !c._error).map((c) => ({ name: c.name || 'Unnamed', languages: derive(c, sources()).languages }));
+  return sharedWith(words, heroes).filter((x) => x.who.length).map((x) => el('p', { class: 'statblock-text muted' }, `${x.name}: ${x.who.length === heroes.length && heroes.length > 1 ? 'everybody' : x.who.join(', ')}`));
+}
+
 export function statBlock(m) {
   const card = el('div', { class: 'statblock' });
   const heading = el('div', { class: 'statblock-name' });
@@ -461,6 +470,7 @@ export function statBlock(m) {
     if (value) {
       card.append(el('p', { class: 'statblock-text' },
         el('strong', {}, `${label}: `), value));
+      if (label === 'Languages') card.append(...understood(value));
     }
   }
 
@@ -484,6 +494,8 @@ export function statBlock(m) {
       if (calls) card.append(calls);
     }
   }
+  const casts = [...new Set(castsOf(m).map((x) => x.name))];
+  if (casts.length) card.append(el('p', { class: 'statblock-text' }, el('strong', {}, 'Its spells: '), casts.flatMap((name, i) => [i ? ', ' : '', spellLink(name, m.id)])));
   if (m.abilitiesPatched) {
     card.append(el('p', { class: 'muted fine' },
       'Ability scores hand-verified: this stat block is malformed upstream in the SRD.'));

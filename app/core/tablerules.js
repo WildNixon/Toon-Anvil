@@ -41,7 +41,7 @@
  */
 
 /** The version of the file. A campaign founded now starts from the book as of this one. */
-export const RULES_VERSION = 8;
+export const RULES_VERSION = 9;
 export const RULE_FILE = 'table-rules.json';
 
 /** How far the app carries a rule or a setting, the furthest first. */
@@ -121,7 +121,7 @@ function joinOne(rule, laid, seen, more = {}) {
   });
   const on = rule.waits ? false : mayTurn && typeof set?.on === 'boolean' ? set.on : home.on;
   const own = isOwn(rule.id);
-  const offer = old && !set && home.on !== book.on;      // the book has it, and this table has not used it
+  const offer = old && !set && (home.on !== book.on || settings.some((s) => s.differs));      // the book has it, and this table has not used it, or in another way
   const words = [rule.waits ? 'later' : rule.carried || (own ? 'table' : 'later'), ...settings.filter((s) => s.press).map((s) => s.carried || 'table')];
   return {
     ...rule, settings, own, offer,
@@ -131,7 +131,7 @@ function joinOne(rule, laid, seen, more = {}) {
     goes: FAR[Math.max(...words.map((w) => FAR.indexOf(w)))] || 'later',
     mayTurn,
     mayPress: mayTurn || settings.some((s) => s.press),
-    differs: rule.waits || offer ? false : own ? on : on !== book.on || settings.some((s) => s.differs),
+    differs: rule.waits || offer || (old && !set) ? false : own ? on : on !== book.on || settings.some((s) => s.differs),
     ...more,
   };
 }

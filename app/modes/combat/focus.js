@@ -6,6 +6,7 @@
  * them can answer. The rules are in core/engine.js. This file asks and tells.
  */
 
+import { spellLink } from '../../ui/spell-links.js';
 import { readRolls } from '../../core/tilts.js';
 import { el, getState, sign, toast } from '../../core/store.js';
 import { describe } from '../../core/events.js';
@@ -128,7 +129,7 @@ export function focusNote({ key, name, held, save, up, act, named = false }) {
   const short = named && due.length > 0;
   if (!short) {
     box.append(el('div', { class: 'btnrow' },
-      el('p', {}, 'Concentrating on ', el('strong', {}, String(spell))), letGo));
+      el('p', {}, 'Concentrating on ', spellLink(spell, key)), letGo));
   }
   if (due.length) {
     box.classList.add('is-due');

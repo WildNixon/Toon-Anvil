@@ -18,7 +18,7 @@ import {
   CASTERS, ENDS, ROLLS, SCHOOLS, SHAPES, blankForm, formOf, isWorkedOut, recordOf, sayCast, spellId, spellProblems,
 } from '../../core/spellwork.js';
 import { copyForm, readSpell, recordForm } from '../../core/spellread.js';
-import { HOW_GOOD, spellPower, spellPowers } from '../../homebrew/spell-power.js';
+import { GROUPS, HOW_GOOD, spellPower, spellPowers } from '../../homebrew/spell-power.js';
 import {
   KIND, isName, keyOf, leaveOut, lookAtPack, missingSpells, namesSpell, otherName, packFile, readPack, spellCalled, spellsNamedBy,
 } from '../../core/spellshelf.js';
@@ -495,6 +495,21 @@ function missingPanel(act, redraw) {
   return box;
 }
 
+/** All of your own against the spells of the book, the furthest off first. The book's are the measure, and are never in this list. */
+function besideTheBook(own, redraw) {
+  const { rows, groups, say, note } = spellPowers(own);
+  if (!rows.length) return null;
+  const off = groups.over.length + groups.under.length;
+  return el('details', { class: 'desk-fold spell-beside', 'data-keep': 'spells:beside' },
+    el('summary', {}, `All of them beside the book's${off ? ` (${off} off their level)` : ''}`),
+    el('p', {}, say), note ? el('p', { class: 'spell-power-note' }, el('span', { class: 'chip warn' }, 'Look first'), ` ${note}`) : null,
+    ...GROUPS.filter(([key]) => groups[key].length).map(([key, title]) => el('div', { 'data-group': key }, el('h4', {}, `${title} (${groups[key].length})`),
+      el('ul', { class: 'drawer-list' }, groups[key].map(({ spell, power }) => el('li', { class: 'drawer-thing' }, el('p', {}, el('strong', {}, spell.name || spell.id), `: ${power.say}`),
+        power.change?.say ? el('p', { class: 'muted' }, power.change.say) : null,
+        key === 'over' || key === 'under' ? el('div', { class: 'btnrow' }, button('Look at it', spell.name || spell.id, async () => { if (await mayLeave()) { begin({ id: spell.id, from: 'change' }); toMaker(redraw); } })) : null))))),
+    el('p', { class: 'fine' }, `The book's spells are the measure and stay as they are printed. ${HOW_GOOD}`));
+}
+
 /** A name is a secret only as long as a spell kept back has it. */
 const comesOut = (where) => `The players do not know this name. Once it is gone, they can read it in ${inWords(where)}. Take it out there first if it is to stay a secret.`;
 
@@ -503,6 +518,8 @@ function ownPanel(act, redraw) {
   const names = read.records.filter((r) => isName(r) && !r.leftOut);
   const gone = read.records.filter((r) => isName(r) && r.leftOut);
   const box = el('section', { class: 'panel rivets', 'aria-label': 'Your spells' }, el('h3', {}, `Your spells (${own.length})`));
+  const beside = besideTheBook(own, redraw);
+  if (beside) box.append(beside);
   if (!own.length) box.append(el('p', { class: 'empty' }, 'You have made none yet. A spell you keep is in every list where the book\'s are.'));
   box.append(el('ul', { class: 'drawer-list' }, own.map((r) => (r._error ? el('li', { class: 'drawer-thing' }, el('h4', {}, 'A spell that cannot be read'), el('p', {}, `Its file (${r.id}) is damaged. A daily copy can be put back in Settings.`))
     : el('li', { class: 'drawer-thing', 'data-spell': r.id }, el('h4', {}, r.name || r.id),

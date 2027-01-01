@@ -51,7 +51,7 @@ export const RECIPES = [
     bonuses: { int: 2, con: 1 },
     skills: ['Investigation', 'Insight'],
     magic: { ability: 'int', cantrips: ['Minor Illusion', 'Ray of Frost'], spell: 'Mage Armor' },
-    kit: { weapon: 'Quarterstaff' },
+    kit: { focus: 'Component Pouch', weapon: 'Quarterstaff' },
     spells: {
       prepared: ['magic-missile', 'shield', 'sleep', 'thunderwave'],
       known: ['fire-bolt', 'light', 'mage-hand'],
@@ -66,7 +66,7 @@ export const RECIPES = [
     bonuses: { wis: 2, cha: 1 },
     skills: ['Medicine', 'Persuasion'],
     magic: { ability: 'wis', cantrips: ['Light', 'Spare the Dying'], spell: 'Shield of Faith' },
-    kit: { weapon: 'Mace', armor: 'Chain Shirt', shield: true },
+    kit: { focus: 'Holy Symbol (amulet)', weapon: 'Mace', armor: 'Chain Shirt', shield: true },
     spells: {
       prepared: ['cure-wounds', 'bless', 'guiding-bolt', 'healing-word'],
       known: ['sacred-flame', 'guidance', 'thaumaturgy'],
@@ -105,7 +105,7 @@ export const RECIPES = [
     bonuses: { cha: 2, wis: 1 },
     skills: ['Persuasion', 'Performance', 'Deception'],
     magic: { ability: 'cha', cantrips: ['Guidance', 'Sacred Flame'], spell: 'Bless' },
-    kit: { weapon: 'Rapier', armor: 'Leather Armor' },
+    kit: { focus: 'Musical Instrument', weapon: 'Rapier', armor: 'Leather Armor' },
     spells: {
       prepared: ['healing-word', 'charm-person', 'heroism', 'dissonant-whispers'],
       known: ['vicious-mockery', 'minor-illusion'],
@@ -120,7 +120,7 @@ export const RECIPES = [
     priority: ['dex', 'wis', 'con', 'str', 'int', 'cha'],
     bonuses: { dex: 2, con: 1 },
     skills: ['Perception', 'Stealth', 'Survival'],
-    kit: { weapon: 'Longbow', armor: 'Leather Armor' },
+    kit: { focus: 'Druidic Focus (sprig of mistletoe)', weapon: 'Longbow', armor: 'Leather Armor' },
     spells: { prepared: ['hunter-s-mark', 'cure-wounds', 'goodberry'], known: [] },
     names: ['Karga', 'Fenn', 'Ashvale', 'Rook', 'Senna', 'Grosh', 'Talia', 'Vorn'],
   },
@@ -132,7 +132,7 @@ export const RECIPES = [
     priority: ['str', 'cha', 'con', 'wis', 'dex', 'int'],
     bonuses: { str: 2, con: 1 },
     skills: ['Persuasion', 'Insight'],
-    kit: { weapon: 'Longsword', armor: 'Chain Mail', shield: true },
+    kit: { focus: 'Holy Symbol (emblem)', weapon: 'Longsword', armor: 'Chain Mail', shield: true },
     spells: { prepared: ['cure-wounds', 'shield-of-faith'], known: [] },
     names: ['Balasar', 'Seraphine', 'Kriv', 'Aurel', 'Donaar', 'Ivory', 'Rhogar', 'Casta'],
   },
@@ -164,6 +164,10 @@ function kitItems(kit, equipment) {
         category: w.category, weight: w.weight,
       });
     }
+  }
+  if (kit?.focus) {
+    const f = find(equipment?.gear, kit.focus);
+    if (f) items.push({ id: `g-${f.id}`, name: f.name, kind: 'gear', qty: 1, ...(f.weight ? { weight: f.weight } : {}) });
   }
   if (kit?.armor) {
     const a = find(equipment?.armor, kit.armor);

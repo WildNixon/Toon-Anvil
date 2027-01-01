@@ -202,6 +202,10 @@ class TheDesk(Table):
         dm.click("button[aria-label='Fiery Rays: Scorching Ray: roll the attack']")
         dm.wait_for_function("() => document.querySelectorAll('.swings .swing').length === 3")
         self.shows(dm, "Scorching Ray", ".swings")
+        # The roll first: each that hits has its damage behind a press of its own.
+        self.assertEqual(dm.locator(".swings button:has-text('to Kim Ironhand')").count(), 0)
+        for _ in range(3):
+            dm.locator(".swings button:has-text('Roll the damage')").first.click()
         self.assertEqual(dm.locator(".swings button:has-text('to Kim Ironhand')").count(), 3)
         self.assertEqual(dm.crashed, [])
 

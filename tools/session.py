@@ -245,7 +245,7 @@ class Night:
     def hits(self, hid):
         page, now, n = self.phones[hid], self.hp(hid), self.rng.randint(1, 6)
         sign = -1 if now > 30 and self.rng.random() < .7 else 1
-        before = self.faults.copy()
+        before, said = self.faults.copy(), self.told()
         self.type(page, str(n))
         page.evaluate(TAP, "Heal" if sign > 0 else "Damage")
         self.taps += 1
@@ -262,6 +262,12 @@ class Night:
             self.back(page, hid)
         landed = max(0, min(HP_MAX, now + sign * n))
         lost = lambda: self.faults["request lost"] > before["request lost"]  # noqa: E731
+        # A heal at full changes no number, so the number cannot say that it is through. The Story does.
+        # On a slow phone it was still on its way when the DM hit, and healed that.
+        end = time.time() + 10
+        while landed == now and not lost() and self.faults["question lost"] == before["question lost"] \
+                and self.told() == said and time.time() < end:
+            page.wait_for_timeout(40)
         got = self.settle(page, hid, landed, lost)
         want = now if lost() else landed
         if got != want:

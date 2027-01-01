@@ -451,7 +451,8 @@ class Phone(Sent):
         page.wait_for_timeout(300)
         page.click("[data-keep='ready:go']")
         self.shows(page, "Unarmed Strike", "#rollcards")
-        self.came(lambda: self.aimed()[-1:], [("Unarmed Strike", None)])
+        # Nobody walks, and the DM's page still knows whose Armor Class it is rolled against.
+        self.came(lambda: self.aimed()[-1:], [("Unarmed Strike", "a1")])
 
     def test_a_wide_screen_has_the_places_as_lists(self):
         page = self.phone("now", size=(1300, 900))

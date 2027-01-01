@@ -10,6 +10,8 @@
  * a copy, and the first hit in here undid whatever had happened on Play.
  */
 
+import { damageStep } from '../../ui/damage-step.js';
+import { hitFirst, holdBlow } from '../../core/twostep.js';
 import { tiltWords } from '../../core/tilts.js';
 import { getState, setState, sources, el, inWords, sign, toast } from '../../core/store.js';
 import { bringing } from '../../core/given.js';
@@ -31,7 +33,7 @@ import { damageKind } from '../../ui/ribbon.js';
 import { byFace, settingsOf } from '../../core/tablerules.js';
 import { byHand, rowNote, saveAfterAll } from './focus.js';
 import { armed, takeRollMode, rollModeBar } from '../sheet/rollmode.js';
-import { addedDice, deathAfterAll, extrasBar, offerDice, stand, swing } from '../sheet/extras.js';
+import { addedDice, deathAfterAll, extrasBar, offerDice, smiteAfter, stand, swing } from '../sheet/extras.js';
 import { classOf, crest } from '../../ui/classes.js';
 
 export const title = 'Combat';
@@ -719,6 +721,17 @@ async function tell({ events, told }) {
 async function rollAttack(a, d) {
   const res = await swing(a, d);
   if (!res) return;
+  if (hitFirst(getState().tableRules) && !res.fumble) {
+    const label = `${a.name} to hit`;
+    const card = pushRollCard(cardModel({ label, roll: res.roll, kind: 'attack', why: [res.flank ? `Flanking: ${res.flank.words}` : '', ...(res.ticks?.said || []), ...tiltWords(a.tilt)].filter(Boolean).join(' \u00b7 ') }));
+    offerDice(card, { kind: 'attack', label, total: res.roll.total }, draw);
+    let written = null;
+    for (const ev of holdBlow(res.events)) { const line = await logAfter(ev.type, ev.payload); if (ev.type === 'attack') written = line; }
+    damageStep(card, { what: a.name, parts: res.damageParts, written, crit: res.crit, hero: getState().characterId, after: smiteAfter(a, d, res.crit) });
+    for (const t of res.told) toast(t.text, t.tone);
+    if (res.usedUp) draw();
+    return;
+  }
   toast(`${a.name}: ${fmt(res.roll)} to hit · ${acts.harmWords(res)}`
     + `${res.crit ? ' (CRIT)' : ''}${res.flank ? ` · Flanking: ${res.flank.words}` : ''}${(res.ticks?.said || []).map((x) => ` · ${x}`).join('')}${tiltWords(a.tilt).map((x) => ` · ${x}`).join('')}`, res.crit ? 'ok' : 'info');
   if (d.offers.length) {

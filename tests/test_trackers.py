@@ -371,7 +371,7 @@ class Wear(unittest.TestCase):
         self.assertEqual(got, [3, 3, 3, "3 of 3 marks, \u22123 to attack rolls", [3, 3, 13], True])
 
     def test_a_table_without_it_has_the_same_sheet_to_the_letter(self):
-        got = ask(WORN + """const h = kim([sword, mail, shield]); const text = (x) => JSON.stringify(x, (k, v) => (typeof v === 'function' ? undefined : v));
+        got = ask(WORN + """const h = kim([sword, mail, shield]); const text = (x) => JSON.stringify(x, (k, v) => (typeof v === 'function' || k === 'castGear' ? undefined : v));
           say([text(V.derive(h, base)) === text(V.derive(h, by({}))), text(V.derive(h, base)) === text(V.derive(h, wear())), 'tablePools' in V.derive(h, wear())])""")
         self.assertEqual(got, [True, True, False])
 

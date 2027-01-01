@@ -17,6 +17,7 @@
 
 import { canRitual, ritualMinutes } from './casting.js';
 import { average } from './dice.js';
+import { gearLack } from './materials.js';
 import { pointChoices, pointsLack, pointsOf, pointWords, slotChoices } from './spellcast.js';
 
 export const PLACES = 3;
@@ -76,7 +77,8 @@ export function commandsOf(d, spells = []) {
     const ways = waysOf(d, spell);
     // A Ritual alone is no way to cast it now.
     const now = ways.some((w) => !w.how.ritual);
-    add({ key: `spell:${spell.id}`, kind: 'spell', name: spell.name, time: timeOf(spell.castingTime), spell, ways, off: now ? null : lack(d, spell) });
+    const gear = gearLack(spell, d);
+    add({ key: `spell:${spell.id}`, kind: 'spell', name: spell.name, time: timeOf(spell.castingTime), spell, ways, off: !now ? lack(d, spell) : gear?.shut ? gear.says : null });
   }
   for (const action of d.actions || []) {
     const pool = action.cost?.resource && d.resources.find((r) => r.name === action.cost.resource);

@@ -14,6 +14,8 @@
  * decoration.
  */
 
+import { gearFor } from './castgear.js';
+import { spokenBy } from './tongues.js';
 import {
   ABILITIES, SKILLS, abilityMod, proficiencyBonus, spellSlotsFor,
   PACT_SLOTS, toCopper, carryCapacity, encumbrance, loadStep, exhaustionPenalty,
@@ -756,6 +758,8 @@ export function derive(character, sources = {}) {
     checks,
     skills,
     passivePerception,
+    languages: spokenBy(ch, choices),
+    castGear: gearFor(ch, sources.tableRules, sources.classes),
     // [{ name, from: [who gave it] }]
     tools: heldTools,
 

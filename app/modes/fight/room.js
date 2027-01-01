@@ -11,6 +11,7 @@
  * the Hero screen, and nothing here writes the fight.
  */
 
+import { readyPart } from '../../ui/readying.js';
 import { el, getState } from '../../core/store.js';
 import { currentRegion } from '../../core/campaign.js';
 import { chargeSpec, consumable } from '../../core/charges.js';
@@ -126,7 +127,12 @@ function stage(fight, redraw) {
     setAim(list.some((c) => isMine(c) && c.characterId === getState().characterId) ? fight : null, aimAt.id, foes, (id) => { aimAt = { fight: fight.fightId, id }; picked = id; redraw(); });
     box.append(strip(fight, { isMine, aim: aimAt.id, onPick: (c) => { if (c.side === 'enemy' && shape(c).part > 0) aimAt = { fight: fight.fightId, id: c.id }; picked = c.id; redraw(); } }));
     if (foes.length > 1 && !aimAt.id) box.append(el('p', { class: 'room-tell room-whom' }, el('strong', {}, 'At whom? '), 'Tap a foe before you attack, and the DM sees who it is for.'));
-  } else setAim(null);
+  } else {
+    // Off the stage whoever they looked at last is whom the next roll is for.
+    const foes = list.filter((c) => c.side === 'enemy' && shape(c).part > 0);
+    const at_ = foes.length === 1 ? foes[0].id : foes.find((c) => c.id === picked)?.id || null;
+    setAim(list.some((c) => isMine(c) && c.characterId === getState().characterId) ? fight : null, at_, foes);
+  }
   const one = list.find((c) => c.id === picked);
   if (one) box.append(closer(one, fight, list));
   // What everyone can see coming.
@@ -221,7 +227,7 @@ export function room({ redraw, ...parts }) {
   const other = isMyTurn() && upNow().characterId !== getState().characterId ? upNow() : null;
   if (other) wants.append(el('button', { type: 'button', class: 'act', onClick: () => selectCharacter(other.characterId) }, `Play ${other.name}`));
   else if (isMyTurn()) wants.append(leftPanel(fight, redraw) || '');
-  wants.append(...betweenTurns(fight, redraw), talkPanel(redraw) || '');
+  wants.append(readyPart(fight, { does: parts.does, mine: !other && isMyTurn(), redraw }) || '', ...betweenTurns(fight, redraw), talkPanel(redraw) || '');
 
   const box = el('div', { class: `room${isMyTurn() ? ' is-mine' : ''}${mine.length ? '' : ' is-watching'}` }, stage(fightAsItIs(), redraw));
   if (!mine.length) box.append(el('p', { class: 'room-watch' }, 'You are watching this one. The DM can bring your hero in at any time.'));

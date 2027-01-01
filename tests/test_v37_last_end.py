@@ -389,7 +389,7 @@ class AtATable(doors.Doors, screens.Table):
 
     def test_what_was_used_up_since_costs_what_it_cost(self):
         a = self.disk("characters", "ann")
-        self.keep("characters", {**a, "abilities": {**a["abilities"], "cha": 16}, "classes": [{"class": "bard", "level": 5}]})
+        self.keep("characters", {**a, "abilities": {**a["abilities"], "cha": 16}, "classes": [{"class": "bard", "level": 5}], "hasMaterials": ["focus"]})
         self.table()
         ann = self.phone("ann", self.ann)
         ann.route("**/api/give", lambda r: (r.fetch(), r.abort()))
@@ -420,7 +420,7 @@ class AtATable(doors.Doors, screens.Table):
     def test_two_owed_on_the_screen(self):
         a = self.disk("characters", "ann")
         known = ["haste", "hold-person", "bane"]
-        self.keep("characters", {**a, "classes": [{"class": "wizard", "level": 9}], "spells": {"known": known, "prepared": known}})
+        self.keep("characters", {**a, "classes": [{"class": "wizard", "level": 9}], "hasMaterials": ["focus"], "spells": {"known": known, "prepared": known}})
         self.table()
         ann = self.phone("ann", self.ann)
         self.cast(ann, "Haste")

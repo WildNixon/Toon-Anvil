@@ -28,6 +28,7 @@ import { hourWords } from '../../core/worldtime.js';
 import { standingTone, standingWords } from '../../core/regard.js';
 import { again, db, dataFile, listTogether } from '../../core/db.js';
 import * as fightside from './fightside.js';
+import { readyPart } from '../readying.js';
 import * as checkside from './checkside.js';
 
 // One copy of the world, shared by every screen showing it. Two modules
@@ -368,7 +369,7 @@ export function clockStrip() {
  * Returns elements in the order of the document. `now`: for the Now screen,
  * where the place they are in stands open while nobody fights.
  */
-export function railPanels(redraw, { act = null, now = false } = {}) {
+export function railPanels(redraw, { act = null, now = false, does = null } = {}) {
   const out = [];
   // The table panels exist only when there is a table. Solo play still gets
   // the rail for its own roll history: that panel needs no server, and the
@@ -392,6 +393,8 @@ export function railPanels(redraw, { act = null, now = false } = {}) {
       const bar = act();
       if (bar) out.push(bar);
     }
+    const ready = fightIsOn() && readyPart(record, { does, mine: Boolean(act) && isMyTurn(), redraw });
+    if (ready) out.push(ready);
     // Between turns: the one thing a player may want to do is react.
     if (fightIsOn()) out.push(...fightside.betweenTurns(record, redraw));
     const said = talkPanel(redraw);

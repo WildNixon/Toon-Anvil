@@ -58,7 +58,8 @@ def shielded() -> dict:
 
 BRASS = {"id": "brass-hand", "kind": "subclass", "name": "Brass Hand", "class": "tinker", "ruleset": "2024", "casting": {"ability": "cha", "points": None},
          "features": [{"id": "brass-grip", "name": "Brass Grip", "level": 3, "text": "Your grip is brass.", "effects": [{"type": "damage_rider", "dice": "coil_die", "trigger": "on_hit"}]}]}
-KIM = {**hero("kim", "Kim Ironhand"), "abilities": {"str": 10, "dex": 14, "con": 14, "int": 16, "wis": 10, "cha": 12}}
+KIM = {**hero("kim", "Kim Ironhand"), "abilities": {"str": 10, "dex": 14, "con": 14, "int": 16, "wis": 10, "cha": 12},
+       "inventory": [{"id": "pouch", "name": "Component Pouch", "qty": 1}]}
 
 
 def kim(level, cls="tinker", subclass=None, **more):

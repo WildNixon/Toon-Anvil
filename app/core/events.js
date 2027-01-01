@@ -49,6 +49,8 @@ export const EVENT_TYPES = {
   // reader of this type.
   roll:               { cat: 'combat', label: 'Rolled the dice' },
   attack:             { cat: 'combat', label: 'Attacked' },
+  attack_damage:      { cat: 'combat', label: 'Rolled damage' },
+  hit_told:           { cat: 'combat', label: 'Hit or missed' },
   crit:               { cat: 'combat', label: 'Critical hit', notable: true },
   fumble:             { cat: 'combat', label: 'Natural 1' },
   damage_dealt:       { cat: 'combat', label: 'Dealt damage' },
@@ -78,6 +80,8 @@ export const EVENT_TYPES = {
   // total of a save that was asked for, and "I react". The DM's screen takes
   // both in (takeWords in modes/dm/runner.js). Like turn_done they are not notable.
   save_rolled:        { cat: 'combat', label: 'Answered a save' },
+  readied:            { cat: 'combat', label: 'Readied an action' },
+  ready_goes:         { cat: 'combat', label: 'A readied action happens' },
   reaction_called:    { cat: 'combat', label: 'Called a reaction' },
 
   // --- shop / wealth
@@ -413,6 +417,8 @@ export function describe(type, p = {}) {
         + (p.standing ? `, ${plural(p.standing, 'foe')} still standing` : '');
     }
     case 'kill':        return `Defeated ${p.target || 'a foe'}`;
+    case 'attack_damage': return p.missed ? `${p.weapon || 'The attack'} missed` : `${p.damage} damage with ${p.weapon || 'an attack'}`;
+    case 'hit_told':    return `${p.weapon || 'The attack'} ${p.hit ? 'hits' : 'misses'}${p.name ? ` ${p.name}` : ''}`;
     case 'damage_dealt':return `Dealt ${p.amount} ${p.damageType || ''} damage to ${p.target || 'a foe'}`.replace(/\s+/g, ' ');
     case 'damage_taken':return `Took ${p.amount} ${p.damageType || ''} damage${p.from ? ` from ${p.from}` : ''}`.replace(/\s+/g, ' ');
     case 'healed':      return `Healed ${p.amount}${p.from ? `, by ${p.from}` : ''}${p.with ? ` with ${p.with}` : ''}`;
@@ -459,6 +465,8 @@ export function describe(type, p = {}) {
     case 'homebrew_trigger': return `${p.feature} triggered${p.result ? ` - ${p.result}` : ''}`;
     case 'turn_done':   return `${p.who || 'Someone'} is done${p.round ? ` (round ${p.round})` : ''}`;
     case 'save_rolled': return `${p.who || 'Someone'} rolled ${p.total} on a save${p.by === 'hand' ? ', with real dice' : ''}`;
+    case 'readied': return `Ready: when ${p.when}, ${p.what}`;
+    case 'ready_goes': return `${p.who || 'Someone'}'s readied action happens: ${p.what}`;
     case 'reaction_called': return `${p.who || 'Someone'} called a reaction${p.what ? `: ${p.what}` : ''}`;
     case 'rest_short':  return 'Took a short rest';
     // The DM's hand: a hero who gets or spends it by themselves has the label.
