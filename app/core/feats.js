@@ -19,7 +19,7 @@
  */
 
 import {
-  ABILITIES, ABILITY_NAMES, SKILLS, slug,
+  ABILITIES, ABILITY_NAMES, SKILLS, slug, trainingSaid,
 } from './rules2024.js';
 import { dataFile } from './db.js';
 
@@ -395,16 +395,16 @@ const askTools = (key, n, kinds, name) => ({ type: 'choice', from: 'tools', key:
 
 /**
  * Who gives this hero tools, as features that are never listed: the first
- * class only, the background, and homebrew that says "two tools", not which.
+ * class, a later one for the few it brings (trainingSaid), the background, and homebrew that says "two tools", not which.
  */
 export function toolGrants(ch, sources, features) {
-  const id = String(ch.classes?.[0]?.class).toLowerCase();
-  const cls = (sources.classes || []).find((c) => c.id === id);
+  const ids = [...new Set((ch.classes || []).map((c) => String(c.class).toLowerCase()))];
+  const taught = ids.map((id, i) => { const cls = (sources.classes || []).find((c) => c.id === id); return [cls?.name, toolEffect(id, trainingSaid(cls, i > 0).tools)]; });
   const bg = (sources.backgrounds || []).find((b) => b.id === ch.background);
   const open = features.flatMap((f) => (f.effects || [])
     .filter((e) => e.type === 'proficiency' && e.kind === 'tool' && e.choose > 0 && !e.values?.length)
     .map((e) => [f.name, askTools(slug(f.name), e.choose, [], `Tool (${f.name})`)]));
-  return [[cls?.name, toolEffect(id, cls?.toolProficiencies)],
+  return [...taught,
     [`Background (${bg?.name})`, toolEffect(`background-${bg?.id}`, bg?.toolProficiency)], ...open]
     .filter(([, e]) => e).map(([origin, e]) => ({ id: `tools:${origin}`, name: origin, origin, level: 1, effects: [e] }));
 }

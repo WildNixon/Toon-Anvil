@@ -18,7 +18,7 @@ import {
   ABILITIES, SKILLS, abilityMod, proficiencyBonus, spellSlotsFor,
   PACT_SLOTS, toCopper, carryCapacity, encumbrance, loadStep, exhaustionPenalty,
   ATTUNEMENT_LIMIT, classFormula, castingOf, CASTING_ABILITY, spellBudget, atSteps, slug, spellName,
-  SIZES, isExhaustion, exhaustionSlows, pounds, ABILITY_NAMES,
+  SIZES, isExhaustion, exhaustionSlows, pounds, ABILITY_NAMES, trainingSaid,
 } from './rules2024.js';
 import { isActive, oddWord, resolveFormula } from './formula.js';
 import { sumWords } from './dice.js';
@@ -1139,11 +1139,10 @@ function noisy(item) {
 /**
  * What this hero is trained to wield and to wear.
  *
- * Every class counts in full. The rules give a second class less (a fighter
- * taken second brings no heavy armour), but the bundled text does not have
- * that table, and a warning that is wrong is worse than one that is missing.
- * For the same reason a class, a weapon or an armour we know nothing about is
- * taken as fine, and so is what homebrew says only in words.
+ * The first class counts in full, and each later one for what the rules give
+ * beside another class: trainingSaid(). A warning that is wrong is worse than
+ * one that is missing, so a class, a weapon or an armour we know nothing about
+ * is taken as fine, and so is what homebrew says only in words.
  */
 function trainingOf(ch, sources, features, granted) {
   const classes = (ch.classes || []).map((c) => (sources.classes || [])
@@ -1153,8 +1152,9 @@ function trainingOf(ch, sources, features, granted) {
     .flatMap((e) => e.values || []).join(', ');
   const prose = features.filter((f) => !f.bundled)
     .flatMap((f) => (f.text || '').match(/\b(proficien|train)[^.]*/gi) || []);
-  const arms = [...classes.map((c) => c?.weaponProficiencies || ''), values('weapon'), ...prose];
-  const armour = [...classes.map((c) => c?.armorTraining || ''), values('armor'),
+  const said = classes.map((c, i) => trainingSaid(c, i > 0));
+  const arms = [...said.map((x) => x.weapons), values('weapon'), ...prose];
+  const armour = [...said.map((x) => x.armour), values('armor'),
     ...prose.filter((t) => /armou?r|shield/i.test(t))].join('; ');
   const known = sources.srdEffects?.lists?.weapons || [];
 

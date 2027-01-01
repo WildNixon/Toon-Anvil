@@ -11,7 +11,7 @@ import { log, newFeatures } from '../../core/events.js';
 import {
   ABILITIES, ABILITY_NAMES, SKILLS, abilityMod,
   parseStartingEquipment, pointBuySpend, arrayAssignment,
-  POINT_BUY_BUDGET, STANDARD_ARRAY, columnsAt, onLists, spellbookProblems, spellReach, subclassAt,
+  POINT_BUY_BUDGET, STANDARD_ARRAY, columnsAt, onLists, spellbookProblems, spellReach, subclassAt, trainingSaid,
 } from '../../core/rules2024.js';
 import { rollAbilityScores } from '../../core/dice.js';
 import { derive, setChoice } from '../../core/derive.js';
@@ -712,10 +712,11 @@ let gallery = { id: null, open: null, at: 0 };
 const TOUGH = { 6: 'Fragile', 8: 'Steady', 10: 'Tough', 12: 'Very tough' };
 
 /** What a class is good at, in three short facts out of the compendium. */
-function goodAt(cls, level) {
-  const wears = /heavy/i.test(cls.armorTraining) ? 'any armour'
-    : /medium/i.test(cls.armorTraining) ? 'medium armour'
-      : /light/i.test(cls.armorTraining) ? 'light armour' : 'no armour';
+function goodAt(cls, level, second = false) {
+  const { armour } = trainingSaid(cls, second);
+  const wears = /heavy/i.test(armour) ? 'any armour'
+    : /medium/i.test(armour) ? 'medium armour'
+      : /light/i.test(armour) ? 'light armour' : 'no armour';
   const top = Math.max(0, ...(cls.spellList || []).map((x) => x.level || 0));
   const casts = cls.casting?.points ? `magic for ${cls.casting.points.pool}` : cls.custom && !cls.casting?.castsAs ? 'no magic' : top > 5 ? 'strong magic' : top ? 'some magic' : 'no magic';
   const first = (cls.features || []).filter((f) => f.level === 1
@@ -769,7 +770,7 @@ function galleryPanel(ch, compendium, always = false) {
     }, classPicture(cls),
     el('span', { class: 'gallery-name' }, marked(cls).name),
     look && !cls.custom ? el('span', { class: 'gallery-voice' }, look.voice) : null,
-    el('span', { class: 'gallery-facts' }, goodAt(cls, rows[at]?.level || 1).map(([a, b]) => el('span', {}, el('b', {}, a), ` ${b}`))),
+    el('span', { class: 'gallery-facts' }, goodAt(cls, rows[at]?.level || 1, at > 0).map(([a, b]) => el('span', {}, el('b', {}, a), ` ${b}`))),
     mine ? el('span', { class: 'chip accent gallery-mine' }, 'Yours') : null);
   })));
   panel.append(fold);

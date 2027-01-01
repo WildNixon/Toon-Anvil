@@ -56,6 +56,16 @@ and are left as they are.
 - **How to lay out a book so that the app reads all of it**: `docs/PDF-HANDOFF.md`, for player options, a campaign,
   people and talks, with two sample books to copy. It lists sentences that work and sentences that do not.
 
+### Fixed
+- **A second class trains you in less.** Each class counted in full, so a wizard who took one level of Fighter wore
+  plate. Now a second class brings the weapons and armour that the rules give beside another one, and "+ Multiclass"
+  says which before you take it. It also brings its tool, which was missing: a Rogue Thieves' Tools, a Bard one
+  instrument of your choice. A hero who has two classes may find that their armour hampers them: with heavy armour,
+  the class they began with has to bring it, or a feature. A class of your own still counts in full.
+- **"+ Multiclass" asks which class.** It took Fighter, or the next one on the list, and at a table that spent the
+  level the DM had granted, with no way back. Now it shows the classes, says why one is closed (13 in the main ability
+  of each class, as the rules have it), and shows what the first level brings. Only "Take" saves it.
+
 ### Planned
 - **The rest of the arena.** The stage is built (3.30.0), and distance counts on it (above). Still a plan: setups, goals and roles for fights, a real board copied
   by hand, and what is left of the talk screen. See `docs/ACTION-PLAN-ARENA.md`, `docs/ARENA-DRAWINGS.html`,
@@ -127,9 +137,6 @@ Reload any page that is still open: what a book gives your heroes can be pressed
 - The library counts a feature as live when it has a rule or a button, and says how many have a reminder.
 
 ### Fixed
-- **"+ Multiclass" asks which class.** It took Fighter, or the next one on the list, and at a table that spent the
-  level the DM had granted, with no way back. Now it shows the classes, says why one is closed (13 in the main ability
-  of each class, as the rules have it), and shows what the first level brings. Only "Take" saves it.
 - **A rest on a phone that is behind asks again.** A phone that had not heard of a hit took a short rest
   without asking about Hit Dice, and no hit points came back. A long rest left conditions it had not heard of.
   Now it says that something happened, shows the hero as they are, and asks.
