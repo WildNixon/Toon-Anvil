@@ -24,6 +24,17 @@ def load(name: str):
 
 
 class Data(unittest.TestCase):
+    def test_what_a_class_brings_beside_another_is_read(self):
+        """The list itself is played in tests/test_second_class.py."""
+        head = "#### As a Multiclass Character\n\n• Gain "
+        for said, want in (("the following traits from the Core Fighter Traits table: Hit Point Die, proficiency with Martial weapons, and training with Light and Medium armor and Shields.\n", ("Martial weapons", "Light and Medium armor and Shields", "None")),
+                           ("the following traits from the Core Rogue Traits table: Hit Point Die, proficiency in one skill of your choice from the Rogue's skill list, proficiency with Thieves' Tools, and training with Light armor.\n", ("None", "Light armor", "Thieves' Tools")),
+                           ("the following traits from the Core Bard Traits table: Hit Point Die, proficiency in one skill of your choice, proficiency with one Musical Instrument of your choice, and training with Light armor.\n", ("None", "Light armor", "Choose 1 Musical Instrument")),
+                           ("the Hit Point Die from the Core Wizard Traits table.\n", ("None", "None", "None"))):
+            got = srd.as_second(head + said + "- Gain the level 1 features, with training with Heavy armor.")
+            self.assertEqual((got["weaponProficiencies"], got["armorTraining"], got["toolProficiencies"]), want)
+        self.assertEqual([c["id"] for c in load("classes") if not c.get("asSecond")], [])
+
     def test_no_id_is_used_twice(self):
         equipment = load("equipment")
         lists = {n: load(n) for n in ("spells", "monsters", "magic-items", "feats")}

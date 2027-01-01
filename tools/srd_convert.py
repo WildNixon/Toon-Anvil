@@ -549,6 +549,21 @@ def parse_monsters(all_blocks: list[Block],
 FEATURE_SIG = re.compile(r"^Level\s+(\d+):\s*(.+)$", re.I)
 
 
+def as_second(body: str) -> dict[str, str]:
+    """What a class trains a hero in who takes it beside another one: the list under
+    "As a Multiclass Character", which is shorter than the table of its traits."""
+    said = re.search(r"As a Multiclass Character\s+\S\s*(Gain the [^\n]+)", body)
+    if not said:
+        return {}
+    weapons = re.search(r"proficiency with (Simple weapons|Martial weapons|Simple and Martial weapons)", said.group(1))
+    armor = re.search(r"training with ([^.]+)\.", said.group(1))
+    # "proficiency with one Musical Instrument of your choice", or a tool by its name
+    tools = re.search(r"proficiency with (?!(?:Simple|Martial) )(one )?([A-Z][\w' ]+?)( of your choice)?,? and ", said.group(1))
+    return {"weaponProficiencies": weapons.group(1) if weapons else "None",
+            "toolProficiencies": f"Choose 1 {tools.group(2)}" if tools and tools.group(1) else tools.group(2) if tools else "None",
+            "armorTraining": armor.group(1) if armor else "None"}
+
+
 def parse_classes(blocks: list[Block]) -> list[dict[str, Any]]:
     classes = []
     for b in blocks:
@@ -664,6 +679,7 @@ def parse_classes(blocks: list[Block]) -> list[dict[str, Any]]:
             "weaponProficiencies": traits.get("Weapon Proficiencies"),
             "toolProficiencies": traits.get("Tool Proficiencies"),
             "armorTraining": traits.get("Armor Training"),
+            "asSecond": as_second(b.body),
             "startingEquipment": traits.get("Starting Equipment"),
             "progression": progression,
             "features": sorted(features, key=lambda f: (f["level"], f["name"])),
