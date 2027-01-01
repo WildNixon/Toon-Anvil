@@ -30,7 +30,7 @@ from .rulings import Rulings
 from .state import State
 
 FOLDER = "out/world"
-RULES = "world-history-2"                               # 2: a peace reads the war, and wars come more often
+RULES = "world-history-2"                               # 2: a peace reads the war, and wars come in spans
 MOST = age.LIMITS["years"][1]                           # the most years one history may run
 # The year's order. Each part: its module and its switch. land and the age are the ground the others stand on.
 PARTS = (("weather", "world_weather"), ("sickness", "world_sickness"), ("choices", "world_choices"),
@@ -70,8 +70,7 @@ def made_up(parts, seed: int | None = None) -> dict:
         of = [p["realm"] for p in world["provinces"]]
         pairs = lambda rows: sorted({(min(p), max(p)) for p in rows if p[0] != p[1]})
         touch = pairs((of[a], of[b]) for a, b, _sides, _how in world["borders"])
-        rivers = [p for p in pairs(world["rivers"]) if p not in touch]
-        world.update(relations.drawn(world["realms"], touch, rivers, seed, world["opening"], age.DEFAULTS["years"]))
+        world.update(relations.drawn(world["realms"], touch, seed, world["opening"], age.DEFAULTS["years"]))
     for name in parts:
         extra = getattr(import_module(f"{__package__}.{name}"), "extras", None)
         if extra is not None:                            # what this part needs of a world beyond the land

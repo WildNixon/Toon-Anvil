@@ -13,6 +13,9 @@ THE FIELD is what was won in a war while it was on: one point for each battle a 
 place that opened its gates to it. The side with more points won in the field. A peace is AGAINST THE FIELD when the
 side that prevailed is the other one. A war without such a side, or a peace with nothing won, says nothing.
 
+Two realms FOUGHT when their war had a battle, a siege or a place that opened its gates. A war that was declared and ended
+with none of these is counted as empty, and its pair does not count among those that fought.
+
 Nothing is saved, nothing is asked of any service, and the server does not use this file.
 """
 from __future__ import annotations
@@ -33,10 +36,12 @@ from worldengine import campaign, history, land, relations      # noqa: E402
 from worldengine.rulings import Rulings                         # noqa: E402
 
 YEARS, WINDOW = 900, (601, 900)          # the panel works the early centuries and shows the last three
-MANY = (501, 12)                         # from this year on a war comes one year in so many: nobody can meet sooner
+MANY = (501, 12)                         # from this year on every so many years have a war: nobody can meet sooner
 WARS, FEWEST_SEEDS = (1, 4), 80          # wars in the window, and in how many seeds of a hundred
 AGAINST, SAMPLE = 20, 60                 # peaces against the field, of a hundred, over at least so many
-PAIRS = 8                                # different pairs at war, over ten seeds (of fewer seeds, fewer)
+PAIRS = 8                                # different pairs that fought, over ten seeds (of fewer seeds, fewer)
+EMPTY = 10                               # wars without a blow, of a hundred
+NOTABLE = (10, 50)                       # battles told as notable, of a hundred: neither all of them nor none
 
 
 def _victor(line: str, pair: tuple) -> str:
@@ -56,16 +61,19 @@ def wars(told: list, holder: dict) -> list[dict]:
         pair = tuple(sorted((e["subject"], e["other"])))
         if e["kind"] == "war":
             going[pair] = {"year": e["year"], "pair": pair, "peace": None, "field": {x: 0 for x in pair}, "fights": 0,
-                           "victor": ""}
+                           "blows": 0, "victor": ""}
             out.append(going[pair])
         elif e["kind"] == "peace" and pair in going:
             going.pop(pair).update(peace=e["year"], victor=_victor(e["line"], pair))
-        elif e["kind"] in ("battle", land.TAKING):
+        elif e["kind"] in ("battle", "siege", land.TAKING):
             sides = (e["other"], holder[e["subject"]])
             war = going.get(tuple(sorted(sides)))
             if war is None:
                 continue
             war["fights"] += e["kind"] == "battle"
+            war["blows"] += 1
+            if e["kind"] == "siege":
+                continue
             said = [x.format(a=sides[0], d=sides[1], p=e["subject"]) for x in campaign.FOUGHT]
             side = 0 if e["kind"] == land.TAKING else said.index(e["line"])         # a had it, d had it, nobody
             if side < 2:
@@ -114,10 +122,13 @@ def grade(rows: list[dict]) -> dict:
     decided = [w for w in every if w["victor"] and in_the_field(w)]
     against = [w for w in decided if w["victor"] != in_the_field(w)]
     right = sum(WARS[0] <= r["window"] <= WARS[1] for r in rows)
-    pairs = {tuple(w["pair"]) for r in rows for w in r["wars"]}
+    plain = [w for r in rows for w in r["wars"]]
+    pairs, empty = {tuple(w["pair"]) for w in plain if w["blows"]}, sum(not w["blows"] for w in plain)
+    notable, small = (sum(r["fights"]["battle"][k] for r in rows) for k in (1, 2))
     faults, most = sum(r["faults"] for r in rows), min(PAIRS, (PAIRS * len(rows) + 9) // 10)
     return {
         "seeds": [r["seed"] for r in rows], "pairs": sorted(" and ".join(p) for p in pairs),
+        "plain": {"wars": len(plain), "empty": empty},
         "sample": {"wars": len(every), "no battle": sum(not w["fights"] for w in every),
                    "nothing won": sum(w["peace"] is not None and not w["victor"] for w in every),
                    "decided": len(decided), "against": len(against)},
@@ -128,7 +139,12 @@ def grade(rows: list[dict]) -> dict:
              "pass": len(decided) * 10 >= SAMPLE * len(rows)},
             {"what": f"{WARS[0]} to {WARS[1]} wars in years {WINDOW[0]} to {WINDOW[1]}, in {FEWEST_SEEDS} seeds of a hundred",
              "got": f"{right} of {len(rows)} seeds", "pass": right * 100 >= FEWEST_SEEDS * len(rows)},
-            {"what": f"different pairs at war, {most} or more", "got": str(len(pairs)), "pass": len(pairs) >= most},
+            {"what": f"different pairs that fought, {most} or more", "got": str(len(pairs)), "pass": len(pairs) >= most},
+            {"what": f"wars without a blow, {EMPTY} in a hundred or fewer", "got": f"{empty} of {len(plain)}",
+             "pass": empty * 100 <= EMPTY * len(plain)},
+            {"what": f"battles told as notable, {NOTABLE[0]} to {NOTABLE[1]} in a hundred",
+             "got": f"{notable} of {notable + small}",
+             "pass": NOTABLE[0] * (notable + small) <= notable * 100 <= NOTABLE[1] * (notable + small)},
             {"what": "faults, none", "got": str(faults), "pass": not faults},
             {"what": "the same seed twice is the same history", "got": "yes" if all(r.get("same", True) for r in rows) else "no",
              "pass": all(r.get("same", True) for r in rows)}]}
@@ -162,14 +178,15 @@ def main(argv=None) -> int:
     if a.json:
         print(json.dumps({"rows": rows, "grade": got, "pass": good}, ensure_ascii=False, indent=1))
         return 0 if good else 1
-    print(" seed  wars in the window  in all  lines shown  said again  battles told/small  faults  seconds  check")
+    print(" seed  wars in the window  in all  empty  lines shown  said again  battles told/small  faults  seconds  check")
     for r in rows:
         _, notable, small = r["fights"]["battle"]
-        print(f"{r['seed']:>5}  {r['window']:>18}  {len(r['wars']):>6}  {r['lines']:>11}  {r['again']:>10}  "
+        print(f"{r['seed']:>5}  {r['window']:>18}  {len(r['wars']):>6}  {sum(not w['blows'] for w in r['wars']):>5}  "
+              f"{r['lines']:>11}  {r['again']:>10}  "
               f"{notable:>12}/{small:<5}  {r['faults']:>6}  {r['seconds']:>7.2f}  {r['chain']}")
     s = got["sample"]
     print(f"\nWho fought: {', '.join(got['pairs']) or 'nobody'}.")
-    print(f"With a war one year in {MANY[1]} from year {MANY[0]}: {s['wars']} wars, {s['no battle']} without a battle, "
+    print(f"With a war every {MANY[1]} years from year {MANY[0]}: {s['wars']} wars, {s['no battle']} without a battle, "
           f"{s['nothing won']} ended with nothing won.\n")
     for t in got["targets"]:
         print(f"  {'PASS' if t['pass'] else 'FAIL'}  {t['what']}: {t['got']}")

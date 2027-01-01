@@ -120,6 +120,9 @@ class HistoryEnemies(unittest.TestCase):
             self.assertEqual(made, history.made_up(ALL, seed))
             self.assertNotIn(made["ties"], seen)
             seen.append(made["ties"])
+            at = [made["realms"][p["realm"]] for p in made["provinces"]]             # a river alone carries no army
+            near = {frozenset((at[a], at[b])) for a, b, _sides, _how in made["borders"]}
+            self.assertEqual([t for t in made["ties"] + made["facts"] if frozenset((t["a"], t["b"])) not in near], [])
             lists, steps, _, _ = history.joined(made, ALL)                           # every part checks the world here
             turn.order(steps, lists)
             self.assertIn("war_field", lists)
