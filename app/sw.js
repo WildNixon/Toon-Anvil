@@ -26,7 +26,7 @@
 //
 // History: this used to be a hand-bumped counter (it reached nine, when the
 // compendium went IMMUTABLE and spell-mechanics.json joined the shell).
-const VERSION = 'toon-anvil-v3.33.0';
+const VERSION = 'toon-anvil-v3.34.0';
 
 /** Immutable between releases: safe to serve from cache without asking. */
 const IMMUTABLE = new RegExp('/(data/fonts|data/compendium|icons|assets/sfx|assets/art|assets/logo)/');
@@ -415,6 +415,8 @@ const SHELL = [
   './modes/dm/fightdesk.js',
   './modes/dm/lanes.js',
   './modes/dm/party.js',
+  './modes/dm/packdesk.js',
+  './core/packhand.js',
   './modes/dm/callit.js',
   './modes/dm/hidden.js',
   './modes/dm/loot.js',

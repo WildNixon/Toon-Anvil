@@ -14,6 +14,9 @@ import { CHEST, DM, readChest, running, WAYS, wornIn } from '../../core/trade.js
 import { isVeiled } from '../../core/veil.js';
 import { builder, card, shows, sideTells, step, trades } from '../../ui/trade.js';
 
+/** Read when it is pressed: the drawer asks for this file without a screen. */
+const openPack = () => import('./shared.js').then((m) => m.openPack());
+
 const PAGE = 20;
 let who = '';                 // the log of one hero, by id
 let many = PAGE;
@@ -110,6 +113,7 @@ export function tradesPanel({ campaign, redraw }) {
       chestSays,
       el('div', { class: 'btnrow' },
         (getState().characters || []).length ? el('button', { type: 'button', class: 'act ghost small', onClick: () => builder({}) }, 'Move things') : null,
+        (getState().characters || []).length ? el('button', { type: 'button', class: 'act ghost small', 'data-keep': 'trades:packs', onClick: () => openPack() }, 'Open a pack') : null,
         (getState().characters || []).length ? el('button', { type: 'button', class: 'act ghost small', onClick: () => builder({ from: CHEST }) }, 'Take from the chest') : null),
       ...(over.length ? [el('details', { class: 'desk-fold trade-log', 'data-keep': 'fold:trade-log', open: Boolean(folded) },
         el('summary', {}, `Trade log (${over.length})`),

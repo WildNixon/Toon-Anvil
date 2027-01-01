@@ -55,7 +55,8 @@ export function render(root, context) {
   const want = wantedInWorld();
   if (want) {
     sub = want.tab;
-    if (sub === 'loot') loot.result = { ...hoardFromWords(want.name, ctx.magicItems), from: want.from };
+    // Only gone to, the hoard that was rolled stays.
+    if (sub === 'loot' && want.name) loot.result = { ...hoardFromWords(want.name, ctx.magicItems), from: want.from };
     if (sub === 'spells') startSpell(want);
     searches[sub] = want.name;
     picked = want.id;

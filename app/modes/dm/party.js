@@ -140,7 +140,8 @@ export function partyPanel(characters, sources, { packs = false, saves: open = t
   });
   panel.append(main);
   const party = rows.map((r, i) => ({ id: r.id, name: r.name, d: sheets[i] }));
-  if (packs) panel.append(passiveLine(party));
+  // First under the numbers: what a hero carries is looked for here.
+  if (packs) panel.append(packsRow(characters), passiveLine(party));
 
   // Looked up in a different moment ("everyone make a Dex save").
   const saves = el('table', { class: 'party-saves' });
@@ -211,6 +212,13 @@ function inspiredFold(heroes) {
  * and the fold draws itself again when they have come.
  */
 let books = null;
+/** Read when it is pressed: these numbers are asked for without a screen too. */
+const openPack = (id) => import('./shared.js').then((m) => m.openPack(id));
+/** The way into each pack, in sight: the fold at the foot only tells. */
+const packsRow = (characters) => el('div', { class: 'party-open', role: 'group', 'aria-label': 'Open a pack' },
+  el('span', {}, 'Open a pack, to give, take or change things:'),
+  characters.map((c) => el('button', { type: 'button', class: 'act ghost small', 'data-keep': `party:pack:${c.id}`, 'aria-haspopup': 'dialog',
+    'aria-label': `Open the pack of ${c.name || 'Unnamed'}`, onClick: () => openPack(c.id) }, c.name || 'Unnamed')));
 function packsFold(characters) {
   const fold = el('details', { class: 'desk-fold', 'data-keep': 'party:packs', 'data-opened': 'false' },
     el('summary', {}, 'What they carry'));
@@ -220,7 +228,8 @@ function packsFold(characters) {
     for (const c of characters) {
       const pack = (c.inventory || []).filter((i) => i?.name);
       const counts = countedWords(c);
-      body.append(el('h4', {}, c.name || 'Unnamed', el('small', {}, ` ${fromCopper(toCopper(c.currency || {}))}`)));
+      body.append(el('h4', {}, c.name || 'Unnamed', el('small', {}, ` ${fromCopper(toCopper(c.currency || {}))}`),
+        ' ', el('button', { type: 'button', class: 'act ghost small', 'data-keep': `party:change:${c.id}`, 'aria-label': `Change what ${c.name || 'Unnamed'} carries`, onClick: () => openPack(c.id) }, 'Change')));
       if (!pack.length) { body.append(el('p', { class: 'muted' }, 'Nothing carried.')); continue; }
       body.append(el('ul', { class: 'party-pack' }, pack.map((it, n) => el('li', {},
         el('strong', {}, it.name), (it.qty || 1) > 1 ? ` ×${it.qty}` : '',

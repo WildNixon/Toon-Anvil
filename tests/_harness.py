@@ -38,9 +38,9 @@ import serve   # noqa: E402
 import spend   # noqa: E402
 import table   # noqa: E402
 
-# What the app and the server make by chance: the id of a line, of a session, a
-# cursor; and the clock. Any short number may stand in one of these.
-CHANCE = re.compile(r'\b(?:e-[0-9]{16}|s-[0-9a-f]{12}|[0-9a-f]{88}|\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?|(?<="at": )\d{10}\.\d+)(?![0-9a-f])')
+# What the app and the server make by chance: the id of a line, of a check, of a
+# session, a cursor; and the clock. Any short number may stand in one of these.
+CHANCE = re.compile(r'\b(?:e-[0-9]{16}|chk-[0-9]{12}|t-[0-9]{12}|ans-[0-9]{14}|s-[0-9a-f]{12}|[0-9a-f]{88}|\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?|(?<="at": )\d{10}\.\d+)(?![0-9a-f])')
 
 
 def without_chance(text: str) -> str:
