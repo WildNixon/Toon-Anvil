@@ -68,6 +68,9 @@ FORMS = {
     "changes": _form(changes=_LIST(_form(id=_TEXT, how={"type": "string", "enum": ["knows", "warmer", "colder", "moved", "done", "failed"]}, text=_TEXT))),
     # What became of somebody, each of whom the app has numbered.
     "fates": _form(fates=_LIST(_form(id=_TEXT, text=_TEXT))),
+    # What to draw, to say and to hear for the people and places of a campaign, each of which the app has numbered.
+    "studio": _form(items=_LIST(_form(id=_TEXT, picture=_TEXT, speaker=_TEXT, lines=_LIST(_TEXT),
+                                      sounds=_LIST(_form(name=_TEXT, words=_TEXT, seconds={"type": "integer"}, loop={"type": "boolean"}))))),
     # Rules that a power of the DM's homebrew may have, and what is doubted of those it has. A value is
     # always text, for the kinds of rules have different fields: app/homebrew/ask-rules.js reads and checks them.
     "rules": _form(rules=_LIST(_form(kind=_TEXT, fields=_LIST(_form(name=_TEXT, value=_TEXT)), quote=_TEXT, better_than={"type": "integer"})),

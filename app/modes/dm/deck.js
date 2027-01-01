@@ -49,6 +49,7 @@ import { broughtIn } from '../../core/life.js';
 import { heightPath, regionPins, regionsOf } from '../../core/heights.js';
 import { worldButton } from './world-bring.js';
 import { fits, listed, sideBySide, tuck, work } from './desk-fit.js';
+import { studioBox } from './studio.js';
 import { allOpen, goHeight, heightNow, heightsBar, isOpen, setOpen, settle, unfold } from './heights.js';
 import { pactLines, regionTab, regionsView } from './region.js';
 import { comingBox, counterButtons, countsBox, houseBox, placeTab } from './screen-campaign.js';
@@ -307,6 +308,7 @@ function world(S) {
     ['moves', null, () => [movesPanel(desk)]],
     ['calendar', 'Calendar', () => [calendarPanel(desk)]],
     ['maps', 'Maps', () => [mapPanel()]],
+    ['studio', 'Art, voices and sounds', () => [studioBox(S)]],
     ['charts', 'Charts', () => [el('div', { 'data-board': '' }, theBoard()), pair(coinPanel(), standingsPanel())]],
     ['house', 'House rules', () => [houseBox(S)]],
     ['books', 'Books', () => (bench() ? [] : [ingestPanel()])],

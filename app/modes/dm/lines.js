@@ -14,6 +14,7 @@ import { authHeaders, serverBase } from '../../core/db.js';
 import * as audio from '../../core/audio.js';
 import { decode } from '../../core/sfx.js';
 import { btn, fine } from './screen-parts.js';
+import { linesOfPerson } from './made-here.js';
 
 const MARK = 'data-lines';
 const KEY = 'toonanvil.lines';
@@ -104,10 +105,10 @@ function level(buf) {
   return n ? Math.min(4, 0.16 / Math.sqrt(sum / n), 0.98 / peak) : 0;
 }
 
-async function soundOf(ctx, id) {
-  const key = `${id}?v=${made[id].v}`;
+async function soundOf(ctx, { url, v }) {
+  const key = `${url}?v=${v}`;
   if (!sounds.has(key)) {
-    const res = await fetch(`${serverBase()}/api/lines/${id}.mp3?v=${made[id].v}`, { headers: authHeaders() });
+    const res = await fetch(`${serverBase()}${key}`, { headers: authHeaders() });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const buf = await decode(ctx, await res.arrayBuffer());
     sounds.set(key, { buf, gain: level(buf) });
@@ -116,8 +117,13 @@ async function soundOf(ctx, id) {
   return sounds.get(key);
 }
 
-/** Play one, and stop the one before it. The same one again is a stop. */
-export async function playLine(id) {
+/** What is playing now, by its id, or null. */
+export const playingNow = () => playing?.id || null;
+/**
+ * Play one, and stop the one before it. The same one again is a stop. `from` is a recording
+ * that is none of the app's lines: { url, v, loop }, as made-here.js has them.
+ */
+export async function playLine(id, from = { url: `/api/lines/${id}.mp3`, v: made[id]?.v }) {
   if (playing?.id === id) { hush(); return; }
   hush();
   const ctx = audio.unlock();
@@ -127,11 +133,12 @@ export async function playLine(id) {
   repaint(MARK);
   const over = () => { if (playing === mine) { playing = null; repaint(MARK); } };
   try {
-    const { buf, gain } = await soundOf(ctx, id);
+    const { buf, gain } = await soundOf(ctx, from);
     if (playing !== mine) return;                    // another was pressed while it came
     const src = ctx.createBufferSource();
     const g = ctx.createGain();
     src.buffer = buf;
+    src.loop = from.loop === true;
     g.gain.value = gain;
     src.connect(g).connect(audio.master());
     src.addEventListener('ended', over);
@@ -141,6 +148,18 @@ export async function playLine(id) {
     if (playing === mine) toast('That line could not be played. Read it out.', 'bad');
     over();
   }
+}
+
+/* ---- what was written and recorded for this very person ---- */
+
+function ownRows(key, person, name) {
+  const all = person ? linesOfPerson(person) : [];
+  if (!all.length) return null;
+  return el('ul', { class: 'line-list is-own', 'aria-label': `${name || 'Their'}: lines of their own` }, all.map((x) => {
+    const on = playing?.id === x.id;
+    return el('li', { class: `line-row${on ? ' is-on' : ''}` },
+      btn(on ? 'Stop' : 'Play', () => playLine(x.id, x), { kind: on ? 'small' : 'ghost small', name: `${on ? 'Stop' : 'Play'}: ${x.text}`, keep: `lines:${key}:${x.id}`, pressed: on }), el('span', {}, x.text));
+  }));
 }
 
 /* ---- the box ---- */
@@ -160,7 +179,7 @@ function drawing(at, find) {
     readLines().catch(() => {});
     return [fine('Reading the lines...')];
   }
-  const { key, it, name } = find();
+  const { key, it, name, person } = find();
   const who = speakerOf(key, it);
   const { lines, label } = book.speakers[who];
   const st = view.get(key) || {};
@@ -177,7 +196,7 @@ function drawing(at, find) {
     el('select', { 'data-keep': `lines:${key}:${keep}`, onChange: (e) => on(e.target.value) }, options.map(([id, words]) => el('option', { value: id, selected: id === value || null }, words))));
   // Beside the work there is little room, and it is for the lines. A shop has the whole width.
   const wide = at === 'market';
-  return [
+  return [ownRows(key, person, name),
     picker('who', name ? `${name} sounds like` : 'Who speaks', Object.entries(book.speakers).map(([id, s]) => [id, s.label]), who, (v) => { choose(key, v); hush(); repaint(MARK); }),
     !wide ? picker('kind', 'The moment', kinds.map((k) => [k, book.kinds[k]]), kind, (k) => set({ kind: k })) : el('div', { class: 'line-kinds', role: 'group', 'aria-label': `The moment, for the ${label}` },
       kinds.map((k) => btn(book.kinds[k], () => set({ kind: k }), { keep: `lines:${key}:kind:${k}`, pressed: k === kind })),
@@ -210,7 +229,7 @@ function quick(find) {
     readLines().catch(() => {});
     return [fine('Reading the lines...')];
   }
-  const { key, it, name } = find();
+  const { key, it, name, person } = find();
   const who = speakerOf(key, it);
   const { lines } = book.speakers[who];
   const st = view.get(key) || {};
@@ -229,7 +248,7 @@ function quick(find) {
   };
   const said = st.said && lines[st.kind]?.[st.i] !== undefined ? { id: lineId(who, st.kind, st.i), text: lines[st.kind][st.i] } : null;
   const on = said && playing?.id === said.id;
-  return [el('div', { class: 'line-quick', role: 'group', 'aria-label': `A line for ${name || 'them'}` },
+  return [ownRows(key, person, name), el('div', { class: 'line-quick', role: 'group', 'aria-label': `A line for ${name || 'them'}` },
     first.map((k) => btn(SHORT[k] || book.kinds[k], () => say(k), { keep: `quick:${key}:${k}`, name: `${book.kinds[k]}: a line for ${name || 'them'}`, pressed: st.said && st.kind === k })),
     el('select', { class: 'line-more', 'aria-label': `Another moment for ${name || 'them'}`, 'data-keep': `quick:${key}:more`, onChange: (e) => { if (e.target.value) say(e.target.value); } },
       el('option', { value: '' }, 'More'), all.filter((k) => !first.includes(k)).map((k) => el('option', { value: k, selected: (st.said && st.kind === k) || null }, book.kinds[k]))),

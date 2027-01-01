@@ -205,6 +205,10 @@ table does not use. Put back what you changed: "What changed" on Mechanics has "
 12. Lay the phone down on Market and press "Next turn" until the hero is up: a card says so. An iPhone
    cannot buzz: the edge of its screen lights up instead. With a second phone, give the first one's hero to it
    on Stage, under "At the table", with "Give to...": both read who plays that hero now.
+13. Only if you have keys for Claude, a picture service and ElevenLabs, and it costs money. Campaign, "Art, voices
+   and sounds": choose one chapter, untick the two kinds of the app, and press **Only write the words**. Read
+   three people under "Read or change the words". Then **Make everything**. Compare what Settings says was spent
+   with the sum you said yes to. On the Screen, "Seen and heard here" plays the narrator and the sounds of that scene.
 
 *Look for:* a sentence you had to read twice. A number on the phone that is not the one on your
 screen. Anything you could not take back.

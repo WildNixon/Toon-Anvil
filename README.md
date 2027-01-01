@@ -328,6 +328,7 @@ it, and choose which service and model does each job.
 | **Writing** | Ollama (local, no key), OpenRouter, Anthropic, or any OpenAI-compatible endpoint. Used for improvisation — NPC dialogue, room description, a monster, magic item or map for a scene — always as a draft you edit, never as a rules answer. |
 | **Pictures** | A local Stable Diffusion endpoint, OpenRouter, OpenAI, or Retro Diffusion for pixel art. A paid picture is made only when the DM has chosen that service for the job, with its price and the words it sends shown first. |
 | **Sound** | Ambient beds synthesised in the browser (no key, no network, nothing to licence), Freesound search with attribution carried through, and ElevenLabs sound-effect generation. |
+| **All at once** | Campaign, then "Art, voices and sounds": one button for everything the campaign lacks. Claude (or the model you choose) writes what to draw, say and hear; then the faces, places, monsters and maps are drawn, the read-aloud boxes and lines recorded, and the sounds made. You see one sum first, it stops near that sum, and the words of your book leave only with the switch for that. |
 
 **The keys are yours.** No key ships with this project. Paste yours in Settings
 on the computer that runs Toon Anvil; no other device is offered the box. It is

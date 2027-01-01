@@ -31,7 +31,7 @@ NAME = r"[A-Za-z_$][\w$]*"
 KEEPS = {
     "table": ["data/table.json", "data/profiles/"], "connectors": ["secrets.json"], "spend": ["data/spend.jsonl"],
     "shelf": ["library/"], "giving": ["data/characters/", "data/chests/"], "trading": ["data/trades/", "data/characters/"],
-    "make_pdf": [], "session": [], "shape": [], "together": [], "extras": [], "pdf_book": ["library/extracted/"], "pdf_guard": [], "split_pdf": ["library/extracted/"],
+    "make_pdf": [], "session": [], "shape": [], "studio": ["data/studio/"], "together": [], "extras": [], "pdf_book": ["library/extracted/"], "pdf_guard": [], "split_pdf": ["library/extracted/"],
 }
 # Doors that keep a file of their own, without a module.
 FILES = {"/api/events": ["data/events.jsonl"], "/api/events/restore": ["data/events.jsonl"], "/api/copies": ["data/copies/"], "/api/copies/restore": ["data/copies/"],

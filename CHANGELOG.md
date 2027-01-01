@@ -15,6 +15,23 @@ and are left as they are.
 
 ## [Unreleased]
 
+### Added
+- **One button for all art, voices and sounds of a campaign.** On Campaign, under "Art, voices and sounds". Claude, or
+  the model you choose, writes what each picture shows, three lines for each person, and the sounds of each scene. Then
+  everything that is missing is made: faces, scenes, places, handouts, monsters, items and maps; the boxes the book reads
+  aloud, told by a narrator; the lines, in a voice that fits; the sounds; and the app's own lines and sounds you lack.
+  - You see what it costs by kind, can leave a kind out or take one chapter, and say yes once. It stops before it comes to
+    more than a fifth above that sum, and your limit for one evening holds as always.
+  - "Only write the words" lets you read and change them before anything is drawn or recorded. One thing can be made again.
+  - Nothing that is there is written over, each thing is saved as it comes, and the next press goes on with the rest.
+  - The words of your book leave only if a service may read parts of your books. Without that, pictures are asked for by name.
+  - In play, "Seen and heard here" at the side plays the narrator and the sounds of the scene, and a person's own lines
+    stand above the app's. New pictures of places stay hidden from the players until you show them. The recordings
+    lie in `data/studio/`, which is not in git.
+
+### Changed
+- The note in Settings that no service reads your own text aloud is gone: with the switch for books, one may now.
+
 ### Planned
 - **The rest of the arena.** The stage is built (3.30.0), and distance counts on it (3.32.0). Still a plan: setups, goals and roles for fights, a real board copied
   by hand, and what is left of the talk screen. See `docs/ACTION-PLAN-ARENA.md`, `docs/ARENA-DRAWINGS.html`,

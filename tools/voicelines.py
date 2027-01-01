@@ -247,7 +247,7 @@ def desk(folder: Path, wanted: str | None = None) -> dict:
     if not has:
         raise Refused("This ElevenLabs account has no voices.")
     made = listing(folder)
-    return {**credits_left(), "model": now["id"], "cast": cast(folder, has), "voices": [{k: v[k] for k in ("id", "name", "category")} for v in has],
+    return {**credits_left(), "model": now["id"], "rate": now["rate"], "acts": now["id"] in ACTS, "cast": cast(folder, has), "voices": [{k: v[k] for k in ("id", "name", "category")} for v in has],
             "missing": [{"id": lid, "speaker": r["speaker"], "credits": cost(r["text"], now)} for lid, r in lines().items() if lid not in made]}
 
 
@@ -260,24 +260,20 @@ def _wanted(now: dict, row: dict, who: dict) -> dict:
                                "similarity_boost": 0.75, "speed": who["speed"]}}
 
 
-def make(folder: Path, lid, now: dict, voice: dict, *, most: int, leave: int = 0) -> dict:
-    """One line, for `most` credits at the outside. {credits, left}."""
-    row = lines().get(lid) if isinstance(lid, str) else None
-    if not row:
-        raise Refused("The app has no line of that name.")
-    need = cost(row["text"], now)
+def record(text: str, who: dict, now: dict, voice: dict, *, most: int, leave: int = 0, what: str = "line") -> tuple:
+    """(MP3, credits, left): one text said by a voice, for `most` credits at the outside."""
+    need = cost(text, now)
     if need > most:
-        raise Refused(f"That line is {need} credits now, and not {most}. Nothing was sent.")
+        raise Refused(f"That {what} is {need} credits now, and not {most}. Nothing was sent.")
     global _after
     with _making:                                          # two at once would both see the same credits
         left = credits_left()["left"]
         if time.monotonic() - _after[0] < 60:              # their count may come a little late
             left = min(left, _after[1])
         if left - leave < need:
-            raise Refused(f"{left} credits are left{f', and {leave} are to stay' if leave else ''}: too few for this line. Nothing was sent.")
+            raise Refused(f"{left} credits are left{f', and {leave} are to stay' if leave else ''}: too few for this {what}. Nothing was sent.")
         try:
-            body = _ask(f"/v1/text-to-speech/{voice['id']}?output_format=mp3_44100_64",
-                        _wanted(now, row, book()["speakers"][row["speaker"]]), timeout=120)
+            body = _ask(f"/v1/text-to-speech/{voice['id']}?output_format=mp3_44100_64", _wanted(now, {"text": text}, who), timeout=120)
         except Refused:
             raise
         except Exception as exc:                           # noqa: BLE001
@@ -285,15 +281,28 @@ def make(folder: Path, lid, now: dict, voice: dict, *, most: int, leave: int = 0
                 _after = (time.monotonic(), left - need)
             raise Refused(connectors._why("elevenlabs", exc, now["id"])) from None
         _after = (time.monotonic(), left - need)
-        if not soundpack.is_mp3(body):
-            raise Refused("What came back is no recording, so it was not kept.")
+    if not soundpack.is_mp3(body):
+        raise Refused("What came back is no recording, so it was not kept.")
+    return body, need, left - need
+
+
+_keeping = threading.Lock()
+
+
+def make(folder: Path, lid, now: dict, voice: dict, *, most: int, leave: int = 0) -> dict:
+    """One line, for `most` credits at the outside. {credits, left}."""
+    row = lines().get(lid) if isinstance(lid, str) else None
+    if not row:
+        raise Refused("The app has no line of that name.")
+    body, need, left = record(row["text"], book()["speakers"][row["speaker"]], now, voice, most=most, leave=leave)
+    with _keeping:
         if (folder / f"{lid}.mp3").is_file():              # it was paid for
             (folder / "old").mkdir(parents=True, exist_ok=True)
             os.replace(folder / f"{lid}.mp3", folder / "old" / f"{lid}-{time.strftime('%Y%m%d-%H%M%S')}-{time.time_ns() % 10**6:06d}.mp3")
         _write(folder, f"{lid}.mp3", body)
         _write_json(folder, "lines.json", {**_read(folder, "lines.json"), lid: {
             "text": shown(row["text"]), "voice": voice["name"], "voice_id": voice["id"], "model": now["id"], "credits": need, "made": time.strftime("%Y-%m-%d")}})
-    return {"credits": need, "left": left - need}
+    return {"credits": need, "left": left}
 
 
 # ---- by hand -----------------------------------------------------------------

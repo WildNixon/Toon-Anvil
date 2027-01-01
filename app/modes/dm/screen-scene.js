@@ -141,7 +141,7 @@ export function talkTab(S) {
     rest.length ? fold('everybody', `Everybody else (${rest.length})`, rest.slice(0, 60).map(row)) : null);
   const says = box('What they say', linesBox('talk', () => {
     const p = S.people.find((x) => x.id === onStage()) || here[0];
-    return p ? { key: `npc:${p.id}`, name: p.name, it: { name: p.name, role: p.role, about: (p.notes || []).slice(0, 4).join(' ') } } : { key: 'talk' };
+    return p ? { key: `npc:${p.id}`, name: p.name, person: p.id, it: { name: p.name, role: p.role, about: (p.notes || []).slice(0, 4).join(' ') } } : { key: 'talk' };
   }));
   const book = asks.length ? box('What the book asks for', asks.map((c) => checkRow(S, c, true))) : null;
   if (fits(S)) return work('talk', { about: S.scene?.id, left: [talkWeb(S), talk, isLarge() ? null : more], right: isLarge() ? [says, who, sideBySide(more, book)] : [says, who, book] });

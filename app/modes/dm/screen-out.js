@@ -364,7 +364,7 @@ function personRow(S, p) {
   return el('div', { class: 'scr-person', 'data-person': p.id },
     el('div', { class: 'scr-person-head' }, el('div', { class: 'grow' }, personName(S, p), note ? el('span', { class: 'muted fine' }, ` ${note}`) : null),
       btn('Talk', () => { if (readyTalkWith([p.id])) S.go('talk'); else toast('A talk is on already. End it first.', 'warn'); }, { name: `Get a talk ready with ${p.name || 'them'}`, keep: `scr:out:talk:${p.id}` })),
-    quickLines(() => ({ key: `npc:${p.id}`, name: p.name, it: { name: p.name, role: p.role, about: (p.notes || []).slice(0, 4).join(' ') } })),
+    quickLines(() => ({ key: `npc:${p.id}`, name: p.name, person: p.id, it: { name: p.name, role: p.role, about: (p.notes || []).slice(0, 4).join(' ') } })),
     mine.length ? el('div', { class: 'scr-person-checks' }, mine.map((c) => el('span', {}, el('strong', {}, checkName(c)), ' ', askKey(`${checkName(c)}, with ${p.name}`, c.ask, c.dc)))) : null);
 }
 

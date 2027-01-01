@@ -4060,6 +4060,37 @@ class Handler(SimpleHTTPRequestHandler):
             except OSError as err:
                 return self._send_json({"error": f"It was made and could not be saved: {err.strerror or err}."}, 507)
 
+        if parsed.path in ("/api/studio/plan", "/api/studio/say", "/api/studio/keep", "/api/studio/drop"):
+            # What is made to be heard in one campaign (tools/studio.py).
+            payload = self._read_json()          # drain before judging
+            allowed, err = self._dm_or_solo("only the DM has things made for a campaign")
+            if not allowed:
+                return self._send_json(*err)
+            if payload is None:
+                return self._send_json({"error": "bad json body"}, 400)
+            tools_on_path()
+            import studio                                  # noqa: PLC0415
+            does, sid, out = parsed.path.rsplit("/", 1)[1], payload.get("id"), {}
+            try:
+                where = studio.folder(DATA, payload.get("campaign"))
+                if does == "plan":
+                    out = {"plan": studio.keep_plan(where, payload.get("plan"), payload.get("was"))}
+                elif does == "say":
+                    # It costs the DM's credits, so it is asked for like every other purchase.
+                    refusal = self._may_spend()
+                    if refusal:
+                        return self._send_json(*refusal)
+                    out = studio.say(where, sid, payload.get("row"), model=payload.get("model"), voice=payload.get("voice"), credits=payload.get("credits"))
+                elif does == "keep":
+                    studio.keep(where, sid, payload.get("row"), payload.get("audio"))
+                else:
+                    studio.drop(where, sid)
+                return self._send_json({"ok": True, **out, **({} if does == "plan" else {"made": studio.listing(where)})})
+            except studio.Refused as why:
+                return self._send_json(studio.connectors.without_keys({"error": str(why)}), 502 if does == "say" else 400)
+            except OSError as err:
+                return self._send_json({"error": f"It could not be saved: {err.strerror or err}."}, 507)
+
         if parsed.path == "/api/spoken":
             # The DM's own spoken note, for a program on this computer (tools/spoken.py).
             payload = self._read_json()          # drain before judging
@@ -5244,6 +5275,24 @@ class Handler(SimpleHTTPRequestHandler):
                 except voicelines.Refused as why:
                     return self._send_json(voicelines.connectors.without_keys({"error": str(why)}), 502)
             path = voicelines.find(folder, parts[2].removesuffix(".mp3")) if parts[2].endswith(".mp3") else None
+            if path is None:
+                return self._send_json({"error": "not found"}, 404)
+            return self._send_file(path, "audio/mpeg")
+
+        if parts[:2] == ["api", "studio"] and len(parts) in (3, 4):
+            # The recordings of one campaign. A scene that was not played yet is in them.
+            allowed, err = self._dm_or_solo("only the DM has what is made for a campaign")
+            if not allowed:
+                return self._send_json(*err)
+            tools_on_path()
+            import studio                                  # noqa: PLC0415
+            try:
+                where = studio.folder(DATA, parts[2])
+            except studio.Refused as why:
+                return self._send_json({"error": str(why)}, 404)
+            if len(parts) == 3:
+                return self._send_json({"made": studio.listing(where), "plan": studio.plan(where)})
+            path = studio.find(where, parts[3].removesuffix(".mp3")) if parts[3].endswith(".mp3") else None
             if path is None:
                 return self._send_json({"error": "not found"}, 404)
             return self._send_file(path, "audio/mpeg")
