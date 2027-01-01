@@ -2,6 +2,7 @@
  "_why": "The two sides of the table, and what goes between them. tools/wiring.py holds each link to the code: both ends are there, the right side reaches them, and the other side hears of it. A flag says what in the code makes it true, and a test asks for it to be taken out once that is mended.",
  "refused": [
   "/api/campaign",
+  "/api/cast/screen",
   "/api/copies",
   "/api/copies/restore",
   "/api/drop",

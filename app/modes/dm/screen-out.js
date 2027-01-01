@@ -28,6 +28,7 @@ import { callIt } from './callit.js';
 import { canDescribe, describe, sceneAsk } from './helper.js';
 import { quickLines } from './lines.js';
 import { answersNow, askNow, canAskPhones, checkIsOut, finishNow, onAnswers, showCheck, watchNow } from './party.js';
+import { mapStrip } from './map-room.js';
 import { nameOf, personName } from './pointing.js';
 import { questsOf } from './quests.js';
 import { countFoe, fightHands, foeIn, foesListed, showOdds } from './screen-main.js';
@@ -437,5 +438,5 @@ export function whereStrip(S) {
       onClick: i === at ? null : () => S.pickScene(p.id) }, String(i + 1))))) : null,
     shown.length ? el('p', { class: 'scr-quest' }, shown.map(({ q, near }) => el('span', {}, el('span', { class: 'chip' }, near < 3 ? 'Quest here' : 'Quest'), ' ', el('strong', {}, q.name || 'No name'),
       nextStep(q) ? el('span', { class: 'muted fine' }, ` Next: ${plainLinks(nextStep(q)).slice(0, 80)}`) : null)),
-    quests.length > shown.length ? el('span', { class: 'muted fine' }, ` and ${quests.length - shown.length} more`) : null) : null), helperBar(S));
+    quests.length > shown.length ? el('span', { class: 'muted fine' }, ` and ${quests.length - shown.length} more`) : null) : null), mapStrip(S), helperBar(S));
 }

@@ -24,6 +24,7 @@
 /app/sim/gym.html              export-ignore
 
 /tools/*             export-ignore
+/tools/castboard.py  -export-ignore
 /tools/connectors.py -export-ignore
 /tools/ending.py     -export-ignore
 /tools/extras.py     -export-ignore

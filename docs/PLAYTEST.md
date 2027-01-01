@@ -209,6 +209,11 @@ table does not use. Put back what you changed: "What changed" on Mechanics has "
    and sounds": choose one chapter, untick the two kinds of the app, and press **Only write the words**. Read
    three people under "Read or change the words". Then **Make everything**. Compare what Settings says was spent
    with the sum you said yes to. On the Screen, "Seen and heard here" plays the narrator and the sounds of that scene.
+14. Screen, "Out of combat", on a scene with people and a trap: **Map of this scene**. Drag somebody to another place.
+   Press **Put it on a screen**, then **Open a second window**, and drag that window to the television. Now **Play**:
+   the phone goes to Now and shows the map, and neither it nor the television shows the foes, the trap or a person you have
+   not shown. Under "What happens" press the line of a person, then the trap. "Sound" has what was recorded for this
+   scene. **World map** is the same for the whole campaign.
 
 *Look for:* a sentence you had to read twice. A number on the phone that is not the one on your
 screen. Anything you could not take back.
@@ -348,3 +353,8 @@ of the steps to this table, and this table to the code.
 | How good this measure is | `app/homebrew/balance-ui.js` | `howGoodFold` |
 | Only write the words | `app/modes/dm/studio.js` | `inside` |
 | Make everything | `app/modes/dm/studio.js` | `inside` |
+| Map of this scene | `app/modes/dm/map-room.js` | `mapStrip` |
+| World map | `app/modes/dm/map-room.js` | `mapStrip` |
+| Put it on a screen | `app/modes/dm/map-room.js` | `topRow` |
+| Open a second window | `app/modes/dm/map-room.js` | `screensSheet` |
+| Play | `app/modes/dm/map-room.js` | `topRow` |

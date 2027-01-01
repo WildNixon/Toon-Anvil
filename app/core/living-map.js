@@ -1,0 +1,599 @@
+/**
+ * A map of a scene that is worked out from the scene itself, and a map of the
+ * world from the campaign's regions. Nobody has to draw one: every scene has its
+ * map at once, with everything in its place that the scene holds.
+ *
+ *   sceneMap()      a page -> the map, with everything on it, the DM's secrets too
+ *   worldMap()      the campaign -> the same form, with lands in the place of rooms
+ *   patched()       what the DM moved, renamed, hid or added, laid over it
+ *   playersSee()    THE ONLY WAY OUT. What phones and the big screen are sent is made
+ *                   here out of nothing, a field at a time. Whatever is not seen is
+ *                   not in it, and no id in it says what it was made of.
+ *
+ * The same scene gives the same map, always, on every computer. So only the DM's
+ * changes are kept: `page.run.living`, and `campaign.screen.living` for the world.
+ * Neither is ever sent to a player (redact_page, redact_campaign).
+ *
+ * What happens on a map when the DM plays it is core/map-play.js. It is drawn by
+ * ui/living-map.js. Lengths are in points, 8 to a foot.
+ */
+
+import { blob, dice, inside } from './map-shape.js';
+import { bare, sentences } from './checks.js';
+import { longHash, partsOf } from './pages.js';
+import { foesOf, layOut, roomsIn, thingsOf } from './scene-things.js';
+import { sceneOf } from './screen.js';
+import { placesIn, regionsOf } from './heights.js';
+
+const list = (x) => (Array.isArray(x) ? x : []);
+const str = (x) => (typeof x === 'string' ? x : '');
+const cut = (s, n) => str(s).replace(/\s+/g, ' ').trim().slice(0, n).replace(/[\uD800-\uDBFF]$/, '');     // never half a sign of two halves
+const held = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
+const whole = (x) => Math.round(Number(x) || 0);
+export const isSpot = (p) => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite);
+const among = (R, all) => all[Math.floor(R() * all.length)];
+
+/* ------------------------------------------------------------------ */
+/* what there is to say with                                           */
+/* ------------------------------------------------------------------ */
+
+/** The kinds of ground. `inside`: it has walls. `grows`: what stands about by itself. */
+export const GROUNDS = {
+  forest: { name: 'Forest', light: 'day', grows: ['tree', 'tree', 'tree', 'bush', 'rock'], words: 'forest woods? woodland grove trees? thicket glade jungle' },
+  grass: { name: 'Open land', light: 'day', grows: ['bush', 'tuft', 'tuft', 'tree', 'rock'], words: 'field meadow farm hills? plains? road trail camp pasture valley' },
+  swamp: { name: 'Swamp', light: 'dusk', grows: ['reeds', 'pool', 'tree', 'tuft'], words: 'swamp marsh bog fen mire bayou' },
+  desert: { name: 'Desert', light: 'day', grows: ['rock', 'cactus', 'dune', 'dune'], words: 'desert dunes? sands? oasis wasteland' },
+  snow: { name: 'Snow and ice', light: 'day', grows: ['pine', 'pine', 'rock', 'drift'], words: 'snow ice frozen glacier tundra icy blizzard' },
+  mountain: { name: 'Mountain', light: 'day', grows: ['rock', 'boulder', 'boulder', 'pine'], words: 'mountain cliff ridge peak pass ledge canyon ravine gorge' },
+  coast: { name: 'Coast', light: 'day', grows: ['rock', 'tuft', 'palm', 'pool'], words: 'beach shore coast harbou?r docks? pier island sea lagoon' },
+  town: { name: 'Streets', light: 'day', grows: ['house', 'house', 'house', 'crate'], words: 'street town city village square market plaza alley bazaar' },
+  grave: { name: 'Graveyard', light: 'night', grows: ['grave', 'grave', 'grave', 'tree'], words: 'graveyard cemetery graves tombstones? barrow' },
+  hall: { name: 'Wooden floor', inside: true, light: 'lamps', grows: ['barrel', 'crate'], words: 'tavern inn house manor room hall library kitchen cabin shop cottage study bedroom office taproom' },
+  stone: { name: 'Stone floor', inside: true, light: 'dark', grows: ['rubble', 'rubble', 'pillar'], words: 'dungeon keep castle tower fortress fort prison cell corridor chamber vault guardroom ruins? sewers? cellar' },
+  temple: { name: 'Temple', inside: true, light: 'lamps', grows: ['pillar', 'pillar', 'candles'], words: 'temple shrine chapel church cathedral sanctum monastery abbey' },
+  crypt: { name: 'Crypt', inside: true, light: 'dark', grows: ['bones', 'rubble', 'bones'], words: 'crypt tomb mausoleum catacombs? sepulch(?:er|re) ossuary' },
+  cave: { name: 'Cave', inside: true, light: 'dark', grows: ['stalagmite', 'stalagmite', 'rock', 'mushrooms'], words: 'cave cavern grotto tunnels? mine lair den burrow underdark' },
+  lava: { name: 'Fire and ash', inside: true, light: 'fire', grows: ['rock', 'embers', 'stalagmite'], words: 'lava volcano magma volcanic forge furnace' },
+  ship: { name: 'A ship', inside: true, light: 'day', grows: ['barrel', 'crate'], words: 'ship deck galley vessel boat airship' },
+  void: { name: 'Another plane', light: 'night', grows: ['crystal', 'rock', 'crystal'], words: 'astral void plane ethereal feywild shadowfell portal dreamscape' },
+};
+export const LIGHTS = { day: 'Day', dusk: 'Dusk', night: 'Night', lamps: 'Lamps', dark: 'Dark', fire: 'Firelight' };
+export const SKIES = { none: 'Clear', rain: 'Rain', storm: 'Storm', snow: 'Snow', fog: 'Fog', ash: 'Ash', leaves: 'Wind' };
+/** What somebody does by themselves while the map is played. */
+export const HABITS = { still: 'Stands still', wander: 'Wanders about', patrol: 'Walks a round', guard: 'Keeps watch', sleep: 'Sleeps', work: 'Is busy', circle: 'Circles', dance: 'Dances', drift: 'Drifts' };
+
+/**
+ * What can stand in a place, and the words that put it there: [drawing, its name,
+ * the words, more]. `wall`: along the edge. `lit`: it gives light. `big`: its size.
+ */
+const PROPS = [
+  ['fire', 'Fire', 'camp ?fires?|bonfires?|fire ?place|hearth|fire pit|brazier', { lit: 1, big: 1.1 }],
+  ['torch', 'Torch', 'torch(?:es)?|lanterns?|lamps?|sconces?', { lit: 1, wall: 1 }],
+  ['candles', 'Candles', 'candles?|candelabr(?:a|um)', { lit: 1 }],
+  ['altar', 'Altar', 'altars?|shrine', { big: 1.4, wall: 1 }],
+  ['statue', 'Statue', 'statues?|idols?|effig(?:y|ies)', { big: 1.2 }],
+  ['throne', 'Throne', 'thrones?', { big: 1.3, wall: 1 }],
+  ['table', 'Table', 'tables?|desks?|workbench', { big: 1.3 }],
+  ['bar', 'Bar', 'bar counter|counter|the bar', { big: 1.7, wall: 1 }],
+  ['bed', 'Bed', 'beds?|cots?|bunks?|bedrolls?', { wall: 1 }],
+  ['shelf', 'Shelves', 'book ?shel(?:f|ves)|bookcases?|shelves', { wall: 1, big: 1.3 }],
+  ['chest', 'Chest', 'chests?|strongbox|coffers?|footlockers?', { wall: 1 }],
+  ['barrel', 'Barrels', 'barrels?|casks?|kegs?', { wall: 1 }],
+  ['crate', 'Crates', 'crates?|boxes', { wall: 1 }],
+  ['pillar', 'Pillar', 'pillars?|columns?', {}],
+  ['well', 'Well', 'wells', {}],
+  ['well', 'Well', '(?:a|an|the|old|stone|dry) well', {}],
+  ['fountain', 'Fountain', 'fountains?', { big: 1.5 }],
+  ['pool', 'Pool', 'pools?|ponds?|puddles?|basin', { big: 1.7 }],
+  ['river', 'River', 'rivers?|streams?|creek|brook|canal', { big: 1 }],
+  ['bridge', 'Bridge', 'bridges?', { big: 1.9 }],
+  ['tree', 'Tree', 'trees?|oaks?', { big: 1.4 }],
+  ['rock', 'Rocks', 'boulders?|rocks?', {}],
+  ['stairs', 'Stairs', 'stairs?|staircase|stairway|steps lead', { wall: 1, big: 1.2 }],
+  ['ladder', 'Ladder', 'ladders?', { wall: 1 }],
+  ['pit', 'Pit', 'pits?|chasm|hole in the', { big: 1.5 }],
+  ['web', 'Webs', 'webs?|cobwebs?', { wall: 1, big: 1.4 }],
+  ['bones', 'Bones', 'bones?|skeletal remains|skulls?|corpses?|bodies', {}],
+  ['cage', 'Cage', 'cages?', { big: 1.2 }],
+  ['coffin', 'Coffin', 'coffins?|sarcophag(?:us|i)|caskets?', { big: 1.2 }],
+  ['grave', 'Gravestone', 'gravestones?|tombstones?|headstones?', {}],
+  ['cart', 'Cart', 'carts?|wagons?|carriages?', { big: 1.5 }],
+  ['tent', 'Tent', 'tents?|pavilions?', { big: 1.6 }],
+  ['boat', 'Boat', 'rowboats?|boats?|rafts?|canoes?', { big: 1.6 }],
+  ['house', 'House', 'cottages?|huts?|houses?|cabins?|shacks?', { big: 2 }],
+  ['tower', 'Tower', 'towers?|watchtowers?', { big: 1.9 }],
+  ['cauldron', 'Cauldron', 'cauldrons?', { lit: 1 }],
+  ['anvil', 'Anvil', 'anvils?', {}],
+  ['crystal', 'Crystal', 'crystals?|gems?tones?', { lit: 1 }],
+  ['mushrooms', 'Mushrooms', 'mushrooms?|fungus|fungi', {}],
+  ['rune', 'Circle of runes', 'runes?|magic circle|summoning circle|glyphs?|sigils?|pentagram', { lit: 1, big: 1.7 }],
+  ['portal', 'Portal', 'portals?|rift', { lit: 1, big: 1.5 }],
+  ['mirror', 'Mirror', 'mirrors?', { wall: 1 }],
+  ['lever', 'Lever', 'levers?|winch', { wall: 1 }],
+  ['banner', 'Banner', 'banners?|tapestr(?:y|ies)', { wall: 1 }],
+  ['rubble', 'Rubble', 'rubble|debris|collapsed', {}],
+  ['horse', 'Horse', 'horses?|mules?|ponies|pony', { big: 1.2 }],
+].map(([draw, name, words, more]) => ({ draw, name, find: new RegExp(`\\b(?:${words})\\b`, 'gi'), ...more }));
+/** What can be drawn, for the DM who adds something by hand: [[drawing, name]]. */
+export const DRAWN = [...new Map(PROPS.map((p) => [p.draw, p.name]))];
+const LIT = new Set(PROPS.filter((p) => p.lit).map((p) => p.draw));
+const BIG = new Map(PROPS.map((p) => [p.draw, p.big || 1]));
+
+const NUMBERS = { two: 2, three: 3, four: 4, five: 5, six: 6, several: 3, rows: 5, many: 5 };
+// What is not there, or is no thing at all.
+const HIDDEN = /\b(?:secret\w*|hid(?:e|es|ing|den)|conceal\w*|buried|invisible|behind|beneath|under(?:neath)?|really|actually|disguis\w*|ambush\w*|traps?|pits?|covers?|covered|alive|animat\w*|if|when|until|once|DC \d+)\b/i;
+const SECRETIVE = new Set(['pit', 'lever', 'portal']);
+const NOT_THERE = /\b(?:no|without|not a|isn't a|lacks?|missing|once (?:held|had))\s+(?:\w+\s+)?$/i;
+
+const times = (text, words) => (str(text).match(new RegExp(`\\b(?:${words.split(' ').join('|')})\\b`, 'gi')) || []).length;
+/** The ground a text speaks of. Its name says more than its words, and the first words more than the last. */
+export function groundOf(name, text, otherwise = 'grass') {
+  const first = str(text).slice(0, 500);
+  let best = [0, otherwise];
+  for (const [id, g] of Object.entries(GROUNDS)) {
+    const n = times(name, g.words) * 4 + times(first, g.words) * 2 + Math.min(4, times(text, g.words));
+    if (n > best[0]) best = [n, id];
+  }
+  return best[1];
+}
+const LAND_OF = { forest: 'forest', mountain: 'mountain', swamp: 'swamp', coast: 'coast', underdark: 'cave', urban: 'town', desert: 'desert', arctic: 'snow', grave: 'grave', planar: 'void' };
+const TERRAIN_OF = { forest: 'forest', grass: 'plains', swamp: 'swamp', desert: 'desert', snow: 'arctic', mountain: 'mountain', coast: 'coast', town: 'urban', hall: 'urban', temple: 'urban', stone: 'mountain', grave: 'grave', crypt: 'grave', cave: 'underdark', lava: 'mountain', ship: 'coast', void: 'planar' };
+
+const lightOf = (text, otherwise) => (/\b(?:midnight|moonlight|moonlit|starlight|at night|by night|night falls)\b/i.test(text) ? 'night'
+  : /\b(?:dusk|sunset|twilight|evening)\b/i.test(text) ? 'dusk' : /\b(?:pitch[- ]black|unlit|darkness|lightless)\b/i.test(text) ? 'dark' : otherwise);
+const skyOf = (text, otherwise = 'none') => (/\b(?:thunder|lightning|storm)\b/i.test(text) ? 'storm' : /\b(?:rain|raining|drizzle|downpour)\b/i.test(text) ? 'rain'
+  : /\b(?:snowfall|snowing|blizzard|falling snow)\b/i.test(text) ? 'snow' : /\b(?:fog|mist|misty|foggy)\b/i.test(text) ? 'fog' : /\b(?:ash|embers|cinders)\b/i.test(text) ? 'ash' : otherwise);
+const TODAY = { mist: 'fog', drizzle: 'rain', rain: 'rain', downpour: 'storm', snow: 'snow', sleet: 'snow' };
+
+/* ------------------------------------------------------------------ */
+/* the shapes                                                          */
+/* ------------------------------------------------------------------ */
+
+const far = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+
+/** Spots for things in a room that do not stand on each other. */
+function spotter(room, R, taken = []) {
+  return (near = null, apart = 78, wall = false) => {
+    let best = null;
+    for (let i = 0; i < 46; i += 1) {
+      const a = R() * Math.PI * 2;
+      const r = wall ? 0.78 : Math.sqrt(R()) * 0.72;
+      const at = near && !wall ? [near[0] + (R() - 0.5) * (150 + i * 9), near[1] + (R() - 0.5) * (130 + i * 7)]
+        : [room.x + Math.cos(a) * r * room.w / 2, room.y + Math.sin(a) * r * room.h / 2];
+      at[0] = held(at[0], room.x - room.w * 0.42, room.x + room.w * 0.42);
+      at[1] = held(at[1], room.y - room.h * 0.4, room.y + room.h * 0.4);
+      const gap = taken.length ? Math.min(...taken.map((t) => far(t, at) - (t[2] || 0))) : 999;
+      const good = gap - (near ? far(near, at) * 0.15 : 0);
+      if (!best || good > best.good) best = { good, at, gap };
+      if (gap > apart && !wall) break;
+      if (gap > apart * 0.9 && wall && i > 6) break;
+    }
+    const at = best.at.map(Math.round);
+    taken.push(at);
+    return at;
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* the map of a scene                                                  */
+/* ------------------------------------------------------------------ */
+
+const CELL = { w: 560, h: 440 };
+const ONE = { w: 1600, h: 1000 };
+const MOST = { props: 26, foes: 24, heroes: 8, things: 90 };
+
+/** The rooms of a scene: of the list somebody wrote, or those the page numbers itself. None: it is one place. */
+export function roomsOf(page) {
+  const own = thingsOf(page, 'map').map((x) => roomsIn(x.text)).find((r) => r.length > 1);
+  if (own) return own;
+  const found = [];
+  for (const p of partsOf(page)) {
+    for (const line of bare(p.text).split('\n')) {
+      const m = /^\s*(?:area\s+)?[A-Z]?(\d{1,2})[.:)]\s+([A-Z][^.:|\n]{2,40})[.:]\s*(.*)$/.exec(line);
+      if (m && found.length < 16 && !found.some((r) => r.n === Number(m[1]))) found.push({ n: Number(m[1]), name: cut(m[2], 60), text: cut(m[3], 240), to: [] });
+    }
+  }
+  if (found.length < 2) return [];
+  // The page does not say what leads where, so each leads to the next.
+  found.forEach((r, i) => { if (found[i + 1]) { r.to.push(found[i + 1].n); found[i + 1].to.push(r.n); } });
+  return found;
+}
+
+/** What a text puts into a place: [{ draw, name, n, text }]. */
+export function propsIn(text) {
+  const out = new Map();
+  for (const said of sentences(bare(text))) {
+    for (const p of PROPS) {
+      for (const m of said.matchAll(p.find)) {
+        const before = said.slice(0, m.index);
+        if (NOT_THERE.test(before)) continue;
+        const word = /(\d{1,2}|two|three|four|five|six|several|rows|many)\s+(?:of\s+)?(?:[\w-]+\s+)?$/i.exec(before)?.[1]?.toLowerCase();
+        const n = held(word ? NUMBERS[word] || Number(word) || 1 : /s$/i.test(m[0]) && !/ss$/i.test(m[0]) ? 2 : 1, 1, 6);
+        const had = out.get(p.draw);
+        if (!had) out.set(p.draw, { draw: p.draw, name: p.name, wall: p.wall, n, text: cut(said, 220) });
+        else had.n = Math.max(had.n, n);
+      }
+    }
+  }
+  return [...out.values()];
+}
+
+/** What a sentence has somebody do by themselves. */
+export function habitIn(text, otherwise = 'still') {
+  const t = str(text);
+  return /\b(?:asleep|sleep(?:s|ing)?|dozing|snoring|slumber\w*|dormant)\b/i.test(t) ? 'sleep' : /\bpatrol\w*|\bmake (?:their|its) rounds?\b|\bpac(?:es?|ing)\b/i.test(t) ? 'patrol'
+    : /\b(?:stands? guard|guard(?:s|ing)|keeps? watch|watch(?:es|ing) (?:the|over))\b/i.test(t) ? 'guard' : /\bdanc(?:es?|ing)\b/i.test(t) ? 'dance'
+      : /\b(?:circl(?:es?|ing)|hover\w*|fl(?:y|ies|ying))\b/i.test(t) ? 'circle' : /\b(?:float(?:s|ing)?|drift(?:s|ing)?)\b/i.test(t) ? 'drift'
+        : /\b(?:work(?:s|ing)|cook(?:s|ing)|hammer(?:s|ing)|digg?(?:s|ing)|eat(?:s|ing)|drink(?:s|ing)|play(?:s|ing)|chant(?:s|ing))\b/i.test(t) ? 'work'
+          : /\b(?:wander\w*|roam\w*|prowl\w*|mill(?:s|ing) about)\b/i.test(t) ? 'wander' : otherwise;
+}
+const names = (text, name) => { const first = str(name).split(' ')[0]; return first.length > 2 && new RegExp(`\\b${first.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'i').test(text); };
+/** The sentences of a text that name somebody. */
+const about = (text, name) => sentences(text).filter((s) => names(s, name)).join(' ');
+
+/**
+ * The map of a page. `foes`: what the bestiary calls them, Map(id -> { name, size }).
+ * `people`: the campaign's. `heroes`: [{ id, name, cls }]. `next`: the scenes it leads
+ * to, [{ id, name }]. `sounds`: what was recorded for it, [{ id, name }].
+ */
+export function sceneMap({ page, monsters = new Map(), people = [], heroes = [], next = [], sounds = [], region = null, sky = null }) {
+  const read = sceneOf(page);
+  const parts = partsOf(page);
+  const text = parts.map((p) => bare(p.text)).join('\n\n');
+  const aloud = read.aloud.map((p) => bare(p.text)).join('\n\n');
+  const seed = `scene:${page.id}`;
+  const R = dice(seed);
+  const rows = roomsOf(page);
+  const ground = groundOf(page.name, `${aloud}\n${text}`, rows.length ? 'stone' : LAND_OF[region?.terrain] || 'grass');
+  const G = GROUNDS[ground];
+
+  // Where it is.
+  let [w, h] = [ONE.w, ONE.h];
+  let rooms;
+  let ways = [];
+  if (rows.length) {
+    const laid = layOut(rows);
+    const left = Math.min(...laid.cells.map((c) => c.x));
+    const top = Math.min(...laid.cells.map((c) => c.y));
+    [w, h] = [(Math.max(...laid.cells.map((c) => c.x)) - left + 1) * CELL.w + 240, (Math.max(...laid.cells.map((c) => c.y)) - top + 1) * CELL.h + 240];
+    const at = new Map(laid.cells.map((c) => [c.n, c]));
+    rooms = rows.map((r, i) => ({ id: `room:${r.n}`, n: r.n, name: r.name, label: r.name, text: r.text, seed: whole(R() * 1e6), square: !['cave', 'lava'].includes(ground) && Boolean(G.inside),
+      x: Math.round((at.get(r.n).x - left + 0.5) * CELL.w + 120 + (R() - 0.5) * 50), y: Math.round((at.get(r.n).y - top + 0.5) * CELL.h + 120 + (R() - 0.5) * 40),
+      w: Math.round(360 + R() * 90), h: Math.round(270 + R() * 70), seen: i === 0 }));
+    const by = new Map(rooms.map((r) => [r.n, r]));
+    ways = laid.ways.map(([a, b]) => ({ id: `way:${a}-${b}`, a: by.get(a).id, b: by.get(b).id, hidden: /\bsecret\b/i.test(`${by.get(a).text} ${by.get(b).text}`) && /\bsecret (?:door|passage|way)/i.test(`${by.get(a).text} ${by.get(b).text}`) }));
+  } else {
+    rooms = [{ id: 'room:1', n: 1, name: '', label: '', text: '', seed: whole(R() * 1e6), square: Boolean(G.inside) && ground !== 'cave', x: w / 2, y: h / 2, w: G.inside ? 1260 : 1180, h: G.inside ? 740 : 700, seen: true }];
+  }
+
+  const things = [];
+  const used = new Map();
+  const put = (thing) => {
+    if (things.length >= MOST.things) return;
+    // Two of the same are told apart by their number, so a change of the DM's finds the right one again.
+    const n = (used.get(thing.id) || 0) + 1;
+    used.set(thing.id, n);
+    things.push({ seen: true, does: 'still', big: 1, label: '', note: '', ...thing, id: n > 1 ? `${thing.id}#${n}` : thing.id });
+  };
+  const finder = new Map();
+  const taken = new Map();
+  const spots = (room) => { if (!finder.has(room.id)) { taken.set(room.id, []); finder.set(room.id, spotter(room, R, taken.get(room.id))); } return finder.get(room.id); };
+  /** The room somebody is in: the one whose words name them, else `otherwise`. */
+  const roomFor = (name, otherwise) => rooms.find((r) => names(r.text, name)) || otherwise;
+
+  // The party comes in from the left, or stands in the first room.
+  const door = rooms[0];
+  const way = rows.length ? [door.x - door.w * 0.28, door.y + door.h * 0.2] : [w * 0.2, h * 0.66];
+  heroes.slice(0, MOST.heroes).forEach((c, i) => {
+    const at = [Math.round(way[0] + (i % 2) * 74), Math.round(way[1] + (Math.floor(i / 2) - 1) * 72)];
+    spots(door)(at, 1);
+    taken.get(door.id).pop();
+    taken.get(door.id).push(at);
+    put({ id: `hero:${c.id}`, kind: 'hero', draw: 'hero', cls: c.cls, name: c.name, label: c.name, x: at[0], y: at[1], room: door.id });
+  });
+
+  // What stands there: in the room whose words speak of it, or in the one place.
+  let props = 0;
+  // Only what is read aloud is in sight by itself, and as many of it as that says. All else is the DM's
+  // text, and may be a secret: it waits until the DM shows it. `secret`: not even with its room.
+  const said = sentences(aloud);
+  for (const room of rooms) {
+    const put1 = spots(room);
+    const inSight = new Map(propsIn(rows.length ? said.filter((x) => room.text.includes(x)).join(' ') : aloud).map((p) => [p.draw, p.n]));
+    for (const p of propsIn(rows.length ? room.text : `${aloud}\n${text}`)) {
+      for (let i = 0; i < p.n && props < MOST.props; i += 1) {
+        props += 1;
+        const big = BIG.get(p.draw) || 1;
+        // A river runs through all of it, and a bridge goes over the river.
+        const river = p.draw === 'river' ? [room.x + room.w * 0.12, room.y] : p.draw === 'bridge' && things.some((t) => t.draw === 'river' && t.room === room.id) ? [room.x + room.w * 0.12, room.y + 20] : null;
+        const [x, y] = river || put1(null, 84 * big, Boolean(p.wall) && Boolean(G.inside));
+        put({ id: `prop:${room.n}:${p.draw}`, kind: 'prop', draw: p.draw, name: p.name, label: p.name, x: Math.round(x), y: Math.round(y), big, room: room.id, note: p.text, lit: LIT.has(p.draw), seen: i < (inSight.get(p.draw) || 0), ...(HIDDEN.test(p.text) || SECRETIVE.has(p.draw) ? { secret: true } : {}) });
+      }
+    }
+  }
+
+  const back = rooms.at(-1);
+  const center = [Math.round(back.x + back.w * (rows.length ? 0.1 : 0.16)), back.y];
+  const met = (name) => about(text, name);
+  for (const id of read.people) {
+    const p = people.find((x) => x.id === id);
+    if (!p) continue;
+    const room = roomFor(p.name, rooms[0]);
+    const [x, y] = spots(room)(rows.length ? null : [w * 0.5, h * 0.45], 90);
+    // Somebody the players have not met has no name yet.
+    put({ id: `person:${p.id}`, kind: 'person', draw: 'person', name: p.name || 'Somebody', label: p.shown === false ? '' : p.name || '', x, y, room: room.id, seen: names(aloud, p.name), ...(HIDDEN.test(met(p.name)) ? { secret: true } : {}), does: habitIn(met(p.name), 'still'), note: cut(p.notes?.at?.(-1) || p.role || '', 220) });
+  }
+  let count = 0;
+  for (const f of foesOf(page, read)) {
+    const m = monsters.get(f.id);
+    const word = m?.name || cut(f.id.replace(/^own-.*/, 'A foe').replace(/-/g, ' '), 60);
+    const name = word.charAt(0).toUpperCase() + word.slice(1);
+    const room = roomFor(name, back);
+    const big = { Tiny: 0.7, Small: 0.85, Large: 1.5, Huge: 2, Gargantuan: 2.5 }[str(m?.size).split(' ')[0]] || 1;
+    for (let i = 0; i < Math.min(f.count || 1, 12) && count < MOST.foes; i += 1) {
+      count += 1;
+      const [x, y] = spots(room)(rows.length ? [room.x, room.y] : center, 84 * big);
+      // No foe is on the players' screens before the DM shows it, and none says what it is.
+      put({ id: `foe:${f.id}`, kind: 'foe', draw: 'foe', name: (f.count || 1) > 1 ? `${name} ${i + 1}` : name, x, y, big, room: room.id, seen: false, does: habitIn(met(name), i % 2 ? 'guard' : 'patrol') });
+    }
+  }
+  read.traps.forEach((t) => {
+    const room = rooms.find((r) => r.text && t.text.includes(r.text.slice(0, 40))) || rooms[Math.min(1, rooms.length - 1)];
+    const [x, y] = spots(room)(rows.length ? null : [w * 0.42, h * 0.55], 90);
+    put({ id: `trap:${longHash(t.text)}`, kind: 'trap', draw: 'trap', name: 'Trap', x, y, room: room.id, seen: false, note: cut(t.text, 260) });
+  });
+  for (const t of thingsOf(page, 'item')) {
+    const room = roomFor(t.name, back);
+    const [x, y] = spots(room)(null, 80);
+    put({ id: `item:${t.id}`, kind: 'item', draw: 'item', name: t.name, x, y, room: room.id, seen: false, note: cut(t.text, 220) });
+  }
+  next.slice(0, 4).forEach((p, i, all) => {
+    const room = back;
+    const at = rows.length ? [room.x + room.w * 0.44, room.y - room.h * 0.3 + i * 60] : [w - 110, Math.round(h * ((i + 1) / (all.length + 1)))];
+    put({ id: `exit:${p.id}`, kind: 'exit', draw: 'exit', name: `To ${p.name || 'the next scene'}`, x: Math.round(at[0]), y: Math.round(at[1]), room: room.id, seen: false, page: p.id });
+  });
+  // For the DM alone, whatever is pressed: where a check is asked and where a sound comes from.
+  read.checks.slice(0, 8).forEach((c) => {
+    const room = rooms.find((r) => r.text && str(c.text).length > 12 && r.text.includes(str(c.text).slice(0, 30))) || rooms[0];
+    const [x, y] = spots(room)(null, 74);
+    put({ id: `check:${longHash(str(c.text) + c.dc)}`, kind: 'check', draw: 'check', own: true, name: `DC ${c.dc}`, x, y, room: room.id, seen: false, note: cut(c.text, 220) });
+  });
+  sounds.slice(0, 6).forEach((s) => {
+    const [x, y] = spots(back)(null, 74);
+    put({ id: `sound:${s.id}`, kind: 'sound', draw: 'sound', own: true, name: s.name, x, y, room: back.id, seen: false, sound: s.id, loop: s.loop === true });
+  });
+
+  // And what grows or lies about. Its kinds come from the ground alone, never from what is hidden.
+  const decor = [];
+  const open = !G.inside;
+  // By dice of its own, and clear of what is in sight alone: a gap in the trees would say that something is there.
+  const D = dice(`${seed}:decor`);
+  const crowd = things.filter((t) => t.seen).map((t) => [t.x, t.y, 30 * (t.big || 1)]);
+  for (let i = 0; i < (rows.length ? rooms.length * 4 : 64); i += 1) {
+    const room = rows.length ? rooms[i % rooms.length] : rooms[0];
+    const a = D() * Math.PI * 2;
+    const r = open && !rows.length ? 0.86 + D() * 0.75 : 0.62 + D() * 0.16;
+    const at = [room.x + Math.cos(a) * r * room.w / 2, room.y + Math.sin(a) * r * room.h / 2];
+    const draw = among(D, G.grows);
+    // Nothing grows in the river, which runs from the top of the map to its foot.
+    if (things.some((t) => t.draw === 'river' && t.seen && Math.abs(t.x - at[0]) < 120)) continue;
+    const s = Math.round((0.75 + D() * 0.6) * 100) / 100;
+    if (at[0] < 20 || at[1] < 20 || at[0] > w - 20 || at[1] > h - 20 || crowd.some((t) => far(t, at) < 66 + t[2]) || decor.some((d) => far([d.x, d.y], at) < (draw === 'house' ? 130 : 46))) continue;
+    decor.push({ draw, x: Math.round(at[0]), y: Math.round(at[1]), s: draw === 'house' ? s * 1.5 : s, room: room.id });
+  }
+
+  const dark = G.light;
+  return { v: 1, kind: 'scene', id: `scene:${page.id}`, page: page.id, name: page.name || 'No name', label: '', w, h, ground, light: lightOf(aloud || text, dark),
+    sky: G.inside ? 'none' : skyOf(aloud, TODAY[sky?.precip] || 'none'), rooms, ways, decor, things, lands: [], roads: [] };
+}
+
+/* ------------------------------------------------------------------ */
+/* the map of the world                                                */
+/* ------------------------------------------------------------------ */
+
+const SPOT = [['port', /\b(?:port|harbou?r|docks?|bay|haven)\b/i], ['tower', /\b(?:tower|spire|keep|castle|fort(?:ress)?|citadel|hold)\b/i], ['cave', /\b(?:caves?|cavern|mine|den|lair|tunnels?|deep)\b/i],
+  ['temple', /\b(?:temple|shrine|abbey|monastery|chapel|sanctum)\b/i], ['ruin', /\b(?:ruins?|crypt|tomb|barrow|lost|fallen)\b/i], ['camp', /\b(?:camp|outpost|crossing|inn|tavern)\b/i], ['wood', /\b(?:wood|forest|grove|glade)\b/i]];
+export const spotOf = (name) => SPOT.find(([, r]) => r.test(name))?.[0] || 'town';
+
+/**
+ * The world: a land for each region, with its places. Before there are regions the
+ * chapters of the adventure stand in, so no campaign is without one. `at`: where
+ * the DM's own map has a region's pin, { id: [0..1, 0..1] }. `skies`: { id: precip }.
+ */
+export function worldMap({ campaign, pages = [], scenes = [], heroes = [], at = {}, skies = {}, salt = '' }) {
+  // `salt` is the DM's alone. Without it the lands could be drawn again for each number of them, until the hidden ones are counted.
+  const seed = `world:${campaign.id}:${salt}`;
+  const R = dice(seed);
+  const [w, h] = [2000, 1300];
+  const regions = regionsOf(campaign);
+  const factions = new Map(list(campaign.factions).map((f) => [f.id, f]));
+  const rows = regions.length ? regions.slice(0, 24).map((r) => ({ id: `land:${r.id}`, region: r.id, name: r.name || 'No name', terrain: r.terrain || 'forest', note: cut(r.note, 220),
+    // As redact_campaign has it: a region out of a book is a secret until the party is there.
+    seen: r.shown !== false || r.id === campaign.currentRegionId, here: r.id === (campaign.currentRegionId || regions[0].id), by: factions.get(r.heldBy),
+    places: placesIn(r.id, pages).slice(0, 9).map((p) => ({ id: p.id, name: p.name, seen: p.shown === true, page: p.id })) }))
+    : scenes.filter((p) => (p.depth ?? 1) <= 1).slice(0, 14).map((top, i, tops) => {
+      const from = scenes.indexOf(top);
+      const to = tops[i + 1] ? scenes.indexOf(tops[i + 1]) : scenes.length;
+      const ground = groundOf(top.name, partsOf(top).map((p) => bare(p.text)).join('\n'), 'forest');
+      return { id: `land:${top.id}`, name: top.name || 'No name', terrain: TERRAIN_OF[ground], note: 'A chapter of the adventure. Write a region for it, and that stands here.', seen: false, here: i === 0,
+        places: scenes.slice(from + 1, to).slice(0, 8).map((p) => ({ id: p.id, name: p.name, seen: false, page: p.id })) };
+    });
+
+  const n = rows.length;
+  const lands = rows.map((r, i) => {
+    // Around a middle, as rings: the first stands in it, and each further one where there is room.
+    const ring = n < 2 ? 0 : 0.28 + 0.72 * Math.sqrt(i / Math.max(1, n - 1));
+    const a = i * 2.399963 + R() * 0.4;
+    const size = Math.round(held(560 - n * 17, 230, 470) * (0.86 + R() * 0.26) + Math.min(6, r.places.length) * 9);
+    const own = at[r.region];
+    return { ...r, label: r.name, seed: whole(R() * 1e6), w: size, h: Math.round(size * (0.78 + R() * 0.2)), fixed: Boolean(own),
+      x: own ? own[0] * w : w / 2 + Math.cos(a) * ring * w * (n < 3 ? 0.22 : 0.36), y: own ? own[1] * h : h / 2 + Math.sin(a) * ring * h * (n < 3 ? 0.14 : 0.33) };
+  });
+  // Push them apart until none stands on another.
+  for (let turn = 0; turn < 160; turn += 1) {
+    for (const a of lands) for (const b of lands) {
+      if (a === b) continue;
+      const [dx, dy] = [b.x - a.x || 1, b.y - a.y || 1];
+      const d = Math.hypot(dx, dy);
+      const need = (a.w + b.w) * 0.5 + 34;
+      if (d < need) { const p = (need - d) / 2 / d; a.x -= dx * p; a.y -= dy * p; b.x += dx * p; b.y += dy * p; }
+    }
+    for (const l of lands) { l.x = held(l.x, l.w * 0.56, w - l.w * 0.56); l.y = held(l.y, l.h * 0.6, h - l.h * 0.6); }
+  }
+  const things = [];
+  for (const l of lands) {
+    [l.x, l.y] = [Math.round(l.x), Math.round(l.y)];
+    // Not on its name, which goes across the middle, and not where the party stands.
+    const long = Math.min(l.w * 0.42, l.name.length * 11 + 20);
+    const spot = spotter(l, R, [...[-1, -0.5, 0, 0.5, 1].map((k) => [l.x + k * long, l.y, 46]), [l.x, l.y + l.h * 0.2, 50]]);
+    l.sky = TODAY[skies[l.region]] || 'none';
+    // Whose land it is may be a faction that nobody has met.
+    if (l.by) { l.colour = str(l.by.colour); l.held = l.by.name; l.open = l.by.public === true; }
+    delete l.by;
+    l.places.forEach((p) => {
+      const [x, y] = spot(null, 74);
+      things.push({ id: `place:${p.id}`, kind: 'place', draw: spotOf(p.name || ''), name: p.name || 'No name', label: p.name || '', x, y, big: 1, room: l.id, seen: p.seen, does: 'still', note: '', page: p.page });
+    });
+    delete l.places;
+  }
+  const here = lands.find((l) => l.here) || lands[0];
+  if (here) heroes.slice(0, 1).forEach(() => things.push({ id: 'party', kind: 'party', draw: 'party', name: 'The party', label: 'The party', x: here.x, y: Math.round(here.y + here.h * 0.2), big: 1, room: here.id, seen: true, does: 'still', note: '' }));
+  const roads = lands.slice(1).map((l, i) => ({ id: `road:${i + 1}`, a: nearest(l, lands.slice(0, i + 1)).id, b: l.id }));
+  return { v: 1, kind: 'world', id: 'world', name: campaign.name || 'The world', label: campaign.name || '', w, h, ground: 'sea', light: 'day', sky: 'none', rooms: [], ways: [], decor: [], things, lands, roads };
+}
+const nearest = (l, all) => all.slice().sort((a, b) => far([a.x, a.y], [l.x, l.y]) - far([b.x, b.y], [l.x, l.y]))[0];
+
+/* ------------------------------------------------------------------ */
+/* what the DM changed                                                 */
+/* ------------------------------------------------------------------ */
+
+const isBag = (x) => Boolean(x) && typeof x === 'object' && !Array.isArray(x);
+const bag = (x) => (isBag(x) ? x : {});
+const MAY = { thing: ['x', 'y', 'label', 'name', 'seen', 'does', 'big', 'note'], room: ['label', 'seen', 'x', 'y'] };
+const only = (x, keys) => Object.fromEntries(Object.entries(bag(x)).filter(([k, v]) => keys.includes(k) && v !== undefined));
+
+/** The room or the land of a spot: the nearest, by how large it is. */
+export const roomAt = (map, x, y) => [...map.rooms, ...map.lands].sort((a, b) => Math.hypot((a.x - x) / a.w, (a.y - y) / a.h) - Math.hypot((b.x - x) / b.w, (b.y - y) / b.h))[0]?.id;
+
+/** The map with the DM's changes over it. What a change is for and is not there any more is left alone. */
+export function patched(map, patch) {
+  const p = bag(patch);
+  const things = bag(p.things);
+  const rooms = bag(p.rooms);
+  const added = list(p.add).filter((t) => isBag(t) && typeof t.id === 'string' && Number.isFinite(t.x) && Number.isFinite(t.y));
+  const out = { ...map };
+  if (typeof p.label === 'string') out.label = cut(p.label, 80);
+  if (Object.hasOwn(GROUNDS, p.ground) && map.kind === 'scene') out.ground = p.ground;
+  if (Object.hasOwn(LIGHTS, p.light)) out.light = p.light;
+  if (Object.hasOwn(SKIES, p.sky)) out.sky = p.sky;
+  const room = (r) => ({ ...r, ...only(rooms[r.id], MAY.room) });
+  out.rooms = map.rooms.map(room);
+  out.lands = map.lands.map(room);
+  // Who stands in a room or on a land that was moved goes along, unless they were moved too.
+  const moved = new Map([...map.rooms, ...map.lands].map((r, i) => { const now = [...out.rooms, ...out.lands][i]; return [r.id, [now.x - r.x, now.y - r.y]]; }));
+  const shift = (t) => { const [dx, dy] = moved.get(t.room) || [0, 0]; return dx || dy ? { ...t, x: t.x + dx, y: t.y + dy } : t; };
+  out.decor = map.decor.map(shift);
+  out.things = [...map.things.map(shift), ...added.map((t) => ({ seen: true, does: 'still', big: BIG.get(t.draw) || 1, label: '', note: '', lit: LIT.has(t.draw), kind: 'prop', name: 'Something', ...t, added: true }))]
+    .filter((t) => things[t.id]?.gone !== true)
+    .map((t) => {
+      const now = { ...t, ...only(things[t.id], MAY.thing) };
+      // Who was put elsewhere is in the room they stand in now, and is seen or not with that.
+      return now.x !== t.x || now.y !== t.y || t.added ? { ...now, room: roomAt(out, now.x, now.y) || t.room } : now;
+    });
+  return out;
+}
+
+/** Each takes the changes as they are and gives them back changed. */
+export const changeThing = (patch, id, change) => ({ ...bag(patch), things: { ...bag(bag(patch).things), [id]: { ...bag(bag(bag(patch).things)[id]), ...change } } });
+export const changeRoom = (patch, id, change) => ({ ...bag(patch), rooms: { ...bag(bag(patch).rooms), [id]: { ...bag(bag(bag(patch).rooms)[id]), ...change } } });
+export const changeWhole = (patch, change) => ({ ...bag(patch), ...change });
+export const addThing = (patch, thing) => ({ ...bag(patch), add: [...list(bag(patch).add), thing] });
+export const takeOff = (patch, id) => (list(bag(patch).add).some((t) => t?.id === id)
+  ? { ...bag(patch), add: patch.add.filter((t) => t?.id !== id), things: Object.fromEntries(Object.entries(bag(patch.things)).filter(([k]) => k !== id)) }
+  : changeThing(patch, id, { gone: true }));
+/** How many were taken off, for the way back. */
+export const takenOff = (patch) => Object.entries(bag(bag(patch).things)).filter(([, v]) => v?.gone === true).map(([id]) => id);
+export const bringBack = (patch) => ({ ...bag(patch), things: Object.fromEntries(Object.entries(bag(bag(patch).things)).map(([id, v]) => { const { gone, ...rest } = bag(v); return [id, rest]; })) });
+
+/** The same for the DM's own screen: all of it, with its own ids. `hidden` is what the players do not see. */
+export const dmSees = (map, { look = null, say = null, fx = [] } = {}) => ({ ...map, title: map.label || map.name, box: [0, 0, map.w, map.h], look, say, fx,
+  rooms: map.rooms.map((r) => ({ ...r, label: r.label || r.name, hidden: !r.seen })), lands: map.lands.map((l) => ({ ...l, label: l.label || l.name, hidden: !l.seen })),
+  ways: map.ways.flatMap((w) => { const [a, b] = [w.a, w.b].map((id) => map.rooms.find((r) => r.id === id)); return a && b ? [{ id: w.id, x1: a.x, y1: a.y, x2: b.x, y2: b.y }] : []; }),
+  things: map.things.map((t) => ({ ...t, label: t.label || t.name, hidden: !t.seen || t.own === true || !([...map.rooms, ...map.lands].find((r) => r.id === t.room)?.seen), ...(t.kind === 'hero' ? { hero: t.id.slice(5) } : {}) })) });
+
+/* ------------------------------------------------------------------ */
+/* what the players are sent                                           */
+/* ------------------------------------------------------------------ */
+
+const PIC = /^data:image\/(?:png|jpeg|webp);base64,[\w+/=]+$/;
+const MOST_PIC = 30000;
+const DOOR = 34;
+
+/** Where a way leaves a room, towards another one. */
+function doorOf(from, to) {
+  const [dx, dy] = [to.x - from.x, to.y - from.y];
+  const k = Math.min(Math.abs(from.w / 2 / (dx || 0.01)), Math.abs(from.h / 2 / (dy || 0.01)));
+  return [Math.round(from.x + dx * k), Math.round(from.y + dy * k), Math.round(from.x + dx * k + (dx / (Math.hypot(dx, dy) || 1)) * DOOR), Math.round(from.y + dy * k + (dy / (Math.hypot(dx, dy) || 1)) * DOOR)];
+}
+
+/**
+ * The picture for the players, out of a map as it stands (core/map-play.js). Nothing is copied
+ * over: each field is named here. A thing is in it when the DM shows it AND the
+ * room or the land it is in is seen. A way to a room that is not seen is a door and no
+ * more. An id is a number made with `salt`, which is the DM's alone, so a name cannot be
+ * guessed from it. Where something is counts from the first room: from the edge of the
+ * whole it would say how much there is beside.
+ */
+export function playersSee(map, { look = null, say = null, fx = [], playing = false, salt = '' } = {}) {
+  const key = (id) => `m${longHash(`${salt}|${map.page || map.id}|${id}`)}`;
+  const rooms = new Map(map.rooms.filter((r) => r.seen === true).map((r) => [r.id, r]));
+  const lands = new Map(map.lands.filter((l) => l.seen === true).map((l) => [l.id, l]));
+  const world = map.kind === 'world';
+  const there = (room) => (world ? lands.has(room) : rooms.has(room));
+  const things = map.things.filter((t) => t.seen === true && t.own !== true && there(t.room));
+  const shown = new Set(things.map((t) => t.id));
+  const ways = [];
+  for (const way of map.ways) {
+    const [a, b] = [rooms.get(way.a), rooms.get(way.b)];
+    if (a && b) ways.push({ id: key(way.id), x1: a.x, y1: a.y, x2: b.x, y2: b.y });
+    else if ((a || b) && !way.hidden) {
+      const other = map.rooms.find((r) => r.id === (a ? way.b : way.a));
+      const [x1, y1, x2, y2] = doorOf(a || b, other);
+      ways.push({ id: key(way.id), x1, y1, x2, y2, door: true });
+    }
+  }
+  // How large the whole of it is says how much is left. So only what is seen is framed.
+  const all = [...rooms.values()];
+  const box = world || map.rooms.length < 2 || !all.length ? [0, 0, map.w, map.h] : [
+    Math.min(...all.map((r) => r.x - r.w / 2)) - 90, Math.min(...all.map((r) => r.y - r.h / 2)) - 90, Math.max(...all.map((r) => r.x + r.w / 2)) + 90, Math.max(...all.map((r) => r.y + r.h / 2)) + 90].map(Math.round);
+  const many = !world && map.rooms.length > 1;
+  const X = (x) => whole(x - (many ? map.rooms[0].x : 0));
+  const Y = (y) => whole(y - (many ? map.rooms[0].y : 0));
+  // Where the look goes and something bursts says where somebody is. So both go by who is in sight,
+  // and by the middle of what is seen when nobody is.
+  const mid = (of) => (of.length ? [of.reduce((n, t) => n + t.x, 0) / of.length, of.reduce((n, t) => n + t.y, 0) / of.length] : null);
+  const center = mid(all) || [map.w / 2, map.h / 2];
+  const whereOf = (f) => {
+    if (typeof f.of !== 'string') return null;
+    if (there(f.of)) return [f.x, f.y];
+    const kind = { party: ['hero', 'party'], foes: ['foe'], people: ['person'], traps: ['trap'] }[f.of];
+    return mid(things.filter((t) => (kind ? kind.includes(t.kind) : t.id === f.of)));
+  };
+  const eyes = isBag(look) ? whereOf(look) : null;
+  return {
+    kind: map.kind, title: cut(map.label, 80), ground: map.ground, light: map.light, sky: map.sky, box: [X(box[0]), Y(box[1]), X(box[2]), Y(box[3])], playing: Boolean(playing),
+    rooms: all.map((r) => ({ id: key(r.id), label: cut(r.label, 60), x: X(r.x), y: Y(r.y), w: r.w, h: r.h, seed: r.seed, square: Boolean(r.square) })),
+    ways: ways.map((w) => ({ ...w, x1: X(w.x1), y1: Y(w.y1), x2: X(w.x2), y2: Y(w.y2) })),
+    lands: [...lands.values()].map((l) => ({ id: key(l.id), label: cut(l.label, 60), x: l.x, y: l.y, w: l.w, h: l.h, seed: l.seed, terrain: cut(l.terrain, 20), sky: l.sky, here: Boolean(l.here),
+      ...(l.open && /^#[0-9a-f]{6}$/i.test(l.colour) ? { colour: l.colour } : {}) })),
+    roads: map.roads.filter((r) => lands.has(r.a) && lands.has(r.b)).map((r) => ({ id: key(r.id), a: key(r.a), b: key(r.b) })),
+    decor: map.decor.filter((d) => there(d.room)).map((d) => ({ draw: d.draw, x: X(d.x), y: Y(d.y), s: d.s })),
+    things: things.map((t) => ({ id: key(t.id), kind: t.kind, draw: t.draw, label: cut(t.label, 60), x: X(t.x), y: Y(t.y), big: t.big || 1, does: t.does, lit: Boolean(t.lit),
+      ...(t.kind === 'hero' ? { hero: t.id.slice(5), cls: cut(t.cls, 20) } : {}), ...(t.fallen ? { fallen: true } : {}),
+      ...(t.kind === 'person' && typeof t.pic === 'string' && t.pic.length < MOST_PIC && PIC.test(t.pic) ? { pic: t.pic } : {}) })),
+    look: eyes && { x: X(eyes[0]), y: Y(eyes[1]), w: whole(look.w) },
+    // Who speaks is named by what the players call them, and only when they see them.
+    say: say && cut(say.text, 1200) ? { n: whole(say.n), text: cut(say.text, 1200), ...(say.who && shown.has(say.who) ? { who: key(say.who), name: cut(things.find((t) => t.id === say.who).label, 60) } : {}) } : null,
+    fx: list(fx).slice(-6).map((f) => { const p = whereOf(f) || center; return { n: whole(f.n), kind: cut(f.kind, 12), x: X(p[0]), y: Y(p[1]) }; }),
+  };
+}

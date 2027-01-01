@@ -123,6 +123,7 @@ from table import (PICTURE_FIELD, PICTURE_TYPES, Damaged, FileBusy,  # noqa: E40
                    light_record, list_map, patiently, picture_of, plain_json, read_map, read_page,
                    read_record, set_aside, write_whole)
 import buying  # noqa: E402
+import castboard  # noqa: E402
 import ending  # noqa: E402
 import landing  # noqa: E402
 import giving  # noqa: E402
@@ -3093,6 +3094,41 @@ class Handler(SimpleHTTPRequestHandler):
         local-machine bypass: every browser on the DM's machine is local."""
         return self._dm_or_solo("only the DM files books on the shelf")
 
+    def _cast(self, query: dict):
+        """What is shown now, as this reader may have it. `tv=1` asks as a big
+        screen: one with its own token, or a window on this computer."""
+        since = (query.get("since") or [None])[0]
+        token = self._token()
+        me = self._viewer()
+        dm = me is None or me.get("role") == "dm"
+        if "tv" in query:
+            mod = self._table()
+            may = not self._as and (self._is_local() or (dm and not self._waits())
+                                    or (mod is not None and mod.read().get("open") and castboard.is_screen(DATA, token)))
+            if not may:
+                return self._send_json({"error": "This screen has no place at the table.", "needsJoin": True}, 401)
+            return self._send_json(castboard.reader(DATA, "tv", since, token if castboard.is_screen(DATA, token) else "here"))
+        return self._send_json(castboard.reader(DATA, "dm" if dm else str(me.get("role")), since))
+
+    def _new_screen(self, payload):
+        """A place for a big screen: the DM asks for one, or the screen has the table's code."""
+        with _write_lock:                 # no table closes or opens between the question and the answer
+            out, status = self._place_for_screen(payload if isinstance(payload, dict) else {})
+        return self._send_json(out, status)
+
+    def _place_for_screen(self, payload: dict) -> tuple[dict, int]:
+        mod = self._table()
+        data = mod.read() if mod else {}
+        if not data.get("open"):
+            return {"error": "No table is open. Ask the DM to start one."}, 409
+        who = mod.whoami(self._token())
+        code = payload.get("code")
+        dm = bool(who and who.get("role") == "dm")
+        if not dm and not (isinstance(code, str) and data.get("code") and mod.normalise_code(code) == data["code"]):
+            return {"error": "That code does not match."}, 403
+        token = castboard.new_screen(DATA, dm)
+        return ({"ok": True, "token": token}, 200) if token else ({"error": "There are as many screens as the table takes. Turn one off and try again."}, 429)
+
     def _dm_or_solo(self, refusal: str):
         """(allowed, response_tuple) for what is the DM's at a table, and
         yours when you play alone."""
@@ -3810,6 +3846,19 @@ class Handler(SimpleHTTPRequestHandler):
             self.wfile.write(body)
             return None
 
+        # ---- the big screen (tools/castboard.py) -------------------------
+        if parsed.path == "/api/cast/screen":
+            return self._new_screen(self._read_json() or {})
+        if parsed.path == "/api/cast":
+            # The body first: a slow one may end after the table did, and is refused then.
+            payload = self._read_json()
+            with _write_lock:
+                allowed, err = self._dm_or_solo("only the DM shows a map")
+                out, status = err if not allowed else castboard.put(DATA, payload) if isinstance(payload, dict) else ({"error": "bad json body"}, 400)
+            if status == 200:
+                bump("cast", None, self._client())
+            return self._send_json(out, status)
+
         # ---- the table -------------------------------------------------
         if parsed.path.startswith("/api/table/"):
             mod = self._table()
@@ -3831,11 +3880,16 @@ class Handler(SimpleHTTPRequestHandler):
                 camp = ending.campaigns(DATA).get(safe_id(str(payload.get("campaignId") or "")))
                 if camp and camp[2]:
                     return self._send_json({"error": f"{camp[0]} is put away. Take it out again to play it."}, 409)
-                out = mod.open_table(
-                    payload.get("name") or "DM",
-                    campaign_id=safe_id(str(payload.get("campaignId") or ""))
-                    or None,
-                    campaign_name=payload.get("campaignName") or None)
+                with _write_lock:
+                    # What was shown before is not for who sits down now.
+                    off = castboard.over(DATA)
+                    out = mod.open_table(
+                        payload.get("name") or "DM",
+                        campaign_id=safe_id(str(payload.get("campaignId") or ""))
+                        or None,
+                        campaign_name=payload.get("campaignName") or None)
+                if off:
+                    bump("cast")          # the DM's own page too: its map is off as well
                 bump("table", None, self._client())
                 return self._send_json(out)
 
@@ -3849,6 +3903,8 @@ class Handler(SimpleHTTPRequestHandler):
                 with _write_lock:
                     together.mend(DATA)
                     out = mod.close_table()
+                    if castboard.over(DATA):
+                        bump("cast")
                     if fight.exists():
                         was = fight_kept()
                         patiently(fight.unlink)
@@ -4925,6 +4981,9 @@ class Handler(SimpleHTTPRequestHandler):
             allowed, err = self._shelf_guard()
             if not allowed:
                 return self._send_json(*err)
+
+        if parts == ["api", "cast"]:
+            return self._cast(query)
 
         if parts == ["api", "handins"]:
             return self._handins([])

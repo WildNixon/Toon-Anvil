@@ -16,6 +16,19 @@ and are left as they are.
 ## [Unreleased]
 
 ### Added
+- **A living map of every scene, and of the world.** Out of combat, "Map of this scene" and "World map". Each is drawn
+  by itself from what the scene says, with no service and no key: its rooms or its ground, the light and the weather, the
+  party, the people, the foes, the traps, what there is to find and the ways on. Drag anything, add to it, take it off.
+  - **Play** runs the scene: the party comes in, the words to read aloud stand on the map. What waits for its moment is one
+    press: a person speaks, the foes show themselves, the trap goes off. Change any of these, or write your own.
+  - **The sound goes with it.** What was recorded for the scene starts with Play and lies under the voices; read-aloud boxes
+    and lines play at their moments, and the next moment waits for them. The tab "Sound" has a button for every recording.
+    It is heard at the DM's computer only.
+  - **On a second screen.** "Put it on a screen" opens a second window, casts to a television, or gives a link for a
+    browser on another device. That screen has no seat at the table and gets the map alone.
+  - **On the phones.** Play takes everybody who is free to Now, where the map is. Whoever is in a fight or writing gets a card
+    instead. Players get only what you show: what is hidden is not sent to them at all.
+    At the start that is the party and what your read-aloud text names. All else waits for you, under "What is here".
 - **One button for all art, voices and sounds of a campaign.** On Campaign, under "Art, voices and sounds". Claude, or
   the model you choose, writes what each picture shows, three lines for each person, and the sounds of each scene. Then
   everything that is missing is made: faces, scenes, places, handouts, monsters, items and maps; the boxes the book reads

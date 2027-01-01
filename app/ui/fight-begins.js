@@ -32,7 +32,7 @@ const ORDER = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh'
 const ownRows = (fight) => (fight.combatants || []).filter((c) => c.kind === 'pc' && session.ownedCharacterIds()?.has?.(c.characterId));
 
 /** Would going there now cost them something? */
-function busy() {
+export function busy() {
   const { ephemeral, mode } = getState();
   if (ephemeral || ['build', 'settings'].includes(mode)) return true;
   if (document.querySelector('.action-sheet, dialog[open]')) return true;

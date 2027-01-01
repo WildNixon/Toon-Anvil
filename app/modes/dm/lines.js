@@ -150,6 +150,48 @@ export async function playLine(id, from = { url: `/api/lines/${id}.mp3`, v: made
   }
 }
 
+/** How many seconds a recording takes. 0 when it does not come. */
+export async function lengthOf(from) {
+  const ctx = audio.unlock();
+  if (!ctx) return 0;
+  try { return (await soundOf(ctx, from)).buf.duration; } catch { return 0; }
+}
+
+/* ---- what goes on under the voices: the sound of a place, over and over ---- */
+
+const UNDER = 0.5;          // as loud as a voice, times this
+const beds = new Map();     // id -> { stop }
+export const bedsNow = () => [...beds.keys()];
+/** Start one under whatever is said. Several may go on together, and one that is no loop ends by itself. */
+export async function startBed(x) {
+  if (beds.has(x.id)) return;
+  const ctx = audio.unlock();
+  if (!ctx) { toast('This browser cannot play sound', 'bad'); return; }
+  const mine = { stop: () => {} };
+  beds.set(x.id, mine);
+  repaint(MARK);
+  try {
+    const { buf, gain } = await soundOf(ctx, x);
+    if (beds.get(x.id) !== mine) return;             // stopped while it came
+    const src = ctx.createBufferSource();
+    const g = ctx.createGain();
+    src.buffer = buf;
+    src.loop = x.loop === true;
+    g.gain.setValueAtTime(src.loop ? 0 : gain, ctx.currentTime);
+    if (src.loop) g.gain.linearRampToValueAtTime(gain * UNDER, ctx.currentTime + 1);
+    src.addEventListener('ended', () => { if (beds.get(x.id) === mine) { beds.delete(x.id); repaint(MARK); } });
+    src.connect(g).connect(audio.master());
+    mine.stop = () => { try { g.gain.cancelScheduledValues(ctx.currentTime); g.gain.setTargetAtTime(0, ctx.currentTime, 0.2); src.stop(ctx.currentTime + 1); } catch { /* over */ } };
+    src.start();
+  } catch {
+    if (beds.get(x.id) === mine) { beds.delete(x.id); repaint(MARK); toast('That sound could not be played.', 'bad'); }
+  }
+}
+export function stopBeds(ids = bedsNow()) {
+  for (const id of ids) { beds.get(id)?.stop(); beds.delete(id); }
+  repaint(MARK);
+}
+
 /* ---- what was written and recorded for this very person ---- */
 
 function ownRows(key, person, name) {
