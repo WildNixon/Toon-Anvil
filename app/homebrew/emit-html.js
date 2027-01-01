@@ -158,7 +158,7 @@ function verdictBlock(analysis, across) {
     ${acrossWords(across)}
   </div>` : '';
   }
-  const { composite, axes, sibling, inBand, word, left = [], changes = [], metricVersion, thin, cautions = [] } = analysis;
+  const { composite, axes, sibling, inBand, word, left = [], changes = [], metricVersion, thin, cautions = [], talk = '' } = analysis;
   const atleast = word === 'atleast';
   const band = `&plusmn;${Math.round(bandOf(analysis) * 100)}%`;
   const pct = (v, near = null) => `${v >= 0 ? '+' : '-'}${inPoints(v, near)}%`;
@@ -172,6 +172,7 @@ function verdictBlock(analysis, across) {
     ${[thin, ...cautions].filter(Boolean).map((words) => `<p>${esc(words)}</p>`).join('')}
     ${left.length ? `<p>${esc(notWeighedWords(left))}</p>` : ''}
     ${acrossWords(across)}
+    ${talk ? `<p>${esc(talk)}</p>` : ''}
     <div class="stats">
       <div class="stat"><div class="k">Damage</div><div class="v">${pct(axes.dDmg)}</div></div>
       <div class="stat"><div class="k">Toughness</div><div class="v">${pct(axes.dSurv)}</div></div>

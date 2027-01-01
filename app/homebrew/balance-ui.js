@@ -21,6 +21,7 @@ import { answerKey, askedFor, cautionsOf, changesOf, currentRows, doubtsOf, grou
 import { lanesHere, openLanes } from './balance-lanes.js';
 import { askList, saysOf } from './ask-ui.js';
 import { isOldBalance } from './rules.js';
+import { linesFor } from './talk-score.js';
 
 const HOST = 'data-balance';
 const KEPT = 'toonanvil.balanced';        // what was measured: { measure, rows: [[key, result]] }, the key with its campaign and its measure
@@ -428,6 +429,7 @@ function paint() {
     el('p', { class: 'muted fine' }, 'Each subclass plays the same adventures from level 1 to 20 as one from the rules of its class. One of a class of your own is measured by the other subclasses of that class, beside the closest standard class. '
       + `The number is the average of three things: the damage it does, the harm the hero takes, and the harm it keeps off its friends. Only what the app could map to a rule is in it, and what no fight weighs is named and not counted. `
       + `Within ${points(chosen)} no large difference was seen, which is not the same as none. It is a hint, and your table knows better.`),
+    el('p', { class: 'muted fine' }, 'What it does in a talk has a line of its own, "In talks": how many talks of 100 the same hero wins with it and without. It is not in the number, and nothing is changed for it.'),
     howGoodFold(chosen, 'balance:how-good'),
     of ? el('div', { class: 'hb-progress' },
       el('progress', { max: String(of), value: String(n), 'aria-label': 'Measured' }),
@@ -477,7 +479,7 @@ function oldPart(old) {
     el('p', { class: 'muted fine' }, howLong(old.length)),
     from.map(({ name, items }) => el('details', { 'data-keep': `balance:old:${name}` }, el('summary', {}, `Measured in ${name} (${items.length})`), items.map((item) => el('div', { class: 'hb-row', 'data-old': item.key },
       el('div', { class: 'hb-info' }, el('strong', {}, item.name || 'No name'), el('span', { class: 'chip' }, item.brew?.class || item.brew?._otherClass || 'class not known'),
-        el('span', { class: 'chip warn' }, 'Old measure'), el('p', { class: 'fine' }, oldWords(item))),
+        el('span', { class: 'chip warn' }, 'Old measure'), el('p', { class: 'fine' }, oldWords(item)), linesFor(item, () => afterPress(paintAgain))),
       small('Open', item, () => app.open(item)))))))];
 }
 
@@ -530,6 +532,7 @@ function row(item) {
     const doubts = group === 'change' && !item.kept ? doubtsOf(item) : [];
     if (doubts.length) say(`Not in Keep all. ${doubts.join(' ')}`, 'is-warn fine');
   }
+  lines.push(...linesFor(item, () => afterPress(paintAgain)));
   if (item.brew?.features?.some((f) => f._guess)) say('Some of its levels are a guess of the reader. Open it to put them right.', 'is-warn fine');
   if (item.said) say(item.said, 'is-warn fine');
   const model = saysOf(item.brew);

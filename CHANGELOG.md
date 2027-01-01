@@ -25,6 +25,13 @@ and are left as they are.
   its kind and your words are sent, never its rules or text. It is drawn on your computer, or by a service you choose.
 - **A table with one class each.** "A second class" on Mechanics has its switch. Turned off, Build offers none and the
   table refuses one that a phone sends anyway. Who has two classes keeps both.
+- **What a homebrew subclass is worth in a talk.** "Balance all" has a new line for each subclass, "In talks":
+  how many talks of 100 the same hero wins with it and without, at levels 5, 11 and 17, and what training in
+  Persuasion would give. "Measure balance" on the bench and the printed page say it too. It is not in the number
+  of the fights, it changes nothing, and your old answers stay as they are. What a feature always adds
+  to a roll in a talk is counted. What waits for a tick, or changes no roll, is named and not counted.
+- **How to lay out a book so that the app reads all of it**: `docs/PDF-HANDOFF.md`, for player options, a campaign,
+  people and talks, with two sample books to copy. It lists sentences that work and sentences that do not.
 
 ### Planned
 - **The arena, and a screen for talks.** A plan and its drawings: four places in a line with real
