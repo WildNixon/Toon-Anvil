@@ -12,8 +12,10 @@ import { fromCopper } from '../../core/rules2024.js';
 import * as session from '../../core/session.js';
 import { CHEST, DM, readChest, running, WAYS, wornIn } from '../../core/trade.js';
 import { isVeiled } from '../../core/veil.js';
-import { openPack } from './shared.js';
 import { builder, card, shows, sideTells, step, trades } from '../../ui/trade.js';
+
+/** Read when it is pressed: the drawer asks for this file without a screen. */
+const openPack = () => import('./shared.js').then((m) => m.openPack());
 
 const PAGE = 20;
 let who = '';                 // the log of one hero, by id
