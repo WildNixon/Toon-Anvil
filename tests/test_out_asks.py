@@ -12,6 +12,7 @@ import unittest
 from pathlib import Path
 
 import tests.test_desk_fits as fits
+from tests._harness import without_chance
 from tests.test_desk_fits import setUpModule, tearDownModule  # noqa: F401
 
 # The full evening of tests/test_desk_fits.py, without its own tests.
@@ -32,6 +33,12 @@ def node(body):
 
 @unittest.skipUnless(shutil.which("node"), "node is not installed")
 class Rules(unittest.TestCase):
+    def test_the_id_of_a_check_is_no_number_that_was_told(self):
+        # This id once stood in a check whose DC of 14 was kept, and the test said that the DC was told.
+        sent = json.dumps({"call": "chk-814634423171", "throw": "t-814634423171", "id": "ans-81463442317114"})
+        self.assertNotIn("14", without_chance(sent))
+        self.assertIn("14", without_chance(json.dumps({"call": "chk-814634423171", "dc": 14})))
+
     def test_a_die_is_a_word_that_a_phone_reads_back(self):
         got = node("""const d = await import(app + 'core/dice-asks.js');
 const word = d.dieWord({ dice: d.readDice('2d6'), why: 'the fall.', effects: d.readEffects('2-6: you catch the rope\\n7 - 12: you fall\\nno number here') });
@@ -134,7 +141,8 @@ class Asked(Evening):
         desk.wait_for_selector(".scr-asked")
         called = self.story("check_called")
         self.assertEqual(len(called), 5)
-        self.assertNotIn("14", json.dumps([e["payload"] for e in called]))
+        self.assertEqual([e["payload"]["dc"] for e in called], [None] * 5)
+        self.assertNotIn("14", without_chance(json.dumps([e["payload"] for e in called])))
 
     def test_while_the_check_is_out_its_row_tells_only_who_passed(self):
         desk = self.out()
