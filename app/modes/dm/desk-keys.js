@@ -15,7 +15,7 @@ import { el } from '../../core/store.js';
 import { TABS } from '../../core/screen.js';
 import { showSheet } from '../../ui/kit.js';
 import { DRAFT_KEYS, draftKey } from './draft-keys.js';
-import { ACTS, act } from './row-menu.js';
+import { ACTS, act, toPlace } from './row-menu.js';
 import * as columns from './columns.js';
 import { holdKey } from './spoken-note.js';
 import { at, healsNow, inSight, leftField, mark, pick, pickedIn, rowsOf } from './picked.js';
@@ -72,6 +72,7 @@ export const KEYS = [
   { group: 'On every tab', keys: ['t'], says: 'Move the clock, out of a fight', by: 'ui/clock-row.js' },
   { group: 'On every tab', keys: ['/'], says: 'Find anything', run: () => click(document.querySelector('#find')) },
   { group: 'On every tab', keys: ['a'], says: 'Ask the helper', run: helper },
+  { group: 'On every tab', keys: ['q'], says: 'Roll dice that only you see', run: ({ here }) => click(here.querySelector('[data-keep="bar:dice"]') || here.querySelector('[data-keep="side:dice"]')) },
   { group: 'On every tab', keys: ['b'], says: 'Fold the side column, or bring it back', run: () => columns.toggle() },
   { group: 'On every tab', keys: ['v'], says: 'Hold it and speak a note, where whisper.cpp runs on this computer', run: ({ key }) => holdKey(key) },
   { group: 'On every tab', keys: ['?'], says: 'All the keys', run: () => { keySheet(); return true; } },
@@ -80,6 +81,7 @@ export const KEYS = [
   { group: 'In a fight', keys: ['s'], says: 'Call for a save', run: button('.call-start button') },
   { group: 'In a fight', keys: ['ArrowUp', 'ArrowDown'], shows: '\u2191 \u2193', says: 'Pick a fighter', held: true, run: next },
   ...ACTS.map(({ id, key, says }) => ({ group: 'For the fighter that is picked', keys: [key.toLowerCase()], says, run: forPicked((here, who) => act(here, id, who)) })),
+  { group: 'For the fighter that is picked', keys: ['p'], says: 'Put them in a place on the stage: P, then 1 to 4', run: forPicked(toPlace) },
   { group: 'For the fighter that is picked', keys: ['e'], says: 'Give an effect', run: ({ here }) => click((pickedIn(here) && at(here, 'give', pickedIn(here).id)) || here.querySelector('[data-keep="fight:give"]')) },
   { group: 'For the fighter that is picked', keys: ['ContextMenu', 'F10'], shows: 'Shift F10', says: 'The small menu, on the row that has the focus. The menu key and the right mouse button open it too', by: 'row-menu.js' },
 ];

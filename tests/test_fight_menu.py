@@ -257,6 +257,51 @@ class TheMenu(Fight):
             self.assertNotIn("WAXSEAL", json.dumps(got))
 
 
+class TheDice(Fight):
+    def test_any_die_and_what_a_foe_rolls(self):
+        page = self.fight(turn=6)
+        page.evaluate("() => document.activeElement.blur()")
+        page.keyboard.press("q")
+        page.wait_for_selector(".dm-dice-out")
+        self.assertIn("Roll for Ogre", page.inner_text(".action-sheet"))
+        page.click("button[aria-label^='Dexterity save']")
+        self.assertRegex(page.inner_text(".behind-list li"), r"^\d+ Ogre, Dexterity save: d20 ")
+        page.fill(".dm-dice-how label:has-text('How many') input", "2")
+        page.fill(".dm-dice-how label:has-text('Add') input", "3")
+        page.click("button[aria-label='Roll d6']")
+        first = page.locator(".behind-list li").first.inner_text()
+        self.assertRegex(first, r"^\d+ 2d6: [1-6], [1-6] \+3$")
+        total, a, b = int(first.split()[0]), int(first.split(": ")[1][0]), int(first.split(", ")[1][0])
+        self.assertEqual(total, a + b + 3)
+        self.shots(page, "dice")
+        self.assertEqual(page.crashed, [])
+
+    def test_a_foe_with_no_stat_block_gets_an_attack(self):
+        rows = eight()
+        rows[7] = {**rows[7], "name": "Jailer", "kind": "custom", "monsterId": None, "stat": None}
+        page = self.fight(turn=7, combatants=rows)
+        page.click("[data-fight-bar] button:has-text('Write its attack')")
+        page.fill(".dm-dice-write label:has-text('Name') input", "Chain")
+        page.fill(".dm-dice-write label:has-text('To hit') input", "+5")
+        page.fill(".dm-dice-write label:has-text('Damage') input", "lots")
+        page.click(".action-sheet button:has-text('Keep it')")
+        self.assertIn("1d8+2", page.inner_text(".action-sheet [role=alert]"))
+        page.fill(".dm-dice-write label:has-text('Damage') input", "2d4 - 1")
+        page.click(".action-sheet button:has-text('Keep it')")
+        page.click("[data-fight-bar] button[aria-label='Chain, +5 to hit']")
+        self.until(page, "() => /\\d+ to hit/.test(document.querySelector('.swing')?.innerText || '')")
+        self.assertEqual(page.inner_text(".swing .roll-seen"), page.inner_text(".swing").split(" to hit")[0].split()[-1], "the roll stands first, and large")
+        self.shots(page, "written")
+        self.assertEqual(page.crashed, [])
+
+    def test_a_spell_says_what_casting_it_needs(self):
+        page = self.fight(turn=6)
+        got = page.evaluate("""async () => { const { castNeeds } = await import('/ui/forecast.js');
+          const all = await (await fetch('/data/compendium/spells.json')).json();
+          return [castNeeds({ components: 'V, S, M', material: 'a pinch of sand' }), castNeeds({ components: 'S' }), castNeeds({ components: 'V, M (a bell)' }), castNeeds({}), all.filter((s) => /Not written/.test(castNeeds(s))).length]; }""")
+        self.assertEqual(got, ["Spoken words, a gesture with a free hand, this: a pinch of sand", "A gesture with a free hand", "Spoken words, this: a bell", "Not written down for this spell", 0])
+
+
 class TheOrderAndTheBar(Fight):
     def test_eight_and_the_bar_are_in_sight(self):
         page = self.fight(turn=6)

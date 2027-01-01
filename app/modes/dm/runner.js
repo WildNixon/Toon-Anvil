@@ -40,7 +40,7 @@ import {
 } from '../../core/engine.js';
 import { activeCampaign, rulesWait } from '../../core/campaign.js';
 import { actionSheet, sheetPrompt } from '../../ui/kit.js';
-import { addedWords, rollOwn } from '../../core/dice.js';
+import { addedWords, average, rollOwn } from '../../core/dice.js';
 import { counted, laidOn } from '../../core/laid.js';
 import { againstWords } from '../../core/conditions.js';
 import { asHolder, fromHolder, instantiate } from '../../core/combatant.js';
@@ -95,6 +95,7 @@ export const state = {
   casts: {},
   // Hits of the players that the DM has put on somebody, or put away.
   struck: [],
+  blows: {},          // what became of the players' attacks: { [attack id]: the row it landed on, or '' for a miss }
   // Calls for a reaction the DM has answered: no other window asks again.
   heard: [],
   // What lies on whoever has no sheet, by row. At a table the server writes it.
@@ -133,6 +134,7 @@ export function reset() {
   begun = null;
   state.heard = [];
   state.struck = [];
+  state.blows = {};
   steps = [];
   lastHp.clear();
   state.effects = null;
@@ -229,6 +231,7 @@ export function snapshot() {
     ...(Object.keys(state.casts).length ? { casts: state.casts } : {}),
     heard: state.heard,
     struck: state.struck,
+    ...(Object.keys(state.blows).length ? { blows: state.blows } : {}),
     ...(state.effects ? { effects: state.effects } : {}),
     ...(state.odds ? { odds: state.odds } : {}),
     ...(Object.keys(state.near).length ? { near: state.near } : {}),
@@ -240,7 +243,7 @@ export function snapshot() {
 
 /** Every field snapshot() can have. A new one goes in here too, or it is never taken away again. */
 const FIELDS = ['round', 'turn', 'started', 'showMonsterHp', 'showMonsterAc', 'fightId', 'gone', 'timers', 'call', 'notes', 'asked', 'early', 'casts', 'odds', 'near',
-  'arena', 'arenaDm', 'heard', 'struck', 'effects', 'combatants'];
+  'arena', 'arenaDm', 'heard', 'struck', 'blows', 'effects', 'combatants'];
 
 /** Replace local state with what the server has. */
 export function adopt(record) {
@@ -263,6 +266,7 @@ export function adopt(record) {
   state.casts = record.casts && typeof record.casts === 'object' ? record.casts : {};
   state.heard = Array.isArray(record.heard) ? record.heard : [];
   state.struck = Array.isArray(record.struck) ? record.struck : [];
+  state.blows = record.blows && typeof record.blows === 'object' ? record.blows : {};
   state.effects = record.effects || null;
   state.odds = record.odds || null;
   state.near = record.near && typeof record.near === 'object' ? record.near : {};
@@ -1067,6 +1071,7 @@ export function rollInitiative() {
   rolled = new Map();   // they were for this fight
   state.heard = [];
   state.struck = [];
+  state.blows = {};
   state.odds = null;
   state.near = {};
   sort();
@@ -1813,6 +1818,16 @@ export function useUp(id, { key, max, lair = 0 }, by = 1) {
   c.used = { ...c.used, [key]: n };
 }
 
+/** An attack the DM writes for one that came with none. It is a stat block of its own from then on, and no player is sent it. */
+export function writeAttack(id, { name, bonus, dice, type, far }) {
+  const c = find(id);
+  if (!c || c.kind === 'pc') return;
+  const made = rules3.strike(name, bonus, Math.round(average(dice)), dice.replace(/([+-])/, ' $1 '), title(type), far ? 'range 80/320 ft.' : 'reach 5 ft.');
+  made.text = made.text.replace('+-', '-');
+  const was = c.stat || { id: `own-${id}`, name: c.name, speed: '30 ft.', actions: [], bonusActions: [], reactions: [], legendaryActions: [], traits: [] };
+  c.stat = { ...was, written: true, actions: [...(was.actions || []).filter((a) => a.name !== name), made] };
+}
+
 /** Their reaction is spent until their own turn begins. */
 export function setReacted(id, on) {
   const c = find(id);
@@ -2370,21 +2385,34 @@ export function putCastAway(id) { state.casts = { ...state.casts, [id]: { ...sta
 /** What the players rolled that nobody has taken yet: openHits() in core/fight.js. */
 export const hitsWaiting = () => rules3.openHits(castLines || [], state);
 
-/** These are seen to: they landed, or they missed. */
-export function answerHits(ids) {
+/** These are seen to: they landed on that row, or they missed. Extra dice that go with one of them read it from here. */
+export function answerHits(ids, on = '') {
   state.struck = [...state.struck.filter((x) => !ids.includes(x)), ...ids].slice(-rules3.ASKED_KEPT);
+  state.blows = Object.fromEntries([...Object.entries(state.blows).filter(([id]) => !ids.includes(id)), ...ids.map((id) => [id, on])].slice(-rules3.ASKED_KEPT));
+}
+/** A hit and the dice that go with it: their ids, and what they do together. */
+export const hitIds = (hit) => [hit.id, ...(hit.riders || []).map((r) => r.id)];
+export const hitParts = (hit) => [...hit.parts, ...(hit.riders || []).flatMap((r) => r.parts)];
+
+/** The DM said the Armor Class of one that had none written down. */
+export function setAc(id, ac) {
+  const c = find(id);
+  if (c && Number.isInteger(ac) && ac >= 1 && ac <= 99) c.ac = ac;
 }
 
 /** Put one on somebody. Resolves to what blow() says, or null when it was seen to already. */
 export async function landHit(hit, id) {
   if (!find(id) || state.struck.includes(hit.id)) return null;
-  answerHits([hit.id]);          // now: a second press is no second blow
-  const total = hit.parts.reduce((n, p) => n + p.amount, 0);
+  const ids = hitIds(hit);
+  const parts = hitParts(hit);
+  answerHits(ids, id);           // now: a second press is no second blow
+  const total = parts.reduce((n, p) => n + p.amount, 0);
   if (!total) return { landed: 0 };
   try {
-    return await blow(id, -total, null, { quiet: true, parts: hit.parts, from: hit.characterId });
+    return await blow(id, -total, null, { quiet: true, parts, from: hit.characterId });
   } catch (err) {
-    state.struck = state.struck.filter((x) => x !== hit.id);
+    state.struck = state.struck.filter((x) => !ids.includes(x));
+    state.blows = Object.fromEntries(Object.entries(state.blows).filter(([x]) => !ids.includes(x)));
     throw err;
   }
 }
@@ -2408,7 +2436,7 @@ export function ritualSeen(id) { seenRituals.add(id); }
 
 /** Take the casts in, and the lines of those that were taken back. True when what waits, or a Ritual to tell of, is not what it was. */
 export function takeCasts(events) {
-  const key = () => JSON.stringify([castsWaiting().map((x) => x.id), hitsWaiting().map((x) => x.id), ritualsHeard().map((x) => x.id), momentsWaiting().map((x) => x.id)]);
+  const key = () => JSON.stringify([castsWaiting().map((x) => x.id), hitsWaiting().map(hitIds), ritualsHeard().map((x) => x.id), momentsWaiting().map((x) => x.id)]);
   const was = key();
   // A Ritual from before this page was opened is in the Story. The clocks are
   // asked once, for the first read: what comes after that is new.
@@ -2551,6 +2579,7 @@ function heldNote(c, characters, redraw, notSaved) {
 /* ---------- effects ---------- */
 
 let fx = null;      // ui/components/effects.js, for the first who needs it
+let keptFor = null; // the fight that the DM's own conditions were read for
 let redrawFight = () => {};
 const needEffects = () => import('../../ui/components/effects.js').then(async (m) => { await m.ready(); fx = m; return m; });
 
@@ -2732,6 +2761,11 @@ export function runnerPanel({ characters = [], sources, monsters = [], redraw,
   followHeroes(characters, sources);
   redrawFight = redraw;
   if (!fx && anyEffects()) needEffects().then(redraw, () => {});
+  // The conditions that the DM wrote stand with the others. Asked for once in each fight.
+  if (!readOnly && state.combatants.length && keptFor !== (state.fightId || 'next')) {
+    keptFor = state.fightId || 'next';
+    activeCampaign().then((c) => (c?.ownEffects?.length ? needEffects().then((m) => m.readKept()).then(redraw) : null)).catch(() => {});
+  }
   if (fx && !readOnly) for (const c of state.combatants) if (!isLinked(c)) fx.rowHp(c, state.effects?.[c.id]);
   // Once per render, before any row: which row just became active, and
   // whether the round has turned.
@@ -2740,13 +2774,15 @@ export function runnerPanel({ characters = [], sources, monsters = [], redraw,
   const empty = !state.combatants.length;
   const current = state.combatants[state.turn];
   const rows = () => {
+    // On the stage the rows stand in four lanes, and these are the list: fightdesk.js.
+    const rowOf = new Map(state.combatants.map((c, i) => [c.id, combatantRow(c, i, redraw, { readOnly, mine, characters, desk, sources, monsters })]));
+    const staged = !readOnly && desk?.asLanes?.(rowOf, { characters, sources, monsters, redraw });
+    if (staged) return staged;
     const list = el('div', { class: `order${readOnly ? ' is-read' : ''}` });
     list.append(el('div', { class: 'order-head', 'aria-hidden': 'true' },
       el('span', {}, 'Turn'), el('span', {}, 'Name'), el('span', {}, 'Hit points'),
       el('span', {}, 'AC'), readOnly ? null : el('span', {}, 'Damage or healing')));
-    for (const [i, c] of state.combatants.entries()) {
-      list.append(combatantRow(c, i, redraw, { readOnly, mine, characters, desk, sources, monsters }));
-    }
+    list.append(...rowOf.values());
     return list;
   };
 
@@ -2859,6 +2895,9 @@ export function runnerPanel({ characters = [], sources, monsters = [], redraw,
     }
     if (desk) panel.append(...desk.top({ characters, sources, monsters, redraw }));
     const credit = creditRow(characters, redraw);
+    // Among the buttons of the turn there is no room for the switch of the stage on a laptop, and here there is.
+    const stageAt = desk?.stageSwitch && isShared() ? desk.stageSwitch(redraw) : null;
+    if (credit && stageAt) credit.append(stageAt); else if (stageAt) controls.append(stageAt);
     if (credit) panel.append(credit);
     panel.append(rows());
   }
@@ -2872,9 +2911,6 @@ function builder({ characters, sources, monsters, redraw, desk }) {
   const make = el('div', { class: 'builder-make' });
   box.append(make, el('div', { class: 'builder-gauge' }, difficultyGauge(characters, sources)));
   make.append(el('h3', {}, 'Add'));
-  // The switch of the stage is here and not among the buttons of the turn: that row has no room to spare on a laptop.
-  const stageRow = desk?.stageSwitch && isShared() && state.combatants.length
-    ? el('p', { class: 'builder-stage' }, desk.stageSwitch(redraw), el('span', { class: 'muted fine' }, 'Keeps where everybody stands, in four places with no board.')) : null;
 
   const addRow = el('div', { class: 'btnrow' });
   const out = characters.filter((ch) => !state.combatants.some((c) => c.characterId === ch.id));
@@ -2945,7 +2981,6 @@ function builder({ characters, sources, monsters, redraw, desk }) {
       },
     }, 'Add')));
   if (desk) make.append(...desk.build({ characters, sources, monsters, redraw }));
-  if (stageRow) make.append(stageRow);
   return box;
 }
 
@@ -3301,6 +3336,19 @@ function combatantRow(c, index, redraw, { readOnly = false, mine = null, charact
         toggleCondition(c.id, name); redraw();
       },
     }, from.length ? `${name}, from ${inWords(from.map((e) => e.name))}` : name));
+  }
+  for (const own of fx?.keptEffects() || []) {
+    const on = fx.keptOn(own, laid).length > 0;
+    const who = linked ? { hero: c.characterId } : { row: c.id };
+    conds.append(el('button', { class: `act ${on ? '' : 'ghost '}small`, type: 'button', 'aria-pressed': String(on), title: own.says || null, 'data-keep': `own:${c.id}:${own.name}`,
+      onClick: async () => {
+        try {
+          if (isShared()) await publish();
+          await (on ? fx.endKept(own, who, laid, ownRows()) : fx.giveKept(own, who, ownRows()));
+          if (isShared()) await hearFight();
+          redraw();
+        } catch (err) { notSaved(err); }
+      } }, own.name));
   }
   conds.append(el('span', { class: 'c-gap' }), el('button', {
     class: 'act ghost small',

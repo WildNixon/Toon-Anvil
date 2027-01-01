@@ -200,7 +200,7 @@ async function hear(news) {
 async function drawSoon() { await mapIdle(); if (!left()) draw({ news: true }); }
 
 keys.listen(() => (left() ? null : container), (tab) => go(tab));
-rowMenu.listen(() => (left() ? null : container));
+rowMenu.listen(() => (left() ? null : container), () => draw());
 onKind(() => { if (!left()) draw(); });          // another kind of window has other columns
 onFightMoved(() => { if (!left()) draw(); });
 life.onMove(() => { if (!left() && mine.tab === 'main') drawSoon(); });

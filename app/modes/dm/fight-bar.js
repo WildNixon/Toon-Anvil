@@ -66,6 +66,7 @@ function bar(S) {
     el('div', { class: 'bar-acts', role: 'group', 'aria-label': `For ${c.name}`, 'data-press': `bar|${state.fightId}|${c.id}` },
       ACTS.map(({ id, key, label, says: title }) => el('button', { type: 'button', class: 'act ghost small', title, 'aria-keyshortcuts': key, 'data-keep': `bar:${id}`,
         'aria-pressed': id === 'reaction' ? String(Boolean(c.reacted)) : null, onClick: (e) => act(e.currentTarget.closest('.desk'), id, c.id) }, label, ' ', el('kbd', { 'aria-hidden': 'true' }, key))),
+      el('button', { type: 'button', class: 'act ghost small', title: 'Any dice, and what they roll. Only you see it', 'aria-keyshortcuts': 'Q', 'data-keep': 'bar:dice', onClick: () => desk.dice(c, S.ctx.monsters) }, 'Dice', ' ', el('kbd', { 'aria-hidden': 'true' }, 'Q')),
       more ? el('button', { type: 'button', class: 'act ghost small', 'data-keep': 'bar:read', onClick: more.run }, more.label) : null),
     can || (lines.length ? el('div', { class: 'bar-can' }, lines.map((t) => el('p', {}, t))) : null)];
   };

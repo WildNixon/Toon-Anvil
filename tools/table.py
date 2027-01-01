@@ -1034,7 +1034,7 @@ def redact_encounter(record: dict, profile: dict | None) -> dict | None:
     # Which casts the DM has asked a save for says that a foe was asked, and
     # `casts` says which of them failed it. `near` says who stands by whom.
     # `arenaDm` is what the stage keeps for the DM: every move with the feet a foe had for it.
-    record = {k: v for k, v in record.items() if k not in ("gone", "notes", "asked", "casts", "heard", "struck", "early", "near", "givers", "arenaDm")}
+    record = {k: v for k, v in record.items() if k not in ("gone", "notes", "asked", "casts", "heard", "struck", "blows", "early", "near", "givers", "arenaDm")}
     heroes = {c.get("id") for c in record.get("combatants") or []
               if isinstance(c, dict) and c.get("kind") == "pc"}
     if isinstance(record.get("call"), dict):
@@ -2002,6 +2002,8 @@ def redact_campaign(record: dict, profile: dict | None) -> dict:
     # campaign record precisely BECAUSE kinds are read-open to seated
     # players - a new "templates" kind would have leaked by default.
     out.pop("encounterTemplates", None)
+    # Conditions the DM wrote and keeps: what nobody has met yet would be in there.
+    out.pop("ownEffects", None)
     # What a map maker's file was made into (app/core/world-file.js): every town
     # and faction of it, with those that nobody has heard of.
     out.pop("fromWorlds", None)

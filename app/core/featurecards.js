@@ -141,6 +141,13 @@ function whenIn(text) {
   return null;
 }
 
+const OWN_ATTACK = /\byou (?:can |may )?(?:\w+ )?make an? (?:\w+ ){0,3}attack\b|(?:^|[,.;:]\s*)make an? (?:\w+ ){0,3}attack\b/i;
+const YOU_HIT = /\b(?:when(?:ever)?|if|after|time|turn) you (?!(?:are|were|get|would be) )(?:[a-z]+ ){0,3}hit\b(?! points?)/i;
+/** Is it more on an attack that was rolled already: "when you hit"? One that makes an attack of its own is not. */
+export const ridesOnHit = (text) => YOU_HIT.test(String(text || '')) && !OWN_ATTACK.test(String(text || ''));
+/** Does what it does wait for an attack that hits: "when you hit", "on a hit", "make a melee spell attack"? Being hit does not count. */
+export const waitsForHit = (text) => YOU_HIT.test(String(text || '')) || /\bon a hit\b|\bif (?:it|the attack|that attack|the \w+ attack) hits\b/i.test(String(text || '')) || OWN_ATTACK.test(String(text || ''));
+
 const RESTS = '(?:finish|complete|take|finished)(?:ed|ing)? (?:an?|your next) ((?:short or long|short or a long|long or short|short|long)) rest';
 const WHO = `(?:(half|twice) )?(?:your )?(?:(${ABIL}) (?:modifier|mod)|(proficiency bonus|pb)|(?:(?:${CLASSES}) level|level in this class)|(character level|level))`;
 

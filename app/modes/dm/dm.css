@@ -79,7 +79,10 @@
 
 :where([data-seat='dm']) .credit { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 10px; font-family: var(--ui); font-size: 14px; }
 :where([data-seat='dm']) .credit-ask { color: var(--muted); margin-right: 2px; }
-:where([data-seat='dm']) .builder-stage { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 10px 0 0; }
+/* Four heroes and the stage in one row: then the crests give way. */
+.credit:has(.stage-switch):has(.credit-one:nth-of-type(5)) .credit-one :is(svg, img) { display: none; }
+:where([data-seat='dm']) .stage-switch { display: inline-flex; gap: 6px; margin-left: auto; }
+:root[data-seat='dm'] .credit .stage-switch > * { width: auto; height: 28px; min-height: 0; padding-block: 0; }
 :where([data-seat='dm']) .credit-one, :where([data-seat='dm']) .pick {
   display: inline-flex; align-items: center; gap: 5px; min-height: 30px; padding: 2px 10px;
   border: 1px solid var(--line); border-radius: 15px; background: none; color: var(--ink);
@@ -1014,31 +1017,53 @@ button.act.life-go { flex: none; min-height: 32px; padding: 4px 12px; margin: 0;
 .ref-read h4 { margin: 0 0 6px; }
 .ref-read .ref-part + .ref-part, .ref-read .scr-aloud + .ref-part { margin-top: 10px; }
 
-/* The stage on the desk: four lanes, a circle for a hero and a square for a foe. No picture, and every number. */
-:where([data-seat='dm']) .lanes { margin: 10px 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; }
-:where([data-seat='dm']) .lanes-top { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
-:where([data-seat='dm']) .lanes-top h4 { margin: 0; }
-:where([data-seat='dm']) .lanes-gap { display: inline-flex; align-items: center; gap: 6px; }
-:where([data-seat='dm']) .lanes-gap select { min-height: 32px; }
-:where([data-seat='dm']) .lanes-top label { display: inline-flex; flex-direction: row; align-items: center; gap: 6px; white-space: nowrap; }
-:where([data-seat='dm']) .lanes-top select { width: auto; }
-:where([data-seat='dm']) .lanes-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-top: 6px; }
-:where([data-seat='dm']) .lane { min-width: 0; padding: 4px 6px 6px; border-radius: 6px; background: var(--panel-2, rgba(127, 127, 127, .08)); }
-:where([data-seat='dm']) .lane:is(.is-their-front, .is-your-front) { background: var(--panel-3, rgba(127, 127, 127, .16)); }
-:where([data-seat='dm']) .lane.is-their-front { border-right: 2px dashed var(--line); }
-:where([data-seat='dm']) .lane-head { display: block; width: 100%; margin: 0 0 4px; padding: 2px 4px; font: inherit; font-size: .82rem; font-weight: 700; text-align: left; color: inherit; background: none; border: 0; }
-:where([data-seat='dm']) button.lane-head { min-height: 32px; border: 2px dashed var(--accent); border-radius: 6px; cursor: pointer; }
-:where([data-seat='dm']) .lane ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px; }
-:where([data-seat='dm']) .lane-one { display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; min-height: 32px; max-width: 100%; padding: 2px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel, transparent); color: inherit; font: inherit; text-align: left; cursor: pointer; }
-:where([data-seat='dm']) .lane-one strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-:where([data-seat='dm']) .lane-one small { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-:where([data-seat='dm']) .lane-one small:empty { display: none; }
-:where([data-seat='dm']) .lane-mark { flex: none; width: 12px; height: 12px; border: 2px solid currentColor; border-radius: 50%; }
-:where([data-seat='dm']) .lane-one.is-enemy .lane-mark { border-radius: 1px; }
-:where([data-seat='dm']) .lane-one.is-up { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
-:where([data-seat='dm']) .lane-one[aria-pressed='true'] { outline: 3px solid var(--accent); outline-offset: 1px; }
-:where([data-seat='dm']) .lane-one.is-down { opacity: .55; }
-:where([data-seat='dm']) .lanes-last { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 6px 0 0; }
+/* The stage on the desk: four lanes, and in them the rows of the fight. A lane with nobody in it is narrow.
+   The fields of a row are there for the one that is picked, and for the one whose field has the hand. */
+.desk .order.lanes { --cols: none; }
+.lanes-top { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; margin-bottom: 4px; font: 14px/1.35 var(--ui); }
+.lanes-last { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; margin: 0; }
+.lanes-top .act { min-height: 28px; padding-block: 1px; }
+.lanes-old > summary { cursor: pointer; min-height: 28px; display: list-item; align-content: center; }
+.lanes-old ul { list-style: none; margin: 0; padding: 0; }
+.lanes-old li { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; padding: 2px 0; }
+.lanes-row { display: flex; gap: 6px; align-items: stretch; }
+.lane { flex: 1 1 0; min-width: 0; padding: 2px 4px 4px; border-radius: 6px; background: var(--etch); }
+.lane.is-empty { flex: 0 0 82px; }
+.lane.is-their-front { border-right: 2px dashed var(--line); }
+.lane-head { margin: 0; padding: 0 4px 2px; font: 700 13px/1.3 var(--ui); color: var(--muted); }
+.desk .lanes .combatant { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; margin-top: 2px; padding: 2px 6px; border: 1px solid var(--line); border-left-width: 4px; border-radius: 6px; background: var(--panel); }
+.desk .lanes .combatant.is-active { border-left-color: var(--accent); }
+.desk .lanes .combatant.is-active .c-who strong { font-size: inherit; }
+.desk .lanes :is(.c-init, .c-mark, .c-seen, .hp-track) { display: none; }
+.desk .lanes .c-who { flex: 1 1 130px; line-height: 1.2; }
+.desk .lanes .c-who .chip:is([title^='Tap to flip']) { display: none; }
+.desk .lanes .combatant.is-picked .c-who .chip[title^='Tap to flip'] { display: inline-flex; }
+.desk .lanes .c-hp { flex: none; }
+.desk .lanes .hp-figure { padding-block: 1px; }
+.desk .lanes .c-feet { font: 13px/1.3 var(--ui); color: var(--muted); }
+.desk .lanes .c-on { color: var(--ink); }
+.desk .lanes .c-act { display: none; flex: 1 1 100%; flex-wrap: wrap; gap: 4px; padding: 2px 0; }
+.desk .lanes .combatant:is(.is-picked, :focus-within) .c-act { display: flex; }
+.desk .lanes .c-act input { flex: 1 1 46px; width: 46px; }
+.desk .lanes .c-act select { flex: 1 1 76px; width: 76px; }
+.desk .lanes .c-act :is(input, select, .act) { min-height: 28px; padding: 1px 6px; }
+.desk .lanes :is(.c-more, .c-now, .focus-note) { flex: 1 1 100%; min-width: 0; }
+@media (max-width: 980px) {
+  .lanes-row { flex-direction: column; }
+  .lane.is-empty { flex: none; }
+  .desk .lanes .c-act :is(input, select, .act) { min-height: 44px; }
+}
+
+/* The DM's own dice: dm-dice.js. And the number of a roll, which is read before the damage. */
+.roll-seen { display: inline-block; min-width: 1.6em; margin-right: 8px; padding: 0 4px; border-radius: 6px; background: var(--ink); color: var(--panel); font: 700 20px/1.35 var(--ui); text-align: center; }
+.dm-dice-out { min-height: 84px; }
+.dm-dice-how, .dm-dice-write { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; margin-bottom: 8px; }
+.dm-dice-all { margin: 8px 0; }
+.dm-dice-all .act { min-width: 56px; }
+.dm-dice-owns { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 4px 16px; }
+.dm-dice-own { display: flex; align-items: center; gap: 6px; }
+.dm-dice-own > span { flex: 1; }
+.side-dice { margin: 0; }
 /* Where a blast bursts and who stands in it, in the form that asks for the save. */
 :where([data-seat='dm']) .call-burst { margin: 8px 0; padding: 6px 10px; border-left: 3px solid var(--accent); }
 :where([data-seat='dm']) .call-burst :is(p, label) { margin: 2px 0; }
