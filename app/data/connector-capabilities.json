@@ -900,6 +900,25 @@
       "insteadOf": "Without a choice from you, only your own computer draws, so no picture is ever bought by accident."
     },
     {
+      "id": "homebrew_picture",
+      "title": "A picture for your homebrew",
+      "forSeat": "dm",
+      "kind": "image",
+      "status": "built",
+      "contentClass": "none",
+      "providers": [
+        "sd-local",
+        "openrouter",
+        "openai",
+        "retrodiffusion"
+      ],
+      "est": {
+        "images": 1
+      },
+      "what": "Draws a subclass, class, species or background of your own, from its name and the words you type. Its rules and text are not sent. You see the words before they go, and the picture before the players do.",
+      "insteadOf": "Without a choice from you, only your own computer draws, so no picture is ever bought by accident."
+    },
+    {
       "id": "dm_scene_map",
       "title": "A drawn map",
       "forSeat": "dm",

@@ -11,7 +11,7 @@ import { derive } from './derive.js';
 import { settleScores } from './sheetread.js';
 import { skillRoom } from './feats.js';
 import { inWords } from './store.js';
-import { ABILITIES, ABILITY_NAMES, POINT_BUY_BUDGET, POINT_BUY_COST, scoreOrder, spellbookProblems, spellReach, subclassAt } from './rules2024.js';
+import { ABILITIES, ABILITY_NAMES, lacks13, POINT_BUY_BUDGET, POINT_BUY_COST, scoreOrder, spellbookProblems, spellReach, subclassAt } from './rules2024.js';
 
 /** `lists` is { classes, spells, homebrew }. Returns { hero, changes: [{ part, text }], left: [text] }. */
 export function fitToRules(from, sources, lists) {
@@ -81,10 +81,8 @@ export function fitToRules(from, sources, lists) {
   for (const c of d.choices) if (c.problem) left.push(c.problem);
   if (hero.classes.length > 1) {
     for (const c of hero.classes) {
-      const say13 = String(clsOf(c.class)?.primaryAbility || '');
-      const asked = ABILITIES.filter((a) => say13.includes(ABILITY_NAMES[a]));
-      const good = asked.filter((a) => d.abilities[a] >= 13);
-      if (asked.length && (/ or /.test(say13) ? !good.length : good.length < asked.length)) left.push(`${clsOf(c.class).name} beside another class asks for 13 in ${say13}.`);
+      const cls = clsOf(c.class);
+      if (lacks13(cls, d.abilities)) left.push(`${cls.name} beside another class asks for 13 in ${cls.primaryAbility}.`);
     }
   }
   return { hero, changes, left };

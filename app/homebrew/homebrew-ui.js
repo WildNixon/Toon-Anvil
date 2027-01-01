@@ -34,6 +34,7 @@ import {
 } from './rules.js';
 import { begin, idleWords, kindPicker, ruleForm, ruleLine, whatItHas } from './rule-form.js';
 import { loadSheet } from '../ui/kit.js';
+import { pictureBox, pictureButton } from './picture-ui.js';
 import { parse as parseAdapter } from './adapters.js';
 import { downloadHtml } from './emit-html.js';
 import { noAnswer, nowReading, readAgain, readingWords, removeBook, SAY_ELSE, stopReading } from '../core/shelf.js';
@@ -43,6 +44,7 @@ import { addAll, countOf as thingsIn, NAMES, ORDER, saysOf } from './addall.js';
 import { balanceButton, balancePanel, bookRead, changedSince, keepable, listedBrews, classSaved, howGoodFold, libraryRead, measureOne, offerCard, oldNotice, pagesRead, useBalance } from './balance-ui.js';
 import { cautionsOf, classTitle, doubtsOf, isClassGuess, isConfirmed, isThatClass, keyOf, leftWords, notJudgedWords, offWords, ownClassOf, thinWords, tunedOf, useSpells, whyNoClass, whyNot, withOwn } from './balance.js';
 import { askFeature, askRest, atWork, beginAsk, changing, chipOf, doubts, forgetAsked, hasKept, keptIsSaved, layAsked, proposals, toFirst, useAsk } from './ask-ui.js';
+import { talkLines, talkScore } from './talk-score.js';
 import { columnsOn } from './class.js';
 import { byOf, inPoints, nameOf, namedBy, STANDARD } from '../sim/measured.js';
 import { recompute, go } from '../app.js';
@@ -1399,7 +1401,11 @@ export async function analyse(rawBrew, { seeds: dice = null, autoBalance = false
     }
   }
 
+  // Beside the number of the fights, and no part of it.
+  const talk = await talkScore(rawBrew, own).catch(() => null);
+
   const analysis = sc ? {
+    talk: talk?.words || '',
     composite: sc.composite, axes: sc.axes, sibling,
     inBand: word === 'level', word, left, by, band: HOW_WRITTEN.band,
     cautions,
@@ -1408,7 +1414,7 @@ export async function analyse(rawBrew, { seeds: dice = null, autoBalance = false
     thin,
   } : null;
 
-  return { cannot, brew, balanced, tuned, triedBalance: autoBalance, searched, of: fingerprint(rawBrew), analysis, across: across ? { ...across.words, judged: across.judging.judged, by } : null, guide, ablations, seeds };
+  return { cannot, brew, balanced, tuned, triedBalance: autoBalance, searched, of: fingerprint(rawBrew), analysis, across: across ? { ...across.words, judged: across.judging.judged, by } : null, talk, guide, ablations, seeds };
 }
 
 /* ------------------------------------------------------------------ */
@@ -1615,6 +1621,7 @@ function analysisSummary(res, rawBrew) {
     box.append(el('details', { 'data-keep': `across:${rawBrew.id}` }, el('summary', {}, 'Why this class'), why.map((words) => el('p', { class: 'fine' }, words))));
   }
 
+  box.append(...talkLines(res.talk));
   box.append(howGoodFold(STANDARD, `how-good:${rawBrew.id}`));
 
   const det = ablations.filter((a) => a.detectable);
@@ -1830,7 +1837,13 @@ async function stored(brew) {
   const first = known ? { made: false, record: known } : await db.add('homebrew', finished(brew), { wait: WAIT });
   // Saved on another screen a moment ago, as another kind: nothing of a subclass goes into it. Said here, and null.
   if (!first.made && otherKindThere(first.record)) { put(first.record); draw(); toast(takenWords(first.record), 'warn'); return null; }
-  return first.made ? first.record : changeNewest(first.record, (now) => mergedInto(now, brew));
+  return first.made ? first.record : changeNewest(first.record, (now) => withPicture(mergedInto(now, brew), now));
+}
+
+/** Its picture is made beside the bench, so the bench never decides about it. */
+const withPicture = ({ picture, ...record }, now) => (now.picture ? { ...record, picture: now.picture } : record);
+async function keepPicture(b, picture) {
+  try { put(await changeNewest(b, ({ picture: old, ...now }) => (picture ? { ...now, picture } : now))); return true; } catch (err) { toast(notSaved(err), 'bad'); return false; }
 }
 
 /** Is a rule being written in it? */
@@ -1979,6 +1992,8 @@ function libraryPanel() {
       class: 'act ghost small', 'aria-label': `Edit ${b.name}`, disabled: Boolean(b._error) || !(b.features || isOrigin(b)),
       onClick: () => (isOrigin(b) ? stageOrigin(b.id, () => openOrigin(b)) : openSaved(b)),
     }, 'Edit'));
+    const picture = pictureButton(b, draw);
+    if (picture) row.append(picture);
     row.append(el('button', {
       class: 'act ghost small',
       onClick: () => exportBrew(b),
@@ -1996,6 +2011,8 @@ function libraryPanel() {
         draw();
       },
     }, 'Remove'));
+    const drawing = pictureBox(b, { redraw: () => { if (container?.isConnected) draw(); }, keep: (picture) => keepPicture(b, picture) });
+    if (drawing) row.append(drawing);
     if (leaving === b.id) row.append(leaveBox(b));
     panel.append(row);
   }
@@ -2097,7 +2114,7 @@ async function saveOrigin(o) {
   }
   const record = finishedOrigin(o, lists);
   // The time of a save is no change of it.
-  const asIs = ({ updatedAt, ...r }) => r;
+  const asIs = ({ updatedAt, picture, ...r }) => r;
   let kept;
   try {
     const first = o._saved ? null : await db.add('homebrew', record, { wait: WAIT });
@@ -2113,7 +2130,7 @@ async function saveOrigin(o) {
         if (!o._insist && !same(asIs(now), asIs(o._saved)) && !same(asIs(now), asIs(record))) {
           throw Object.assign(new Error(`Not saved yet: another screen changed "${now.name || o.name}" too. Save again to keep what stands here.`), { again: true });
         }
-        return { ...record, updatedAt: now.updatedAt };
+        return withPicture({ ...record, updatedAt: now.updatedAt }, now);
       });
     }
   } catch (err) {

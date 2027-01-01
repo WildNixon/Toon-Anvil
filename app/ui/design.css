@@ -528,6 +528,9 @@ code { font-family: var(--code); font-size: .9em; }
   box-shadow: var(--shadow);
 }
 
+/* The picture of a piece of homebrew (ownPicture in art.js). */
+.own-picture { display: block; flex: none; border-radius: var(--radius); object-fit: cover; }
+
 /* ---------- panel ---------- */
 
 /* A frame is a border-image, so it costs one small picture and changes no
