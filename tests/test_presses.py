@@ -70,6 +70,21 @@ class AtTheTable(Table):
         self.came(self.on, [])
         self.assertEqual(dm.crashed, [])
 
+    def test_a_choice_made_while_the_last_is_saved_is_not_lost(self):
+        """GitHub's slower computer found it: the second of two quick choices was dropped without a word."""
+        self.lay("cover")
+        dm = self.desk()
+        self.press(dm, "Everyone")
+        self.more(dm, "Kim Ironhand")
+        dm.evaluate("""() => { const s = document.querySelector('select[aria-label^="Cover of Kim"]');
+          for (const v of ['half', 'three', '', 'half']) { s.value = v; s.dispatchEvent(new Event('change', { bubbles: true })); } }""")
+        self.came(self.on, [("Cover", 2)])
+        dm.evaluate("""() => { const s = document.querySelector('select[aria-label^="Cover of Kim"]');
+          for (const v of ['three', '']) { s.value = v; s.dispatchEvent(new Event('change', { bubbles: true })); } }""")
+        self.came(self.on, [])
+        self.until(dm, "() => document.querySelector('select[aria-label^=\"Cover of Kim\"]')?.value === ''")
+        self.assertEqual(dm.crashed, [])
+
     def test_surprise_is_over_when_the_order_is_rolled(self):
         self.lay("surprise")
         dm = self.desk()
