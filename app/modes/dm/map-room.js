@@ -46,8 +46,10 @@ export async function openMapRoom(from, which = null) {
   desk.stand(S);
   if (!S.campaign) { toast('There is no campaign yet. One begins on Main.', 'warn'); return; }
   await styles().catch(() => {});
-  await desk.resume();
-  desk.open(which || (desk.desk()?.at ?? (S.scene ? S.scene.id : 'world')));
+  // A map that the screens show already is not put out by opening another.
+  const had = desk.desk();
+  const found = await desk.resume();
+  desk.open((!had && found && desk.desk()?.at) || which || (desk.desk()?.at ?? (S.scene ? S.scene.id : 'world')));
   if (room) return;
   build();
 }
@@ -56,18 +58,21 @@ export async function openMapRoom(from, which = null) {
 export function mapRoomStands(now) {
   S = now;
   desk.stand(now);
-  if (room) draw();
+  // With another campaign there is no such map, and the screen is being drawn: the room goes after that.
+  if (room) { if (desk.desk()) draw(); else queueMicrotask(draw); }
 }
 
 /** One line for the DM's screen: what is shown now, and the way to the room. */
 export function mapStrip(from) {
   if (!from.campaign) return null;
   desk.stand(from);
-  const d = desk.desk();
   const open = (which) => () => openMapRoom(from, which);
-  const row = el('div', { class: 'map-strip' });
-  if (d?.casting) row.append(el('span', { class: 'chip' }, d.playing ? 'Playing' : 'Shown'), el('strong', {}, nameOf(d)), btn('Open', open(d.at), { name: 'Open the map that is shown', keep: 'maproom:shown' }), btn('Stop', () => { desk.stop(); from.redraw(); }, { name: 'Stop showing the map', keep: 'maproom:stop' }));
-  else row.append(from.scene ? btn('Map of this scene', open(from.scene.id), { kind: 'small', keep: 'maproom:scene' }) : '', btn('World map', open('world'), { keep: 'maproom:world' }));
+  return selfPainting(desk.STRIP, () => stripRow(desk.desk(), from, open), { class: 'map-strip' });
+}
+function stripRow(d, from, open) {
+  const row = [];
+  if (d?.casting) row.push(el('span', { class: 'chip' }, d.playing ? 'Playing' : 'Shown'), el('strong', {}, nameOf(d)), btn('Open', open(d.at), { name: 'Open the map that is shown', keep: 'maproom:shown' }), btn('Stop', () => { desk.stop(); from.redraw(); }, { name: 'Stop showing the map', keep: 'maproom:stop' }));
+  else row.push(from.scene ? btn('Map of this scene', open(from.scene.id), { kind: 'small', keep: 'maproom:scene' }) : null, btn('World map', open('world'), { keep: 'maproom:world' }));
   return row;
 }
 const nameOf = (d) => (d.at === 'world' ? 'The world' : d.page?.name || 'No name');
@@ -76,7 +81,7 @@ const nameOf = (d) => (d.at === 'world' ? 'The world' : d.page?.name || 'No name
 
 function build() {
   const back = holdFocus();
-  const map = livingMap({ dim: 0.45, onPick: press, onMove: move, mine: (t) => t.id === picked, label: 'The map with everything in it' });
+  const map = livingMap({ dim: 0.45, onPick: press, onMove: move, onEnter: (spot) => { if (adding) press(null, spot); }, mine: (t) => t.id === picked, label: 'The map with everything in it' });
   const theirs = livingMap({ follow: true, keys: false, label: 'What the players see' });
   const top = el('div', { class: 'mr-top' });
   const side = el('div', { class: 'mr-side' });
@@ -90,9 +95,11 @@ function build() {
     if (e.key === 'Tab') tabRound(e, node, 'button, input, select, textarea, [tabindex="0"]');
     if (e.key !== 'Escape' || document.querySelector('.sheet-backdrop')) return;
     e.stopPropagation();
-    if (adding || writing) { adding = writing = null; draw(); } else shut();
+    if (adding || writing) { adding = writing = null; room.side.replaceChildren(); draw(); } else shut();
   };
   node.addEventListener('keydown', keys);
+  // While somebody types, the side is not drawn again. Once they are done it is, but not under the button they pressed.
+  side.addEventListener('focusout', (e) => { if (isTyping(e.target)) setTimeout(() => { if (room) draw(); }, 0); });
   room = { node, map, theirs, stage, top, side, foot, back };
   desk.onDesk(draw);
   stopHearing = cast.onCast(() => draw());
@@ -122,12 +129,17 @@ addEventListener('hashchange', () => { if (room && !location.hash.startsWith('#d
 
 /* ---------- drawing ---------- */
 
+const isTyping = (n) => n?.matches?.('textarea, input:not([type]), input[type="text"]') === true;
+const spotIn = (n) => n.dataset?.keep || (n.getAttribute?.('role') === 'tab' ? `tab:${n.textContent}` : null);
+
 function draw() {
   if (!room) return;
   const d = desk.desk();
   if (!d) { shut(); return; }
   const at = document.activeElement;
-  const key = room.node.contains(at) ? at.dataset.keep : null;
+  const inside = room.node.contains(at);
+  const key = inside ? spotIn(at) : null;
+  const opened = new Set([...room.side.querySelectorAll('details[open]')].map((n) => n.dataset.more));
   const scroll = room.side.querySelector('.mr-list')?.scrollTop || 0;
   room.top.replaceChildren(...topRow(d));
   const shown = asPlayers ? room.theirs : room.map;
@@ -140,15 +152,19 @@ function draw() {
     room.map.pick(picked);
   }
   room.node.classList.toggle('is-adding', Boolean(adding));
-  room.foot.textContent = adding ? `Press the map where ${adding.name.toLowerCase()} stands. Escape stops it.` : asPlayers ? 'This is what the players see. Nothing else is sent.'
+  room.foot.textContent = adding ? `Press the map where ${adding.name.toLowerCase()} stands, or Enter for the middle of it. Escape stops it.` : asPlayers ? 'This is what the players see. Nothing else is sent.'
     : d.begun ? 'It has begun. What you move or show now is for this time, and Stop puts it back.' : 'Drag anything to its place. Faint is what the players do not see.';
   // Not under the hand that types in it.
-  if (!(writing && room.side.querySelector('.mr-write'))) {
+  const form = writing && room.side.querySelector('.mr-write');
+  if (!form && !(room.side.contains(at) && isTyping(at))) {
     const row = tabs({ items: TABS, active: tab, onSelect: (id) => { tab = id; writing = null; draw(); } });
     room.side.replaceChildren(row, el('div', { class: 'mr-list' }, ...{ cues: cuesTab, things: thingsTab, sound: soundTab, look: lookTab }[tab](d).filter(Boolean)));
     room.side.querySelector('.mr-list').scrollTop = scroll;
+    for (const n of room.side.querySelectorAll('details')) if (opened.has(n.dataset.more)) n.open = true;
+    if (writing) room.side.querySelector('.mr-write input')?.focus();
   }
-  if (key) [...room.node.querySelectorAll('[data-keep]')].find((n) => n.dataset.keep === key)?.focus({ preventScroll: true });
+  // Whoever goes by the keyboard stays where they were, or in the room at least, where Escape is heard.
+  if (inside && !room.node.contains(document.activeElement)) ((key && [...room.node.querySelectorAll('[data-keep], [role="tab"]')].find((n) => spotIn(n) === key)) || room.node).focus({ preventScroll: true });
 }
 
 function topRow(d) {
@@ -173,6 +189,7 @@ async function play(d) {
   const on = fight.started;
   desk.play();
   if (on) toast('A fight is on, so the phones stay with the fight. The big screen shows the map.', 'warn');
+  else if (session.isOpen() && desk.desk()?.on.tv && !desk.desk()?.on.phones) toast('The phones are off: only the big screen shows it. Press Phones to show it there too.', 'warn');
   else if (!cast.canCast()) toast('It plays here. To show it on other screens the app has to run with its server.', 'warn');
   if (d.at !== 'world' && S.scenes.some((p) => p.id === d.at) && S.scene?.id !== d.at) await S.pickScene(d.at);
   if (!on && getState().part !== 'out') S.go('out');
@@ -188,7 +205,7 @@ function cuesTab(d) {
   const row = (c) => el('li', { class: `mr-cue${has(c) ? ' is-done' : ''}${d.playing && c === next ? ' is-next' : ''}` },
     el('button', { type: 'button', class: 'mr-go', 'data-keep': `mr:cue:${c.id}`, onClick: () => desk.press(c.id) }, el('strong', {}, c.name), el('small', {}, c.acts.map((a) => actWords(d.map, a)).filter(Boolean).join('. '))),
     c.text && c.text !== c.name ? el('p', { class: 'muted fine' }, c.text) : null,
-    el('details', { class: 'mr-more' }, el('summary', { 'aria-label': `Change: ${c.name}` }, 'Change'), el('div', { class: 'btnrow' },
+    el('details', { class: 'mr-more', 'data-more': c.id }, el('summary', { 'aria-label': `Change: ${c.name}`, 'data-keep': `mr:more:${c.id}` }, 'Change'), el('div', { class: 'btnrow' },
       btn(c.on === 'play' ? 'Wait for my press' : 'Goes by itself', () => setOn(c, c.on === 'play' ? 'press' : 'play'), { keep: `mr:on:${c.id}` }),
       btn('Copy and change', () => { writing = { ...structuredClone(c), id: c.own ? c.id : makeId('cue'), was: c.own ? null : c.id }; draw(); }, { keep: `mr:edit:${c.id}` }),
       btn('Take it out', () => desk.keep((p) => changeWhole(p, { cues: c.own ? { ...p.cues, own: (p.cues?.own || []).filter((x) => x.id !== c.id) } : { ...p.cues, out: [...(p.cues?.out || []), c.id] } })), { keep: `mr:out:${c.id}` }))));
@@ -205,7 +222,9 @@ function cueForm(d) {
   const places = [...d.map.rooms.filter((r) => r.name), ...d.map.lands].map((r) => [r.id, r.name]);
   const things = d.map.things.filter((t) => !t.own).map((t) => [t.id, t.name || t.label]);
   const who = [...Object.entries(GROUPS).filter(([id]) => id !== 'all'), ...places, ...things];
-  const again = () => { const now = cueForm(d); form.replaceWith(now); };
+  // What was chosen changes the fields after it. Whoever chose it stays on it.
+  const controls = (f) => [...f.querySelectorAll('input, select, button')];
+  const again = () => { const i = controls(form).indexOf(document.activeElement); const now = cueForm(d); form.replaceWith(now); const all = controls(now); all[Math.min(Math.max(i, 0), all.length - 1)]?.focus(); };
   const select = (label, options, value, on) => el('select', { 'aria-label': label, onChange: (e) => { on(e.target.value); again(); } }, options.map(([id, name]) => el('option', { value: id, selected: id === value || null }, name)));
   const first = { show: () => ({ who: 'foes' }), hide: () => ({ who: 'foes' }), move: () => ({ who: 'party', to: 'in' }), fx: () => ({ kind: 'burst', at: 'party' }), say: () => ({ who: null, text: '' }), light: () => ({ to: 'dark' }), sky: () => ({ to: 'storm' }), look: () => ({ at: 'all' }), does: () => ({ who: 'foes', to: 'patrol' }) };
   const more = (a) => ({
@@ -220,12 +239,13 @@ function cueForm(d) {
   const form = el('form', { class: 'mr-write', onSubmit: async (e) => {
     e.preventDefault();
     if (!w.name.trim()) { toast('Give it a name first.', 'warn'); return; }
+    if (w.acts.some((a) => a.do === 'say' && !String(a.text || '').trim())) { toast('Write the words that are said.', 'warn'); return; }
     const cue = { id: w.id, on: w.on, name: w.name.trim(), text: w.text, wait: w.wait, acts: w.acts };
     if (await desk.keep((p) => { const own = (p.cues?.own || []).filter((x) => x.id !== cue.id); return changeWhole(p, { cues: { ...p.cues, own: [...own, cue], ...(w.was ? { out: [...(p.cues?.out || []), w.was] } : {}) } }); })) done();
   } },
   el('h3', {}, 'A moment'), el('label', {}, 'What it is called', el('input', { type: 'text', maxlength: '90', value: w.name, onInput: (e) => { w.name = e.target.value; } })),
   el('label', { class: 'mr-check' }, el('input', { type: 'checkbox', checked: w.on === 'play' || null, onChange: (e) => { w.on = e.target.checked ? 'play' : 'press'; } }), 'It goes by itself after Play'),
-  el('ol', { class: 'mr-acts' }, w.acts.map((a, i) => el('li', {}, select('What it does', [...Object.entries(ACTS), ...(ACTS[a.do] ? [] : [[a.do, 'Plays a sound']])], a.do, (v) => { w.acts[i] = { do: v, ...first[v]?.() }; }), ...more(a),
+  el('ol', { class: 'mr-acts' }, w.acts.map((a, i) => el('li', {}, select('What it does', [...Object.entries(ACTS).filter(([id]) => id !== 'say' || a.do === 'say' || !w.acts.some((x) => x.do === 'say')), ...(ACTS[a.do] ? [] : [[a.do, 'Plays a sound']])], a.do, (v) => { w.acts[i] = { do: v, ...first[v]?.() }; }), ...more(a),
     w.acts.length > 1 ? btn('\u00d7', () => { w.acts.splice(i, 1); again(); }, { name: 'Take this out' }) : null))),
   w.acts.length < 6 ? btn('And then', () => { w.acts.push({ do: 'look', at: 'all' }); again(); }) : null,
   el('div', { class: 'btnrow' }, el('button', { type: 'submit', class: 'act small' }, 'Keep it'), btn('Not now', done)));
@@ -257,7 +277,8 @@ function thingsTab(d) {
   const order = [...new Set(Object.values(KINDS))].filter((n) => groups.has(n));
   const places = d.at === 'world' ? d.now.lands : d.now.rooms.length > 1 ? d.now.rooms : [];
   const off = takenOff(d.patch).length;
-  return [el('div', { class: 'btnrow' }, el('select', { 'aria-label': 'Add something', 'data-keep': 'mr:add', onChange: (e) => { const [draw1, name] = DRAWN.find(([id]) => id === e.target.value) || []; adding = draw1 ? { draw: draw1, name } : null; asPlayers = false; draw(); } },
+  return [d.map.undrawn ? fine(`There is more here than a map holds: ${d.map.undrawn} ${d.at === 'world' ? 'lands or places are' : 'things are'} not drawn. The players are not told.`) : null,
+    el('div', { class: 'btnrow' }, el('select', { 'aria-label': 'Add something', 'data-keep': 'mr:add', onChange: (e) => { const [draw1, name] = DRAWN.find(([id]) => id === e.target.value) || []; adding = draw1 ? { draw: draw1, name } : null; asPlayers = false; draw(); } },
     el('option', { value: '' }, 'Add something'), DRAWN.map(([id, name]) => el('option', { value: id, selected: adding?.draw === id || null }, name))),
   off ? btn(`Bring back what I took off (${off})`, () => desk.keep(bringBack), { keep: 'mr:off' }) : null),
   places.length ? [el('h3', {}, d.at === 'world' ? 'Lands' : 'Rooms'), el('ul', { class: 'mr-things' }, places.map((r) => el('li', { class: 'mr-thing' }, el('span', { class: 'mr-name' }, r.name || 'No name'), eye(r, 'room'))))] : null,
@@ -274,7 +295,16 @@ function thingForm(d, t) {
     t.own || heroish ? null : el('label', {}, 'What the players call it', el('input', { type: 'text', maxlength: '60', value: t.label || '', placeholder: 'No name', 'data-keep': `mr:label:${t.id}`, onChange: (e) => change(d, t.id, { label: e.target.value.trim() }) })),
     heroish || t.own ? null : pick(`mr:does:${t.id}`, 'What it does by itself', Object.entries(HABITS), t.does, (v) => (d.begun ? desk.forNow((st) => ({ does: { ...st.does, [t.id]: v } })) : change(d, t.id, { does: v }))),
     heroish ? null : pick(`mr:big:${t.id}`, 'How large', sizes, near, (v) => change(d, t.id, { big: Number(v) })),
+    stepRow(d, t),
     heroish ? null : btn('Take it off the map', () => { picked = null; desk.keep((p) => takeOff(p, t.id)); }, { keep: `mr:gone:${t.id}` }));
+}
+
+/** To another room or a step to one side, without a mouse. */
+function stepRow(d, t) {
+  const places = d.at === 'world' ? d.now.lands : d.now.rooms.length > 1 ? d.now.rooms : [];
+  const step = (words, name, x, y) => btn(words, () => move(t.id, t.x + x, t.y + y), { name: `Move ${name}`, keep: `mr:step:${name}` });
+  return el('div', {}, places.length ? pick(`mr:to:${t.id}`, 'Where it is', places.map((r) => [r.id, r.name || 'No name']), t.room, (v) => { const r = places.find((p) => p.id === v); if (r) move(t.id, Math.round(r.x), Math.round(r.y + r.h * 0.15)); }) : null,
+    el('div', { class: 'btnrow', role: 'group', 'aria-label': 'Move it' }, step('\u2190', 'left', -50, 0), step('\u2191', 'up', 0, -50), step('\u2193', 'down', 0, 50), step('\u2192', 'right', 50, 0)));
 }
 
 /* ---------- the sound ---------- */
@@ -292,7 +322,7 @@ function soundTab(d) {
   const any = h.under.length || h.once.length || h.aloud.length || h.people.length;
   return [el('div', { class: 'btnrow' }, btn('Quiet', () => { desk.silence(); draw(); }, { keep: 'mr:quiet' })),
     fine('Play starts the background. Read-aloud text and lines play at their moments, and the next moment waits for them. It all comes from this computer.'),
-    pick('mr:bed', 'Background from the app', [['', 'None'], ...Object.entries(bedsHere()).map(([id, b]) => [id, b.label])], h.bed || '', (v) => keepSound({ bed: v || null })),
+    pick('mr:bed', 'Background from the app', [['', 'None'], ...Object.entries(bedsHere()).map(([id, b]) => [id, b.label])], h.bed || '', async (v) => { if (await keepSound({ bed: v || null })) desk.changeBed(v || null); }),
     ...rowsOf('Background of this scene', h.under.map((x) => { const off = h.off.includes(x.id); return soundRow(x, x.name || 'A sound', el('label', { class: 'mr-check' }, el('input', { type: 'checkbox', checked: !off || null, 'data-keep': `mr:under:${x.id}`, onChange: (e) => keepSound({ off: e.target.checked ? h.off.filter((id) => id !== x.id) : [...h.off, x.id] }) }), 'starts with Play')); })),
     ...rowsOf('Read aloud', h.aloud.map((x) => soundRow(x, spoken(x.text || '')))),
     ...h.people.flatMap((p) => rowsOf(p.name, p.lines.map((x) => soundRow(x, spoken(x.text || ''))))),
@@ -308,7 +338,7 @@ function lookTab(d) {
   });
   return [el('label', { class: 'scr-line' }, el('span', { class: 'eyebrow' }, 'Title the players see'), el('input', { type: 'text', maxlength: '80', value: d.map.label || '', placeholder: 'None', 'data-keep': 'mr:title', onChange: (e) => desk.keep((p) => changeWhole(p, { label: e.target.value.trim() })) })),
     d.at === 'world' ? null : whole('ground', 'The ground', GROUNDS, d.now.ground), whole('light', 'The light', LIGHTS, d.now.light), whole('sky', 'The weather', SKIES, d.now.sky),
-    Object.keys(d.patch).length ? btn('Put the map back as it came', () => desk.keep(() => ({})), { keep: 'mr:reset' }) : null,
+    Object.keys(d.patch).some((k) => !['salt', 'seed'].includes(k)) ? btn('Put the map back as it came', () => desk.keep((p) => (p.salt ? { salt: p.salt } : {})), { keep: 'mr:reset' }) : null,
     fine(d.at === 'world' ? 'The lands are the regions of your campaign, where your own map has them pinned. Their weather is today\u2019s.' : 'The map is made from the words of the scene. Change the page and the map follows.')];
 }
 
@@ -354,13 +384,14 @@ function screensSheet() {
   const link = async () => {
     try { const got = await cast.newScreen(); const at = `${lan || location.origin}/tv.html#t=${got.token}`; out.replaceChildren(el('label', {}, 'Open this on the other screen. It shows the map and nothing else.', el('input', { type: 'text', readonly: true, value: at, onFocus: (e) => e.target.select() }))); out.querySelector('input').focus(); } catch (err) { says(err.message); }
   };
-  box.append(el('div', { class: 'action-sheet mr-screens', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Put the map on a screen', onKeydown: (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } } },
+  box.append(el('div', { class: 'action-sheet mr-screens', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Put the map on a screen', onKeydown: (e) => { if (e.key === 'Tab') { tabRound(e, e.currentTarget, 'button, input'); e.stopPropagation(); } if (e.key === 'Escape') { e.stopPropagation(); close(); } } },
     el('h3', {}, 'Put the map on a screen'),
     !cast.canCast() ? fine('This needs the app\u2019s server. Start it with "python run.py".') : null,
     el('button', { type: 'button', class: 'act', onClick: open }, 'Open a second window'), fine('Drag it to the television or the projector, and press Full screen.'),
     window.PresentationRequest ? el('button', { type: 'button', class: 'act ghost', onClick: castIt }, 'Cast to a television') : null,
     status.open && lan ? el('button', { type: 'button', class: 'act ghost', onClick: link }, 'Get a link for another device') : null,
-    fine(status.open && lan ? `Or open ${lan}/tv.html there and type the code of the table${status.code ? `: ${status.code}` : ''}.` : 'For a television with a browser of its own, open the table first, so that other devices get in.'),
+    fine(status.open && lan ? `Or open ${lan}/tv.html there and type the code of the table${status.code ? `: ${status.code}` : ''}.` : status.open ? 'Only this computer can reach the app now. For a television with a browser of its own, start the app again with "python run.py --lan".'
+      : 'For a television with a browser of its own, open the table first, so that other devices get in.'),
     out, el('button', { type: 'button', class: 'act ghost', onClick: close }, 'Close')));
   (document.body).append(box);
   box.querySelector('button')?.focus();

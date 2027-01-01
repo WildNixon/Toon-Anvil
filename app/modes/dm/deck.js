@@ -51,7 +51,6 @@ import { worldButton } from './world-bring.js';
 import { fits, listed, sideBySide, tuck, work } from './desk-fit.js';
 import { studioBox } from './studio.js';
 import { mapStrip } from './map-room.js';
-import { worldPins } from './map-desk.js';
 import { allOpen, goHeight, heightNow, heightsBar, isOpen, setOpen, settle, unfold } from './heights.js';
 import { pactLines, regionTab, regionsView } from './region.js';
 import { comingBox, counterButtons, countsBox, houseBox, placeTab } from './screen-campaign.js';
@@ -1023,7 +1022,6 @@ function mapPicker() {
 
 /** The living maps: one of the world, and one of every scene that is open. */
 function livingMaps(S) {
-  worldPins(mapRecord);
   return el('div', { class: 'panel rivets' }, el('span', { class: 'lvl' }, 'Living maps'),
     el('p', { class: 'muted fine' }, 'The world and every scene, drawn with everything in them. Press Play there, and it goes to the big screen and the phones.'), mapStrip(S));
 }

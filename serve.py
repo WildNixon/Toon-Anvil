@@ -3857,7 +3857,7 @@ class Handler(SimpleHTTPRequestHandler):
                 if allowed and isinstance(payload, dict) and payload.get("table") is True and not (self._table() or table).read().get("open"):
                     # Sent from a table that closed meanwhile. Who plays alone does not say that there is one.
                     allowed, err = False, ({"error": "the table is closed"}, 409)
-                out, status = err if not allowed else castboard.put(DATA, payload) if isinstance(payload, dict) else ({"error": "bad json body"}, 400)
+                out, status = err if not allowed else castboard.put(DATA, payload, self._client()) if isinstance(payload, dict) else ({"error": "bad json body"}, 400)
             if status == 200:
                 bump("cast", None, self._client())
             return self._send_json(out, status)

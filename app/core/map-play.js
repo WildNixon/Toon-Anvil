@@ -20,7 +20,8 @@ import { bare, sentences } from './checks.js';
 import { cap } from './store.js';
 import { longHash, partsOf } from './pages.js';
 import { inPieces } from './studio.js';
-import { HABITS, LIGHTS, SKIES, habitIn, isSpot, roomAt } from './living-map.js';
+import { HABITS, LIGHTS, SKIES, calls, habitIn, isOf, isSpot, roomAt } from './living-map.js';
+import { forms } from './adventure.js';
 import { sceneOf } from './screen.js';
 
 const list = (x) => (Array.isArray(x) ? x : []);
@@ -38,6 +39,18 @@ export const GROUPS = { party: 'The party', foes: 'All foes', people: 'All peopl
 /* the cues of a scene                                                 */
 /* ------------------------------------------------------------------ */
 
+const COMES = "reinforcements?|arrives?|appears?|emerges?|attacks?|ambush(?:es)?|bursts?|awakens?|wakes?|animates?|rises?|rise|leaps?|joins?|springs?|comes?|enters?|charges?|rush(?:es)?";
+const GOES = 'flees?|retreats?|runs? away|withdraws?|surrenders?';
+const ANY_FOE = "reinforcements?|enem(?:y|ies)|attackers?|foes?|monsters?";
+const kinOf = (t) => t.id.replace(/#\d+$/, '');
+/** Which foes do it: those a sentence has as the one who acts. "A smile appears on her face" is no foe's work. */
+function whoDoes(t, map, verbs) {
+  const does = (who) => new RegExp(`\\b(?:${who})\\b(?:\\s+(?!and\\b|but\\b|who\\b)[\\w'-]+){0,4}?\\s+(?:${verbs})\\b|\\b(?:attack|ambush)\\w*\\s+by\\s+(?:[\\w-]+\\s+){0,2}(?:${who})\\b`, 'i').test(t);
+  const kinds = map ? [...new Map(map.things.filter((x) => x.kind === 'foe' && !x.late).map((x) => [kinOf(x), x]))] : [];
+  const named = kinds.filter(([, x]) => x.kin && does([x.kin, ...x.kin.split(' ').filter((w) => w.length > 3)].map(forms).join('|')));
+  return named.length ? named.map(([id]) => `all:${id}`) : does(ANY_FOE) || (verbs === COMES && /\breinforcements?\b/i.test(t)) ? ['foes'] : [];
+}
+
 /** What a sentence does on the map. Every rule looks for plain words, and a sentence it does not know only marks the moment. */
 export function actsFor(text, { at = null, map = null } = {}) {
   const t = str(text);
@@ -50,17 +63,41 @@ export function actsFor(text, { at = null, map = null } = {}) {
   if (/\b(?:darts?|arrows?|bolts?|spikes?|blades?|needles?)\b/i.test(t)) fx('dart');
   if (/\b(?:gas|smoke|fumes|poison cloud|spores?)\b/i.test(t)) fx('smoke');
   if (/\b(?:flood\w*|water (?:rushes|pours|rises)|waves? (?:crash|break)\w*)\b/i.test(t)) fx('water');
-  if (/\b(?:glow\w*|magic\w*|runes?|portal|shimmer\w*|blinding light)\b/i.test(t)) fx('glow');
+  if (/\b(?:glow\w*|magic(?:al)? (?:light|energy|circle)|runes?|portal|shimmer\w*|blinding light)\b/i.test(t)) fx('glow');
   if (/\b(?:roar\w*|howl\w*|scream\w*|bellow\w*|shriek\w*)\b/i.test(t)) fx('roar');
   if (/\b(?:(?:lights?|torch\w*|candles?|lanterns?) (?:go|goes|went) out|extinguish\w*|plunged? into darkness|falls? dark)\b/i.test(t)) acts.push({ do: 'light', to: 'dark' });
   if (/\b(?:starts? raining|rain begins|storm (?:breaks|begins|rolls))\b/i.test(t)) acts.push({ do: 'sky', to: 'storm' });
   const foes = !map || map.things.some((x) => x.kind === 'foe');
-  if (foes && /\b(?:reinforcements?|arrives?|arrive|appears?|emerges?|attacks?|ambush\w*|burst\w* (?:in|into|through|out)|awaken\w*|wakes?|animates?|rises?|leaps? out|joins?|springs?)\b/i.test(t)) acts.push({ do: 'move', who: 'foes', to: 'party' }, { do: 'show', who: 'foes' });
-  else if (foes && /\b(?:flees?|retreats?|runs? away|withdraws?|surrenders?)\b/i.test(t)) acts.push({ do: 'move', who: 'foes', to: 'away' });
+  for (const who of foes ? whoDoes(t, map, COMES).slice(0, 2) : []) acts.push({ do: 'move', who, to: 'party' }, { do: 'show', who });
+  if (foes && !acts.some((a) => a.do === 'move')) for (const who of whoDoes(t, map, GOES).slice(0, 2)) acts.push({ do: 'move', who, to: 'away' });
   return acts.slice(0, 6);
 }
 
-const QUOTE = /[\u201c"]([^\u201c\u201d"]{6,220})[\u201d"]/;
+const QUOTE = /[\u201c"]([^\u201c\u201d"]{6,220})[\u201d"]/g;
+const SAYS = /\b(?:says?|said|calls?|cries|cry|shouts?|whispers?|asks?|mutters?|answers?|replies|growls?|yells?|tells?|greets?|warns?|begs?|hisses|snarls|murmurs|explains?|announces?|declares?|demands?|screams?|pleads?|adds?)\b/i;
+const EARNED = /\bDC \d|\bchecks?\b|\bsaving throw\b|\bif\b|\bwhen\b|\bonce\b|\bunless\b/i;
+
+/** What the DM's text has somebody say: [{ who, text, earned }]. `earned`: a check or an "if" stands before it. */
+function quotesIn(paras, people) {
+  const out = [];
+  const in1 = (t) => people.map((p) => [p, calls(p.name).exec(t)?.index ?? -1]).filter(([, i]) => i >= 0);
+  for (const para of paras) {
+    for (const m of para.matchAll(QUOTE)) {
+      const before = sentences(para.slice(0, m.index).replace(/[\u201c"][^\u201c\u201d"]*[\u201d"]/g, ' ... '));
+      const after = para.slice(m.index + m[0].length).split(/[.!?\n]/)[0].slice(0, 60);
+      const lead = /[.!?]$/.test(before.at(-1) || '.') && SAYS.test(after) ? '' : before.at(-1) || '';
+      const verb = SAYS.exec(lead);
+      let who = null;
+      if (verb || SAYS.test(after) || /:\s*$/.test(lead)) {
+        const near = lead ? in1(lead).filter(([, i]) => !verb || i < verb.index).sort((a, b) => b[1] - a[1]) : in1(after);
+        who = near[0]?.[0] || null;
+        if (!who && /\b(?:he|she|they|him|her|them)\b/i.test(lead || after)) { const last = in1(before.at(lead ? -2 : -1) || '').sort((a, b) => a[1] - b[1]); if (last.length === 1 || last[0]?.[1] === 0) who = last[0][0]; }
+      }
+      if (who) out.push({ who, text: m[1], earned: EARNED.test(`${before.slice(-2).join(' ')} ${after}`) });
+    }
+  }
+  return out;
+}
 
 /**
  * The cues: [{ id, on, name, text, wait, acts }]. `text` is for the DM alone. `wait` is how
@@ -82,22 +119,31 @@ function sceneCues(map, page, lines) {
   pieces.slice(0, 12).forEach((text, i) => cue(`read:${longHash(text)}`, 'play', `Read aloud${pieces.length > 1 ? ` ${i + 1} of ${pieces.length}` : ''}`, [{ do: 'say', who: null, text }], { text: 'The players see these words while you read them.', wait: Math.round(Math.max(5, text.length / 14)) }));
 
   const paras = partsOf(page).filter((p) => p.as !== 'read').flatMap((p) => p.text.split(/\n{2,}/)).map(bare);
-  for (const p of map.things.filter((t) => t.kind === 'person')) {
-    const first = str(p.name).split(' ')[0];
-    const spoken = lines(p) || [];
-    const own = first.length > 2 ? paras.filter((x) => x.includes(first)).map((x) => QUOTE.exec(x)?.[1]).filter(Boolean) : [];
-    const words = spoken[0] || own[0];
-    // Somebody the players do not see yet comes on when the DM says so.
-    cue(`speak:${p.id}`, p.seen ? 'play' : 'press', words ? `${p.name} speaks` : `${p.name} turns to them`, [{ do: 'look', at: p.id }, { do: 'show', who: p.id }, { do: 'move', who: p.id, to: 'step' }, ...(words ? [{ do: 'say', who: p.id, text: words }] : [])],
+  const persons = map.things.filter((t) => t.kind === 'person');
+  const quotes = quotesIn(paras, persons);
+  for (const p of persons) {
+    const spoken = (lines(p) || [])[0];
+    const own = quotes.filter((q) => q.who === p);
+    // Recorded, it may still be what a check has to bring out of them.
+    const earned = spoken ? own.some((q) => q.earned && (spoken.includes(q.text) || q.text.includes(spoken))) : own.length > 0;
+    const words = spoken || own[0]?.text;
+    // Somebody the players do not see yet comes on when the DM says so. What the DM's text has them say waits for the moment too.
+    if (p.seen && earned) cue(`turn:${p.id}`, 'play', `${p.name} turns to them`, [{ do: 'look', at: p.id }, { do: 'move', who: p.id, to: 'step' }], { wait: 3 });
+    cue(`speak:${p.id}`, p.seen && !earned ? 'play' : 'press', words ? `${p.name} speaks` : `${p.name} turns to them`, [{ do: 'look', at: p.id }, { do: 'show', who: p.id }, { do: 'move', who: p.id, to: 'step' }, ...(words ? [{ do: 'say', who: p.id, text: words }] : [])],
       { wait: words ? Math.max(4, Math.round(words.length / 13)) : 3 });
   }
 
   map.rooms.slice(1).forEach((r) => cue(`room:${r.id}`, 'press', `They go into ${r.name || 'the next room'}`, [{ do: 'show', who: r.id }, { do: 'move', who: 'party', to: r.id }, { do: 'look', at: r.id }], { text: r.text, wait: 3 }));
-  if (has('foe')) {
+  // Who is only spoken of comes out alone, and who comes later comes with the sentence that brings them.
+  const apart = [...new Map(map.things.filter((t) => t.kind === 'foe' && t.apart).map((t) => [kinOf(t), t]))];
+  const bring = (id) => [{ do: 'move', who: `all:${id}`, to: 'party' }, { do: 'show', who: `all:${id}` }];
+  const brings = (text) => apart.filter(([, t]) => t.late && t.late === longHash(text)).flatMap(([id]) => bring(id)).slice(0, 4);
+  for (const [id, t] of apart.filter(([, x]) => !x.late)) cue(`out:${id}`, 'press', `${t.kin} shows itself`, [{ do: 'look', at: 'all' }, ...bring(id)], { text: t.note, wait: 3 });
+  if (map.things.some((t) => t.kind === 'foe' && !t.apart)) {
     // They go first and are shown then: the room that is shown with them is the one they come into.
     cue('foes', 'press', 'The foes show themselves', [{ do: 'look', at: 'all' }, { do: 'move', who: 'foes', to: 'party' }, { do: 'show', who: 'foes' }, { do: 'fx', kind: 'roar', at: 'foes' }], { text: 'Start the fight from Combat when it comes to blows.', wait: 3 });
   }
-  read.waves.forEach((text) => cue(`wave:${longHash(text)}`, 'press', `Then: ${text}`, [...actsFor(text, { at: 'foes', map }), { do: 'look', at: 'all' }], { text }));
+  read.waves.forEach((text) => cue(`wave:${longHash(text)}`, 'press', `Then: ${text}`, [...(brings(text).length ? [...brings(text), ...actsFor(text, { at: 'party' }).filter((a) => a.do !== 'move' && a.do !== 'show')] : actsFor(text, { at: 'foes', map })), { do: 'look', at: 'all' }], { text }));
   const traps = map.things.filter((t) => t.kind === 'trap');
   read.traps.forEach((t) => {
     const it = traps.find((x) => x.id === `trap:${longHash(t.text)}`);
@@ -106,7 +152,8 @@ function sceneCues(map, page, lines) {
     cue(`trap:${it.id}`, 'press', 'The trap goes off', [{ do: 'show', who: it.id }, { do: 'look', at: it.id }, ...(what.length ? what : [{ do: 'fx', kind: 'burst', at: it.id }])], { text: t.text });
     cue(`found:${it.id}`, 'press', 'They find the trap', [{ do: 'show', who: it.id }, { do: 'look', at: it.id }], { text: t.text });
   });
-  for (const f of read.ifs) cue(`if:${longHash(f.when + f.text)}`, 'press', `When ${f.when}`, [...actsFor(`${f.when}. ${f.text}`, { map }), ...(/\b(?:finds?|discovers?|search\w*)\b/i.test(f.when) ? map.things.filter((t) => t.kind === 'item').slice(0, 1).map((t) => ({ do: 'show', who: t.id })) : []), { do: 'look', at: 'all' }], { text: cap(f.text) });
+  const sentenceOf = (f) => paras.flatMap(sentences).find((x) => x.includes(f.when) && x.includes(f.text)) || '';
+  for (const f of read.ifs.filter((x) => !read.waves.some((w) => w.includes(x.when) && w.includes(x.text)))) cue(`if:${longHash(f.when + f.text)}`, 'press', `When ${f.when}`, [...brings(sentenceOf(f)), ...actsFor(f.text, { map }).filter((a) => !brings(sentenceOf(f)).length || !['move', 'show'].includes(a.do)), ...(/\b(?:finds?|discovers?|search\w*)\b/i.test(f.when) ? map.things.filter((t) => t.kind === 'item').slice(0, 1).map((t) => ({ do: 'show', who: t.id })) : []), { do: 'look', at: 'all' }], { text: cap(f.text) });
   for (const t of map.things.filter((x) => x.kind === 'item')) cue(`item:${t.id}`, 'press', `They find ${t.name}`, [{ do: 'show', who: t.id }, { do: 'look', at: t.id }, { do: 'fx', kind: 'glow', at: t.id }], { text: t.note });
   // One that goes over and over lies under all of it, from Play to Stop (modes/dm/map-desk.js).
   for (const s of map.things.filter((x) => x.kind === 'sound' && !x.loop)) cue(`sound:${s.id}`, 'press', `Sound: ${s.name}`, [{ do: 'sound', id: s.sound }], { wait: 1 });
@@ -171,8 +218,9 @@ export function asItStands(map, state) {
 /** Which things a word names: one of them, a kind of them, or all in a room. */
 function whoIs(map, who) {
   const kind = { party: ['hero', 'party'], foes: ['foe'], people: ['person'], traps: ['trap'] }[who];
-  if (kind) return map.things.filter((t) => kind.includes(t.kind));
-  return map.things.filter((t) => t.id === who);
+  // Foes who come later or by themselves are none of the others until they are there.
+  if (kind) return map.things.filter((t) => kind.includes(t.kind) && (!t.apart || t.seen));
+  return map.things.filter((t) => isOf(t, who));
 }
 const middle = (all) => (all.length ? [all.reduce((n, t) => n + t.x, 0) / all.length, all.reduce((n, t) => n + t.y, 0) / all.length] : null);
 
@@ -245,9 +293,10 @@ export const nextCue = (cues, state) => cues.find((c) => c.on === 'play' && !sta
 
 /** One act in words, for the DM. */
 export function actWords(map, a) {
-  const name = (id) => GROUPS[id] || [...map.things, ...map.rooms, ...map.lands].find((x) => x.id === id)?.name || 'this place';
+  const kin = (id) => { const all = str(id).startsWith('all:') ? map.things.filter((t) => isOf(t, id)) : []; return all.length ? (all.length > 1 ? `${all[0].kin || all[0].name} (${all.length})` : all[0].name) : null; };
+  const name = (id) => GROUPS[id] || kin(id) || [...map.things, ...map.rooms, ...map.lands].find((x) => x.id === id)?.name || 'this place';
   const low = (id) => (GROUPS[id] ? GROUPS[id].toLowerCase() : name(id));
-  const many = ['foes', 'people'].includes(a.who);
+  const many = ['foes', 'people'].includes(a.who) || map.things.filter((t) => str(a.who).startsWith('all:') && isOf(t, a.who)).length > 1;
   return a.do === 'show' ? `Shows ${low(a.who)}` : a.do === 'hide' ? `Hides ${low(a.who)}`
     : a.do === 'move' ? `${name(a.who)} ${isSpot(a.to) ? (many ? 'walk there' : 'walks there') : a.to === 'in' ? 'comes in' : a.to === 'step' ? 'steps closer' : a.to === 'away' ? (many ? 'run off' : 'runs off') : a.to === 'party' ? (many ? 'come at the party' : 'comes at the party') : `${many ? 'go' : 'goes'} to ${name(a.to).replace(/^To /, '')}`}`
       : a.do === 'fx' ? EFFECTS[a.kind]?.[0] || 'Something happens' : a.do === 'say' ? `${a.who ? name(a.who) : 'Read aloud'}: "${cut(a.text, 60)}"`

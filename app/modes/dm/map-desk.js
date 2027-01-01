@@ -7,7 +7,11 @@
  * world). What moves after that is for this evening, and is over with Stop.
  */
 
-import { getState, toast } from '../../core/store.js';
+import { getState, repaint, toast } from '../../core/store.js';
+import { db } from '../../core/db.js';
+import * as live from '../../core/live.js';
+import { listMaps } from '../../core/campaign.js';
+import { longHash } from '../../core/pages.js';
 import * as session from '../../core/session.js';
 import * as sfx from '../../core/sfx.js';
 import * as cast from '../../core/cast.js';
@@ -18,7 +22,7 @@ import { weatherFor } from '../../core/weather.js';
 import { spoken } from '../../core/studio.js';
 import { classOf } from '../../ui/classes.js';
 import { aloudOf, linesOfPerson, openMade, soundsOf } from './made-here.js';
-import { bedsNow, hush, lengthOf, playLine, playingNow, startBed, stopBeds } from './lines.js';
+import { bedsNow, hush, lengthOf, playLine, playedFor, playingNow, startBed, stopBeds } from './lines.js';
 import { nowPlaying, playBed, stopBed } from '../../core/providers.js';
 
 const list = (x) => (Array.isArray(x) ? x : []);
@@ -30,17 +34,54 @@ let st = fresh();
 let on = { tv: false, phones: false };
 let playing = false;
 let timer = null;
+let watching = false;      // another device of the DM's plays it: that one has the clock and the sound
 let hear = () => {};
 let mapImage = null;       // the DM's own map of the world, for where its regions are
+let whose = null;          // the campaign that all of this is of
 
+/** The line on the DM's screen that says what is shown (map-room.js) paints itself by this mark. */
+export const STRIP = 'data-map-strip';
 export const onDesk = (fn) => { hear = fn; };
-/** The screen was drawn again: names, heroes and the page may be newer. */
+const tell = () => { hear(); queueMicrotask(() => repaint(STRIP)); };
+
+/** The screen was drawn again: names, heroes and the page may be newer, and it may be another campaign. */
 export function stand(next) {
+  const id = next.campaign?.id || null;
+  const other = id && id !== whose;
+  if (other && whose) {
+    // What the screens show belongs to the other one. It goes off while that one still stands here.
+    if (at) stop();
+    at = null;
+    page = null;
+    st = fresh();
+    mapImage = null;
+  }
   S = next;
+  if (other) { whose = id; asked = null; listens = false; readPins(); resume(); }
   const newer = at && at !== 'world' ? S.pages.find((p) => p.id === at) : null;
   if (newer && String(newer.updatedAt || '') >= String(page?.updatedAt || '')) page = newer;
+  if (casting()) soon();
 }
-export const worldPins = (rec) => { mapImage = rec; };
+/** What is shown follows the scene and the heroes: it goes out again when the players would see another picture. */
+let waits = false;
+function soon() {
+  if (waits) return;
+  waits = true;
+  queueMicrotask(() => { waits = false; const d = casting() && last?.picture ? desk() : null; if (d && JSON.stringify(picture(d)) !== JSON.stringify(last.picture)) send(); });
+}
+/** Where the regions are pinned on the DM's own map. */
+async function readPins() {
+  const mine = whose;
+  try {
+    const id = S.campaign.mapId || (await listMaps(S.campaign))[0]?.id;
+    const got = id ? await db.get('maps', id) : null;
+    if (mine !== whose) return;
+    mapImage = got;
+    if (at === 'world') { tell(); if (casting()) soon(); }
+  } catch { /* without them the lands stand as they come */ }
+}
+let pins = null;
+const news = () => { pins ||= live.subscribe(['maps'], () => { if (whose) readPins(); }); };
 
 /* ---- the map ---- */
 
@@ -58,7 +99,7 @@ const keptPatch = () => (at === 'world' ? S.campaign?.screen?.living : page?.run
 function base() {
   const heroes = party();
   if (at === 'world') {
-    return worldMap({ salt: keptPatch().salt || '', campaign: S.campaign, pages: S.pages, scenes: S.scenes, heroes, at: Object.fromEntries(regionPins(mapImage, S.campaign).map((p) => [p.id, [p.x, p.y]])), skies: Object.fromEntries(regions().map((r) => [r.id, skyOf(r)])) });
+    return worldMap({ salt: keptPatch().salt || '', seed: keptPatch().seed || '', campaign: S.campaign, pages: S.pages, scenes: S.scenes, heroes, at: Object.fromEntries(regionPins(mapImage, S.campaign).map((p) => [p.id, [p.x, p.y]])), skies: Object.fromEntries(regions().map((r) => [r.id, skyOf(r)])) });
   }
   const i = S.scenes.findIndex((p) => p.id === at);
   const region = regions().find((r) => r.id === (page.regionId || S.campaign.currentRegionId)) || null;
@@ -74,22 +115,24 @@ export function desk() {
   const map = patched(base(), patch);
   const lines = (p) => linesOfPerson(p.id.replace(/^person:/, '')).map((x) => spoken(x.text || '')).filter(Boolean);
   const cues = withOwn(cuesOf(map, page, { lines }), patch.cues);
-  return { at, page, patch, map, cues, st, now: asItStands(map, st), playing, on, begun: playing || st.done.length > 0, casting: on.tv || on.phones };
+  return { at, page, patch, map, cues, st, now: asItStands(map, st), playing: playing || watching, on, begun: playing || watching || st.done.length > 0, casting: on.tv || on.phones };
 }
-const picture = (d) => playersSee(d.now, { look: st.look, say: st.say, fx: st.fx, playing, salt: st.salt });
+const picture = (d) => playersSee(d.now, { look: st.look, say: st.say, fx: st.fx, playing: d.playing, salt: st.salt });
 export const seenByPlayers = () => { const d = desk(); return d && picture(d); };
 
 /* ---- what goes out ---- */
 
 function send() {
-  hear();
+  tell();
   const d = desk();
   if (!d || !cast.canCast()) return;
-  const body = d.casting ? { on: true, tv: on.tv, phones: on.phones, playing, table: session.isOpen(), map: at === 'world' ? 'world' : `scene:${at}`, campaignId: S.campaign.id, state: st, picture: picture(d) } : { on: false, table: session.isOpen() };
+  const body = d.casting ? { on: true, tv: on.tv, phones: on.phones, playing: d.playing, table: session.isOpen(), map: at === 'world' ? 'world' : `scene:${at}`, campaignId: S.campaign.id, state: st, picture: picture(d) } : { on: false, table: session.isOpen() };
   if (!d.casting && !sent) return;
   sent = true;
   last = body;
   cast.put(body).then(() => { if (body === last) { sent = body.on; lost = false; } }, (err) => {
+    // Another device was quicker: what it has is taken over, and not overwritten by what stood here before.
+    if (err.newer) { toast('Another of your devices changed the map. Here it is as it stands now.', 'warn'); cast.readCast(); return; }
     if (body !== last) return;
     if (!cast.goesAgain(err)) {
       toast(`The screens did not get it: ${err.message || err}`, 'bad');
@@ -114,12 +157,15 @@ function offEverywhere() {
   if (!was) return;
   stopClock();
   quiet();
-  playing = false;
+  playing = watching = false;
   on = { tv: false, phones: false };
-  hear();
+  tell();
 }
-/** The table opened or closed, and the server took the map off every screen. */
-cast.onCast((now) => { if (!now.on && sent && !lost) offEverywhere(); });
+/** The table opened or closed, and the server took the map off every screen. Or another device of the DM's went on with it. */
+cast.onCast((now) => {
+  if (!now.on) { if (sent && !lost) offEverywhere(); return; }
+  if (listens && !cast.isMine(now) && now.rev !== taken && (at === null || sent || now.map === (at === 'world' ? 'world' : `scene:${at}`))) adopt(now);
+});
 const casting = () => on.tv || on.phones;
 
 /** What the lands are drawn with, beside the campaign's id, which players have (core/living-map.js). */
@@ -129,10 +175,13 @@ function salted() {
 
 /** Open a map. The one that is shown goes on as it stood; another begins anew and leaves the screens. */
 export function open(which) {
-  if (which === at) { salted(); hear(); return; }
+  news();
+  if (which === at) { salted(); tell(); return; }
   stopClock();
-  if (playing) quiet();
-  playing = false;
+  // A sound that goes on belongs to the map it was started on.
+  if (playing) quiet(); else if (at) quietBeds();
+  playing = watching = false;
+  rest = null;
   st = fresh();
   at = which;
   page = which === 'world' ? null : S.pages.find((p) => p.id === which) || null;
@@ -142,25 +191,51 @@ export function open(which) {
   salted();
 }
 
-/** After a reload: what the screens show is what is open, and it waits for Play. */
-export async function resume() {
-  if (at || !S?.campaign) return;
-  const was = await cast.readCast();
-  if (at || !was.on || !was.map || was.campaignId !== S.campaign.id) return;
+/** What the screens show is what is open here, as it stands there. Did it fit? */
+function adopt(was) {
+  if (!S?.campaign || was.campaignId !== S.campaign.id || !was.map) return false;
   const which = was.map === 'world' ? 'world' : was.map.slice(6);
-  if (which !== 'world' && !S.pages.some((p) => p.id === which)) return;
+  if (which !== 'world' && !S.pages.some((p) => p.id === which)) return false;
+  if (which !== at) { stopClock(); if (playing) quiet(); playing = false; rest = null; }
   at = which;
   page = S.pages.find((p) => p.id === which) || null;
   st = readState(was.state);
   on = { tv: was.tv === true, phones: was.phones === true };
+  // Played here, it goes on here for as long as nobody stops it there.
+  if (playing && was.playing !== true) { stopClock(); quiet(); playing = false; }
+  watching = !playing && was.playing === true && !cast.isMine(was) && listens;
   sent = true;
-  hear();
-  salted();
+  lost = false;
+  taken = was.rev;
+  openMade(S.campaign.id);
+  const d = desk();
+  last = { picture: d && picture(d) };
+  tell();
+  return true;
+}
+// Read at the first look, it may be what this very page played before it was loaded again. Only what is told later is another device's.
+let listens = false;
+let taken = null;           // which of them was taken over last: the same one again is no news
+
+let asked = null;
+/** After a reload: what the screens show is what is open, and it waits for Play. True when there was something. */
+export function resume() {
+  asked ||= (async () => {
+    const was = await cast.readCast();
+    const found = !at && was.on && adopt(was);
+    listens = true;
+    if (found) salted();
+    return Boolean(found);
+  })();
+  return asked;
 }
 
 /* ---- Play ---- */
 
+let due = 0;
 function stopClock() { clearTimeout(timer); timer = null; }
+/** The next one comes after so many seconds. */
+function arm(seconds) { stopClock(); due = Date.now() + seconds * 1000; timer = setTimeout(() => step(true), seconds * 1000); }
 
 /**
  * All that was recorded for the map that is open: { under, once, aloud, people, bed, off }.
@@ -181,76 +256,118 @@ function startUnder() {
   for (const x of under) if (!off.includes(x.id)) startBed(x);
   if (bed && nowPlaying() !== bed) { ownBed = bed; const said = playBed(bed); if (said?.ok === false) toast(said.reason, 'bad'); }
 }
-function quiet() {
-  hush();
+function quietBeds() {
   stopBeds();
   if (ownBed && nowPlaying() === ownBed) stopBed();
   ownBed = null;
 }
+function quiet() { hush(); voice = null; quietBeds(); }
+/** Another background, heard at once while it plays. One that was begun elsewhere in the app goes on. */
+export function changeBed(bed) {
+  if (!playing) return;
+  if (ownBed && nowPlaying() === ownBed) stopBed();
+  ownBed = null;
+  if (bed && nowPlaying() !== bed) { ownBed = bed; playBed(bed); }
+}
 
-let voice = null;           // the recording that is heard now: { id, text, rate }, and what of it was shown
+let voice = null;           // the recording that is heard now: { id, x, end }, with the second at which what stands on the screens is said
+const silent = new Set();   // what could not be played: it is read out, and not tried again at each of its pieces
 /** The recording that says these words, or the box they are a piece of. */
 function recordingOf(a) {
-  if (!page && !a.who) return null;
-  const words = spoken(a.text);
+  const words = spoken(a.text || '');
+  if ((!page && !a.who) || !words) return null;
   return a.who ? linesOfPerson(a.who.replace(/^person:/, '')).find((l) => spoken(l.text || '') === words)
     : aloudOf(page.id).find((l) => spoken(l.text || '').includes(words));
 }
 /**
  * What is heard at the DM's computer: a recording where there is one, and the app's own
  * sounds. It gives back how long the words take, in seconds, so that the next moment waits for them.
+ * `timed`: the one before it is over, and was not cut short.
  */
-async function sound(cue) {
-  let takes = 0;
+async function sound(cue, mine, timed) {
   for (const a of cue.acts) {
     if (a.do === 'fx' && EFFECTS[a.kind]?.[1]) sfx.play(EFFECTS[a.kind][1]);
     if (a.do === 'sound') { const x = soundsOf(at).find((s) => s.id === a.id); if (x) startBed(x); }
-    if (a.do !== 'say') continue;
-    const x = recordingOf(a);
-    if (!x) { voice = null; hush(); continue; }       // the DM says this one
-    // A box is recorded in one go and shown in pieces. The recording goes on through them.
-    const goesOn = voice?.id === x.id && playingNow() === x.id;
-    if (!goesOn) { hush(); playLine(x.id, x); voice = { id: x.id, rate: (await lengthOf(x)) / Math.max(1, spoken(x.text || '').length) }; }
-    takes = voice ? spoken(a.text).length * voice.rate + 0.5 : 0;
   }
-  return takes;
+  // Of two who speak at once the screens show the last, so that one is heard.
+  const a = cue.acts.filter((x) => x.do === 'say').at(-1);
+  // A moment without words leaves the voice alone, and the next one waits until it is done.
+  if (!a) return voice && playingNow() === voice.id ? Math.max(cue.wait, voice.end - playedFor() + 0.5) : cue.wait;
+  const x = recordingOf(a);
+  const goesOn = timed && x && voice?.id === x.id && playingNow() === x.id;
+  if (!goesOn) { hush(); voice = null; }       // without a recording the DM says it
+  const reads = Math.max(cue.wait, a.text.length / 16);
+  if (!x || silent.has(x.id)) return reads;
+  const length = await lengthOf(x);
+  if (mine !== turn) return 0;
+  if (!length) { silent.add(x.id); toast('A recording could not be played. Read it out.', 'bad'); return reads; }
+  // A box is recorded in one go and shown in pieces: each begins where its words do.
+  const all = spoken(x.text || '');
+  const words = spoken(a.text);
+  const from = (Math.max(0, all.indexOf(words)) / Math.max(1, all.length)) * length;
+  voice = { id: x.id, x, end: from + (words.length / Math.max(1, all.length)) * length };
+  if (!goesOn) playLine(x.id, x, from);
+  return voice.end - (goesOn ? playedFor() : from) + 0.5;
 }
 
+let turn = 0;               // a wait that an older press asked for is no wait any more
+let rest = null;            // what Pause held back: { left, voice, from }
+/** One moment, by itself or by hand: the clock counts from it. */
+function go(d, cue, timed = false) {
+  const mine = turn += 1;
+  rest = null;
+  st = doCue(d.map, st, cue);
+  send();
+  arm(cue.wait);                               // a recording that does not come holds nothing up
+  return sound(cue, mine, timed).catch(() => 0).then((takes) => { if (mine === turn && timer && takes) arm(takes); });
+}
 export function press(id) {
   const d = desk();
   const cue = d?.cues.find((c) => c.id === id);
-  if (!cue) return;
-  st = doCue(d.map, st, cue);
-  send();
-  return sound(cue).catch(() => 0);
+  return cue ? go(d, cue) : undefined;
 }
-function step() {
+function step(timed = false) {
   stopClock();
   const d = desk();
-  if (!d || !playing) return;
-  const cue = nextCue(d.cues, st);
-  if (!cue) { hear(); return; }
-  const mine = turn += 1;
-  press(cue.id).then((takes) => { if (playing && mine === turn) { stopClock(); timer = setTimeout(step, (takes || cue.wait) * 1000); } });
+  if (!d) return;
+  const cue = playing ? nextCue(d.cues, st) : null;
+  if (cue) { go(d, cue, timed); return; }
+  // Nothing follows: the words that were said do not stay before the map.
+  if (st.say && !watching) { st = { ...st, say: null }; send(); } else tell();
 }
-let turn = 0;               // a wait that an older press asked for is no wait any more
-/** Play: the screens show it, and what goes by itself goes. */
+/** Play: the screens show it, and what goes by itself goes. After Pause it goes on where it was. */
 export function play() {
   if (!desk()) return;
   if (!on.tv && !on.phones) on = { tv: true, phones: true };
   playing = true;
+  watching = false;
+  silent.clear();
+  const was = rest;
+  rest = null;
   send();
   startUnder();
-  step();
+  if (!was) { step(); return; }
+  if (was.voice) { voice = was.voice; playLine(voice.id, voice.x, was.from); }
+  arm(was.left);
 }
-export function pause() { playing = false; stopClock(); quiet(); send(); }
+export function pause() {
+  const speaks = voice && playingNow() === voice.id;
+  rest = timer ? { left: Math.max(0.5, (due - Date.now()) / 1000), voice: speaks ? voice : null, from: speaks ? playedFor() : 0 } : null;
+  turn += 1;
+  playing = watching = false;
+  stopClock();
+  quiet();
+  send();
+}
 /** The next one now, without the wait. */
-export function next() { if (playing) { step(); return; } const d = desk(); const cue = d && nextCue(d.cues, st); if (cue) press(cue.id); }
+export function next() { const d = desk(); const cue = d && nextCue(d.cues, st); if (cue) go(d, cue); else step(); }
 /** Over: the screens go back to what they were, and the map to how it was set up. */
 export function stop() {
   stopClock();
+  turn += 1;
+  rest = null;
   quiet();
-  playing = false;
+  playing = watching = false;
   st = fresh();
   on = { tv: false, phones: false };
   send();
@@ -268,7 +385,8 @@ export const silence = () => quiet();
 
 /** For good: it is saved with the scene. `change` gets what is kept and gives it back changed. */
 export async function keep(change) {
-  const write = (rec) => change(rec && typeof rec === 'object' ? rec : {});
+  // What the map is laid out by stays, for when the campaign is copied and its ids are others.
+  const write = (rec) => { const was = rec && typeof rec === 'object' ? rec : {}; return { ...(was.salt ? { salt: was.salt } : {}), seed: was.seed || longHash(at === 'world' ? S.campaign.id : page.id), ...change(was) }; };
   try {
     if (at === 'world') {
       await S.save((c) => { c.screen = { ...(c.screen || {}), living: write(c.screen?.living) }; });
@@ -279,7 +397,7 @@ export async function keep(change) {
     }
     send();
     return true;
-  } catch (err) { toast(err.message || String(err), 'bad'); hear(); return false; }
+  } catch (err) { toast(err.message || String(err), 'bad'); tell(); return false; }
 }
 /** For now: it is over with Stop. */
 export function forNow(change) { st = { ...st, ...change(st) }; send(); }

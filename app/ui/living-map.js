@@ -63,9 +63,9 @@ const LAYERS = [['names', 'Names'], ['light', 'Light'], ['sky', 'Weather']];
 /**
  * Make one: { node, draw(picture), pick(id), see(x, y, w), all(), stop() }.
  * `dim`: how much of the night is drawn; the DM has to see in it. `follow`: it goes where the picture says to look. `onPick(id)`: a press on a thing, or
- * null for the ground. `onMove(id, x, y)`: a thing was dragged. `keys`: the buttons are there.
+ * null for the ground. `onEnter(spot)`: Enter was pressed, with the middle of what is in view. `onMove(id, x, y)`: a thing was dragged. `keys`: the buttons are there.
  */
-export function livingMap({ dim = 1, follow = false, onPick = null, onMove = null, keys = true, label = 'The map', mine = () => false } = {}) {
+export function livingMap({ dim = 1, follow = false, onPick = null, onMove = null, onEnter = null, keys = true, label = 'The map', mine = () => false } = {}) {
   const under = s('svg', { class: 'lm-under', 'aria-hidden': 'true', preserveAspectRatio: 'xMidYMid meet' });
   const over = s('svg', { class: 'lm-over', 'aria-hidden': 'true', preserveAspectRatio: 'xMidYMid meet' });
   const dark = el('canvas', { class: 'lm-dark', 'aria-hidden': 'true' });
@@ -77,7 +77,7 @@ export function livingMap({ dim = 1, follow = false, onPick = null, onMove = nul
   const key = (name, words, press, more = {}) => el('button', { type: 'button', class: 'lm-key', 'aria-label': name, title: name, onClick: press, ...more }, words);
   const layerKey = ([id, name]) => key(name, name, (e) => { if (off.has(id)) off.delete(id); else off.add(id); e.currentTarget.setAttribute('aria-pressed', String(!off.has(id))); node.classList.toggle(`no-${id}`, off.has(id)); paintDark(0); }, { 'aria-pressed': 'true', 'data-layer': id });
   const bar = keys ? el('div', { class: 'lm-keys', role: 'group', 'aria-label': 'The map' }, key('Closer', '+', () => zoom(1.5)), key('Further away', '\u2212', () => zoom(1 / 1.5)), key('All of it', 'All', () => all()), LAYERS.map(layerKey)) : null;
-  const node = el('div', { class: `lm${onMove ? ' is-desk' : ''}` }, ...[stage, title, said, bar].filter(Boolean));
+  const node = el('div', { class: `lm${onMove ? ' is-desk' : ''}${keys ? ' has-keys' : ''}` }, ...[stage, title, said, bar].filter(Boolean));
 
   let pic = null;
   let was = '';                    // what the ground was drawn from: it is not drawn again for somebody who walks
@@ -143,11 +143,13 @@ export function livingMap({ dim = 1, follow = false, onPick = null, onMove = nul
     ground = g;
   }
 
+  // A phone on its side sees far to the left and right of the map.
+  const wideRect = () => ({ x: fits.x - fits.w * 5, y: fits.y - fits.h * 3, width: fits.w * 10, height: fits.h * 6 });
   function drawPlace(g) {
     const [beyond, floor, tone, edge, path] = LOOKS[pic.ground] || LOOKS.grass;
     const R = dice(`look:${pic.ground}:${pic.rooms[0]?.seed}`);
     const { x, y, w, h } = { x: fits.x - fits.w * 1.5, y: fits.y - fits.h * 1.5, w: fits.w * 3, h: fits.h * 3 };
-    g.append(s('rect', { x, y, width: w, height: h, fill: beyond }));
+    g.append(s('rect', { ...wideRect(), fill: beyond }));
     const walls = ['hall', 'stone', 'temple', 'crypt', 'cave', 'lava', 'ship'].includes(pic.ground);
     if (!walls) for (let i = 0; i < 34; i += 1) g.append(s('ellipse', { cx: Math.round(x + R() * w), cy: Math.round(y + R() * h), rx: Math.round(60 + R() * 170), ry: Math.round(40 + R() * 100), fill: i % 2 ? edge : floor, opacity: 0.12 }));
     const ways = s('g', { class: 'lm-ways' });
@@ -189,9 +191,8 @@ export function livingMap({ dim = 1, follow = false, onPick = null, onMove = nul
   }
 
   function drawWorld(g) {
-    const [x, y] = [fits.x - fits.w * 1.5, fits.y - fits.h * 1.5];
     const sea = s('radialGradient', { id: 'lm-sea', gradientUnits: 'userSpaceOnUse', cx: fits.x, cy: fits.y, r: fits.w * 0.72 }, s('stop', { offset: '0', 'stop-color': '#8fc3cf' }), s('stop', { offset: '.55', 'stop-color': '#5b93bd' }), s('stop', { offset: '1', 'stop-color': '#3a62a8' }));
-    g.append(s('defs', {}, sea), s('rect', { x, y, width: fits.w * 3, height: fits.h * 3, fill: 'url(#lm-sea)' }));
+    g.append(s('defs', {}, sea), s('rect', { ...wideRect(), fill: 'url(#lm-sea)' }));
     const R = dice('sea');
     let waves = '';
     for (let i = 0; i < 130; i += 1) { const [a, b] = [fits.x + (R() - 0.5) * fits.w * 1.1, fits.y + (R() - 0.5) * fits.h * 1.1]; waves += `M${Math.round(a)},${Math.round(b)}q9,-8 18,0t18,0`; }
@@ -255,6 +256,15 @@ export function livingMap({ dim = 1, follow = false, onPick = null, onMove = nul
   }
   // A thing in the room needs no name over it. On the DM's desk it says it when it is picked.
   const named = (t) => Boolean(t.label) && (isToken(t) || ['place', 'party', 'item', 'exit'].includes(t.kind) || t.kind === 'check');
+  // Of a hero the first name does, as the table says it. A title alone is no name.
+  const nameShown = (t) => {
+    const all = String(t.label || '');
+    if (t.kind !== 'hero' || all.length < 11) return all;
+    const first = all.split(/\s+/).find((w) => w.length > 2 && !/^(?:the|sir|lady|lord|dame|old|young|captain|brother|sister|father|mother|master|prince|princess|king|queen)$/i.test(w)) || all;
+    const twice = pic.things.filter((o) => o.kind === 'hero' && String(o.label || '').split(/\s+/).includes(first)).length > 1;
+    return (twice ? all : first).slice(0, 16);
+  };
+  const edgeOf = (t) => (isToken(t) ? 27 * (t.big || 1) : t.kind === 'party' ? 30 : 22);
   const looksLike = (t) => JSON.stringify([t.kind, t.draw, t.big, t.hidden, t.fallen, t.label, t.pic?.length, t.cls]);
 
   function drawCrowd() {
@@ -265,24 +275,52 @@ export function livingMap({ dim = 1, follow = false, onPick = null, onMove = nul
     for (const t of pic.things) {
       let b = bodies.get(t.id);
       const like = looksLike(t);
-      if (b && b.like !== like) { b.g.remove(); b.name?.remove(); } else if (b) { b.t = t; go(b, t); continue; }
+      if (b && b.like !== like) { b.g.remove(); b.name?.remove(); } else if (b) { b.t = t; b.g.classList.toggle('is-mine', Boolean(mine(t))); go(b, t); continue; }
       const old = b;
       b = { g: bodyOf(t), t, like, x: old ? old.x : t.x, y: old ? old.y : t.y, phase: (t.x * 7 + t.y * 13) % 100 };
       if (old) go(b, t); else if (bodies.size && !calm()) b.g.classList.add('is-new');
-      b.name = named(t) ? s('g', { class: `lm-name is-${t.kind}${t.hidden ? ' is-hidden' : ''}` }, s('text', { 'text-anchor': 'middle', y: (t.kind === 'party' ? 24 : 20) + 20 }, t.label)) : null;
+      b.name = named(t) ? s('g', { class: `lm-name is-${t.kind}${t.hidden ? ' is-hidden' : ''}` }, s('text', { 'text-anchor': 'middle', y: edgeOf(t) }, nameShown(t))) : null;
       if (b.name) names.append(b.name);
       bodies.set(t.id, b);
     }
     // Whoever stands lower on the map stands in front. What lies on the floor is under all feet.
-    const flat = (t) => (['river', 'pool', 'pit', 'rune', 'bridge'].includes(t.draw) ? (t.draw === 'river' ? -3e4 : -1e4) : isToken(t) ? 1e4 : 0);
+    const flat = (t) => (['river', 'pool', 'pit', 'rune', 'bridge', 'rug'].includes(t.draw) ? (t.draw === 'river' ? -3e4 : -1e4) : isToken(t) ? 1e4 : 0);
     [...bodies.values()].sort((a, b) => flat(a.t) + a.t.y - flat(b.t) - b.t.y).forEach((b) => crowd.append(b.g));
     over.querySelector('.lm-places')?.remove();
     const places = s('g', { class: 'lm-places' });
     for (const r of [...pic.rooms, ...pic.lands]) if (r.label) places.append(s('g', { class: `lm-place${pic.kind === 'world' ? ' is-land' : ''}${r.hidden ? ' is-hidden' : ''}`, transform: `translate(${r.x} ${pic.kind === 'world' ? r.y : r.y - r.h / 2 + 4})` }, s('text', { 'text-anchor': 'middle', y: 0 }, r.label)));
     over.prepend(places);
   }
+  /**
+   * Names keep their size on the glass, so from far away they would lie on each other and on whoever
+   * stands beside. Each goes below its own or above it, and one with no place for it waits until
+   * somebody looks closer. The player's own, and the one that is picked, always have theirs.
+   */
+  let lastNames = 0;
+  function layNames() {
+    if (!view || !size.w) return;
+    const k = scale();
+    const px = Math.max(13, 15 * k);
+    const first = (b) => (mine(b.t) || b.t.id === picked ? 0 : b.t.kind === 'hero' || b.t.kind === 'party' ? 1 : b.t.kind === 'person' ? 2 : b.t.kind === 'place' ? 3 : 4);
+    const coins = [...bodies.values()].filter((b) => isToken(b.t)).map((b) => { const [x, y] = toGlass(b.x, b.y); const r = edgeOf(b.t) * k; return [b, x - r, y - r, x + r, y + r]; });
+    const set = [];
+    for (const b of [...bodies.values()].filter((x) => x.name).sort((p, q) => first(p) - first(q) || p.y - q.y)) {
+      const [x, y] = toGlass(b.x, b.y);
+      const half = (b.name.textContent.length * px * 0.54) / 2 + 2;
+      const edge = edgeOf(b.t) * k;
+      const at = (up) => (up ? [x - half, y - edge - px * 1.25, x + half, y - edge - 1] : [x - half, y + edge + 1, x + half, y + edge + px * 1.25]);
+      const free = (r) => !set.some((o) => r[0] < o[2] && o[0] < r[2] && r[1] < o[3] && o[1] < r[3]) && !coins.some(([o, ...c]) => o !== b && r[0] < c[2] && c[0] < r[2] && r[1] < c[3] && c[1] < r[3]);
+      const up = !free(at(false)) && free(at(true));
+      const shows = up || free(at(false)) || first(b) === 0;
+      b.name.classList.toggle('is-up', up);
+      b.name.classList.toggle('is-out', !shows);
+      b.name.firstChild.setAttribute('y', up ? -edgeOf(b.t) : edgeOf(b.t));
+      if (shows) set.push(at(up));
+    }
+  }
   function go(b, t) {
     if (b.t !== t) b.t = t;
+    if (held1 === t.id) return;                 // it is in the hand, and stays there until that lets go
     const aim = b.to || [b.x, b.y];
     if (aim[0] === t.x && aim[1] === t.y) return;
     b.from = [b.x, b.y];
@@ -467,6 +505,7 @@ export function livingMap({ dim = 1, follow = false, onPick = null, onMove = nul
         if (Math.abs(goal.w - view.w) < 2 && Math.hypot(goal.x - view.x, goal.y - view.y) < 2) { setView(goal); goal = null; }
       }
       placeAll(now);
+      if (now - lastNames > 160) { lastNames = now; layNames(); }
       if (now - lastDark > 48) { lastDark = now; paintDark(now); }
       paintSky(now, dt);
     }
@@ -556,7 +595,7 @@ export function livingMap({ dim = 1, follow = false, onPick = null, onMove = nul
   stage.addEventListener('keydown', (e) => {
     const step = view ? view.w * 0.12 : 0;
     const to = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
-    if (to) { handled = true; goal = null; setView({ ...view, x: view.x + to[0], y: view.y + to[1] }); wake(); } else if (e.key === '+' || e.key === '=') zoom(1.3); else if (e.key === '-') zoom(1 / 1.3); else if (e.key === '0') all(); else return;
+    if (to) { handled = true; goal = null; setView({ ...view, x: view.x + to[0], y: view.y + to[1] }); wake(); } else if (e.key === '+' || e.key === '=') zoom(1.3); else if (e.key === '-') zoom(1 / 1.3); else if (e.key === '0') all(); else if (e.key === 'Enter' && onEnter && view) onEnter([view.x, view.y].map(Math.round)); else return;
     e.preventDefault();
     e.stopPropagation();
   });
@@ -565,7 +604,7 @@ export function livingMap({ dim = 1, follow = false, onPick = null, onMove = nul
     picked = id && bodies.has(id) ? id : null;
     over.querySelector('.lm-ring')?.remove();
     if (picked) over.append(s('circle', { class: 'lm-ring', r: 37 }));
-    if (pic) placeAll(performance.now());
+    if (pic) { placeAll(performance.now()); layNames(); }
   }
 
   /** Draw this picture. The same map goes on from where it is: who has moved walks there. */
@@ -599,7 +638,7 @@ export function livingMap({ dim = 1, follow = false, onPick = null, onMove = nul
       if (follow) { handled = false; if (pic.look) see(pic.look.x, pic.look.y, pic.look.w); else see(fits.x, fits.y, wide()); } else if (other && !handled) setView({ x: fits.x, y: fits.y, w: wide() });
     }
     lastLook = look;
-    if (size.w) { placeAll(performance.now()); paintDark(performance.now()); paintSky(performance.now(), 0); }
+    if (size.w) { placeAll(performance.now()); layNames(); paintDark(performance.now()); paintSky(performance.now(), 0); }
     wake();
   }
 

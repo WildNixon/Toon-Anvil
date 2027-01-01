@@ -1,5 +1,5 @@
 /* A living map (living-map.js): on the DM's desk, on a phone and on the big screen. */
-.lm { position: relative; width: 100%; height: 100%; min-height: 0; overflow: hidden; border-radius: 6px; background: #14161c; color: #fff; container-type: inline-size; }
+.lm { position: relative; width: 100%; height: 100%; min-height: 0; overflow: hidden; border-radius: 6px; background: #14161c; color: #fff; container-type: size; }
 .lm-stage { position: absolute; inset: 0; touch-action: none; cursor: grab; outline-offset: -3px; }
 .lm-stage:active { cursor: grabbing; }
 .lm-stage > * { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
@@ -22,7 +22,9 @@
 @keyframes lm-in { from { opacity: 0; } }
 
 .lm-over text { font-family: 'Alegreya Sans', system-ui, sans-serif; font-weight: 700; font-size: calc(14px * var(--lm-k, 1)); fill: #fff; paint-order: stroke; stroke: rgba(12, 16, 28, .88); stroke-width: calc(4px * var(--lm-k, 1)); stroke-linejoin: round; }
-.lm-name text { font-size: max(calc(13px * var(--lm-k, 1)), 15px); }
+.lm-name text { font-size: max(calc(13px * var(--lm-k, 1)), 15px); transform: translateY(max(calc(13px * var(--lm-k, 1)), 15px)); }
+.lm-name.is-up text { transform: translateY(max(calc(-5px * var(--lm-k, 1)), -6px)); }
+.lm-name.is-out { display: none; }
 .lm-name.is-hidden text { fill: #d8dce4; font-style: italic; }
 .lm-place text { font-family: Cinzel, Georgia, serif; font-size: max(calc(15px * var(--lm-k, 1)), 22px); letter-spacing: .06em; fill: #fbf3dc; }
 .lm-place.is-land text { font-size: max(calc(17px * var(--lm-k, 1)), 30px); text-transform: uppercase; fill: #14243f; stroke: rgba(246, 250, 252, .9); }
@@ -63,4 +65,7 @@
 .scene.is-cast > .lm { position: absolute; inset: 0; border-radius: 0; }
 .scene.is-cast > :not(.lm) { z-index: 3; }
 .cast-panel { height: min(58vh, 620px); margin-bottom: 14px; }
-@container (max-width: 560px) { .lm-key[data-layer] { display: none; } .lm-title { top: 48px; max-width: 92%; } }
+@container (max-width: 1000px) { .has-keys .lm-title { top: 48px; } }
+@container (max-width: 560px) { .lm-key[data-layer] { display: none; } .lm-title { max-width: 92%; } }
+/* A phone on its side: little height, so the words are small and the map keeps some of it. */
+@container (max-height: 260px) { .lm-key[data-layer] { display: none; } .lm-say { bottom: 4px; max-height: 42%; padding: 4px 10px; font-size: 14px; line-height: 1.25; } .has-keys .lm-title, .lm-title { top: 4px; font-size: 14px; } }

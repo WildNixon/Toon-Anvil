@@ -150,11 +150,23 @@ def _next(rec: dict) -> int:
     return max(rec.get("rev", 0) + 1, int(time.time() * 1000))
 
 
-def put(data: Path, sent: dict) -> tuple[dict, int]:
-    """The DM's page says what is shown now. (answer, status)."""
+def _older(rec: dict, sent: dict, by: str | None) -> bool:
+    """Did another page of the DM's change it since this one read it? Then it may not lay its older state over that."""
+    base = sent.get("base")
+    return bool(rec.get("on") is True and by and rec.get("by") and rec["by"] != by and str(base) != str(rec.get("rev")))
+
+
+NEWER = {"error": "Another of your devices changed the map meanwhile.", "newer": True}
+
+
+def put(data: Path, sent: dict, by: str | None = None) -> tuple[dict, int]:
+    """The DM's page says what is shown now. `by`: which page. (answer, status)."""
+    by = by if isinstance(by, str) and _HERO.match(by) else None
     if sent.get("on") is not True:
         with _lock:
             rec = _read(data)
+            if _older(rec, sent, by):
+                return NEWER, 412
             rec = {"rev": _next(rec), "tvs": rec.get("tvs") or {}}
             _write(data, rec)
         return {"ok": True, "on": False, "rev": rec["rev"]}, 200
@@ -170,10 +182,12 @@ def put(data: Path, sent: dict) -> tuple[dict, int]:
     campaign = sent.get("campaignId")
     with _lock:
         was = _read(data)
+        if _older(was, sent, by):
+            return NEWER, 412
         rec = {"rev": _next(was), "tvs": was.get("tvs") or {}, "on": True, "map": where,
                "campaignId": campaign if isinstance(campaign, str) and _HERO.match(campaign) else None,
                "tv": sent.get("tv") is True, "phones": sent.get("phones") is True, "playing": sent.get("playing") is True,
-               "state": state, "picture": picture}
+               "state": state, "picture": picture, "by": by}
         _write(data, rec)
     return {"ok": True, "on": True, "rev": rec["rev"]}, 200
 
@@ -234,6 +248,6 @@ def reader(data: Path, who: str, since: str | None = None, screen: str | None = 
         with _lock:
             for t in [t for t, at in _seen.items() if now - at > HERE_FOR]:
                 _seen.pop(t, None)
-        return {"on": rec.get("on") is True, **{k: rec.get(k) for k in ("map", "campaignId", "tv", "phones", "playing", "state", "picture")}, "screens": len(_seen), "rev": rev}
+        return {"on": rec.get("on") is True, **{k: rec.get(k) for k in ("map", "campaignId", "tv", "phones", "playing", "state", "picture", "by")}, "screens": len(_seen), "rev": rev}
     shown = rec.get("on") is True and rec.get("tv" if who == "tv" else "phones") is True
     return {"on": True, "picture": rec.get("picture"), "rev": rev} if shown else {"on": False, "rev": rev}

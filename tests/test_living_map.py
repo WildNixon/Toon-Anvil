@@ -201,6 +201,102 @@ class Made(unittest.TestCase):
         got = self.js("""const m = scene({ id: 'q', name: 'Night', parts: [{ id: 'a', as: 'read', who: 'dm', text: 'You sit by the warm fire of the inn.' }, { id: 'b', who: 'dm', text: 'Beneath the floor is the crypt of a vampire, a tomb in darkness.' }] }); return [m.ground, m.light];""")
         self.assertEqual(got, ["hall", "lamps"])
 
+    # ---- what the crew's review found ----
+
+    PAGE = ("const page = (name, read, own, rooms) => ({ id: 'q1', name, parts: [read && { id: 'a', as: 'read', who: 'dm', text: read }, own && { id: 'b', who: 'dm', text: own }].filter(Boolean),"
+            " ...(rooms ? { run: { things: [{ id: 'm', kind: 'map', name: 'M', by: 'dm', text: rooms }] } } : {}) });"
+            "const M = new Map([['goblin', 'Goblin'], ['ogre', 'Ogre'], ['giant-spider', 'Giant Spider'], ['zombie', 'Zombie'], ['bandit-captain', 'Bandit Captain']].map(([id, name]) => [id, { id, name, size: 'Medium' }]));"
+            "const people = [{ id: 'o', name: 'Orla Venn' }, { id: 'b', name: 'The Baron', shown: false }, { id: 'v', name: 'Captain Voss' }];"
+            "const make = (p, more = {}) => L.sceneMap({ page: p, monsters: M, people, ...more }); const put = (m) => m.things.map((t) => [t.draw === 'foe' || t.kind === 'person' ? t.name : t.draw, t.room, t.seen, Boolean(t.secret)]);")
+
+    def test_each_room_has_what_the_page_says_of_it(self):
+        got = self.js(self.PAGE + """return put(make(page('The Tomb', 'A great statue stands before an altar.', '1. Gate. Two pillars flank the door.\\n\\n2. Hall. Three coffins stand here.\\n\\nA chest stands by the wall. [Orla Venn](people/o) sits here. Two [goblins](monsters/goblin) guard it.\\n\\n3. Vault. A mirror hangs here.')));""")
+        where = {name: room for name, room, _, _ in got}
+        self.assertEqual([where[k] for k in ("statue", "altar", "pillar", "coffin", "chest", "Orla Venn", "Goblin 1", "mirror")],
+                         ["room:1"] * 3 + ["room:2"] * 4 + ["room:3"])
+        self.assertEqual({name for name, _, seen, _ in got if seen}, {"statue", "altar"})
+
+    def test_the_foes_of_two_rooms_stand_in_two_rooms(self):
+        got = self.js(self.PAGE + """return put(make(page('Keep', '', 'Two [goblins](monsters/goblin) watch the gate. Three more [goblins](monsters/goblin) sleep in the barracks. A [giant spider](monsters/giant-spider) lurks in the cellar.',
+          '1. Gate | a broken door, giant hinges | 2\\n2. Barracks | beds | 3\\n3. Cellar | barrels |')));""")
+        foes = [(n, r) for n, r, _, _ in got if n.startswith(("Goblin", "Giant"))]
+        self.assertEqual([r for n, r in foes if "Goblin" in n], ["room:1"] * 2 + ["room:2"] * 3)
+        self.assertIn(("Giant Spider", "room:3"), foes)
+
+    def test_a_title_is_nobodys_name(self):
+        got = self.js(self.PAGE + """return put(make(page('Hall', 'The old hall is empty but for the captain of the guard.', '[The Baron](people/b) watches from a spy hole. [Captain Voss](people/v) waits outside. [Orla Venn](people/o) is late.'))).filter(([n]) => /Baron|Voss|Orla/.test(n)).map((x) => x[2]);""")
+        self.assertEqual(got, [False] * 3)
+
+    def test_what_a_check_has_to_bring_out_is_not_said_by_itself(self):
+        got = self.js(self.PAGE + """const p = page('Hall', 'Orla Venn sits here.', '[Orla Venn](people/o) is old. A DC 13 Charisma (Persuasion) check makes her say "the tide took them all".\\n\\n[The Baron](people/b) is near. A letter reads "the heir is still alive".');
+          const say = (lines) => P.cuesOf(make(p), p, { lines }).flatMap((c) => c.acts.filter((a) => a.do === 'say' && a.who).map((a) => [c.on, a.who, a.text]));
+          return [say(() => []), say((x) => (x.id === 'person:o' ? ['the tide took them all'] : []))];""")
+        self.assertEqual(got, [[["press", "person:o", "the tide took them all"]]] * 2)
+
+    def test_only_the_foe_who_does_it_comes(self):
+        got = self.js(self.PAGE + """const p = page('Inn', '', 'Two [ogres](monsters/ogre) and three [goblins](monsters/goblin) hide here. The [Bandit Captain](monsters/bandit-captain) fled to the coast last week.\\n\\nIf the characters speak to the innkeeper, a smile appears on her face.\\n\\nIf the party rings the bell, two more goblins arrive on round 3.\\n\\nIf they open the door, the ogres attack.');
+          const m = make(p); const cues = P.cuesOf(m, p); const seen = (find) => { const st = P.doCue(m, P.begin(), cues.find((c) => c.name.includes(find))); return P.asItStands(m, st).things.filter((t) => t.kind === 'foe' && t.seen).map((t) => t.kin).sort(); };
+          return { all: m.things.filter((t) => t.kind === 'foe').length, smile: seen('speak to the innkeeper'), bell: seen('rings the bell'), door: seen('open the door'), foes: seen('The foes show'), bells: cues.filter((c) => c.name.includes('rings the bell')).length };""")
+        self.assertEqual(got, {"all": 7, "smile": [], "bell": ["Goblin"] * 2, "door": ["Ogre"] * 2, "foes": ["Goblin"] * 3 + ["Ogre"] * 2, "bells": 1})
+
+    def test_a_foe_who_is_only_named_comes_alone(self):
+        got = self.js(self.PAGE + """const p = page('Cave', '', 'Two [goblins](monsters/goblin) wait. The [ogre](monsters/ogre) sleeps here.'); const m = make(p); const cues = P.cuesOf(m, p);
+          const seen = (id) => P.asItStands(m, P.doCue(m, P.begin(), cues.find((c) => c.id === id))).things.filter((t) => t.kind === 'foe' && t.seen).map((t) => t.name); return [seen('cue:foes'), seen('cue:out:foe:ogre')];""")
+        self.assertEqual(got, [["Goblin 1", "Goblin 2"], ["Ogre"]])
+
+    def test_words_that_are_no_things(self):
+        got = self.js("""const n = (t) => Object.fromEntries(L.propsIn(t).map((p) => [p.draw, p.n]));
+          return [n('Light streams through the roof. Columns of smoke rise from two braziers. A 30 foot bridge crosses a 20 foot pit.'), n('The ogre strikes at the chest of whoever stands in front. The lord of House Merrow is at a spy hole in the wall.'),
+            n('A cheerful fire burns. Chairs and benches stand on a rug beside a piano, a door and a cabinet.')];""")
+        self.assertEqual(got[0], {"brazier": 2, "bridge": 1, "pit": 1})
+        self.assertEqual(got[1], {})
+        self.assertEqual(set(got[2]), {"fire", "chair", "bench", "rug", "piano", "door", "cabinet"})
+
+    def test_everything_that_can_be_placed_can_be_drawn(self):
+        got = self.js("return L.DRAWN.map(([id]) => id);")
+        drawings = (ROOT / "app/ui/map-drawings.js").read_text(encoding="utf-8")
+        self.assertEqual([d for d in got if d != "river" and f"\n  {d}: " not in drawings], [])
+
+    def test_the_ground_of_a_crypt_is_no_wooden_floor(self):
+        got = self.js(self.PAGE + """return [['The Crypt of Oskar', 'This room is cold.'], ['Mine Shaft', 'This room has a table.'], ['Goblin Cave', 'It opens into a large chamber.'], ['The Dark Forest', 'You pass between the trees, and a ridge rises.'], ['The Caves', 'Dripping caverns open before you.'], ['x', 'The mountains rise.']].map(([n, r]) => make(page(n, r)).ground);""")
+        self.assertEqual(got, ["crypt", "cave", "cave", "forest", "cave", "mountain"])
+
+    def test_steps_and_tables_are_no_rooms(self):
+        got = self.js(self.PAGE + """return ['To open the vault:\\n1. Find the key. It is in the well.\\n2. Turn the key. The doors open.', 'Roll a d6.\\n1. The Wolves. They howl.\\n2. A Merchant. He sells.', 'Areas of the tomb:\\n1. The Long Dark. Cold.\\n2. The Well. Wet.'].map((t) => L.roomsOf(page('x', '', t)).length);""")
+        self.assertEqual(got, [0, 0, 2])
+
+    def test_a_horde_is_counted_and_a_large_dungeon_has_something_in_each_room(self):
+        got = self.js(self.PAGE + """const names = (t) => make(page('x', '', t)).things.filter((x) => x.kind === 'foe').map((x) => x.name);
+          const big = make(page('x', '', 'Cold.', Array.from({ length: 12 }, (_, i) => `${i + 1}. R${i} | Three pillars, a table, two chests and a statue | `).join('\\n')));
+          return [names('Twenty [zombies](monsters/zombie) wait.'), names('A dozen [goblins](monsters/goblin) wait.').length, names('A pair of [goblins](monsters/goblin) wait.').length, names('2d4 [goblins](monsters/goblin) wait.').length, big.rooms.map((r) => big.things.filter((t) => t.room === r.id).length), big.undrawn, 'undrawn' in L.playersSee(big)];""")
+        self.assertEqual((len(got[0]), got[0][-1]), (12, "Zombie 12, and 8 more"))
+        self.assertEqual(got[1:4], [12, 2, 5])
+        self.assertGreater(min(got[4]), 3)
+        self.assertEqual(got[5:], [0, False])
+
+    def test_eight_heroes_stand_inside_the_first_room(self):
+        got = self.js("""const m = scene(G.crypt, { heroes: Array.from({ length: 8 }, (_, i) => ({ id: `h${i}`, name: `H${i}` })) }); const r = m.rooms[0];
+          return m.things.filter((t) => t.kind === 'hero').filter((t) => Math.abs(t.x - r.x) < r.w / 2 - 20 && Math.abs(t.y - r.y) < r.h / 2 - 20).length;""")
+        self.assertEqual(got, 8)
+
+    def test_the_party_stands_where_it_is_in_a_world_of_any_size(self):
+        got = self.js("""const camp = { id: 'c', name: 'W' }; const here = (m) => [m.lands.find((l) => l.here).name, m.things.find((t) => t.kind === 'party').room === m.lands.find((l) => l.here).id, m.undrawn];
+          const many = L.worldMap({ campaign: { ...camp, currentRegionId: 'r37', regions: Array.from({ length: 40 }, (_, i) => ({ id: `r${i}`, name: `Land ${i}` })) }, heroes: [{}] });
+          const scenes = ['one', 'two', 'three'].flatMap((n) => [{ id: n, name: n, depth: 1, parts: [] }, { id: `${n}-a`, name: `${n} a`, depth: 2, parts: [] }]);
+          return [here(many), here(L.worldMap({ campaign: { ...camp, screen: { scene: 'two-a' } }, scenes, heroes: [{}] }))];""")
+        self.assertEqual(got, [["Land 37", True, 8], ["two", True, 0]])
+
+
+    def test_a_copied_campaign_keeps_its_maps(self):
+        code = ("import { repoint } from './app/core/transfer.js'; import * as L from './app/core/living-map.js'; import { longHash } from './app/core/pages.js';"
+                "const ids = new Map([['npc-1', 'npc-9'], ['own-1', 'own-9'], ['pg-a', 'pg-b']]);"
+                "const page = { id: 'pg-a', name: 'x', parts: [{ id: 'a', as: 'read', who: 'dm', text: 'A statue, a cart and two torches.' }], run: { living: { seed: longHash('pg-a'), cues: { out: ['cue:speak:person:npc-1'] }, things: { 'foe:own-1#2': { x: 1 } } } } };"
+                "const copy = repoint(page, { ids, links: new Map() }); const at = (p) => L.sceneMap({ page: p }).things.map((t) => [t.x, t.y]);"
+                "process.stdout.write(JSON.stringify([copy.id, copy.run.living.cues.out, Object.keys(copy.run.living.things), JSON.stringify(at(page)) === JSON.stringify(at(copy))]));")
+        got = subprocess.run(["node", "--input-type=module", "-e", code], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", timeout=60)
+        self.assertEqual(got.returncode, 0, got.stderr[-1500:])
+        self.assertEqual(json.loads(got.stdout), ["pg-b", ["cue:speak:person:npc-9"], ["foe:own-9#2"], True])
+
 
 PICTURE = {"kind": "scene", "title": "", "ground": "forest", "light": "night", "sky": "none", "box": [0, 0, 1600, 1000], "playing": True,
            "rooms": [{"id": "m1", "label": "", "x": 800, "y": 500, "w": 1000, "h": 700, "seed": 4}], "ways": [], "lands": [], "roads": [], "decor": [],
@@ -277,6 +373,21 @@ class WhoGetsIt(Seated):
         self.assertIsNone(self.get("/api/table", token=tv).body.get("me"))
         self.assertIn(self.put("/api/characters/ann", {"id": "ann", "name": "X"}, token=tv).status, (401, 403))
         self.assertIn(self.post("/api/cast", SHOWN, token=tv).status, (401, 403))
+
+    def test_an_older_page_of_the_dms_does_not_undo_what_another_did(self):
+        def put(who, **more):
+            return self.request("POST", "/api/cast", {**SHOWN, **more}, token=self.dm, headers={"X-Toon-Client": who})
+        first = put("c-one").body["rev"]
+        second = put("c-two", base=first).body["rev"]
+        late = put("c-one", base=first, tv=False)
+        self.assertEqual((late.status, late.body["newer"]), (412, True))
+        self.assertEqual(put("c-one", on=False, base=first).status, 412)
+        self.assertTrue(self.look(self.dm).body["tv"])
+        self.assertNotIn(b"c-two", self.look(self.ann).raw)
+        # Its own last one is no news to it, though the answer got lost.
+        self.assertEqual(put("c-two", base=first).status, 200)
+        self.assertEqual(put("c-one", base=self.look(self.dm).body["rev"]).status, 200)
+        self.assertGreater(second, first)
 
     def test_it_says_when_nothing_is_new(self):
         self.cast()
@@ -509,6 +620,122 @@ class Played(Room):
         self.assertEqual(desk.locator("[data-keep='mr:play']").inner_text(), "Play")
         self.assertEqual(desk.locator("[data-keep='mr:tv']").get_attribute("aria-pressed"), "true")
 
+    def cast(self):
+        try:
+            return json.loads((self.sandbox.data / "cast.json").read_text(encoding="utf-8"))
+        except (FileNotFoundError, ValueError):
+            return {}
+
+    def test_play_brings_the_phone_though_the_map_was_shown_before(self):
+        phone = self.open("sheet", token=self.kim)
+        desk = self.desk()
+        desk.click("[data-keep='mr:phones']")
+        phone.get_by_text("The DM shows a map").first.wait_for()
+        self.assertIn("sheet", phone.evaluate("() => location.hash"))
+        desk.click("[data-keep='mr:play']")
+        phone.wait_for_function("() => location.hash.startsWith('#now')")
+        # Once is enough: who went on is not fetched back by a Pause and a Play.
+        phone.evaluate("() => { location.hash = 'sheet'; }")
+        desk.click("[data-keep='mr:play']")
+        desk.click("[data-keep='mr:play']")
+        phone.wait_for_timeout(1200)
+        self.assertIn("sheet", phone.evaluate("() => location.hash"))
+
+    def test_after_a_reload_the_screen_says_what_is_shown(self):
+        desk = self.desk()
+        desk.click("[data-keep='mr:tv']")
+        self.came(lambda: self.cast().get("tv"), True)
+        desk.reload()
+        desk.wait_for_selector("[data-keep='maproom:stop']")
+        self.assertTrue(self.cast()["on"])
+        desk.click("[data-keep='maproom:stop']")
+        self.came(lambda: self.cast().get("on"), None)
+        desk.wait_for_selector("[data-keep='maproom:world']")
+
+    def test_another_campaign_takes_the_map_off_and_sends_none_of_its_own(self):
+        self.keep("campaigns", {"id": "d", "name": "Second", "regions": [{"id": "z", "name": "Zeta Secret Land"}], "currentRegionId": "z"})
+        desk = self.desk("world")
+        desk.click("[data-keep='mr:play']")
+        self.came(lambda: self.cast().get("map"), "world")
+        sent = []
+        desk.on("request", lambda r: sent.append(r.post_data or "") if r.url.endswith("/api/cast") and r.method == "POST" else None)
+        desk.evaluate("""async () => { const desk = await import('./modes/dm/map-desk.js'); const S = { campaign: { id: 'd', name: 'Second', regions: [{ id: 'z', name: 'Zeta Secret Land' }], currentRegionId: 'z' }, pages: [], scenes: [], people: [], ctx: { tables: {}, monsters: [] } }; desk.stand(S); }""")
+        self.came(lambda: self.cast().get("on"), None)
+        desk.wait_for_timeout(5500)
+        self.assertNotIn("Zeta", "".join(sent))
+        self.assertIsNone(self.cast().get("on"))
+
+    def test_a_second_device_goes_on_with_what_the_first_did(self):
+        one, two = self.desk(), self.desk()
+        one.click("[data-keep='mr:tv']")
+        two.wait_for_function("() => document.querySelector(\"[data-keep='mr:tv']\").getAttribute('aria-pressed') === 'true'")
+        one.click("[data-keep='mr:cue:cue:foes']")
+        two.wait_for_selector(".mr-cue.is-done")
+        two.click("[data-keep='mr:phones']")
+        self.came(lambda: self.cast().get("phones"), True)
+        self.assertIn("cue:foes", self.cast()["state"]["done"])
+        one.wait_for_function("() => document.querySelector(\"[data-keep='mr:phones']\").getAttribute('aria-pressed') === 'true'")
+
+    def test_the_words_go_when_nothing_follows_them(self):
+        desk = self.desk()
+        desk.evaluate("() => { const go = window.setTimeout; window.setTimeout = (fn, ms, ...a) => go(fn, ms > 1500 ? ms / 12 : ms, ...a); }")
+        desk.click("[data-keep='mr:play']")
+        desk.wait_for_function("() => document.querySelector('.map-room .lm-say').innerText.includes('moonlit')")
+        desk.wait_for_function("() => document.querySelector('.map-room .lm-say').hidden")
+
+    def test_typing_is_left_alone_while_it_plays(self):
+        desk = self.desk()
+        desk.get_by_role("tab", name="The look").click()
+        desk.click("[data-keep='mr:title']")
+        desk.keyboard.type("The Old Bri")
+        desk.evaluate("() => import('./modes/dm/map-desk.js').then((m) => m.press('cue:foes'))")
+        desk.wait_for_function("() => document.querySelectorAll('.lm-thing.is-foe:not(.is-hidden)').length === 3")
+        desk.keyboard.type("dge")
+        self.assertEqual(desk.input_value("[data-keep='mr:title']"), "The Old Bridge")
+        self.assertIsNone(((self.disk("pages", "pg-bridge").get("run") or {}).get("living") or {}).get("label"))
+        desk.keyboard.press("Tab")
+        self.came(lambda: self.disk("pages", "pg-bridge")["run"]["living"]["label"], "The Old Bridge")
+
+    def test_the_form_of_a_moment_goes_by_the_keyboard(self):
+        desk = self.desk()
+        desk.focus("[data-keep='mr:write']")
+        desk.keyboard.press("Enter")
+        desk.wait_for_selector(".mr-write input:focus")
+        desk.get_by_label("What it does").focus()
+        desk.get_by_label("What it does").select_option("say")
+        self.assertEqual(desk.evaluate("() => document.activeElement.getAttribute('aria-label')"), "What it does")
+        desk.get_by_label("What it is called").fill("They speak")
+        desk.get_by_role("button", name="Keep it").click()
+        desk.get_by_text("Write the words that are said").first.wait_for()
+        desk.keyboard.press("Escape")
+        desk.wait_for_selector(".mr-write", state="detached")
+        self.assertEqual(desk.locator(".map-room").count(), 1)
+
+    def test_things_are_put_and_moved_without_a_mouse(self):
+        desk = self.desk()
+        desk.get_by_role("tab", name="What is here").click()
+        desk.select_option("[data-keep='mr:add']", "statue")
+        desk.focus(".map-room .lm-stage")
+        desk.keyboard.press("Enter")
+        self.came(lambda: [t["draw"] for t in self.disk("pages", "pg-bridge")["run"]["living"]["add"]], ["statue"])
+        desk.click("[data-keep='mr:thing:person:npc-mira']")
+        desk.click("[data-keep='mr:step:left']")
+        self.came(lambda: "x" in self.disk("pages", "pg-bridge")["run"]["living"]["things"]["person:npc-mira"], True)
+
+    def test_names_do_not_lie_on_each_other(self):
+        for i, name in enumerate(("Thorin Oakenshield", "Lyra Dawnstar", "Mirabel Underbough", "Zed the Quiet")):
+            self.keep("characters", hero(f"h{i}", name))
+        phone = self.open("now", token=self.kim)
+        phone.set_viewport_size({"width": 390, "height": 844})
+        desk = self.desk()
+        desk.click("[data-keep='mr:phones']")
+        phone.wait_for_selector("main .scene.is-cast .lm-name", state="attached")
+        phone.wait_for_timeout(600)
+        over = phone.evaluate("""() => { const b = [...document.querySelectorAll('.lm-name:not(.is-out) text')].map((n) => n.getBoundingClientRect()); let n = 0;
+          b.forEach((p, i) => b.slice(i + 1).forEach((q) => { if (p.left < q.right - 2 && q.left < p.right - 2 && p.top < q.bottom - 3 && q.top < p.bottom - 3) n += 1; })); return [b.length, n]; }""")
+        self.assertGreater(over[0], 0)
+        self.assertEqual(over[1], 0)
+
 
 class Lost(Room):
     """The wifi is not always there."""
@@ -571,7 +798,7 @@ class Heard(Room):
             p.add_init_script("""window.began = [];
               AudioContext.prototype.decodeAudioData = function (bytes, done) { const b = this.createBuffer(1, 2 * 8000, 8000); b.getChannelData(0).fill(0.2); done?.(b); return Promise.resolve(b); };
               const go = AudioBufferSourceNode.prototype.start;
-              AudioBufferSourceNode.prototype.start = function (...a) { if (this.buffer?.duration === 2) window.began.push(this.loop ? 'loop' : 'once'); return go.apply(this, a); };""")
+              AudioBufferSourceNode.prototype.start = function (...a) { if (this.buffer?.duration === 2) { window.began.push(this.loop ? 'loop' : 'once'); (window.starts ||= []).push([this.loop ? 'loop' : 'once', a[1] || 0]); } return go.apply(this, a); };""")
             return p
         self.page = page
         try:
@@ -605,6 +832,64 @@ class Heard(Room):
         desk.click("[data-keep='mr:thing:person:npc-mira']")
         desk.click("[data-keep='mr:sound:line-mira0001']")
         desk.wait_for_function("() => window.began.length === 1")
+
+    def starts(self, desk):
+        return [at for kind, at in desk.evaluate("() => window.starts || []") if kind == "once"]
+
+    def long_box(self):
+        """A box in three pieces, on one recording of two seconds."""
+        text = " ".join(f"{word} " + "the cold wind moves over the black water and nobody speaks. " * 6 for word in ("First", "Second", "Third")).strip()
+        self.keep("pages", {**BRIDGE, "parts": [{**BRIDGE["parts"][0], "text": text}, BRIDGE["parts"][1]]})
+        where = self.sandbox.data / "studio" / "c" / "sounds.json"
+        where.write_text(json.dumps({**self.ROWS, "aloud-bridge01": {**self.ROWS["aloud-bridge01"], "text": text}}), encoding="utf-8")
+
+    def test_the_voice_goes_to_the_words_that_are_shown(self):
+        self.long_box()
+        desk = self.desk()
+        desk.wait_for_selector("[data-keep='mr:cue:cue:sound:sound:sound-crash01']")
+        desk.click("[data-keep='mr:play']")
+        desk.click("[data-keep='mr:next']")
+        desk.wait_for_function("() => (window.starts || []).some(([k]) => k === 'once')")
+        self.assertEqual(self.starts(desk)[0], 0)
+        desk.click("[data-keep='mr:next']")
+        desk.wait_for_function("() => window.starts.filter(([k]) => k === 'once').length === 2")
+        self.assertGreater(self.starts(desk)[1], 0.3)
+        # Pause, and it goes on where it was.
+        desk.click("[data-keep='mr:play']")
+        desk.click("[data-keep='mr:play']")
+        desk.wait_for_function("() => window.starts.filter(([k]) => k === 'once').length === 3")
+        self.assertGreaterEqual(self.starts(desk)[2], self.starts(desk)[1])
+
+    def test_a_moment_pressed_while_it_plays_is_said_to_its_end(self):
+        desk = self.desk()
+        desk.wait_for_selector("[data-keep='mr:cue:cue:sound:sound:sound-crash01']")
+        desk.evaluate("() => { const stop = AudioBufferSourceNode.prototype.stop; window.cut = 0; AudioBufferSourceNode.prototype.stop = function (...a) { if (!this.loop && this.buffer?.duration === 2) window.cut += 1; return stop.apply(this, a); }; }")
+        desk.click("[data-keep='mr:play']")
+        desk.wait_for_timeout(2000)                 # one second before the next would have come
+        desk.click("[data-keep='mr:cue:cue:speak:person:npc-mira']")
+        desk.wait_for_function("() => window.starts.filter(([k]) => k === 'once').length >= 1")
+        was = desk.evaluate("() => window.cut")
+        desk.wait_for_timeout(1700)
+        self.assertEqual(desk.evaluate("() => window.cut"), was)
+
+    def test_a_recording_that_does_not_come_leaves_time_to_read(self):
+        self.long_box()
+        desk = self.desk()
+        desk.wait_for_selector("[data-keep='mr:cue:cue:sound:sound:sound-crash01']")
+        desk.evaluate("() => { AudioContext.prototype.decodeAudioData = () => Promise.reject(new Error('bad')); }")
+        desk.click("[data-keep='mr:play']")
+        desk.click("[data-keep='mr:next']")
+        desk.wait_for_timeout(2600)
+        said = desk.inner_text(".map-room .lm-say")
+        self.assertIn("First", said)
+
+    def test_a_background_goes_with_its_map(self):
+        desk = self.desk()
+        desk.get_by_role("tab", name="Sound", exact=True).click()
+        desk.click("[data-keep='mr:sound:sound-river01']")
+        desk.wait_for_function("() => window.began.includes('loop')")
+        desk.select_option("[data-keep='mr:which']", "pg-crypt")
+        self.assertEqual(desk.evaluate("() => import('./modes/dm/lines.js').then((m) => m.bedsNow())"), [])
 
 
 if __name__ == "__main__":

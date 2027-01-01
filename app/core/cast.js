@@ -26,7 +26,8 @@ async function ask(path, body) {
   try {
     const res = await fetch(`${serverBase()}${path}`, { signal: stop.signal, method: body ? 'POST' : 'GET', headers: { 'Content-Type': 'application/json', 'X-Toon-Client': CLIENT_ID, ...authHeaders() }, ...(body ? { body: JSON.stringify(body) } : {}) });
     const said = await res.json().catch(() => ({}));
-    if (!res.ok) throw Object.assign(new Error(said.error || 'The server did not take it.'), { status: res.status });
+    if (!res.ok) throw Object.assign(new Error(said.error || 'The server did not take it.'), { status: res.status, newer: said.newer === true });
+    if (body && said.rev !== undefined) rev = said.rev;
     return said;
   } catch (err) {
     throw err.status ? err : Object.assign(new Error(stop.signal.aborted ? 'the server does not answer' : err.message || String(err)), { status: 0 });
@@ -34,6 +35,10 @@ async function ask(path, body) {
 }
 /** A refusal stays one, however often it is asked. Only what did not arrive, or broke, goes again. */
 export const goesAgain = (err) => !err?.status || err.status >= 500;
+
+let rev = null;             // the newest this page knows of: what it sends is a change of that one
+/** Did this page send what is shown? Another device of the DM's may have. */
+export const isMine = (x = now) => !x.by || x.by === CLIENT_ID;
 
 let reads = 0;
 let askAfter = false;
@@ -45,7 +50,7 @@ export async function readCast() {
   const mine = reads += 1;
   try {
     const got = await ask('/api/cast');
-    if (mine === reads) { now = got.on ? got : { ...OFF, screens: got.screens || 0 }; tell(); }
+    if (mine === reads) { rev = got.rev ?? rev; now = got.on ? got : { ...OFF, screens: got.screens || 0 }; tell(); }
   } catch { /* it is asked again with the next news */ }
   return now;
 }
@@ -67,7 +72,7 @@ async function send() {
     const body = waits;
     waits = null;
     for (let n = 0; ; n += 1) {
-      try { await ask('/api/cast', body); break; } catch (err) {
+      try { await ask('/api/cast', { ...body, base: rev }); break; } catch (err) {
         if (waits) break;                            // a newer one goes instead
         if (n > 1 || !goesAgain(err)) throw err;
         await new Promise((ok) => { setTimeout(ok, 400 * (n + 1)); });

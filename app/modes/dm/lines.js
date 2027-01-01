@@ -121,9 +121,10 @@ async function soundOf(ctx, { url, v }) {
 export const playingNow = () => playing?.id || null;
 /**
  * Play one, and stop the one before it. The same one again is a stop. `from` is a recording
- * that is none of the app's lines: { url, v, loop }, as made-here.js has them.
+ * that is none of the app's lines: { url, v, loop }, as made-here.js has them. `offset`: so many
+ * seconds into it.
  */
-export async function playLine(id, from = { url: `/api/lines/${id}.mp3`, v: made[id]?.v }) {
+export async function playLine(id, from = { url: `/api/lines/${id}.mp3`, v: made[id]?.v }, offset = 0) {
   if (playing?.id === id) { hush(); return; }
   hush();
   const ctx = audio.unlock();
@@ -143,13 +144,17 @@ export async function playLine(id, from = { url: `/api/lines/${id}.mp3`, v: made
     src.connect(g).connect(audio.master());
     src.addEventListener('ended', over);
     mine.stop = () => { try { src.stop(); } catch { /* over */ } };
-    src.start();
+    if (offset > 0) src.start(0, offset); else src.start();
+    mine.since = () => ctx.currentTime - began;
+    const began = ctx.currentTime - offset;
   } catch {
     if (playing === mine) toast('That line could not be played. Read it out.', 'bad');
     over();
   }
 }
 
+/** How many seconds into the recording that plays now. */
+export const playedFor = () => playing?.since?.() || 0;
 /** How many seconds a recording takes. 0 when it does not come. */
 export async function lengthOf(from) {
   const ctx = audio.unlock();
