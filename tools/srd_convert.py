@@ -557,7 +557,10 @@ def as_second(body: str) -> dict[str, str]:
         return {}
     weapons = re.search(r"proficiency with (Simple weapons|Martial weapons|Simple and Martial weapons)", said.group(1))
     armor = re.search(r"training with ([^.]+)\.", said.group(1))
+    # "proficiency with one Musical Instrument of your choice", or a tool by its name
+    tools = re.search(r"proficiency with (?!(?:Simple|Martial) )(one )?([A-Z][\w' ]+?)( of your choice)?,? and ", said.group(1))
     return {"weaponProficiencies": weapons.group(1) if weapons else "None",
+            "toolProficiencies": f"Choose 1 {tools.group(2)}" if tools and tools.group(1) else tools.group(2) if tools else "None",
             "armorTraining": armor.group(1) if armor else "None"}
 
 

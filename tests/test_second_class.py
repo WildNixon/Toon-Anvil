@@ -48,7 +48,7 @@ class Taking(Screens):
         page.wait_for_selector("button:text-is('Take Rogue 1')")
         self.shoot(page, "second-look")
         self.shows(page, "Sneak Attack", ".second-class")
-        self.shows(page, "Trains you in: Light armor.", ".second-class")
+        self.shows(page, "Trains you in: Light armor. Thieves' Tools.", ".second-class")
         self.shows(page, "This takes a level your DM granted", ".second-class")
         self.assertEqual(self.classes(), [("wizard", 4)], "looking takes nothing")
         page.click(".second-class button:text-is('Another class')")
@@ -104,6 +104,15 @@ class Taking(Screens):
         self.assertIn("fighter", offered)
         self.assertNotIn("cleric", offered)
         self.assertEqual(second.input_value(), "rogue")
+
+    def test_a_bard_taken_second_asks_for_one_instrument(self):
+        self.wizard(classes=[{"class": "wizard", "subclass": None, "level": 4}, {"class": "bard", "subclass": None, "level": 1}])
+        page = self.open("build")
+        ask = page.locator("[data-choice='tool-bard'] select, select[data-choice='tool-bard']").first
+        ask.wait_for()
+        ask.select_option("lute")
+        self.came(lambda: self.disk("characters", "kim").get("choices", {}).get("tool-bard"), "lute")
+        self.assertEqual(page.crashed, [])
 
     def test_a_table_with_one_class_each(self):
         self.keep("campaigns", {**CAMPAIGN, "tableRules": ONE})

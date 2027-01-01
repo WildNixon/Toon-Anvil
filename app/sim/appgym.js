@@ -1523,8 +1523,10 @@ export const SUITES = [
 
           c.eq(held(d(['rogue'], 'criminal')), ["Thieves' Tools: Rogue and Background (Criminal)"], 'one tool, both sources');
           c.eq(held(d(['druid'], 'sage')), ['Herbalism Kit: Druid', "Calligrapher's Supplies: Background (Sage)"], 'two tools');
-          c.eq([held(d(['fighter', 'rogue'], null)), held(d(['rogue', 'fighter'], null))], [[], ["Thieves' Tools: Rogue"]],
-            'only the first class teaches its tools');
+          c.eq([held(d(['fighter', 'druid'], null)), held(d(['druid', 'fighter'], null))], [[], ['Herbalism Kit: Druid']],
+            'the first class teaches all its tools');
+          c.eq([held(d(['fighter', 'rogue'], null)), asks(d(['fighter', 'bard'], null)).map((q) => [q.key, q.options.length])],
+            [["Thieves' Tools: Rogue"], [['tool-bard', 10]]], 'and a second one the few the rules name');
           c.eq([held(d(['fighter'], 'soldier')), held(d(['fighter'], 'soldier', { choices: set }))],
             [[], ['Dragonchess: Background (Soldier)']], 'a gaming set waits for its pick');
 

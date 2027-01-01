@@ -23,9 +23,9 @@ export function whyNotClass(cls, { classes, had, abilities, loose = false }) {
 
 /** "Trains you in Martial weapons, Shields." A second class brings fewer than a first one. */
 function trainsIn(cls) {
-  const { weapons, armour } = trainingSaid(cls, true);
-  const said = [weapons, armour].filter((x) => x && !/^none$/i.test(x));
-  return said.length ? `Trains you in: ${said.join('. ')}.` : 'It brings no training with weapons or armour.';
+  const { weapons, armour, tools } = trainingSaid(cls, true);
+  const said = [weapons, armour, tools.replace(/^Choose 1 /, 'one ')].filter((x) => x && !/^none$/i.test(x));
+  return said.length ? `Trains you in: ${said.join('. ')}.` : 'It brings no training with weapons, armour or tools.';
 }
 
 /**

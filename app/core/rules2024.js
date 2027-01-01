@@ -118,14 +118,16 @@ export function lacks13(cls, scores) {
 }
 
 /**
- * The weapons and the armour that a class trains a hero in, as its book says
+ * The weapons, the armour and the tools that a class trains a hero in, as its book says
  * them. A class taken beside another one (`second`) brings fewer: a fighter no
- * heavy armour, a wizard nothing. One of the table's own has no such list and
- * counts in full: a warning that is wrong is worse than one that is missing.
+ * heavy armour, a wizard nothing. One of the table's own has no such list: its
+ * weapons and armour count in full, for a warning that is wrong is worse than
+ * one that is missing, and its tools are for who starts in it.
  */
 export const trainingSaid = (cls, second = false) => {
   const from = (second && cls?.asSecond) || cls;
-  return { weapons: from?.weaponProficiencies || '', armour: from?.armorTraining || '' };
+  return { weapons: from?.weaponProficiencies || '', armour: from?.armorTraining || '',
+    tools: (second ? cls?.asSecond : cls)?.toolProficiencies || '' };
 };
 
 /** At which level a class chooses its subclass; Infinity for one that never does. */
