@@ -238,6 +238,25 @@ class Phone(Sent):
         self.shows(page, "Unarmed Strike", "#rollcards")
         self.came(lambda: self.aimed()[-1:], [("Unarmed Strike", "a1")])
 
+    def test_an_attack_at_nobody_asks_at_whom(self):
+        page = self.phone("now", size=(360, 640))
+        self.put()
+        self.in_room(page)
+        page.wait_for_selector(".scene.is-stage")
+        self.until(page, "() => !document.querySelector('.moment-fight')")
+        page.click(".f-cmd:has-text('Unarmed Strike')")
+        page.wait_for_selector(".at-whom")
+        self.assertEqual(page.locator(".at-whom button").count(), 5)
+        shot(page, "phone-whom")
+        self.assertEqual(page.evaluate("() => document.documentElement.scrollWidth - innerWidth"), 0)
+        go = page.locator("[data-keep='ready:go']").bounding_box()
+        self.assertLessEqual(go["y"] + go["height"], 640)
+        page.click(".at-whom button:has-text('Archer')")
+        self.until(page, "() => !document.querySelector('.at-whom')")
+        page.wait_for_timeout(300)
+        page.click("[data-keep='ready:go']")
+        self.came(lambda: self.aimed()[-1:], [("Unarmed Strike", "a1")])
+
     def test_with_the_switch_off_it_is_the_room_of_before(self):
         page = self.phone("now")
         self.put(arena={"on": False, "gap": 30})
@@ -286,10 +305,10 @@ class Desk(menu.Fight):
         return page
 
     def lanes(self, page):
-        return dict(page.locator(".lane").evaluate_all("(all) => all.map((p) => [p.getAttribute('aria-label'), [...p.querySelectorAll('.lane-one strong')].map((b) => b.innerText)])"))
+        return dict(page.locator(".lane").evaluate_all("(all) => all.map((p) => [p.getAttribute('aria-label'), [...p.querySelectorAll('.combatant [data-who]')].map((b) => b.innerText.replace(' (down)', ''))])"))
 
     def attack(self, page, who, row, target, what):
-        page.click(f".combatant:has-text('{who}') .c-hp", position={"x": 2, "y": 2})
+        page.click(f".combatant:has-text('{who}') .c-ac")
         self.picked(page, who)
         page.evaluate("() => [...document.querySelectorAll('[data-fight-bar] button')].find((b) => /^(Choose a target|At )/.test(b.innerText)).click()")
         page.click(f".action-sheet button:has-text('{target}')")
@@ -302,7 +321,7 @@ class Desk(menu.Fight):
                                             "Your front": ["Kim Ironhand", "Bo Reed", "Ada Reed"], "Your back": []})
         self.came(lambda: sorted({c.get("at") for c in self.rows().values()}), [30, 60])
         self.assertIn("30 of 30 ft left", page.locator("[data-lane-of='p0']").inner_text(), "whoever is up has their feet counted")
-        self.assertIn("speed 40", page.locator("[data-lane-of='f3']").inner_text())
+        self.assertIn("40 ft", page.locator("[data-lane-of='f3']").inner_text())
         shot(page, "desk")
         # Farther apart: their lines move, and nobody else.
         page.select_option("[data-keep='stage:gap']", "60")
@@ -363,11 +382,12 @@ class Desk(menu.Fight):
 
     def test_by_hand_and_the_app_remembers(self):
         page = self.on_stage()
-        page.evaluate(PRESS, "[data-lane-of='p2']")
-        self.until(page, "() => document.querySelector(\"[data-lane='your-back']\")")
-        self.assertIn("put Ada Reed here", page.locator("[data-lane='your-back']").inner_text())
-        self.assertIn("ft from Ada Reed", page.locator("[data-lane-of='f3']").inner_text(), "with somebody in hand, everybody says how far they are")
-        page.evaluate(PRESS, "[data-lane='your-back']")
+        page.click(".combatant:has-text('Ada Reed') .c-ac")
+        self.picked(page, "Ada Reed")
+        page.keyboard.press("p")
+        page.wait_for_selector(".row-menu")
+        self.assertEqual([" ".join(x.split()) for x in page.locator(".row-menu [role=menuitem]").all_inner_texts()[:4]], ["Their back 1", "Their front 2", "Your front here 3", "Your back 4"])
+        page.keyboard.press("4")
         self.came(lambda: self.rows()["p2"]["at"], 0)
         self.assertEqual(self.lanes(page)["Your back"], ["Ada Reed"])
         self.assertIn("You put Ada Reed in your back.", page.locator(".lanes-last").inner_text())
@@ -426,6 +446,102 @@ class Desk(menu.Fight):
         page.evaluate(PRESS, "[data-keep='fight:back']")
         self.came(lambda: self.disk("encounters", "current")["round"], 2)
         self.came(lambda: (self.rows()["p0"]["at"], self.rows()["p0"]["walked"]), (55, 25))
+        self.assertEqual(page.crashed, [])
+
+    def roll(self, hero, aim, total=18, amount=4, **more):
+        """A hero's attack as their phone sends it."""
+        self.n = getattr(self, "n", 0) + 1
+        line = {"id": f"ev-roll-{self.n}", "type": "attack", "fightId": "x1", "characterId": hero, "payload": {"weapon": "Unarmed Strike", "total": total, "hit": None, "crit": False,
+                "damage": amount, "parts": [{"amount": amount, "type": "slashing"}], **({"aim": aim} if aim else {})}, **more}
+        self.assertEqual(self.request("POST", "/api/events", line, token=self.dm).status, 200)
+        return line["id"]
+
+    def test_ten_fighters_and_their_hit_points_are_in_sight(self):
+        rows = menu.eight()
+        rows[3:3] = [{**rows[0], "id": "p3", "name": "Wen Marsh", "characterId": "wen"}]
+        rows += [{**rows[-1], "id": "f5", "name": "Bandit 1", "init": 2}]
+        page = self.on_stage(combatants=rows)
+        seen = """() => [...document.querySelectorAll('.lanes .hp-figure')].filter((n) => { const r = n.getBoundingClientRect(); const at = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return at === n || n.contains(at); }).length"""
+        self.until(page, f"() => ({seen})() === 10")
+        shot(page, "desk-ten")
+        self.assertEqual(page.locator(".order .combatant").count(), 10, "each of them is there once")
+        page.set_viewport_size({"width": 1366, "height": 680})
+        page.wait_for_timeout(400)
+        self.assertEqual(page.evaluate("""() => { const r = document.querySelector('.combatant.is-active .hp-figure').getBoundingClientRect(); const at = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return Boolean(at?.closest('.combatant.is-active')); }"""), True)
+        shot(page, "desk-ten-small")
+        # A foe that walked up and its target are in sight, though its attacks take their share of the height.
+        self.attack(page, "Ogre", "f3", "Bo Reed", "Greatclub")
+        self.came(lambda: self.rows()["f3"]["on"], ["p1"])
+        for who in ("f3", "p1"):
+            self.until(page, """(id) => { const n = document.querySelector(`.combatant:has([data-lane-of='${id}']) .hp-figure`); const r = n.getBoundingClientRect(); return n.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); }""", who)
+        for sel in ("[data-keep='stage:undo']", "[data-keep='stage:switch']"):
+            self.assertTrue(page.evaluate("(s) => { const n = document.querySelector(s); const r = n.getBoundingClientRect(); return n.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); }", sel), sel)
+        self.assertLess(page.locator(".credit").bounding_box()["height"], 40, "four heroes, Undo and the switch stand in one row")
+        shot(page, "desk-foe-small")
+        # The fields of a row are there for whoever is picked, and D puts the hand in them.
+        page.evaluate("() => document.activeElement.blur()")
+        page.click(".combatant:has([data-lane-of='f3']) .c-ac")
+        self.picked(page, "Ogre")
+        page.keyboard.press("d")
+        page.keyboard.type("5")
+        page.keyboard.press("Enter")
+        self.came(lambda: self.rows()["f3"]["hp"], next(r["hp"] for r in rows if r["id"] == "f3") - 5)
+        self.assertEqual(page.crashed, [])
+
+    def test_a_hit_with_an_aim_takes_one_press(self):
+        page = self.on_stage()
+        was = self.rows()["f4"]["hp"]
+        self.roll("bo", "f4")
+        self.until(page, "() => document.querySelector('.hit-call')?.innerText.includes('hits AC 15')")
+        shot(page, "desk-hit")
+        self.assertEqual(self.rows()["f4"]["hp"], was, "nothing lands without a press")
+        page.click(".hit-call button:has-text('Land 4 on Bandit Captain')")
+        self.came(lambda: self.rows()["f4"]["hp"], was - 4)
+        self.until(page, "() => !document.querySelector('.hit-call')")
+        # One that misses whoever it was aimed at says so by itself, and one aimed at the wrong foe goes to another.
+        self.roll("bo", "f4", total=7)
+        self.until(page, "() => document.querySelector('.hit-call')?.innerText.includes('7 to hit misses Bandit Captain, AC 15. No damage.')")
+        page.click(".hit-call button:has-text('Missed')")
+        self.until(page, "() => !document.querySelector('.hit-call')")
+        self.assertEqual(self.rows()["f4"]["hp"], was - 4)
+        ogre = self.rows()["f3"]["hp"]
+        self.roll("bo", "f4")
+        page.click(".hit-call button:has-text('Somebody else')")
+        page.click(".hit-call button:has-text('Ogre')")
+        self.came(lambda: self.rows()["f3"]["hp"], ogre - 4)
+        self.assertEqual((self.rows()["f4"]["hp"], page.crashed), (was - 4, []))
+
+    def test_a_save_ticks_the_foe_that_was_aimed_at(self):
+        page = self.on_stage()
+        self.assertEqual(self.request("POST", "/api/events", {"id": "ev-cast-1", "type": "spell_cast", "fightId": "x1", "characterId": "ada",
+                         "payload": {"spell": "Sacred Flame", "ask": {"save": "dex", "dc": 13, "damage": [{"amount": 5, "type": "radiant"}]}, "aim": "f3"}}, token=self.dm).status, 200)
+        page.wait_for_selector(".cast-call")
+        page.click(".cast-call button:has-text('Ask for the save')")
+        self.until(page, "() => [...document.querySelectorAll('[aria-pressed=true], input:checked')].some((n) => (n.closest('label') || n).innerText.includes('Ogre'))")
+        self.assertFalse(page.evaluate("() => [...document.querySelectorAll('.pick[aria-pressed=true]')].some((n) => n.innerText.includes('Bandit'))"))
+
+    def test_a_foe_goes_on_at_whoever_it_stands_on(self):
+        page = self.on_stage()
+        self.attack(page, "Ogre", "f3", "Bo Reed", "Greatclub")
+        self.came(lambda: self.rows()["f3"]["on"], ["p1"])
+        # Another window never heard whom the DM chose, and the places say it.
+        other = self.second()
+        other.click(".combatant:has([data-lane-of='f3']) .c-ac")
+        self.picked(other, "Ogre")
+        self.until(other, "() => [...document.querySelectorAll('[data-fight-bar] button')].some((b) => b.innerText.startsWith('At Bo Reed'))")
+
+    def test_undo_is_for_this_turn_and_an_older_move_goes_back_alone(self):
+        page = self.on_stage()
+        self.roll("bo", "f4", total=7)
+        self.came(lambda: self.rows()["p1"]["at"], 55)
+        self.roll("kim", "f0", total=7)
+        self.came(lambda: self.rows()["p0"]["at"], 55)
+        self.until(page, "() => document.querySelector('.lanes-last')")
+        page.evaluate(PRESS, "[data-keep='fight:next']")
+        self.until(page, "() => !document.querySelector('.lanes-last') && document.querySelector('.lanes-old')")
+        page.click(".lanes-old summary")
+        page.click(".lanes-old li:has-text('Bo Reed') button")
+        self.came(lambda: [(self.rows()[k]["at"], self.rows()[k]["on"]) for k in ("p1", "f4", "p0", "f0")], [(30, []), (60, []), (55, ["f0"]), (60, ["p0"])])
         self.assertEqual(page.crashed, [])
 
     def test_whoever_falls_is_on_nobody(self):

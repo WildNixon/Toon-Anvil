@@ -94,29 +94,63 @@ function strike(hit, c, who, redraw) {
   redraw();
 }
 
-/** Does that roll get past their Armor Class? What rides on an attack is the DM's to say. A dart rolls nothing, a critical hit always lands, and with no Armor Class written down nobody can say no. */
-const gets = (hit, c) => { const { ac } = runner.nowOf(c); return !hit.ifHit && (hit.total === null || hit.crit || !Number.isFinite(ac) || hit.total >= ac); };
-const short = new Map();       // the hits that fell short of whoever the DM said: hit id -> { on, at }
+/** Nobody wrote down their Armor Class. */
+const acOf = (c) => (noAc(c) ? '?' : runner.nowOf(c).ac);
+const noAc = (c) => !Number.isFinite(c.ac) && !(runner.nowOf(c).ac > 0);
+/** Does that roll need it? A dart rolls nothing, and a critical hit always lands. */
+const sure = (hit) => hit.total === null || hit.crit;
+/** Does that roll get past their Armor Class? What rides on an attack nobody knows of is the DM's to say, and so is one on somebody with no Armor Class. */
+const gets = (hit, c) => !hit.ifHit && (sure(hit) || (!noAc(c) && hit.total >= runner.nowOf(c).ac));
+// What the DM said of a hit that did not land by it: hit id -> { on: whom it was for, or null for the list of names, at: when }.
+const short = new Map();
 const SAME_PRESS_MS = 400;     // a double press on a name answers nothing
 
-/** The DM said who it was for. It lands when the roll hits them, and otherwise the line says that it missed. */
+/** The DM said who it was for. It lands when the roll hits them, and otherwise the line says why not. */
 function aimedAt(hit, c, who, redraw) {
-  if (gets(hit, c)) { strike(hit, c, who, redraw); return; }
+  if (gets(hit, c)) { short.delete(hit.id); strike(hit, c, who, redraw); return; }
   short.set(hit.id, { on: c.id, at: performance.now() });
   redraw();
 }
 
-/** A hit that misses whoever it was for: no damage, unless the DM says that it hits after all. */
-function shortLine(hit, c, who, said, redraw) {
+/** What is said of a hit that stands at somebody and does not land by itself. */
+function whyNot(hit, c) {
+  if (hit.ifHit) return `: did the attack it goes with hit ${c.name}?`;
+  if (noAc(c)) return `: ${hit.total} to hit. What is the Armor Class of ${c.name}? Nobody wrote one down.`;
+  return `: ${hit.total} to hit misses ${c.name}, AC ${runner.nowOf(c).ac}. No damage.`;
+}
+
+/** The field for an Armor Class that nobody wrote down. With it the roll is read again. */
+function acField(hit, c, who, redraw) {
+  const field = el('input', { type: 'number', min: '1', max: '99', 'aria-label': `Armor Class of ${c.name}`, 'data-keep': `ac-of:${c.id}:${hit.id}` });
+  const keep = () => {
+    const ac = Math.round(Number(field.value));
+    if (!(ac >= 1 && ac <= 99)) { field.focus(); return; }
+    runner.setAc(c.id, ac);
+    aimedAt(hit, c, who, redraw);
+  };
+  field.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); keep(); } });
+  return [field, el('button', { type: 'button', class: 'act small', 'aria-label': `Keep the Armor Class of ${c.name}`, onClick: keep }, 'Keep it')];
+}
+
+/** A hit for somebody in particular: one button lands it. When it misses them it does no damage, unless the DM says that it hits after all. */
+function aimedLine(hit, c, who, said, redraw) {
   // The second half of a double press on the name lands on one of these, and is no answer.
   const press = (work) => () => { if (performance.now() - (short.get(hit.id)?.at || 0) < SAME_PRESS_MS) return; short.delete(hit.id); work(); };
-  return el('div', { class: 'react-call cast-call hit-call is-short', role: 'group', 'aria-label': said, 'data-press': `hit|${hit.id}|short` },
-    el('span', { class: 'cast-said', role: 'status' }, el('strong', {}, said), hit.ifHit ? `: did the attack it goes with hit ${c.name}?` : `: ${hit.total} to hit misses ${c.name}, AC ${runner.nowOf(c).ac}. No damage.`),
-    el('span', { class: 'btnrow' },
-      el('button', { type: 'button', class: 'act small', 'data-press': `hit|${hit.id}|missed`, 'aria-label': `${said} missed`, onClick: press(() => { runner.answerHits([hit.id]); redraw(); }) }, 'Missed'),
-      el('button', { type: 'button', class: 'act ghost small', 'data-press': `hit|${hit.id}|after-all`, 'aria-label': `${said} hits ${c.name} after all`, onClick: press(() => strike(hit, c, who, redraw)) }, hit.ifHit ? 'It hit' : 'It hits after all'),
-      el('button', { type: 'button', class: 'act ghost small', 'aria-label': `${said} is for somebody else`, onClick: press(redraw) }, 'Somebody else')));
+  const lands = gets(hit, c);
+  const asks = !lands && !hit.ifHit && noAc(c);
+  const total = runner.hitParts(hit).reduce((n, p) => n + p.amount, 0);
+  return el('div', { class: `react-call cast-call hit-call${lands ? '' : ' is-short'}`, role: 'group', 'aria-label': said, 'data-press': `hit|${hit.id}|at|${c.id}` },
+    el('span', { class: 'cast-said', role: 'status' }, el('strong', {}, said), lands
+      ? `: ${hit.total === null ? '' : `${hit.total} to hit${hit.crit ? ', a critical hit' : `, hits AC ${runner.nowOf(c).ac}`}${hit.flank ? `, with Flanking (${hit.flank})` : ''}. `}${harmOf(hit)}` : whyNot(hit, c)),
+    el('span', { class: 'btnrow' }, asks ? acField(hit, c, who, redraw) : null,
+      lands ? el('button', { type: 'button', class: 'act', 'data-press': `hit|${hit.id}|${c.id}`, 'data-keep': `land:${hit.id}`, 'aria-label': `Land ${total} on ${c.name}: ${said}`, onClick: press(() => strike(hit, c, who, redraw)) }, `Land ${total} on ${c.name}`) : null,
+      el('button', { type: 'button', class: `act small${lands ? ' ghost' : ''}`, 'data-press': `hit|${hit.id}|missed`, 'aria-label': `${said} missed`, onClick: press(() => { runner.answerHits(runner.hitIds(hit)); redraw(); }) }, 'Missed'),
+      lands ? null : el('button', { type: 'button', class: 'act ghost small', 'data-press': `hit|${hit.id}|after-all`, 'aria-label': `${said} hits ${c.name} after all`, onClick: press(() => strike(hit, c, who, redraw)) }, hit.ifHit ? 'It hit' : asks ? 'It hits' : 'It hits after all'),
+      el('button', { type: 'button', class: 'act ghost small', 'aria-label': `${said} is for somebody else`, onClick: press(() => { short.set(hit.id, { on: null, at: 0 }); redraw(); }) }, 'Somebody else')));
 }
+
+/** "8 slashing, and 5 fire with Ember Edge" */
+const harmOf = (hit) => [kindWords(hit.parts), ...(hit.riders || []).map((r) => `${kindWords(r.parts)} with ${r.what}`)].join(', and ');
 
 /** One line for each hit that waits: who was it for? One tap answers, and it lands if it hits them. */
 function hitLines({ characters, redraw }) {
@@ -125,12 +159,14 @@ function hitLines({ characters, redraw }) {
   const out = all.slice(0, HITS_SHOWN).map((hit) => {
     const who = heroCalled(hit.characterId, characters);
     const said = `${who}'s ${hit.what}`;
-    const reaches = (c) => (hit.total === null ? '' : gets(hit, c) ? 'hits' : 'misses');
-    const on = find(short.get(hit.id)?.on);
-    if (on && !gets(hit, on)) return shortLine(hit, on, who, said, redraw);
+    const reaches = (c) => (hit.total === null || (!sure(hit) && noAc(c)) ? '' : gets(hit, c) ? 'hits' : 'misses');
+    // Whom the DM said it was for, or else the foe the player tapped.
+    const told = short.get(hit.id);
+    const on = told ? find(told.on) : foes.find((c) => c.id === hit.aim);
+    if (on) return aimedLine(hit, on, who, said, redraw);
     return el('div', { class: 'react-call cast-call hit-call', role: 'group', 'aria-label': said, 'data-press': `hit|${hit.id}` },
       el('span', { class: 'cast-said' }, el('strong', {}, said),
-        `: ${hit.total === null ? '' : `${hit.total} to hit${hit.crit ? ', a critical hit' : ''}${hit.flank ? `, with Flanking (${hit.flank})` : ''}, `}${kindWords(hit.parts)}${hit.ifHit ? ', only if the attack hit' : ''}`),
+        `: ${hit.total === null ? '' : `${hit.total} to hit${hit.crit ? ', a critical hit' : ''}${hit.flank ? `, with Flanking (${hit.flank})` : ''}, `}${harmOf(hit)}${hit.ifHit ? ', only if the attack hit' : ''}`),
       el('span', { class: 'btnrow' },
         foes.slice(0, FOES_SHOWN).map((c) => el('button', { type: 'button',
           class: `act small${reaches(c) === 'misses' ? ' ghost' : ''}`, 'aria-label': `${said} ${reaches(c) === 'misses' ? 'was for' : 'lands on'} ${c.name}${reaches(c) === 'misses' ? ', and misses' : ''}`, 'data-press': `hit|${hit.id}|${c.id}`,
@@ -142,13 +178,13 @@ function hitLines({ characters, redraw }) {
           if (id && find(id)) aimedAt(hit, find(id), who, redraw);
         } }, 'Somebody else'),
         el('button', { type: 'button', class: 'act ghost small', 'aria-label': `${said} missed`,
-          onClick: () => { runner.answerHits([hit.id]); redraw(); } }, 'Missed')));
+          onClick: () => { runner.answerHits(runner.hitIds(hit)); redraw(); } }, 'Missed')));
   });
   const more = all.length - out.length;
   if (all.length > 1) {
     out.push(el('div', { class: 'btnrow' }, more ? el('span', { class: 'muted fine' }, `${plural(more, 'more hit waits', 'more hits wait')}.`) : null,
       el('button', { type: 'button', class: 'act ghost small',
-        onClick: () => { runner.answerHits(all.map((h) => h.id)); redraw(); } }, `Put all ${all.length} hits away`)));
+        onClick: () => { runner.answerHits(all.flatMap(runner.hitIds)); redraw(); } }, `Put all ${all.length} hits away`)));
   }
   return out;
 }
@@ -248,13 +284,14 @@ const owedLines = ({ characters, redraw }) => runner.castsOwed().map((x) => {
       onClick: () => { runner.putCastAway(x.id); redraw(); } }, 'Put it away'));
 });
 
-/** The fight's own form, filled in. Nobody is ticked unless it can only be them. */
+/** The fight's own form, filled in. Nobody is ticked unless it can only be them, or the player aimed at them. */
 function askFor(open, redraw) {
   const foes = fight.combatants.filter((c) => !isDown(c) && sideOf(c) === 'enemy');
   const { save, dc, half, damage = [], targets } = open.ask;
+  const aimed = foes.filter((c) => c.id === open.aim).map((c) => c.id);
   ask({ open, ability: save, dc: String(dc), half: half === true, label: open.spell,
     parts: damage.map((p) => ({ damage: String(p.amount), type: p.type || '' })),
-    targets: new Set(targets && foes.length <= targets ? foes.map((c) => c.id) : []) }, redraw);
+    targets: new Set(targets && foes.length <= targets ? foes.map((c) => c.id) : aimed) }, redraw);
 }
 
 /* ------------------------------------------------------------------ */
@@ -680,7 +717,7 @@ export function top(ctx) {
     draft.targets = new Set([...draft.targets].filter(find));
     if (draft.fight && draft.fight !== fight.fightId) draft = null;
   }
-  const out = [...lanes.panel({ ...ctx, statOf }), ...phoneLines(ctx), ...shockLines(ctx.redraw), ...momentLines(ctx.redraw), ...reactionLines(ctx.redraw), ...hitLines(ctx), ...againLines(ctx), ...castLines(ctx), ...owedLines(ctx)];
+  const out = [...phoneLines(ctx), ...shockLines(ctx.redraw), ...momentLines(ctx.redraw), ...reactionLines(ctx.redraw), ...hitLines(ctx), ...againLines(ctx), ...castLines(ctx), ...owedLines(ctx)];
   if (runner.callShown()) out.push(callPanel(ctx));
   else if (draft) out.push(callForm(ctx));
   else {
@@ -698,6 +735,12 @@ export function top(ctx) {
 // points change by it, so it is this screen's alone and no phone is sent it.
 let swings = { at: null, list: [] };
 const aims = new Map();       // who each line is aiming at
+/** Whom it attacks: whoever the DM chose, and otherwise, on the stage, the one it trades blows with. */
+function targetOf(c) {
+  const chosen = aims.get(c.id);
+  if (chosen === null || find(chosen)) return find(chosen);
+  return lanes.isOn() ? (c.on || []).map(find).find((x) => x && !isDown(x) && sideOf(x) !== sideOf(c)) || null : null;
+}
 const edges = new Map();      // and whether with advantage or disadvantage
 const flanks = new Set();     // and who of them has a foe between them and an ally
 // By who is up and not by their place: that moves when somebody comes in.
@@ -738,7 +781,7 @@ const plainly = (c, act) => ({ ...runner.ownRoll(c, act.bonus + (flankOf(c, act)
 const critsBy = (c, target) => critsOn(settingsOf(getState().tableRules, 'critical-hits'), c, target);
 
 function swing(c, act, monsters) {
-  const target = find(aims.get(c.id));
+  const target = targetOf(c);
   const mode = modeOf(c, monsters, act);
   const rng = cryptoRng('monster');
   const r = rollOwn(plainly(c, act), { advantage: mode === 'adv', disadvantage: mode === 'dis' }, rng);
@@ -747,18 +790,20 @@ function swing(c, act, monsters) {
   const parts = act.parts.map((p) => ({ type: p.type, amount: Math.max(0, roll(p.dice, { crit: r.isCrit, crits, rng }).total) }));
   swingsNow().push({ id: Math.random().toString(36).slice(2), by: c.id, name: act.name, roll: r, parts, flank: flankOf(c, act)?.words, spared: r.isCrit && crits === 'none', note: act.note, then: act.then,
     target: target?.id || null,
-    hit: r.isCrit ? true : r.isFumble ? false : target ? r.total >= runner.nowOf(target).ac : null });
+    hit: r.isCrit ? true : r.isFumble ? false : target && !noAc(target) ? r.total >= runner.nowOf(target).ac : null });
   // On the stage it walks up to whoever it attacks, hit or miss.
   lanes.foeSwung(c, target, act);
 }
 
 /** The switch of the stage, for the fight's own row of buttons: lanes.js. */
 export const stageSwitch = (redraw) => lanes.stageSwitch(redraw);
+/** The rows of the fight in their lanes, or null when the stage is off. */
+export const asLanes = (rowOf, ctx) => lanes.list(rowOf, { ...ctx, statOf });
 
 
 /** A spell that hits without a roll: each dart is a line of its own. */
 function lands(c, name, work) {
-  const target = find(aims.get(c.id));
+  const target = targetOf(c);
   for (const parts of sureOf(work)) {
     swingsNow().push({ id: Math.random().toString(36).slice(2), by: c.id, name, roll: null, parts, target: target?.id || null, hit: true, note: work.plan.note });
   }
@@ -782,7 +827,7 @@ function swingLine(s, redraw, notSaved) {
     : s.hit === null ? null : s.hit ? 'hits' : 'misses';
   const line = el('li', { class: `swing${s.hit === false ? ' is-miss' : ''}${s.roll?.isCrit && !s.spared ? ' is-crit' : ''}${s.done ? ' is-done' : ''}`, 'data-press': `swing|${s.id}` },
     el('span', {}, el('strong', {}, s.name), s.roll ? ` ${s.roll.total} to hit` : ' hits without a roll', s.flank ? ` with Flanking (${s.flank})` : '',
-      target ? ` ${target.name}${s.roll ? `, AC ${runner.nowOf(target).ac}` : ''}` : '', how ? `: ${how}` : '',
+      target ? ` ${target.name}${s.roll ? `, AC ${noAc(target) ? 'not written down' : runner.nowOf(target).ac}` : ''}` : '', how ? `: ${how}` : '',
       s.hit === false ? '' : `. ${partsWords(s.parts)}${s.note ? `, ${s.note}` : ''}`));
   const acts = el('span', { class: 'btnrow' });
   if (s.done) acts.append(el('span', { class: 'muted fine' }, s.done));
@@ -802,9 +847,10 @@ function swingLine(s, redraw, notSaved) {
           redraw();
         } catch (err) { s.done = null; notSaved(err); }
       } }, `Apply ${total} to ${target.name}`));
-  } else if (target && s.hit === false && !s.roll?.isFumble) {
-    acts.append(el('button', { class: 'act ghost small', type: 'button', 'aria-label': `${s.name} hits after all`,
-      onClick: () => { s.hit = true; redraw(); } }, 'It hits after all'));
+  } else if (target && !s.hit && !s.roll?.isFumble) {
+    const open = s.hit === null;       // nobody knows their Armor Class
+    acts.append(el('button', { class: 'act ghost small', type: 'button', 'aria-label': `${s.name} hits${open ? '' : ' after all'}`,
+      onClick: () => { s.hit = true; redraw(); } }, open ? 'It hits' : 'It hits after all'));
   }
   // Whoever is hit saves against the rest of it. Ice Knife asks also when it misses.
   if (s.then && (s.then.always || s.hit !== false)) {
@@ -827,6 +873,7 @@ function oddsWords(c, act, target, mode) {
   const m = { advantage: mode === 'adv', disadvantage: mode === 'dis', crits: critsBy(c, target) };
   const bonus = Math.round(own.mod + own.dice.reduce((n, x) => n + average(x.dice) * (x.less ? -1 : 1), 0));
   const { ac } = runner.nowOf(target);
+  if (!Number.isFinite(ac)) return `about ${Math.round(usual)}`;
   return `${pct(hitChance(bonus, ac, m).hit)} to hit, about ${usualDamage({ ...act, bonus }, ac, m).toFixed(1)} a swing`;
 }
 
@@ -877,7 +924,7 @@ function castFoe(c, { one, spell, work, cost }, { monsters, redraw }) {
     // A spell whose failed save is the effect is laid as one, held by its caster's Concentration.
     const cast = { spellId: spell.id, by, level: work.level };
     const puts = laysOf({ cast }, redraw) ? null : spellPuts(spell);
-    ask({ ability: work.save, dc: String(work.dc), parts: parts.length ? parts : null, half: work.half, label: spell.name, by, spends: cost, targets: new Set([aims.get(by)].filter(find)),
+    ask({ ability: work.save, dc: String(work.dc), parts: parts.length ? parts : null, half: work.half, label: spell.name, by, spends: cost, targets: new Set([targetOf(c)?.id].filter(Boolean)),
       cast, ...putsOf(puts, by) }, redraw);
     return;
   }
@@ -923,7 +970,7 @@ export function actsRow(c, { monsters, redraw, notSaved }) {
   const box = el('div', { class: 'acts', role: 'group', 'aria-label': `What ${c.name} can do` });
 
   const attacks = acts.filter((a) => a.kind === 'attack');
-  const target = find(aims.get(c.id));
+  const target = targetOf(c);
   const spells = spellsOf(c, stat, redraw);
   if (attacks.length || spells.some((s) => ['attack', 'sure'].includes(s.work.kind))) {
     // A button and a sheet, not a list in the line: a line holds its own
@@ -933,12 +980,12 @@ export function actsRow(c, { monsters, redraw, notSaved }) {
         const others = fight.combatants.filter((x) => x.id !== c.id && (!isDown(x) || x.kind === 'pc'));
         const foes = others.filter((x) => sideOf(x) !== sideOf(c));
         const picked = await actionSheet({ title: `Who does ${c.name} attack?`, actions: [
-          ...[...foes, ...others.filter((x) => !foes.includes(x))].map((x) => ({ id: x.id, label: `${x.name}${isDown(x) ? ', down' : ''}, AC ${runner.nowOf(x).ac}` })),
+          ...[...foes, ...others.filter((x) => !foes.includes(x))].map((x) => ({ id: x.id, label: `${x.name}${isDown(x) ? ', down' : ''}, AC ${acOf(x)}${lanes.feetTo(c, x)}` })),
           { id: 'none', label: 'No target' }] });
         if (!picked) return;
         aims.set(c.id, picked === 'none' ? null : picked);
         redraw();
-      } }, target ? `At ${target.name}, AC ${runner.nowOf(target).ac}` : 'Choose a target');
+      } }, target ? `At ${target.name}, AC ${acOf(target)}` : 'Choose a target');
     const rule = ruleOf(c, monsters).words;
     const chosen = !rule && edges.get(c.id) === 'one' ? '' : edges.get(c.id) || '';
     const edge = el('select', { 'aria-label': `How ${c.name} rolls`, 'data-keep': `edge:${c.id}` },

@@ -111,8 +111,8 @@ as today. S, M and L are the sizes used in `docs/PROPOSAL-UNFINISHED.md`.
 
 | Step | What | Mends | Size | Done when |
 |---|---|---|---|---|
-| **1. The app stops asking what it knows** | A hit comes with the foe the player aimed at as the one big button, "Land 4 on Ogre", and the others behind "Somebody else". A spell that asks for a save ticks the foe aimed at. A foe that stands on somebody has that one picked as its target, and its next attack goes there unless the DM changes it. An attack with no aim says so on the phone before the roll: "At whom?" with the foes as buttons | H1, H4, P3 | M | A hit of a hero who aimed takes one press. A foe that is close needs three: attack, apply, next. Nothing lands without a press |
-| **2. One list on the DM's desk** | With the stage on, the four lanes are the list, as in drawing 3: hit points, Armor Class, feet left and Reaction on each line, and the same small menu, keys and bar as the rows have. The separate rows go. The switch stands in the row with "Enemy HP", or in "More" where there is no room. "Front lines 30 feet apart" goes into one small menu with "Turn off". Key P puts the picked one in a place: P, then 1 to 4 | H2, H3, H6 | L | 4 heroes and 6 foes at 1366 by 768 with no scrolling, and all 10 hit points in sight. At 1366 by 680 whoever is up and their target are in sight. Every test of the rows passes on the lanes |
+| **1. The app stops asking what it knows. Built** | A hit comes with the foe the player aimed at as the one big button, "Land 4 on Ogre", and the others behind "Somebody else". A spell that asks for a save ticks the foe aimed at. A foe that stands on somebody has that one picked as its target, and its next attack goes there unless the DM changes it. An attack with no aim says so on the phone before the roll: "At whom?" with the foes as buttons | H1, H4, P3 | M | A hit of a hero who aimed takes one press. A foe that is close needs three: attack, apply, next. Nothing lands without a press |
+| **2. One list on the DM's desk. Built** | With the stage on, the four lanes are the list, as in drawing 3: hit points, Armor Class, feet left and Reaction on each line, and the same small menu, keys and bar as the rows have. The separate rows go. The switch stands in the row with "Enemy HP", or in "More" where there is no room. "Front lines 30 feet apart" goes into one small menu with "Turn off". Key P puts the picked one in a place: P, then 1 to 4 | H2, H3, H6 | L | 4 heroes and 6 foes at 1366 by 768 with no scrolling, and all 10 hit points in sight. At 1366 by 680 whoever is up and their target are in sight. Every test of the rows passes on the lanes |
 | **3. The player sees what reaches, before the roll** | Each attack says one thing under its name: "reaches", "walk 25 ft", "15 ft short" or "Disadvantage: a foe is on you". The button names the foe: "Roll Shortbow at Archer". The line over it says the feet, and a pale figure shows where the hero will stand. Nothing is locked | P1, P8 | M | On a 360 pixel phone, every attack says whether it reaches with one foe tapped. The words are the same rules as the DM's page uses. The first time, one line says what the four places are, and it does not come again |
 | **4. The player can move** | "Move" opens a small sheet: Closer to the foe, Back to your line, Behind a friend, Dash, Disengage, each with its feet. The phone sends a wish. The DM's page moves the hero, notes it with Undo, and the phone says "Sent" until the new place is there. A tap on a friend aims a spell or a touch at them | P2, P4 | L | A hero can attack, and fall back with the feet that are left. The server takes a wish only for one's own hero, in their own turn. A healer walks to the friend. No player can write a place |
 | **5. A scene that can be read** | Three faces fit at 360 by 640, and a crowd opens as a list over the scene with its button in sight. A thin line joins those who trade blows. Names on a solid panel. On a wide screen the stage takes the place of the second row of faces. Foes get a shape by size, with no kind until the DM shows it | P5, P6, P7, B2 | M | Nothing is cut with 4 heroes and 8 foes at 360 by 640. Who is on you can be seen with no tap, and not by colour alone |
@@ -122,7 +122,12 @@ as today. S, M and L are the sizes used in `docs/PROPOSAL-UNFINISHED.md`.
 | **9. Setups, goals and roles. Then the talk screen. Then a real board by hand** | As in sections 4 and 6 | | L | As in section 6 |
 
 **H7** goes with step 1: Undo is offered until the next turn begins. Older moves stay in a short list, each
-with "Put back", which moves only that one.
+with "Put back", which moves only that one. **Built.**
+
+**Where steps 1 and 2 left the plan.** The switch stands in the row "Hits on foes count for", because the row with
+"Enemy HP" is full at 1366 pixels. The feet between the front lines and Undo stand beside it, so there is no small menu.
+The fields for damage are on the row that is picked, and key D goes to them. While a foe's attacks are open, they take
+part of the height: then the list scrolls to whoever walked, and not all ten are in sight at once.
 
 ### What to watch in these steps
 
@@ -147,21 +152,21 @@ sends both. That is quick, and it stays. But then the DM's page has to hold the 
 | M1 | Pressing a foe landed the damage even where its button said "misses" | **Mended.** It says "misses Ogre, AC 11. No damage." and "It hits after all" is there for a late die |
 | M2 | A feature with its own button, 1d8 or a flat 5 more "when you hit", went out as damage that never misses. So did a feature that makes an attack of its own | **Mended.** The line says "only if the attack hit", and the DM is asked before anybody is hurt |
 | M3 | The card on the phone said "8 damage", as if it had landed | **Mended.** "8 damage if it hits", for weapons and for spells that roll to hit |
-| M4 | The DM answers twice: for the attack, and for the extra dice that go with it | Open |
+| M4 | The DM answers twice: for the attack, and for the extra dice that go with it | **Mended.** One line says both, and one press lands or clears both |
 | M5 | A feature that makes an attack of its own rolls no d20. The player rolls it by hand and says the total | Open |
 | M6 | Divine Smite, and dice with a price, are paid when the roll is made. Only a natural 1 is spared, so a miss still costs the slot. The rules let the player decide after the hit | Open |
 | M7 | The player is never told if it hit. They hear it from the DM | Open |
-| M8 | A foe with no Armor Class written down is hit by every roll | Open |
+| M8 | A foe with no Armor Class written down is hit by every roll | **Mended.** The DM is asked for it, and it is kept. "It hits" is there to say so at once |
 
 | Step | What | Mends | Size | Done when |
 |---|---|---|---|---|
-| **A** | The extra dice carry the attack they go with. Missed, they go with it. Hit, they land on the same foe with the same press | M4 | M | One press for an attack and all that rides on it. A miss clears both |
+| **A, built** | The extra dice carry the attack they go with. Missed, they go with it. Hit, they land on the same foe with the same press | M4 | M | One press for an attack and all that rides on it. A miss clears both |
 | **B** | A feature that says "make a melee spell attack" rolls it, with the hero's own bonus | M5 | M | It shows "hits" or "misses" for each foe, as a weapon does |
 | **C** | The DM's answer goes back to the phone: "Hit" or "Missed", with no Armor Class and no hit points | M7 | M | The phone that rolled says it within a few seconds, and no other number of the foe is sent |
 | **D** | What has a price is offered after "Hit". Where the table wants it at once, as today, a miss gives it back | M6 | L, after C | A missed smite costs no slot. A double press gives back one slot, not two |
-| **E** | A foe with no Armor Class asks the DM for it at the first attack | M8 | S | No roll lands on a foe whose Armor Class nobody knows, unless the DM says so |
+| **E, built** | A foe with no Armor Class asks the DM for it at the first attack | M8 | S | No roll lands on a foe whose Armor Class nobody knows, unless the DM says so |
 
-**Order:** E and A first, then C, then D and B. A goes well with step 1 of section 0a, which touches the same line on the DM's desk.
+**Order:** E and A are built. Then C, then D and B.
 
 ## 0c. Handoff: what is needed, and from whom
 
@@ -170,7 +175,7 @@ sends both. That is quick, and it stays. But then the DM's page has to hold the 
 | No. | What | Why | Without an answer |
 |---|---|---|---|
 | 1 | Read the pull request and merge it | The mended misses reach the table only then. Afterwards, load every open page again | Misses go on doing damage |
-| 2 | A yes to build: **E and A** of 0b with **steps 1 and 2** of 0a | They touch the same screen, so together is less work than apart | Nothing more is built |
+| 2 | Play one fight with the stage on, and say what is in the way | E and A of 0b and steps 1 and 2 of 0a are built. Step 3, what reaches before the roll, is next | Step 3 goes by what we measured |
 | 3 | Who orders the backdrops: you, from the list in [ART-HANDOFF.md](ART-HANDOFF.md), part 7, or the app's builder with your key in the secure form. Never put the key in a chat or a file | Nothing is bought without your word. Three first is about $3, all 16 about $17 at four tries each | Step 6 waits. No other step does |
 | 4 | Divine Smite on a miss: may the slot come back by itself, or should it be asked for after the hit? | Step D. Advised: ask after the hit, as the rules have it | D waits |
 | 5 | May a player's phone say "Hit" or "Missed"? | Step C. It tells them a little about the Armor Class, as a DM does aloud. Advised: yes | C and D wait |
@@ -178,9 +183,11 @@ sends both. That is quick, and it stays. But then the DM's page has to hold the 
 ### To try at the table
 
 1. A player rolls low. Press the foe: no hit points go, and the line says that it misses.
-2. A player uses a feature that adds damage when they hit. The line says "only if the attack hit".
+2. A player uses a feature that adds damage when they hit. The attack and its extra dice are one line, and one press.
 3. Magic Missile, or another spell that never misses: it still lands with one press.
 4. A foe attacks and misses: there is no button that applies damage.
+5. With the stage on, tap a foe on the phone and attack. The DM has one button, "Land 4 on Ogre".
+6. On the DM's screen pick somebody, then P and 1 to 4: they stand in that place.
 
 If damage still goes through somewhere, note **the name of the weapon, spell or feature**, the number rolled and the
 foe's Armor Class. A feature is known by its words, so words we have not met can still slip by.
@@ -189,6 +196,8 @@ foe's Armor Class. A feature is known by its words, so words we have not met can
 
 | What | Where |
 |---|---|
+| Which attack do extra dice go with? | `rides` is written in `log()` in `app/core/events.js`, and read in `openHits()` |
+| The stage as the list | `list()` in `app/modes/dm/lanes.js`; the rows are `combatantRow()` in `runner.js` |
 | Does a hit land? One place decides | `gets()` and `aimedAt()` in `app/modes/dm/fightdesk.js` |
 | What waits for the DM | `openHits()` in `app/core/fight.js`. `ifHit` marks what rides on an attack |
 | Which words wait for a hit | `waitsForHit()` in `app/core/featurecards.js` |

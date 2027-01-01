@@ -52,6 +52,22 @@ class TheRules(unittest.TestCase):
         self.assertEqual((got["none"], got["before"], got["back"]), (0, 0, 0))
         self.assertEqual(got["darts"], [["m:1", None, 5]])
 
+    def test_extra_dice_go_with_their_attack(self):
+        got = node("""
+          const { openHits } = await import('./app/core/fight.js');
+          const now = Date.parse('2026-12-26T12:00:00Z');
+          const at = (s) => `2026-12-26T11:59:${s}Z`;
+          const blow = (id, s, more = {}) => ({ id, type: 'attack', ts: at(s), characterId: 'ann', fightId: 'f', payload: { weapon: 'Axe', total: 17, hit: null, parts: [{ amount: 6, type: 'slashing' }], ...more } });
+          const extra = (rides, who = 'ann') => ({ id: 'x', type: 'spell_cast', ts: at('30'), characterId: who, fightId: 'f', payload: { spell: 'Ember', rides, hits: [{ total: null, crit: false, ifHit: true, parts: [{ amount: 5, type: 'fire' }] }] } });
+          const open = (events, more = {}) => openHits(events, { started: true, fightId: 'f', struck: Object.keys(more), blows: more }, now)
+            .map((h) => [h.id, h.ifHit || false, h.aim || null, (h.riders || []).map((r) => r.what)]);
+          console.log(JSON.stringify({ both: open([blow('a', '20'), extra('a')]), missed: open([blow('a', '20'), extra('a')], { a: '' }), one: open([blow('a', '20', { hit: false }), extra('a')]),
+            landed: open([blow('a', '20'), extra('a')], { a: 'ogre' }), other: open([blow('b', '10'), blow('a', '20'), extra('a')], { b: 'ogre', a: '' }),
+            nobody: open([extra(undefined)]), stranger: open([blow('a', '20'), extra('a', 'bob')]) }));""")
+        self.assertEqual(got, {"both": [["a", False, None, ["Ember"]]], "missed": [], "one": [], "landed": [["x:0", False, "ogre", []]],
+                               "other": [["x:0", True, None, []]], "nobody": [["x:0", True, None, []]],
+                               "stranger": [["a", False, None, []], ["x:0", True, None, []]]})
+
     def test_what_a_spell_that_needs_no_save_sends(self):
         got = node("""
           const { rollSpell } = await import('./app/core/spellcast.js');
@@ -220,6 +236,56 @@ class OnTheDesk(Fight):
         dm.wait_for_timeout(450)
         self.press(dm, "It hit", ".hit-call")
         self.came(self.foe_hp, was - 5)
+
+    EMBER = """async () => {
+      const { useAction } = await import('/core/heroacts.js');
+      const { log } = await import('/core/events.js');
+      const { getState } = await import('/core/store.js');
+      const { character, derived } = getState();
+      const a = { name: 'Ember Edge', text: 'When you hit with a melee attack, you deal 5 extra fire damage.',
+        card: { when: 'hit', pays: [], rolls: [{ to: 'damage', dice: [], flat: '5', least: 0, type: 'fire' }] } };
+      for (const ev of useAction(a, character, derived).events) await log(ev.type, ev.payload);
+    }"""
+
+    def test_one_press_for_an_attack_and_its_extra_dice(self):
+        dm = self.dm_page
+        self.fight(dm, ("Ogre", 1))
+        was = self.foe_hp()
+        ann = self.phone(self.ann, "ann")
+        ann.evaluate(FALLS, 0.9)
+        self.swing(ann)
+        self.came(lambda: len(self.story("attack")), 1)
+        ann.evaluate(self.EMBER)
+        self.shows(dm, "and 5 fire with Ember Edge", ".hit-call")
+        self.assertEqual(dm.locator(".hit-call").count(), 1)
+        self.press(dm, "Missed", ".hit-call")
+        self.until(dm, "() => !document.querySelector('.hit-call')")
+        self.assertEqual((self.foe_hp(), self.story("damage_dealt")), (was, []))
+        self.swing(ann)
+        self.came(lambda: len(self.story("attack")), 2)
+        ann.evaluate(self.EMBER)
+        self.shows(dm, "and 5 fire with Ember Edge", ".hit-call")
+        dm.dblclick(".hit-call button:has-text('Ogre')")
+        self.came(self.foe_hp, was - 5 - self.story("attack")[-1]["payload"]["damage"])
+        self.until(dm, "() => !document.querySelector('.hit-call')")
+
+    def test_a_foe_with_no_armor_class_is_asked_about(self):
+        dm = self.dm_page
+        self.fight(dm, ("Ogre", 1))
+        dm.evaluate("""async () => { const r = await import('/modes/dm/runner.js'); delete r.state.combatants.find((c) => c.name === 'Ogre').ac; await r.publish(); }""")
+        was = self.foe_hp()
+        ann = self.phone(self.ann, "ann")
+        ann.evaluate(FALLS, 0.1)
+        self.swing(ann)
+        self.shows(dm, "Ogre", ".hit-call")
+        dm.click(".hit-call button:has-text('Ogre')")
+        self.shows(dm, "What is the Armor Class of Ogre?", ".hit-call")
+        self.assertEqual(self.foe_hp(), was)
+        dm.fill(".hit-call input", "19")
+        dm.press(".hit-call input", "Enter")
+        self.shows(dm, "misses Ogre, AC 19. No damage.", ".hit-call")
+        self.came(lambda: next(c.get("ac") for c in self.shared()["combatants"] if c["name"] == "Ogre"), 19)
+        self.assertEqual(self.foe_hp(), was)
 
     def test_a_roll_that_misses_hurts_nobody_until_the_dm_says_it_hits_after_all(self):
         dm = self.dm_page

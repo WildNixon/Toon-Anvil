@@ -32,8 +32,18 @@ and are left as they are.
   to a roll in a talk is counted. What waits for a tick, or changes no roll, is named and not counted.
 - **How to lay out a book so that the app reads all of it**: `docs/PDF-HANDOFF.md`, for player options, a campaign,
   people and talks, with two sample books to copy. It lists sentences that work and sentences that do not.
+- **With the stage on, the four places are the list.** The DM had two lists of the same fighters, and the lower one was
+  mostly out of sight. Now each row stands in its place, with hit points, Armor Class, feet, the same menu and the same keys.
+  Four heroes and six foes fit a laptop. Key P and then 1 to 4 puts the picked one in a place. "Undo" is there until the
+  next turn, and each older move has "Put back", which moves only that one.
+- **A hit knows whom it is for.** With the stage on, a hit comes with the foe that the player tapped: "Land 4 on Ogre" is
+  one press, and "Somebody else" has the others. A spell that asks for a save ticks that foe. A foe goes on at whoever it
+  stands beside. A player who aimed at nobody is asked "At whom?" before the roll.
 
 ### Fixed
+- **Extra dice go with their attack.** The DM answered twice, once for the attack and once for the 1d8 "when you hit". Now
+  it is one line and one press, and a miss clears both.
+- **A foe with no Armor Class is not hit by everything.** The DM is asked for the number, and the roll is read again.
 - **A roll that misses does no damage.** When a player's hit waited on the DM's screen, pressing a foe landed it even
   where the button said "misses". Now the line says that it misses, with the foe's Armor Class, and nobody is hurt.
   "It hits after all" is there for a die that was added late. A player's card says "8 damage if it hits", because
@@ -52,10 +62,10 @@ and are left as they are.
 
 ### Planned
 - **An easier arena, for players and for the DM.** The stage was played on both sides, and what is wrong with it is
-  listed with nine steps to mend it: `docs/ACTION-PLAN-ARENA.md`, section 0a. First the app stops asking what it
-  knows, then one list on the DM's desk, then each attack says whether it reaches.
+  listed with nine steps to mend it: `docs/ACTION-PLAN-ARENA.md`, section 0a. Two are built. Next, each attack says
+  whether it reaches.
 - **Backdrops made for a fight.** An order for 16 pictures, with size, words and price: `docs/ART-HANDOFF.md`, part 7.
-- **A miss that costs nothing.** What is left of misses, in five steps: `docs/ACTION-PLAN-ARENA.md`, section 0b.
+- **A miss that costs nothing.** What is left of misses, in three steps: `docs/ACTION-PLAN-ARENA.md`, section 0b.
   What is needed from you is in section 0c.
 - **The rest of the arena.** The stage is built (3.30.0). Still a plan: distance that counts (speed, range,
   Disadvantage, strikes in passing, half cover, blasts), setups, goals and roles for fights, a real board copied

@@ -36,9 +36,16 @@ export function closeWords(c, list) {
 
 /* ---------- the aim ---------- */
 
-let aimed = { fight: null, id: null };
+let aimed = { fight: null, id: null, foes: [], pick: null };
 /** The foe this player tapped, in this fight. It goes out with their next attack, as a hint to the DM's page. */
-export function setAim(fightId, id) { aimed = { fight: fightId || null, id: fightId && id ? id : null }; }
+export function setAim(fightId, id, foes = [], pick = null) { aimed = { fight: fightId || null, id: fightId && id ? id : null, foes: fightId ? foes : [], pick }; }
+/** "At whom?" with the foes as buttons, for a roll that is ready and has nobody to go to. Null when it has, and off the stage. */
+export function atWhom(then = null) {
+  const { fight, id, foes, pick } = aimed;
+  if (!fight || id || foes.length < 2 || !pick) return null;
+  return el('div', { class: 'f-ways at-whom', role: 'group', 'aria-label': 'At whom?' }, el('strong', {}, 'At whom?'),
+    foes.map((c) => el('button', { type: 'button', 'data-keep': `aim:${c.id}`, onClick: () => { pick(c.id); then?.(); } }, c.name)));
+}
 aimsWith((fightId) => (aimed.fight && aimed.fight === fightId ? aimed.id : null));
 
 /* ---------- a plain strip, for a wide screen ---------- */

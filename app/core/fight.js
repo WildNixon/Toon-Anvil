@@ -984,7 +984,7 @@ const spellOf = (ev) => ({ id: ev.id, characterId: ev.characterId || null, spell
 export function openAsks(events, fight) {
   const done = new Set(fight?.asked || []);
   return castsOf(events, fight).filter((ev) => !done.has(ev.id))
-    .map((ev) => ({ ...spellOf(ev), ask: ev.payload.ask, ...(typeof ev.payload.act === 'string' && ev.payload.act ? { act: ev.payload.act } : {}),
+    .map((ev) => ({ ...spellOf(ev), ask: ev.payload.ask, ...(typeof ev.payload.aim === 'string' ? { aim: ev.payload.aim } : {}), ...(typeof ev.payload.act === 'string' && ev.payload.act ? { act: ev.payload.act } : {}),
       ...(isWhole(ev.payload.level, 1, 9) ? { level: ev.payload.level } : {}), ...(ev.fightId ? {} : { early: true }) }));
 }
 
@@ -1050,13 +1050,18 @@ function byKind(parts) {
  * What the players of this fight rolled to hit, or cast without a save, and
  * the DM has not seen to: [{ id, characterId, what, total, crit, parts }],
  * oldest first. `total` is null for one that rolls nothing: it never misses, or
- * with `ifHit` it goes with an attack and counts only if that one hit. A natural 1 is not
+ * with `ifHit` it goes with an attack and counts only if that one hit. `aim` is
+ * the foe it was for, as far as anybody said, and `riders` the extra dice that
+ * go with that very attack: [{ id, what, parts }]. Missed, they go with it. A natural 1 is not
  * among them: it missed whoever it was for.
  */
 const FLANKS = ['Advantage', '+2', '+1'];
+const RIDES_MS = 90 * 1000;      // as long as extra dice look for their attack: lastBlow in core/events.js
 export function openHits(events, fight, now = Date.now()) {
   if (!fight?.started || !fight.fightId) return [];
   const done = new Set(fight.struck || []);
+  const blows = fight.blows || {};
+  const swung = (events || []).filter((ev) => ev?.type === 'attack' && ev.fightId === fight.fightId && ev.payload && !ev.payload.target);
   const back = takenBack(events);
   const out = [];
   for (const ev of events || []) {
@@ -1069,10 +1074,26 @@ export function openHits(events, fight, now = Date.now()) {
       if (done.has(id) || !soundParts(h?.parts) || (h.total !== null && !isWhole(h.total, -20, 99))) return;
       out.push({ id, at: ev.ts, characterId: ev.characterId || null, what: String((swing ? p.weapon : p.spell) || 'An attack').slice(0, 60),
         total: h.total, crit: h.crit === true, parts: byKind(h.parts), ...(h.ifHit === true ? { ifHit: true } : {}),
-        ...(FLANKS.includes(p.flank) ? { flank: p.flank } : {}) });
+        ...(FLANKS.includes(p.flank) ? { flank: p.flank } : {}), ...(typeof p.aim === 'string' ? { aim: p.aim } : {}),
+        ...(h.ifHit === true && typeof p.rides === 'string' ? { rides: p.rides } : {}) });
     });
   }
-  return out.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
+  const sorted = out.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
+  const rows = sorted.map(({ rides, ...hit }) => ({ rides, hit }));
+  return rows.flatMap(({ rides, hit }) => {
+    const on = rides && swung.find((ev) => ev.id === rides && (ev.characterId || null) === hit.characterId);
+    if (!on) return [hit];
+    const missed = (ev) => ev.payload.hit === false || blows[ev.id] === '';
+    // A miss takes its dice with it, unless another swing of theirs about then may have been the one.
+    if (missed(on)) {
+      return swung.some((ev) => ev.characterId === on.characterId && !missed(ev) && Math.abs(Date.parse(ev.ts) - Date.parse(hit.at)) < RIDES_MS) ? [hit] : [];
+    }
+    if (blows[on.id]) { const { ifHit, ...sure } = hit; return [{ ...sure, aim: blows[on.id] }]; }
+    const host = rows.find((r) => r.hit.id === on.id)?.hit;
+    if (!host) return [hit];
+    host.riders = [...(host.riders || []), { id: hit.id, what: hit.what, parts: hit.parts }];
+    return [];
+  });
 }
 
 /* ---------- the call ---------- */

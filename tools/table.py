@@ -1034,7 +1034,7 @@ def redact_encounter(record: dict, profile: dict | None) -> dict | None:
     # Which casts the DM has asked a save for says that a foe was asked, and
     # `casts` says which of them failed it. `near` says who stands by whom.
     # `arenaDm` is what the stage keeps for the DM: every move with the feet a foe had for it.
-    record = {k: v for k, v in record.items() if k not in ("gone", "notes", "asked", "casts", "heard", "struck", "early", "near", "givers", "arenaDm")}
+    record = {k: v for k, v in record.items() if k not in ("gone", "notes", "asked", "casts", "heard", "struck", "blows", "early", "near", "givers", "arenaDm")}
     heroes = {c.get("id") for c in record.get("combatants") or []
               if isinstance(c, dict) and c.get("kind") == "pc"}
     if isinstance(record.get("call"), dict):

@@ -123,8 +123,9 @@ function stage(fight, redraw) {
   if (onStage(fight)) {
     const foes = list.filter((c) => c.side === 'enemy' && shape(c).part > 0);
     if (aimAt.fight !== fight.fightId || !foes.some((c) => c.id === aimAt.id)) aimAt = { fight: fight.fightId, id: foes.length === 1 ? foes[0].id : null };
-    setAim(list.some((c) => isMine(c) && c.characterId === getState().characterId) ? fight.fightId : null, aimAt.id);
+    setAim(list.some((c) => isMine(c) && c.characterId === getState().characterId) ? fight.fightId : null, aimAt.id, foes, (id) => { aimAt = { fight: fight.fightId, id }; picked = id; redraw(); });
     box.append(strip(fight, { isMine, aim: aimAt.id, onPick: (c) => { if (c.side === 'enemy' && shape(c).part > 0) aimAt = { fight: fight.fightId, id: c.id }; picked = c.id; redraw(); } }));
+    if (foes.length > 1 && !aimAt.id) box.append(el('p', { class: 'room-tell room-whom' }, el('strong', {}, 'At whom? '), 'Tap a foe before you attack, and the DM sees who it is for.'));
   } else setAim(null);
   const one = list.find((c) => c.id === picked);
   if (one) box.append(closer(one, fight, list));
