@@ -165,6 +165,8 @@ const right = (campaign, change, said) => once(`worldland:${Math.random()}`, asy
   if (saved.worldHistory) now.worldHistory = saved.worldHistory; else delete now.worldHistory;
 }, said);
 
+/** "Land 8" before "Land 12". */
+const byName = (a, b) => a.localeCompare(b, undefined, { numeric: true });
 const cap = (s) => s[0].toUpperCase() + s.slice(1);
 const from = (what) => el('span', { class: 'muted fine' }, FROM[what]);
 
@@ -184,7 +186,7 @@ const mark = (open) => el('span', { 'aria-hidden': 'true' }, open ? '\u00a0\u25b
 
 function regionList(campaign, got) {
   const { land } = view;
-  const rows = [...got.all].sort((a, b) => a.name.localeCompare(b.name) || (a.id < b.id ? -1 : 1));
+  const rows = [...got.all].sort((a, b) => byName(a.name, b.name) || (a.id < b.id ? -1 : 1));
   const some = land.all || rows.length <= MANY ? rows : rows.filter((r, i) => i < MANY || r.id === land.at);
   return [el('ol', { class: 'world-land-rows' }, some.map((r) => regionRow(campaign, got, r))),
     some.length < rows.length ? button('land:all', `Show all ${rows.length}`, () => {
@@ -223,7 +225,7 @@ function regionCard(campaign, got, r, near) {
       const field = fieldOf(key('size'));                // not saved: it says again what is so
       if (field) field.value = r.size;
     } }, SIZES.map((s) => el('option', { value: s, selected: s === r.size }, cap(s))));
-  const more = got.all.filter((x) => x.sent && x.id !== r.id && !near.some(([id]) => id === x.id)).sort((a, b) => a.name.localeCompare(b.name));
+  const more = got.all.filter((x) => x.sent && x.id !== r.id && !near.some(([id]) => id === x.id)).sort((a, b) => byName(a.name, b.name));
   const add = el('select', { 'data-keep': `worldhistory:${key('who')}`, 'aria-label': `Another neighbour of ${r.name}` },
     el('option', { value: '' }, 'Choose a region'), more.map((x) => el('option', { value: x.id }, x.name)));
   return el('div', { class: 'world-land-card', role: 'group', 'aria-label': r.name },
@@ -232,7 +234,7 @@ function regionCard(campaign, got, r, near) {
       el('div', { class: 'world-land-line' }, button(key('coast'), 'On the coast', () => right(campaign, (c) => setPlace(c, r.id, { coast: !r.coast })), { 'aria-pressed': String(r.coast) }), from(coast))],
     wild ? el('div', { class: 'world-land-line' }, wild) : null,
     r.sent ? [el('p', { class: 'fine' }, near.length ? 'Its neighbours:' : 'It touches nobody.'),
-      el('ul', { class: 'world-land-near' }, near.sort((a, b) => called.get(a[0]).localeCompare(called.get(b[0]))).map(([id, why]) => el('li', {}, el('span', { class: 'grow' }, called.get(id), ' ', from(why)),
+      el('ul', { class: 'world-land-near' }, near.sort((a, b) => byName(called.get(a[0]), called.get(b[0]))).map(([id, why]) => el('li', {}, el('span', { class: 'grow' }, called.get(id), ' ', from(why)),
         button(key(`off:${id}`), 'Take off', async () => {
           await right(campaign, (c) => setTouch(c, r.id, id, false), `${r.name} and ${called.get(id)} no longer touch`);
           landAt(r.id);
@@ -333,7 +335,8 @@ async function work(why, campaign, { years, ends, seed, names, mine = false, sen
 
 /** Why it happened, when the line does not already say so. */
 function why(e) {
-  const causes = e.causes.filter((c) => c !== 'by chance' && !e.line.includes(c));
+  const said = (c) => e.line.includes(c) || (c === 'an old rivalry' && e.line.includes('an old rival'));
+  const causes = e.causes.filter((c) => c !== 'by chance' && !said(c));
   return causes.length ? el('span', { class: 'muted fine' }, ` Because: ${causes.join(', ')}.`) : null;
 }
 

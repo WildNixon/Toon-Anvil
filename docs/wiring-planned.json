@@ -77,9 +77,9 @@
       "name": "World W3: a history of my regions",
       "from": "Campaign: regions, factions and ties",
       "to": "worldengine/, by a bridge in tools/",
-      "file": null,
+      "file": "tools/world_bridge.py",
       "how": "Region to province, faction to realm. What the campaign does not say is guessed, shown, and put right by the DM.",
-      "ready": "The engine ran on invented campaigns of 1 to 32 regions. Needs W1 and W2. The plan: docs/ACTION-PLAN-WORLD.md."
+      "ready": "Built. The plan: docs/ACTION-PLAN-WORLD.md."
     },
     {
       "name": "World W4: it ends in today",

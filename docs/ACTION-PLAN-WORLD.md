@@ -1,6 +1,6 @@
 # Action plan: the world engine, from a made-up history to your own world
 
-Written 2027-01-01, against 3.34.0. **W1 and W2 are built. W3 to W7 are not.** Sections 1 to 3 say how it was before them.
+Written 2027-01-01, against 3.34.0. **W1, W2 and W3 are built. W4 to W7 are not.** Sections 1 to 3 say how it was before them.
 Four readers went through the engine and the app and ran
 them, and two more tried to prove them wrong. What is said here is what stood. Where a number comes from invented
 campaigns and not from a real one, it says so.
@@ -106,6 +106,10 @@ have six. `python tools/world_grade.py` measures it.
 
 ### W3. A history of my regions
 
+**Built.** Up to 40 regions. Not met everywhere: eight regions take under 2 seconds, but 32 take about 4, and 6 to 7 when
+nobody holds any of them. How large a place is, how many days apart two places lie and how the weather is shared out are
+first guesses that nobody has played. The engine's own setting, its houses and its family lines are not told of your regions.
+
 | | |
 |---|---|
 | The DM gets | The same panel, about the places the party can visit |
@@ -163,9 +167,9 @@ goes into [WIRING.html](WIRING.html) in the same change: the seven steps stand t
 
 ## 7. For you to decide
 
-1. **Where to start.** Decided: W1 and W2 together. Planned next: W3.
+1. **Where to start.** Decided: W1 and W2 together, then W3. Planned next: W4.
 2. **How much war.** Built: two or three in 300 years, sometimes four. More makes a grim world, fewer a quiet one.
-3. **Guesses.** Planned: the app guesses who touches whom and how big a region is, and you put it right on one page. The
+3. **Guesses.** Built: the app guesses who touches whom and how big a region is, and you put it right on one page. The
    other way is to ask you for everything first.
 
 ## 8. Not known yet

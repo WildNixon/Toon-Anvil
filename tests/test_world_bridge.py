@@ -188,6 +188,7 @@ class TheWords(unittest.TestCase):
         self.assertEqual(line({**peace, "year": 9}), "Vale opened the gates to the people of Marrow when the food was gone, and went back to Kesh at the peace.")
 
     def test_a_peace_is_not_said_to_come_from_what_spoke_against_it(self):
+        """Nor from what the war was about, which the engine gives last."""
         from worldengine import relations
         k, f, names = self.kesh, self.free, [self.kesh, self.free]
 
@@ -195,11 +196,11 @@ class TheWords(unittest.TestCase):
             event = {"kind": "peace", "subject": k, "other": f, "year": 7, "line": relations.PEACE[0].format(a=k, d=f),
                      "causes": [*relations._why(names, list(people), (*lead, True), 0, 1, won), "an old rivalry"]}
             return self.teller.told([event])[0]["causes"]
-        self.assertEqual(why((1, 1), 1), ["Kesh won the field", "the gates of Marrow were opened to Kesh", "an old rivalry"])
-        self.assertEqual(why((-1, -1), 1), ["the luck of Kesh in the peace", "an old rivalry"])
-        self.assertEqual(why((-1, 0), 1, (200, 100)), ["the greater strength of Kesh", "an old rivalry"])
-        self.assertEqual(why((1, 0), 0), ["neither could go on", "an old rivalry"])
-        self.assertEqual(why((0, 0), 0), ["the field was even", "neither could go on", "an old rivalry"])
+        self.assertEqual(why((1, 1), 1), ["Kesh won the field", "the gates of Marrow were opened to Kesh"])
+        self.assertEqual(why((-1, -1), 1), ["the luck of Kesh in the peace"])
+        self.assertEqual(why((-1, 0), 1, (200, 100)), ["the greater strength of Kesh"])
+        self.assertEqual(why((1, 0), 0), ["neither could go on"])
+        self.assertEqual(why((0, 0), 0), ["the field was even", "neither could go on"])
 
     def test_where_there_is_no_sky_no_storm_is_told(self):
         land = world_bridge.checked({**land_of(1), "places": [{**land_of(1)["places"][0], "name": "Deep", "power": None, "terrain": "underdark"}]})

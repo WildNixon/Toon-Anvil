@@ -11,6 +11,7 @@ import shutil
 import unittest
 
 import tests.test_words as words
+from tests.test_free_things import as_map, b64, DROP, parts
 from tests.test_history_tool import node
 from tests.test_words import CAMPAIGN, Screens
 import world_bridge
@@ -501,6 +502,8 @@ class MyRegions(Screens):
         self.key(page, "land:all").click()
         self.assertEqual(page.locator(".world-land-rows > li").count(), 45)
         self.assertTrue(self.on(page).startswith("worldhistory:land:r"))
+        names = page.locator(".world-land-rows > li > button").all_inner_texts()
+        self.assertLess(next(i for i, n in enumerate(names) if n.startswith(f"{long} 9:")), next(i for i, n in enumerate(names) if n.startswith(f"{long} 18:")))
         self.key(page, "land:r09").click()
         wide = page.evaluate("(s) => { const p = document.querySelector(s); return [p.scrollWidth - p.clientWidth, document.documentElement.scrollWidth - innerWidth]; }", self.HERE)
         self.assertLessEqual(max(wide), 0)
@@ -544,6 +547,92 @@ class MyRegions(Screens):
             raw = json.dumps(self.get(path, token=kim).body)
             self.assertIn("Drowned Bell", raw)
             self.assertNotIn("worldHistory", raw)
+
+    def test_a_line_does_not_give_its_reason_twice(self):
+        page = self.story_page(stub=False)
+        war = {"at": 800, "year": 200, "rank": 1, "kind": "war", "about": "war", "subject": "r1", "other": "f2", "secret": False,
+               "line": "Salt March went to war with The Ropewalk, an old rival.", "causes": ["an old rivalry", "near-equal strength"]}
+        page.route("**/api/world/history", lambda r: r.fulfill(json=answer(json.loads(r.request.post_data), more=[war])))
+        self.key(page, "make").click()
+        self.shows(page, "an old rival. Because: near-equal strength.", self.HERE)
+
+    def test_from_a_dropped_map_to_a_line_the_players_see(self):
+        """Nothing stands in for anything here: the map maker's file, the page, the server and the engine, as an evening has them."""
+        self.addCleanup(world_history._last.clear)
+        told = parts()
+        for i, near, rural in ((1, [2], 90), (2, [1, 3], 40), (3, [2], 5)):
+            told["states"][i].update(neighbors=near, rural=rural, urban=5)
+        self.keep("campaigns", {**CAMPAIGN, "day": 400})
+        page = self.page(role="dm", last="kim", token=self.dm)
+        page.crashed = []
+        page.on("pageerror", lambda e: page.crashed.append(str(e)))
+        page.set_viewport_size({"width": 1366, "height": 768})
+        page.goto(f"{self.base}/#dm-screen/campaign/world")
+        page.wait_for_selector(".heights-host button:visible")
+        page.evaluate(DROP, [["veld.map", "", b64(as_map(told))]])
+        page.click("[data-keep='world:go']")
+        self.came(lambda: [r["name"] for r in self.disk("campaigns", "c")["regions"]], ["Salt March", "Aldmark", "Brinefell", "Corrow"])
+        page.evaluate("() => { location.hash = '#dm-story'; }")
+        page.wait_for_selector(f"{self.HERE} button:visible")
+        # The file is read and not guessed, and the DM puts two things right.
+        self.key(page, "land").click()
+        ids = {r["name"]: r["id"] for r in self.disk("campaigns", "c")["regions"]}
+        self.key(page, f"land:{ids['Aldmark']}").click()
+        self.assertIn("Aldmark: large", self.key(page, f"land:{ids['Aldmark']}").inner_text())
+        self.shows(page, "Brinefell from the map file", ".world-land-near")
+        self.key(page, f"land:{ids['Aldmark']}:who").select_option(ids["Corrow"])
+        self.key(page, f"land:{ids['Aldmark']}:add").click()
+        self.shows(page, "Corrow yours", ".world-land-near")
+        self.key(page, "land:r1").click()
+        self.key(page, "land:r1:wild").click()
+        self.shows(page, "Salt March: nobody lives here", self.HERE)
+        before = self.disk("campaigns", "c")
+        # Made by the engine, and it names only what is in the campaign.
+        self.key(page, "seed").fill("2")
+        self.key(page, "make").click()
+        rows = page.locator(f"{self.HERE} .world-history-rows > li")
+        rows.first.wait_for(timeout=60000)
+        self.came(lambda: self.history()["seed"], 2)
+        names = ("Aldmark", "Brinefell", "Corrow")
+        for line in rows.locator(".grow").all_inner_texts():
+            self.assertTrue(any(n in line for n in names), line)
+            self.assertNotRegex(line, r"Zq|Salt March|Waste|[Dd]ust")
+        drop = lambda c: {k: v for k, v in c.items() if k not in ("worldHistory", "updatedAt", "voice")}
+        self.assertEqual(drop(self.disk("campaigns", "c")), drop(before), "nothing else of the campaign is touched")
+        self.assertEqual(self.history()["land"], before["worldHistory"]["land"])
+        # A line kept, and then the faction in it gets another name.
+        keep = page.locator(f"{self.HERE} [data-keep^='worldhistory:keep:'][aria-label*='Kingdom of Aldmark']").first
+        key = keep.get_attribute("data-keep")
+        keep.click()
+        self.until(page, "(k) => document.querySelector(`[data-keep='${k}']`).innerText === 'Kept'", key)
+        page.close()
+        now = self.disk("campaigns", "c")
+        for x in now["regions"] + now["factions"]:
+            x["name"] = x["name"].replace("Aldmark", "Vell 9")
+        self.keep("campaigns", now)
+        page = self.story_page(stub=False)
+        again = page.locator(f"{self.HERE} [data-keep='{key}']")
+        again.wait_for(timeout=60000)
+        self.assertEqual(again.inner_text(), "Kept")
+        said = page.inner_text(f"{self.HERE} ol.world-history-rows")
+        self.assertIn("Kingdom of Vell 9", said)
+        self.assertNotIn("Aldmark", said)
+        self.assertNotIn("changed since", page.inner_text(self.HERE))
+        # No player has heard of that faction yet: it asks, and then the line is theirs, and nothing else.
+        page.evaluate("() => { window.asked = []; window.confirm = (said) => { window.asked.push(said); return window.asked.length > 1; }; }")
+        (kept,) = [p for p in self.get("/api/pages?kind=event", token=self.dm).body if "fromHistory" in p]
+        show = page.locator(f"[data-keep='event:show:{kept['id']}']")
+        show.click()
+        self.until(page, "() => window.asked.length === 1")
+        self.assertFalse(self.disk("pages", kept["id"])["shown"])
+        show.click()
+        self.came(lambda: self.disk("pages", kept["id"])["shown"], True)
+        self.assertIn("the faction Kingdom of Vell 9", page.evaluate("() => window.asked")[1])
+        kim = self.seat("Kim", claim="kim")
+        theirs = json.dumps(self.get("/api/pages?kind=event", token=kim).body)
+        self.assertIn(kept["fromHistory"]["line"][:40], theirs)
+        self.assertNotIn("fromHistory", theirs)
+        self.assertEqual(page.crashed, [])
 
 
 if __name__ == "__main__":

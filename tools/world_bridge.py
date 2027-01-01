@@ -387,6 +387,9 @@ NAMING = (
 # What turned a peace against the field. The engine names with it what the other side had won, and the page says all of
 # them after "Because": what a peace came about in spite of is no reason for it, and the battles tell of it already.
 TURNED = (" was the greater realm", " was lucky in the peace", "neither could go on")
+# What a war was about. The engine gives it with its peace too, and nobody makes peace because of an old rivalry.
+GROUNDS = ("what the other holds and it claims", "an old rivalry", "an embargo that stands", "a wrong not yet answered",
+           "near-equal strength")
 IN_SPITE = re.compile(r".* (?:won the field|opened gates to \w+)")
 # Towns. What is built, and why.
 BUILT = {"walls": "Walls were", "harbour": "A harbour was", "market": "A market was", "granary": "A granary was",
@@ -444,6 +447,8 @@ class Teller:
                 why = [x for part in e["causes"] for x in part.split("; ")]
                 if e["kind"] == "peace" and any(x.endswith(TURNED) for x in why):
                     why = [x for x in why if not IN_SPITE.fullmatch(x)]
+                if e["kind"] == "peace":
+                    why = [x for x in why if x[:1].lower() + x[1:] not in GROUNDS]
                 causes = [c for c in (self.cause(x, e) for x in why) if c]
                 out.append({**e, "line": line, "causes": causes or ["by chance"], "subject": self.id(e["subject"]),
                             "other": self.id(e["other"])})

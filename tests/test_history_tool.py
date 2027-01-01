@@ -342,7 +342,7 @@ class TheRoute(LiveServer):
 
 class TheShell(unittest.TestCase):
     def test_the_offline_shell_names_the_panel(self):
-        for name in ("modes/dm/worldhistory.js", "core/world-history.js"):
+        for name in ("modes/dm/worldhistory.js", "core/world-history.js", "core/world-land.js"):
             self.assertIn(f"'./{name}'", (ROOT / "app" / "sw.js").read_text(encoding="utf-8"))
 
     def test_the_panel_and_the_tool_agree_on_the_limits(self):
@@ -426,7 +426,7 @@ def made_lines(seed, years, names):
 
 
 class ThePanel(Screens):
-    """The made-up world. Without a region there is no other: a history of the DM's own is in tests/test_world_land.py."""
+    """The made-up world. Without a region there is no other: a history of the DM's own is in tests/test_my_regions.py."""
     HERE = ".world-history-panel"
 
     def setUp(self):
