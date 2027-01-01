@@ -69,19 +69,46 @@ export const CASTER_PROGRESSION = {
 };
 
 /**
+ * The slots that a class's own table gives at a level: [4, 3, 2] is four of
+ * level 1, three of level 2 and two of level 3. `table` is twenty of these, as
+ * `casting.slots` of a class of the table's own has them. Null when it has no
+ * table, and what is no whole number from 0 to 99 is none.
+ */
+export function ownSlotsAt(table, level) {
+  if (!Array.isArray(table) || !table.some(Array.isArray)) return null;
+  const at = table[Math.min(20, Math.max(1, Math.round(Number(level)) || 1)) - 1];
+  const row = (Array.isArray(at) ? at : []).slice(0, 9).map((n) => (Number.isInteger(n) && n > 0 && n < 100 ? n : 0));
+  while (row.length && !row.at(-1)) row.pop();
+  return row;
+}
+
+/**
  * Spell slots, one class or several. Paladins and rangers count for half
  * their level, ROUNDED UP - the 2024 rule, and it is what makes one paladin
  * level worth two slots, as the Paladin table says. (2014 rounded down.)
  * Rounded per class, not on the sum.
+ *
+ * A class with a slot table of its own has what that says. Beside another class
+ * with slots it counts as the class it borrows from, as the rules have it for
+ * several classes, and no level has fewer slots than its own table gives. One that
+ * borrows from nobody has no place in that sum: its slots are added.
  */
 export function spellSlotsFor(classes = [], defs = []) {
   let casterLevel = 0;
+  let casters = 0;
+  const atLeast = [];
+  const added = [];
   for (const c of classes) {
-    const rate = CASTER_PROGRESSION[castingOf(c, defs).as] ?? 0;
+    const { as, slots } = castingOf(c, defs);
+    const rate = CASTER_PROGRESSION[as] ?? 0;
+    if (slots && !rate) { added.push(slots); continue; }
+    if (rate) casters += 1;
+    if (slots) atLeast.push(slots);
     casterLevel += rate === 1 ? c.level : Math.ceil(c.level * rate);
   }
-  if (casterLevel <= 0) return [];
-  return FULL_CASTER_SLOTS[Math.min(20, casterLevel)] || [];
+  const shared = casterLevel <= 0 || (casters === 1 && atLeast.length) ? [] : FULL_CASTER_SLOTS[Math.min(20, casterLevel)] || [];
+  if (!atLeast.length && !added.length) return shared;
+  return Array.from({ length: Math.max(...[shared, ...atLeast, ...added].map((r) => r.length)) }, (_, i) => added.reduce((n, r) => n + (r[i] || 0), Math.max(...[shared, ...atLeast].map((r) => r[i] || 0))));
 }
 
 /** The ability each caster of the rules casts with. */
@@ -157,19 +184,21 @@ export function columnsOf(d) {
 }
 
 /**
- * How a class of the hero casts: { as, ability, points }. `as` is the bundled
- * class whose slots it has, or null; a class of the table's own says it in
- * `casting`, and a subclass of one may give another ability, or points to pay
- * with. Pact Magic is counted by the warlock's own levels and is not borrowed.
+ * How a class of the hero casts: { as, ability, points, slots }. `as` is the
+ * bundled class whose slots it has, or null; a class of the table's own says it
+ * in `casting`, and a subclass of one may give another ability, or points to pay
+ * with. `slots` is what it has at the entry's level by a table of its own, which
+ * goes before the one it would borrow, or null. Pact Magic is counted by the
+ * warlock's own levels and is not borrowed.
  */
 export function castingOf(entry, classes, homebrew) {
   const id = String(entry?.class || '').toLowerCase();
   const own = (classes || []).find((c) => c.id === id && c.custom);
-  if (!own) return { as: id, ability: null, points: null };
+  if (!own) return { as: id, ability: null, points: null, slots: null };
   const said = own.casting || {};
   const sub = (homebrew || []).find((h) => h.id === entry.subclass && h.class === id)?.casting || {};
   return { as: Object.hasOwn(CASTER_PROGRESSION, said.castsAs || '') && said.castsAs !== 'warlock' ? said.castsAs : null,
-    ability: ABILITIES.find((a) => a === (sub.ability || said.ability)) || null, points: sub.points || said.points || null };
+    ability: ABILITIES.find((a) => a === (sub.ability || said.ability)) || null, points: sub.points || said.points || null, slots: ownSlotsAt(said.slots, entry.level) };
 }
 
 /* ------------------------------------------------------------------ */
@@ -592,10 +621,54 @@ export function spellBudget(clsDef, classLevel = 1) {
 }
 
 /**
+ * A spell for one subclass says so among its classes, as "Cleric: Life Domain".
+ * → { class, subclass }, or null for the name of a class.
+ */
+export function oneSubclass(name) {
+  const m = /^\s*([^:]+?)\s*:\s*(\S.*?)\s*$/.exec(String(name ?? ''));
+  return m && { class: m[1], subclass: m[2] };
+}
+/**
+ * The names a spell can call this class of a hero by: its own, and with the
+ * subclass they have. That one goes by its id too, which stays when it is renamed.
+ */
+export function listNames(entry, def, homebrew = []) {
+  const id = entry?.subclass;
+  if (!id) return [def.name];
+  const sub = (homebrew || []).find((h) => h?.id === id && String(h.class || '').toLowerCase() === def.id) || (def.subclasses || []).find((s) => s.id === id);
+  return [def.name, ...new Set([sub?.name, String(id)].filter(Boolean).map((n) => `${def.name}: ${n}`))];
+}
+/** A name to hold beside another, whatever its capitals and marks are. slug() knows no letters beyond a to z. */
+export const nameKey = (name) => String(name ?? '').normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '');
+function sameList(said, list) {
+  if (said === list) return true;
+  const [a, b] = [oneSubclass(said), oneSubclass(list)];
+  if (!a || !b || nameKey(a.class) !== nameKey(b.class)) return false;
+  // An id is made by slug(), which leaves out what is no a to z.
+  return nameKey(a.subclass) === nameKey(b.subclass) || slug(a.subclass) === b.subclass;
+}
+/** Does this spell name one of these lists? */
+export const namesList = (s, lists) => [s.classes || []].flat().some((n) => lists.some((l) => sameList(String(n), l)));
+/** Is it a spell of this class, be it for one subclass of it alone? */
+export const ofClass = (s, name) => [s.classes || []].flat().some((n) => n === name || oneSubclass(n)?.class === name);
+
+/**
  * Is this spell on one of these class lists? A custom spell read from a book
  * rarely says whose it is, and then it is anybody's: the DM put it here.
  */
-export const onLists = (s, lists) => (s.classes?.length ? s.classes.some((n) => lists.includes(n)) : Boolean(s.custom));
+export const onLists = (s, lists) => (s.classes?.length ? namesList(s, lists) : Boolean(s.custom));
+
+/**
+ * The highest level of a spell that points can pay for, by the class's own price list and by the most that one may
+ * take. How many points there are is no limit here: a feature, a subclass or a rule of the table may give more.
+ */
+function pointsReach(points, def, level) {
+  const column = (def.columns || []).find((c) => c.key === points.most);
+  const said = column ? atSteps(column.steps, level) : points.most;
+  const most = typeof said === 'number' || /^\d+$/.test(said) ? Number(said) : Infinity;
+  const table = points.cost && typeof points.cost === 'object' ? points.cost : null;
+  return Math.max(0, ...[1, 2, 3, 4, 5, 6, 7, 8, 9].filter((l) => { const n = table ? Number(table[l]) : l; return n > 0 && n <= most; }));
+}
 
 /**
  * The highest level at which this hero may prepare the spell: what the slots of
@@ -605,12 +678,12 @@ export function spellReach(ch, classesDef, spell, homebrew = []) {
   return Math.max(0, ...(ch.classes || []).map((entry) => {
     const def = classesDef.find((c) => c.id === String(entry.class).toLowerCase());
     if (!spellBudget(def, entry.level)) return 0;
-    const lists = def.id === 'bard' && entry.level >= 10 ? [def.name, 'Cleric', 'Druid', 'Wizard'] : [def.name];
-    if (!(def.custom ? (def.spellList || []).some((s) => s.name === spell.name) : onLists(spell, lists))) return 0;
-    const { as } = castingOf(entry, classesDef, homebrew);
+    const lists = [...listNames(entry, def, homebrew), ...(def.id === 'bard' && entry.level >= 10 ? ['Cleric', 'Druid', 'Wizard'] : [])];
+    if (!(def.custom && (def.spellList || []).some((s) => s.name === spell.name)) && !onLists(spell, lists)) return 0;
+    const { as, slots, points } = castingOf(entry, classesDef, homebrew);
     if (as === 'warlock') return PACT_SLOTS[Math.min(20, entry.level || 1)].lvl;
     // One that pays with points of its own has no slots to count by.
-    return as ? spellSlotsFor([entry], classesDef).length : 9;
+    return as || slots ? spellSlotsFor([entry], classesDef).length : points ? pointsReach(points, def, entry.level) : 9;
   }));
 }
 
@@ -625,10 +698,11 @@ export function spellReach(ch, classesDef, spell, homebrew = []) {
  * cantrips of a Pact of the Tome. The rules put those on top of the allowance,
  * so one that is also written in the book is not counted against it.
  *
- * `cantripLists` and `spellLists` are the classes to pick from, and `ownList`
- * the names on the list of a class of the table's own.
+ * `cantripLists` and `spellLists` are the classes to pick from, and the hero's
+ * subclasses as listNames() has them; `ownList` is the names on the list of a
+ * class of the table's own.
  */
-export function spellbookProblems(ch, classesDef = [], spells = [], granted = []) {
+export function spellbookProblems(ch, classesDef = [], spells = [], granted = [], homebrew = []) {
   const byId = new Map(spells.map((s) => [s.id, s]));
   const classNames = new Set();
   const secrets = new Set();
@@ -644,9 +718,9 @@ export function spellbookProblems(ch, classesDef = [], spells = [], granted = []
     caster = true;
     cantripBudget += b.cantrips;
     preparedBudget += b.prepared;
+    for (const n of listNames(entry, def, homebrew)) classNames.add(n);
     // A class of the table's own picks from the list of the one it casts as, or from its own.
-    if (!def.custom) classNames.add(def.name);
-    else for (const s of def.spellList || []) own.add(s.name);
+    if (def.custom) for (const s of def.spellList || []) own.add(s.name);
     // Magical Secrets: from level 10 a bard prepares from these lists too.
     // Prepared spells only. Their cantrips are still a bard's.
     if (def.id === 'bard' && entry.level >= 10) {

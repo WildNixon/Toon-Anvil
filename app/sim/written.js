@@ -40,7 +40,7 @@
  */
 
 import { d20, average } from '../core/dice.js';
-import { CR_XP, encounterBudget } from '../core/rules2024.js';
+import { CR_XP, encounterBudget, ofClass } from '../core/rules2024.js';
 import { hashString, seededRng } from '../core/rng.js';
 import {
   concentrationDc, longRest, mitigate, pactLeft, shortRest, spellDice, suggestHitDice, useRecovery, useSlot,
@@ -99,7 +99,7 @@ function spellsOf(sheet, hero, { spells, mechanics }, notCast = [], friends = fa
     // Some are only conjured with the Bonus Action, and a Magic action throws them: they take both.
     const conjured = !mark && /Bonus/.test(when) && /(?:can take|As) a Magic action/.test(spell.text || '');
     out.push({ entry, spell, mech, lend: lend && { ...lend, list: lend.list.map((h) => ({ ...h, name: spell.name, conc: true, amount: diceOf(String(h.amount === 'mod' ? sc.mod : h.amount)) })) }, mark, state, conjured, bonus: /Bonus/.test(when) && !conjured, smite: /immediately after hitting/.test(when),
-      plus: (sc.damageBonuses || []).filter((b) => b.spell === spell.name || (spell.level === 0 && (spell.classes || []).includes(b.cantripsOf))).reduce((n, b) => n + b.bonus, 0),
+      plus: (sc.damageBonuses || []).filter((b) => b.spell === spell.name || (spell.level === 0 && ofClass(spell, b.cantripsOf))).reduce((n, b) => n + b.bonus, 0),
       reach: reachOf(mech.area), type: String(mech.damageType || mech.damageTypes?.[0] || 'force').toLowerCase(),
       only: /^[^.]*\b(Humanoid|Beast)\b/.exec(spell.text || '')?.[1]?.toLowerCase() || null,
       frail: /takes (?:any )?damage/.test(spell.text || ''), at: {} });

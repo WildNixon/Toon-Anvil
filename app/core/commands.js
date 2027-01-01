@@ -18,6 +18,7 @@
 import { canRitual, ritualMinutes } from './casting.js';
 import { average } from './dice.js';
 import { gearLack } from './materials.js';
+import { castingFor } from './heroacts.js';
 import { pointChoices, pointsLack, pointsOf, pointWords, slotChoices } from './spellcast.js';
 
 export const PLACES = 3;
@@ -48,12 +49,16 @@ export function waysOf(d, spell) {
   if (granted?.atWill) return [{ how: { free: true }, level: spell.level, words: 'Free' }];
   if (pool?.current > 0) out.push({ how: { pool: pool.name }, level: spell.level, words: 'Free', left: pool.current, most: pool.max });
   const by = pointsOf(d, spell);
-  if (by) out.push(...pointChoices(d, spell).map(({ level, n }) => ({ how: { pool: by.pool, level }, level, words: `Level ${level}, ${pointWords(by, n)}` })));
+  const points = by ? pointChoices(d, spell).map(({ level, n }) => ({ how: { pool: by.pool, level }, level, words: `Level ${level}, ${pointWords(by, n)}` })) : [];
+  // The way of the class it is cast as comes first.
+  const first = Boolean(castingFor(d, spell)?.points);
+  if (first) out.push(...points);
   if (sc && (!by || sc.prepared.includes(spell.id))) {
     const kinds = sc.pact && sc.slots.some(Boolean) ? [false, true] : [null];
     out.push(...kinds.flatMap((pact) => slotChoices(sc, spell, pact)).map((slot) => ({ how: { slot }, level: slot.level,
       words: `Level ${slot.level}${slot.pact ? ' pact' : ''}`, ...slotsLeft(sc, slot) })));
   }
+  if (!first) out.push(...points);
   if (canRitual(d, spell)) out.push({ how: { ritual: true }, level: spell.level, words: `Ritual, ${ritualMinutes(spell)} minutes` });
   return out;
 }

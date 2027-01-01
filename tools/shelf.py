@@ -398,7 +398,7 @@ def found_in(entry: dict) -> dict:
     folder = Path(entry["outputDir"]) if entry.get("outputDir") else None
     report = report_of(folder) if folder else {}
     if not report:
-        return {"document": folder.name if folder else None, "subclasses": [], "kinds": [], "adventure": None, "places": None, "scanned": 0, "ocr": False,
+        return {"document": folder.name if folder else None, "subclasses": [], "kinds": [], "adventure": None, "places": None, "scanned": 0, "ocr": False, "sameAs": None,
                 "say": entry.get("say") or "This PDF could not be read.", "why": entry.get("why") or "broken"}
     url = f"/library/extracted/{folder.name}"
     return {
@@ -774,7 +774,7 @@ def sections_for(slug: str, include_all: bool = False,
         except (ValueError, KeyError, TypeError):
             pass
     for fp in sorted(doc_dir.glob("*.json")):
-        if fp.name == "_report.json":
+        if fp.name.startswith("_"):                        # _report.json, and what came of "Add all": no part of the book
             continue
         kind = fp.stem
         if not include_all and kind in SECTION_SKIP:
