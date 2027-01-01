@@ -371,12 +371,12 @@ export async function generateText({
  * to spend real money by accident, so no call can ask for one by itself.
  */
 export async function generateImage({
-  prompt, provider = null, size = '512x512', capability = null, agreed = undefined,
+  prompt, provider = null, size = '512x512', capability = null, agreed = undefined, book = undefined,
 } = {}) {
   if (!prompt || !String(prompt).trim()) {
     return { ok: false, reason: 'nothing to draw' };
   }
-  return call('/api/image', { prompt, provider, size, capability, agreed }, { timeout: 180000 });
+  return call('/api/image', { prompt, provider, size, capability, agreed, book }, { timeout: 180000 });
 }
 
 /* ------------------------------------------------------------------ */
@@ -391,12 +391,12 @@ export async function searchSounds({ query, limit = 8, capability = null, agreed
   return call('/api/sfx/search', { query, limit, capability, agreed }, { timeout: 30000 });
 }
 
-/** Generate a sound effect from a description. */
-export async function generateSound({ prompt, seconds = 4, influence = undefined, loop = undefined, capability = null, agreed = undefined } = {}) {
+/** Generate a sound effect from a description. `book`, here and for a picture: the words came out of the DM's book, and the server lets them out with that switch alone. */
+export async function generateSound({ prompt, seconds = 4, influence = undefined, loop = undefined, capability = null, agreed = undefined, book = undefined } = {}) {
   if (!prompt || !String(prompt).trim()) {
     return { ok: false, reason: 'nothing to make a sound of' };
   }
-  return call('/api/sfx/generate', { prompt, seconds, influence, loop, capability, agreed }, { timeout: 130000 });
+  return call('/api/sfx/generate', { prompt, seconds, influence, loop, capability, agreed, book }, { timeout: 130000 });
 }
 
 /* ------------------------------------------------------------------ */

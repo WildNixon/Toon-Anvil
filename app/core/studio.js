@@ -189,15 +189,21 @@ const PLAIN = {
   person: (e) => `Fantasy character portrait, head and shoulders, painted. ${e.name}.`,
   scene: (e) => `A wide view of a place in a fantasy world, nobody in it. ${e.name}.`,
   handout: (e) => `One thing alone on an old wooden table, seen from above. ${e.name}.`,
+  foe: (e) => `Fantasy monster, whole body. ${e.name}.`,
+  item: (e) => `Fantasy magic item, alone on a plain ground. ${e.name}.`,
 };
 const dot = (s) => (/[.!?]$/.test(s) ? s : `${s}.`);
 /**
- * All the words a picture is asked for with. `own` is whether those a model wrote out of the book may go:
- * to a service only with the switch for books. Without them it is the name, as everywhere in the app.
+ * All the words a picture is asked for with. `own` is whether words of the book may go, and what a model wrote
+ * out of them: to a service only with the switch for books. Without it only the name goes. Of a thing that was read
+ * out of the page not even that, but `like`, the rulebook's name of what it is like (core/scene-things.js), and of a
+ * map how many rooms it has. '' is nothing to ask for.
  */
-export function pictureAsk(e, plan, { own = true, mood = '' } = {}) {
+export function pictureAsk(e, plan, { own = true, mood = '', like = '' } = {}) {
+  const shut = !own && e.thing?.read;
+  if (shut && e.kind !== 'map' && !like) return '';
   const written = own ? str(planned(plan, e)?.picture).trim() : '';
-  const words = e.kind === 'map' ? pictureWords(e.thing) : written || (PLAIN[e.kind] ? PLAIN[e.kind](e) : pictureWords(e.thing));
+  const words = e.kind === 'map' ? pictureWords({ ...e.thing, read: !own }) : written || (shut ? pictureWords(e.thing, like) : own && e.thing ? pictureWords({ ...e.thing, read: false }) : PLAIN[e.kind](e));
   const look = e.kind === 'map' ? '' : typeof plan?.look === 'string' ? plan.look.trim() : LOOK;
   return [dot(words), look && dot(look), mood].filter(Boolean).join(' ');
 }

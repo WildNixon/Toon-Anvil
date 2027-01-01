@@ -26,10 +26,11 @@ import { putPicture, thingsOf } from '../../core/scene-things.js';
 import { squared } from '../../core/portraits.js';
 import { lookWords } from '../../core/book-voice.js';
 import { capabilities, dealFor, dealName, generateImage, generateSound, generateText, goesOut, inCents, lettersIn, onTerms, spendSummary } from '../../core/providers.js';
-import { GROUPS, LOOK, PICTURES, SPOKEN, aloudId, batches, entriesOf, isOld, jobsOf, lineIdOf, pictureAsk, planned, soundIdOf, studioAsk, studioFrom, sumOf, unwritten } from '../../core/studio.js';
+import { GROUPS, LOOK, PICTURES, SPOKEN, aloudId, batches, creditsFor, entriesOf, isOld, jobsOf, lineIdOf, pictureAsk, planned, soundIdOf, studioAsk, studioFrom, sumOf, unwritten } from '../../core/studio.js';
 import { measure } from '../settings/sounds.js';
 import { linesAre, playLine, playingNow, readLines, soundsLike } from './lines.js';
 import { asPlayed, madeAre, openMade, readMade } from './made-here.js';
+import { nameOf as likeOf } from './screen-things.js';
 import { goTo } from './shared.js';
 import { area, box, btn, fine, fold, line, pick } from './screen-parts.js';
 
@@ -40,6 +41,7 @@ const many = (n, one, more = `${one}s`) => `${count(n)} ${n === 1 ? one : more}`
 
 let at = null;                     // what is known of the campaign that is open, see fresh()
 let going = null;                  // { at, done, of, stop, now } while it runs. It goes on when another tab is opened
+let saving = Promise.resolve(true);  // the words that were typed last, on their way. Nothing is made before they are in
 let latest = null;                 // the screen as it was drawn last
 let host = null;
 
@@ -54,7 +56,11 @@ async function ask(path, body = null) {
 }
 
 /** What is typed and where the keyboard is stay as they are. */
-const paint = () => { const old = host; if (old?.isConnected) keeping(old, () => old.replaceChildren(...studioBox(latest, old).childNodes)); };
+let pressed = false;               // a button that is drawn anew between down and up is never pressed
+let owed = false;
+addEventListener('pointerdown', (e) => { pressed = Boolean(host?.contains(e.target)); }, true);
+for (const up of ['pointerup', 'pointercancel']) addEventListener(up, () => { pressed = false; if (owed) setTimeout(paint); }, true);
+const paint = () => { owed = pressed; if (pressed) return; const old = host; if (old?.isConnected) keeping(old, () => old.replaceChildren(...studioBox(latest, old).childNodes)); };
 
 /* ------------------------------------------------------------------ */
 /* what there is                                                       */
@@ -116,13 +122,13 @@ function whyNot(mine, group, jobs) {
   return '';
 }
 
-function scenesOf(mine, S) {
-  if (mine.scope === 'all') return null;
-  const inside = S.scenes.filter((p) => chapterOf(S.scenes, p.id)?.id === mine.scope);
+function scenesOf(scope, S) {
+  if (scope === 'all') return null;
+  const inside = S.scenes.filter((p) => chapterOf(S.scenes, p.id)?.id === scope);
   return inside.length ? inside : null;
 }
-function listOf(mine, S) {
-  const entries = entriesOf({ people: S.people, pages: S.pages, scenes: scenesOf(mine, S) });
+function listOf(mine, S, scope = mine.scope) {
+  const entries = entriesOf({ people: S.people, pages: S.pages, scenes: scenesOf(scope, S) });
   const jobs = jobsOf({ entries, plan: mine.plan, made: mine.made, maps: mine.maps, writes: Boolean(writerOf(mine)), desk: mine.desk, lines: mine.lacking, sounds: mine.sounds,
     soundsLike: (p) => soundsLike({ name: p.name, role: p.role, about: (p.notes || []).slice(0, 4).join(' ') }) }).filter((j) => !mine.done.has(j.id));
   return { entries, jobs, groups: Object.keys(GROUPS).map((id) => ({ id, jobs: jobs.filter((j) => j.group === id) })) };
@@ -213,8 +219,10 @@ async function draw(run, job) {
   const e = job.entry;
   const capability = jobOf(job);
   const deal = dealOf(mine, job);
-  const prompt = pictureAsk(e, mine.plan, { own: booksOut(mine) || !goesOut(deal), mood: lookWords(run.voice, capability) });
-  const got = await buy(run, capability, deal, (agreed) => generateImage({ capability, prompt, agreed }));
+  const own = booksOut(mine) || !goesOut(deal);
+  const prompt = pictureAsk(e, mine.plan, { own, mood: lookWords(run.voice, capability), like: e.thing ? likeOf(run.S, e.thing) : '' });
+  if (!prompt) throw new Error('without the switch for books there are no words for it that may go.');
+  const got = await buy(run, capability, deal, (agreed) => generateImage({ capability, prompt, agreed, book: own || undefined }));
   // Where somebody put a picture meanwhile, theirs stays: only "Draw it again" takes the place of one.
   if (e.kind === 'person') {
     const portrait = await squared(got.image);
@@ -249,6 +257,8 @@ async function speak(run, job) {
     desk.left = said.left;
     if (job.line) { linesAre(said.made); mine.lacking = mine.lacking.filter((l) => l.id !== job.line.id); } else heard(mine, said);
   } catch (err) {
+    // What was refused here was not sent. Anything else may have been taken from the plan all the same.
+    if (!/Nothing was sent|stay on this computer|not in your ElevenLabs/.test(err.message)) run.used += job.credits;
     if (/too few for this|could not be read|no ElevenLabs key/.test(err.message)) throw new Stop(err.message);
     throw err;
   }
@@ -259,7 +269,7 @@ async function sound(run, job) {
   const own = job.what === 'own';
   const about = own ? job.about : { ...job.sound, prompt: `${job.sound.words.replace(/[.\s]*$/, '')}. No music, no speech.`, influence: 0.5 };
   const loop = about.loop === true || undefined;
-  const got = await buy(run, 'table_sfx', dealOf(mine, job), (agreed) => generateSound({ capability: 'table_sfx', prompt: about.prompt, seconds: job.seconds, influence: about.influence, loop, agreed }), { how: 'make', seconds: job.seconds });
+  const got = await buy(run, 'table_sfx', dealOf(mine, job), (agreed) => generateSound({ capability: 'table_sfx', prompt: about.prompt, seconds: job.seconds, influence: about.influence, loop, agreed, book: !own || undefined }), { how: 'make', seconds: job.seconds });
   const buf = await sfx.decode(run.ctx, await (await fetch(got.audio)).arrayBuffer());
   const fits = loop ? { volume: 1 } : measure(buf, own ? about.seconds : buf.duration);
   if (!fits) throw new Error('It came back silent.');
@@ -287,18 +297,34 @@ function agreedTo(mine, { jobs, sum, writes, only }) {
     writes && !only ? 'You do not read the words before they go on to be drawn and said. To read them first, press "Only write the words".' : ''].filter(Boolean).join('\n\n'));
 }
 
-/** `only`: the words alone. `these`: one thing, from its own button. */
-async function start(S, { only = false, these = null } = {}) {
+let asking = false;
+/** `only`: the words alone. `one` gives one thing, from its own button, out of the words as they are then. */
+async function start(S, { only = false, one = null } = {}) {
   const mine = at;
-  if (going || !mine?.read) return;
+  if (going || asking || !mine?.read) return;
   const ctx = audio.unlock();                 // in the press itself, or a browser refuses. It measures the sounds
+  asking = true;
+  Object.assign(mine, { trouble: '', ended: '' });
+  paint();
+  try {
+    // Who does what, and whether the book may go, as it is now: this page may have stood here for an hour.
+    if (!await saving) { saving = Promise.resolve(true); toast('Your last words were not saved, so nothing was made. Change them again.', 'bad'); return; }
+    const caps = await capabilities({ refresh: true });
+    if (!caps.available) { mine.trouble = 'The app did not answer, so nothing was sent.'; return; }
+    mine.caps = caps;
+    await make(S, mine, ctx, { only, these: one && [one()].filter(Boolean) });
+  } finally { asking = false; paint(); }
+}
+
+async function make(S, mine, ctx, { only, these }) {
+  const { scope } = mine;                     // another chapter can be looked at meanwhile, and is not what was agreed to
   const { entries, jobs: all } = listOf(mine, S);
   const jobs = these || wanted(mine, listOf(mine, S));
   const writes = these ? [] : toWrite(mine, entries, jobs);
   const sum = only ? { n: 0, credits: 0, ...writeSum(mine, writes) } : sumFor(mine, entries, jobs);
   if (these ? !these.length : !(only ? writes.length : all.length && jobs.length)) return;
   if (!agreedTo(mine, { jobs: only ? [] : jobs, sum, writes: writes.length, only })) return;
-  const run = { mine, ctx, spent: 0, used: 0, ...ceiling(sum), campaign: S.campaign, name: nameOf(S), voice: S.campaign.voice, write: (page, fn) => changePage(page, fn) };
+  const run = { mine, ctx, spent: 0, used: 0, ...ceiling(sum), S, campaign: S.campaign, name: nameOf(S), voice: S.campaign.voice, write: (page, fn) => changePage(page, fn) };
   const parts = batches(writes);
   const picked = new Set(jobs.map((j) => j.group));
   going = { at: mine, done: 0, of: parts.length + (only ? 0 : jobs.length), stop: false, now: '' };
@@ -325,7 +351,7 @@ async function start(S, { only = false, these = null } = {}) {
       await step(`Writing for ${part.map((e) => e.name).join(', ')}`, () => write(run, part));
     }
     // Now the words are there, the list is a real one and no guess.
-    const todo = only ? [] : these || (parts.length ? listOf(mine, S).jobs.filter((j) => picked.has(j.group) && !j.guess && (j.what !== 'picture' || dealOf(mine, j))) : jobs.filter((j) => !j.guess));
+    const todo = only ? [] : these || (parts.length ? listOf(mine, S, scope).jobs.filter((j) => picked.has(j.group) && !j.guess && (j.what !== 'picture' || dealOf(mine, j))) : jobs.filter((j) => !j.guess));
     going.of = going.done + todo.length;
     for (const job of todo) {
       if (going.stop) break;
@@ -336,10 +362,10 @@ async function start(S, { only = false, these = null } = {}) {
   const left = going.stop ? ' You stopped it.' : '';
   mine.ended = `${many(made, 'thing')} made.${left}${wrong.length ? ` ${many(wrong.length, 'did', 'did')} not work: ${wrong.slice(0, 3).join(' ')}${wrong.length > 3 ? ` And ${wrong.length - 3} more.` : ''} The next press tries them again.` : ''}`;
   toast(mine.trouble || mine.ended, mine.trouble ? 'bad' : 'ok');
-  await latest?.reread?.();
+  // Whatever becomes of the reading, it is over.
+  try { await latest?.reread?.(); mine.spend = await spendSummary(); } catch (err) { console.error(err); }
   mine.done.clear();
   going = null;
-  mine.spend = await spendSummary();
   paint();
 }
 
@@ -376,10 +402,12 @@ function editor(mine, S, entries) {
   if (!have.length) return null;
   const e = have.find((x) => x.key === mine.open) || null;
   const it = e && planned(mine.plan, e);
-  const change = (patch) => savePlan(mine, (plan) => ({ ...plan, items: { ...(plan.items || {}), [e.key]: { ...((plan.items || {})[e.key] || {}), ...patch } } })).then(paint, (err) => toast(`Not saved: ${err.message}`, 'bad'));
+  const keep = (fn) => { saving = saving.then(() => savePlan(mine, fn)).then(() => { paint(); return true; }, (err) => { toast(`Not saved: ${err.message}`, 'bad'); return false; }); };
+  const change = (patch) => keep((plan) => ({ ...plan, items: { ...(plan.items || {}), [e.key]: { ...((plan.items || {})[e.key] || {}), ...patch } } }));
   // Saved when the field is left: each save is the whole plan.
   const text = (key, label, value, save, long) => { const f = area(`studio:${e.key}:${key}`, label, value, () => {}, long); if (long < 500) f.querySelector('textarea').rows = 2; f.querySelector('textarea').addEventListener('change', (ev) => save(ev.target.value.trim())); return f; };
-  const one = (job, words) => btn(words, () => start(S, { these: [job] }), { off: Boolean(going), keep: `studio:one:${job.id}`, name: `${words}: ${job.name}` });
+  /** `now` gives the job again when it is pressed: its words may have been typed a moment ago. */
+  const one = (job, words, now = () => job) => btn(words, () => start(S, { one: now }), { off: Boolean(going || asking), keep: `studio:one:${job.id}`, name: `${words}: ${job.name}` });
   const play = (id) => (mine.made[id] ? btn(playingNow() === id ? 'Stop' : 'Play', () => playLine(id, asPlayed(mine.id, id, mine.made[id])), { keep: `studio:hear:${id}`, name: `Play ${mine.made[id].name || ''}` }) : null);
   const out = (id) => (mine.made[id] ? btn('Take it out', async () => {
     try { heard(mine, await ask('/api/studio/drop', { campaign: mine.id, id })); } catch (err) { toast(err.message, 'bad'); }
@@ -387,14 +415,14 @@ function editor(mine, S, entries) {
   }, { off: Boolean(going), keep: `studio:out:${id}`, name: `Take out ${mine.made[id].name || 'the recording'}` }) : null);
   const rows = [];
   if (e) {
-    const pic = { id: `picture:${e.key}`, group: 'people', what: 'picture', name: e.name, entry: e, again: true };
+    const pic = { id: `picture:${e.key}`, group: 'people', what: 'picture', name: e.name, entry: e, again: e.has };
     const deal = dealOf(mine, pic);
     rows.push(isOld(mine.plan, e) ? fine('What stands there has changed since these words were written.') : null,
       text('picture', 'What the picture shows', it?.picture || '', (v) => change({ picture: v }), 900),
       el('div', { class: 'btnrow' }, deal ? one(pic, `${e.has ? 'Draw it again' : 'Draw it'} (${inCents(deal.cents)})`) : fine('Nobody draws yet.')));
     const speech = mine.desk && booksOut(mine);
-    const say = (id, row, credits) => (speech ? one({ id, group: 'lines', what: 'say', name: row.name, entry: e, row, credits }, `${mine.made[id] ? 'Record it again' : 'Record it'} (${credits} credits)`) : null);
-    const cost = (t) => Math.ceil(t.length * (mine.desk?.rate || 1));
+    const told = (id, row) => ({ id, group: 'lines', what: 'say', name: row.name, entry: e, row, credits: creditsFor(row.text, mine.desk) });
+    const say = (id, row, now) => (speech ? one(told(id, row), `${mine.made[id] ? 'Record it again' : 'Record it'} (${creditsFor(row.text, mine.desk)} credits)`, now) : null);
     if (e.kind === 'person') {
       const speaker = it?.speaker || soundsLike({ name: e.name, role: e.record.role, about: (e.record.notes || []).slice(0, 4).join(' ') });
       const lines = it?.lines || [];
@@ -402,24 +430,25 @@ function editor(mine, S, entries) {
       [...lines, ''].slice(0, 6).forEach((l, i) => {
         const id = lineIdOf(e, l);
         rows.push(text(`line:${i}`, l ? `Line ${i + 1}` : 'Another line', l, (v) => change({ lines: [...lines.slice(0, i), v, ...lines.slice(i + 1)].filter(Boolean) }), 300),
-          l ? el('div', { class: 'btnrow' }, play(id), say(id, { text: l, name: e.name, person: e.id, speaker }, cost(l)), out(id)) : null);
+          l ? el('div', { class: 'btnrow' }, play(id), say(id, { text: l, name: e.name, person: e.id, speaker }, () => { const now = planned(mine.plan, e); const t = now?.lines?.length >= lines.length && now.lines[i]; return t ? told(lineIdOf(e, t), { text: t, name: e.name, person: e.id, speaker: now.speaker || speaker }) : null; }), out(id)) : null);
       });
     }
     for (const a of e.aloud || []) {
       const id = aloudId(a);
-      rows.push(el('div', { class: 'scr-aloud' }, a.text), el('div', { class: 'btnrow' }, play(id), say(id, { text: a.text, name: e.name, page: e.id, speaker: 'narrator' }, cost(a.text)), out(id)));
+      rows.push(el('div', { class: 'scr-aloud' }, a.text), el('div', { class: 'btnrow' }, play(id), say(id, { text: a.text, name: e.name, page: e.id, speaker: 'narrator' }), out(id)));
     }
     (it?.sounds || []).forEach((s, i, all) => {
       const id = soundIdOf(e, s);
-      const job = { id, group: 'sounds', what: 'sound', name: s.name, entry: e, seconds: s.seconds, sound: s, row: { text: s.words, name: s.name, page: e.id, loop: s.loop === true } };
+      const asJob = (x) => ({ id: soundIdOf(e, x), group: 'sounds', what: 'sound', name: x.name, entry: e, seconds: x.seconds, sound: x, row: { text: x.words, name: x.name, page: e.id, loop: x.loop === true } });
+      const job = asJob(s);
       const price = priceOf(mine, job);
       rows.push(text(`sound:${i}`, `${s.name}, ${s.seconds} seconds${s.loop ? ', goes on' : ''}`, s.words, (v) => change({ sounds: v ? all.map((x, n) => (n === i ? { ...x, words: v } : x)) : all.filter((x) => x !== s) }), 400),
-        el('div', { class: 'btnrow' }, play(id), dealOf(mine, job) && booksOut(mine) ? one(job, `${mine.made[id] ? 'Make it again' : 'Make it'} (${inCents(price)})`) : null, out(id)));
+        el('div', { class: 'btnrow' }, play(id), dealOf(mine, job) && booksOut(mine) ? one(job, `${mine.made[id] ? 'Make it again' : 'Make it'} (${inCents(price)})`, () => { const now = planned(mine.plan, e)?.sounds; const x = now?.length === all.length && now[i]; return x ? asJob(x) : null; }) : null, out(id)));
     });
   }
   const mark = (x) => (planned(mine.plan, x) ? '' : ' (no words yet)');
   return fold('studio-words', 'Read or change the words', [
-    (() => { const f = line('studio:look', 'How all pictures look', typeof mine.plan.look === 'string' ? mine.plan.look : LOOK, () => {}, { long: 300 }); f.querySelector('input').addEventListener('change', (ev) => savePlan(mine, (plan) => ({ ...plan, look: ev.target.value.trim() })).catch((err) => toast(`Not saved: ${err.message}`, 'bad'))); return f; })(),
+    (() => { const f = line('studio:look', 'How all pictures look', typeof mine.plan.look === 'string' ? mine.plan.look : LOOK, () => {}, { long: 300 }); f.querySelector('input').addEventListener('change', (ev) => { const look = ev.target.value.trim(); keep((plan) => ({ ...plan, look })); }); return f; })(),
     pick('studio:entry', 'Whose words', [['', 'Pick one'], ...have.map((x) => [x.key, `${x.name}${mark(x)}`])], e?.key || '', (v) => { mine.open = v; paint(); }), ...rows], Boolean(mine.open));
 }
 
@@ -456,8 +485,8 @@ function inside(mine, S) {
     mine.desk ? fine(`${count(mine.desk.left)} ElevenLabs credits are left in your plan.${sum.credits > mine.desk.left ? ' That is too few for all of it: it stops when they are used up.' : ''}`) : null,
     sum.cents === null ? fine('One of the services gives no price, so the sum is not known.') : sum.cents > room ? el('div', { class: 'strip' }, el('span', { class: 'grow' }, `Your limit for one evening has ${inCents(Math.max(0, room)).replace('about ', '')} left, so it stops there. Settings, under Helpers, can raise it.`), toSettings('Change the limit')) : null,
     run ? el('div', { class: 'strip', role: 'status' }, el('span', { class: 'grow' }, `${Math.min(run.done + 1, run.of)} of ${run.of}. ${run.now}. You can go on, but keep the app open.`), btn(run.stop ? 'Stopping...' : 'Stop', () => { run.stop = true; paint(); }, { off: run.stop, keep: 'studio:stop' }))
-      : el('div', { class: 'btnrow' }, btn(jobs.length ? `Make everything: ${many(jobs.length, 'thing')}, ${costs(sum)}` : 'Nothing to make', () => start(S), { kind: '', off: !jobs.length, keep: 'studio:all' }),
-        writes.length ? btn(`Only write the words (${inCents(writeSum(mine, writes).cents)})`, () => start(S, { only: true }), { keep: 'studio:words' }) : null,
+      : el('div', { class: 'btnrow' }, btn(jobs.length ? `Make everything: ${many(jobs.length, 'thing')}, ${costs(sum)}` : 'Nothing to make', () => start(S), { kind: '', off: asking || !jobs.length, keep: 'studio:all' }),
+        writes.length ? btn(`Only write the words (${inCents(writeSum(mine, writes).cents)})`, () => start(S, { only: true }), { off: asking, keep: 'studio:words' }) : null,
         btn('Look again', () => look(mine, S.campaign), { keep: 'studio:look-again' })),
     mine.trouble ? el('div', { class: 'strip is-trouble', role: 'alert' }, mine.trouble) : null,
     mine.ended && !run ? el('p', { class: 'fine', role: 'status' }, mine.ended) : null,

@@ -4218,6 +4218,11 @@ class Handler(SimpleHTTPRequestHandler):
                     now = planned()
             if now.get("refusal"):
                 return self._send_json({"ok": False, "capability": cap_id, "error": now["refusal"]}, 502)
+            # The page says that the words of a picture or a sound were written out of the DM's book.
+            # It may have read the switch a while ago, so it is asked here, for whoever does it now.
+            if how in ("image", "make") and payload.get("book") is True and not connectors.stays_here(now) and not connectors.books_away():
+                return self._send_json({"ok": False, "error": "These words come out of your book, and they stay on this computer. Nothing was sent. "
+                                        "Settings, under Helpers, can let a service read parts of it."}, 403)
             said = payload.get("agreed")
             if (now["paid"] or said is not None) and not connectors.agreed(said, now):
                 return self._send_json(

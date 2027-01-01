@@ -95,6 +95,10 @@ class TheFolder(Kept, Made, LiveServer):
                 (where / "plan.json").write_text(text)
                 (where / "sounds.json").write_text(text[:9])
                 self.assertEqual((studio.plan(where), studio.listing(where)), ({}, {}))
+            # It is put away and not written over.
+            studio.keep(where, SOUND, {"name": "Bell"}, url())
+            studio.keep_plan(where, {"items": {}})
+            self.assertEqual(sorted(p.name.split("-")[0] for p in (where / "old").iterdir()), ["plan", "sounds"])
 
 
 ORLA = {"id": "orla", "name": "Orla Venn", "campaignId": "c", "role": "Harbor master", "notes": ["Wears a grey coat."]}
@@ -227,8 +231,10 @@ class OnePress(Kept, Made, Screens):
     def test_no_is_no_and_only_the_words(self):
         self.ready()
         page = self.studio()
-        page.evaluate("() => { window.confirm = () => false; }")
+        page.evaluate("() => { window.confirm = () => { window.no = true; return false; }; }")
         page.click("[data-keep='studio:all']")
+        self.until(page, "() => window.no")
+        page.wait_for_selector("[data-keep='studio:all']:enabled")
         self.assertEqual([a for a in self.box.asked if a[1] in ("messages", "images/generations", "sound-generation")], [])
         page.evaluate("() => { window.confirm = () => true; }")
         page.click("[data-keep='studio:words']")
@@ -262,6 +268,80 @@ class OnePress(Kept, Made, Screens):
         self.shows(page, "too few for this text", "[data-studio] [role='alert']")
         self.assertTrue(self.disk("npcs", "orla")["portrait"].startswith("data:image/"))
         self.assertEqual(self.eleven.said, [])
+        self.assertEqual(page.crashed, [])
+
+    def drawn(self):
+        return [b["prompt"] for _w, p, _k, b in self.box.asked if p == "images/generations"]
+
+    def words_first(self):
+        page = self.studio()
+        page.click("[data-keep='studio:words']")
+        self.shows(page, "1 thing made.", "[data-studio] [role='status']")
+        return page
+
+    def ended(self, page):
+        self.until(page, "() => !document.querySelector(\"[data-keep='studio:stop']\") && /made\\./.test(document.querySelector('[data-studio]').innerText)")
+
+    def test_the_switch_turned_off_meanwhile_holds(self):
+        self.ready()
+        page = self.words_first()
+        self.assertEqual(self.keys({"booksAway": False}, token=self.dm).status, 200)
+        page.click("[data-keep='studio:all']")
+        self.ended(page)
+        self.assertTrue(self.drawn())
+        for d in self.drawn():
+            self.assertNotIn("grey coat", d)
+        self.assertEqual([a for a in self.box.asked if a[1] == "sound-generation"], [])
+        # And at the door itself, for a page that did not look.
+        for path, body in (("/api/image", {"capability": "npc_portrait", "prompt": "x"}), ("/api/sfx/generate", {"capability": "table_sfx", "prompt": "x", "seconds": 4})):
+            agreed = self.terms(path, body, token=self.dm)
+            self.assertEqual(self.post(path, {**body, "book": True, "agreed": agreed}, token=self.dm).status, 403)
+            self.assertEqual(self.post(path, {**body, "agreed": agreed}, token=self.dm).status, 200)
+
+    def test_a_monster_goes_by_its_name_alone(self):
+        thing = lambda i, name, **more: {"id": i, "kind": "foe", "name": name, "text": "It hides under the altar", "like": "", "by": "dm", **more}
+        self.keep("pages", {**TOWER, "run": {"things": [thing("t1", "Gloomling"), thing("t2", "Readling", read=True)]}})
+        self.ready(books=False)
+        page = self.studio()
+        page.click("[data-keep='studio:all']")
+        self.ended(page)
+        sent = " ".join(self.drawn())
+        self.assertIn("Gloomling", sent)
+        for w in ("altar", "Readling", "Like this: ."):
+            self.assertNotIn(w, sent)
+
+    def test_another_chapter_looked_at_meanwhile_is_not_made(self):
+        self.keep("pages", {**TOWER, "id": "cave", "name": "The Far Cave", "order": 6, "parts": [{"id": "q", "text": "Water stands everywhere in this cave, cold and dark and very deep, with pillars of salt.", "as": "read"}]})
+        self.ready()
+        page = self.studio()
+        scope = "[data-keep='scr:studio:scope']"
+        page.select_option(scope, label="The Bell Tower")
+
+        def look(route):
+            page.evaluate("(s) => { const x = document.querySelector(s); x.value = 'all'; x.dispatchEvent(new Event('change', { bubbles: true })); }", scope)
+            route.continue_()
+        page.route("**/api/llm", look)
+        page.click("[data-keep='studio:all']")
+        self.ended(page)
+        self.assertEqual([r["page"] for r in self.made()["made"].values() if r["kind"] == "aloud"], ["tower"])
+
+    def test_the_words_typed_last_are_drawn_and_a_picture_put_in_meanwhile_stays(self):
+        self.ready()
+        page = self.words_first()
+        page.click("[data-studio] summary:text-is('Read or change the words')")
+        page.select_option("[data-keep='scr:studio:entry']", "person:orla")
+        page.fill("[data-keep='scr:studio:person:orla:picture']", "A small round woman with a red hat.")
+        mine = "data:image/png;base64,TUlORQ=="
+
+        def other(route):
+            self.keep("npcs", {**self.disk("npcs", "orla"), "portrait": mine})
+            route.continue_()
+        page.route("**/api/image", other)
+        page.click("[data-keep='studio:one:picture:person:orla']")
+        self.came(lambda: len(self.drawn()), 1)
+        self.ended(page)
+        self.assertIn("red hat", self.drawn()[0])
+        self.assertEqual(self.disk("npcs", "orla")["portrait"], mine)
         self.assertEqual(page.crashed, [])
 
     def test_they_are_played_on_the_screen(self):

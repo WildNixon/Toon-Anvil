@@ -54,6 +54,18 @@ def _told(row: dict) -> dict:
     return {**out, **({"loop": True} if row.get("loop") is True else {})}
 
 
+def _set_aside(where: Path, name: str) -> None:
+    """A file that cannot be read is no empty one: it goes to old/ before another takes its place."""
+    try:
+        good = isinstance(json.loads((where / name).read_text(encoding="utf-8-sig")), dict)
+    except FileNotFoundError:
+        return
+    except (OSError, ValueError, RecursionError):
+        good = False
+    if not good:
+        soundpack._put_away(where, name)
+
+
 def find(where: Path, sid) -> Path | None:
     try:
         path = where / f"{_id(sid)}.mp3"
@@ -77,7 +89,7 @@ def listing(where: Path) -> dict:
 
 def plan(where: Path) -> dict:
     try:
-        said = json.loads((where / "plan.json").read_text(encoding="utf-8"))
+        said = json.loads((where / "plan.json").read_text(encoding="utf-8-sig"))
     except (OSError, ValueError, RecursionError):
         return {}
     return said if isinstance(said, dict) else {}
@@ -91,6 +103,7 @@ def keep_plan(where: Path, said, was=None) -> dict:
         now = plan(where).get("stamp")
         if now != was:
             raise Refused("The words were changed in another window. Open this part again.")
+        _set_aside(where, "plan.json")
         kept = {**said, "stamp": f"{time.time_ns():x}"}
         body = json.dumps(kept, ensure_ascii=False)
         if len(body) > MOST_PLAN:
@@ -110,6 +123,7 @@ def _keep(where: Path, sid: str, body: bytes, row: dict) -> None:
             os.replace(part, where / f"{sid}.mp3")
         finally:
             part.unlink(missing_ok=True)
+        _set_aside(where, "sounds.json")
         voicelines._write_json(where, "sounds.json", {**voicelines._read(where, "sounds.json"), sid: {**row, "made": time.strftime("%Y-%m-%d")}})
 
 

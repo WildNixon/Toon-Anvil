@@ -970,6 +970,11 @@ def recap_away() -> bool:
     return _switch_on(AWAY)
 
 
+def stays_here(now: dict) -> bool:
+    """Does what is sent to this service stay on the DM's computer?"""
+    return now.get("service") in LOCAL and not now.get("away")
+
+
 def books_away() -> bool:
     return _switch_on(BOOKS_AWAY)
 

@@ -33,7 +33,8 @@ export const canInvent = () => canWrite() || Boolean(whoDoes(IDEA));
 const sentAway = () => goesOut(whoDoes(IDEA));
 
 const bookOf = (S, kind) => (kind === 'foe' ? S.ctx.monsters : S.ctx.magicItems) || [];
-const nameOf = (S, x) => bookOf(S, x.kind).find((b) => b.id === x.like)?.name || '';
+/** The rulebook's name of what a thing is like. */
+export const nameOf = (S, x) => bookOf(S, x.kind).find((b) => b.id === x.like)?.name || '';
 
 /**
  * What is asked for one of them. `here`: a model on this computer, which reads
