@@ -30,7 +30,7 @@ import { state as fight } from './runner.js';
 import { btn, fine } from './screen-parts.js';
 import { fillWith } from './screen-campaign.js';
 import { canTell, tellPlayers } from './tell.js';
-import { canWrite, couldDo, hold, isHere, knowsModels, madeBy, rungName, stayHere, whoDoes, writingNow } from './screen-model.js';
+import { booksOut, canWrite, couldDo, hold, isHere, knowsModels, madeBy, rungName, stayHere, whoDoes, writingNow } from './screen-model.js';
 import { smallName } from '../../core/play-works.js';
 import { OFFERS, foeNow, isFast, offerOf, offersFor, openIn, recapHere, rolled, rungOf, smallOwn } from './helper-offers.js';
 import { askLong, longOpen, longPart } from './long-work.js';
@@ -319,11 +319,11 @@ function draftBox(d) {
   const { S } = now;
   const o = offerOf(d.offer);
   const node = el('section', { class: `panel rivets helper-draft${o.many ? ' is-line' : ''}` }, el('p', { class: 'scr-when' }, el('span', { class: 'chip warn' }, !d.own ? 'A model wrote this' : o.own ? 'The app worked this out' : 'The app rolled this'), ' ', d.title),
-    d.offer === 'ask' ? fine(`You asked: ${d.typed}`) : d.about?.did ? fine(`After: ${d.about.did}`) : null, o.says ? el('p', {}, el('strong', {}, o.says(d, S) || 'This is not there any more, or it is so already.')) : null, ...d.text.split(/\n+/).filter((t) => t.trim()).map((t) => el('p', {}, t)),
+    d.offer.startsWith('ask') ? fine(`You asked: ${d.typed}`) : d.about?.did ? fine(`After: ${d.about.did}`) : null, o.says ? el('p', {}, el('strong', {}, o.says(d, S) || 'This is not there any more, or it is so already.')) : null, ...d.text.split(/\n+/).filter((t) => t.trim()).map((t) => el('p', {}, t)),
     d.cut ? fine('It stopped before the end, so something may be missing.') : null, madeLine(d.made));
   return asDraft(node, { key: d.id, name: d.title, busy: Boolean(writingNow()), drop: () => drop(d.id),
     // What was written for the players can go to them as it is, kept or not.
-    more: d.offer === 'tell' && canTell() ? [btn('Send to the players', () => tellPlayers(d.text), { name: `Send to the players: ${d.title}`, keep: `draft:tell:${d.id}` })] : [],
+    more: d.offer.startsWith('tell') && canTell() ? [btn('Send to the players', () => tellPlayers(d.text), { name: `Send to the players: ${d.title}`, keep: `draft:tell:${d.id}` })] : [],
     keep: () => S.act(async () => {
       if (!drafts.some((x) => x.id === d.id)) return;
       const words = await o.put(d, now.S);
@@ -374,28 +374,30 @@ function words(key, { label, go, off }) {
  * The answer waits under the tab as every draft does.
  */
 /** Have a description written. `about` is { line, when } for one that belongs to a check. */
-export const describe = (typed, about = null) => { if (writingNow()) { toast('The model is still writing', 'warn'); return; } run('tell', { typed, about, title: about?.when ? `What they learn: ${about.when}` : '' }); };
+export const describe = (typed, about = null) => { if (writingNow()) { toast('The model is still writing', 'warn'); return; } run(onTab('tell'), { typed, about, title: about?.when ? `What they learn: ${about.when}` : '' }); };
 /** Is there anybody to write one? */
-export const canDescribe = () => { const d = dealOf(offerOf('tell')); return Boolean(d) && !noRoom(d); };
+/** On the Out of combat tab the scene goes along to a service too, once the DM let a service read the books (Settings, Helpers). The server holds the job to that. */
+const onTab = (id) => (booksOut() ? `${id}-book` : id);
+export const canDescribe = () => { const d = dealOf(offerOf(onTab('tell'))); return Boolean(d) && !noRoom(d); };
 
 export function sceneAsk(S, tab, ready = []) {
   now = { S, tab };
   return selfPainting(CARD, () => {
     const f = factsOf(now);
-    const ask = offerOf('ask');
+    const ask = offerOf(onTab('ask'));
     const deal = dealOf(ask);
     if (!OFFERS.some((o) => o.job && couldDo(o.job))) {
       return [];       // the card beside the work says how to get one
     }
     const off = Boolean(writingNow()) || !deal || noRoom(deal);
     const [price, sent] = terms(ask, f, deal);
-    const go = (typed) => { if (writingNow()) { toast('The model is still writing', 'warn'); return; } run(typed.startsWith('DESCRIBE ') ? 'tell' : 'ask', { typed: typed.replace(/^DESCRIBE /, '') }); delete view.typed.scene; };
-    const busy = ['ask', 'tell'].includes(view.busy);
+    const go = (typed) => { if (writingNow()) { toast('The model is still writing', 'warn'); return; } run(onTab(typed.startsWith('DESCRIBE ') ? 'tell' : 'ask'), { typed: typed.replace(/^DESCRIBE /, '') }); delete view.typed.scene; };
+    const busy = ['ask', 'tell', 'ask-book', 'tell-book'].includes(view.busy);
     return [words('scene', { label: f.scene ? `Ask the helper about ${f.scene.name || 'this scene'}` : 'Ask the helper', off, go }),
       el('select', { class: 'helper-ready', 'aria-label': 'Questions that are ready', 'data-keep': 'helper:ready', disabled: off || null, onChange: (e) => { const typed = e.target.value; e.target.value = ''; if (typed) go(typed); } },
         el('option', { value: '' }, 'Ready questions'), ready.map(([label, typed]) => el('option', { value: typed, title: typed.replace(/^DESCRIBE /, 'Describe for the players: ') }, label))),
       el('span', { class: 'muted fine helper-here-terms', role: busy ? 'status' : null },
-        busy ? 'The model writes.' : `${price}. ${isHere(deal) && f.scene ? 'It reads the scene too.' : sent ? `${sent}.` : ''}`)];
+        busy ? 'The model writes.' : `${price}. ${!f.scene ? (sent ? `${sent}.` : '') : isHere(deal) ? 'It reads the scene too.' : booksOut() ? 'It is sent the scene too.' : `${sent ? `${sent}. ` : ''}Not the scene: see Settings, Helpers.`}`)];
   }, { class: 'helper-here', role: 'region', 'aria-label': 'Ask the helper about this scene' });
 }
 

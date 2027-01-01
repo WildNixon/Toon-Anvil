@@ -181,6 +181,41 @@ const topIn = (f) => (f.scenes ? { name: f.name } : f.S.chapter?.top);
 /** After an evening it is among the first, until it was asked. Later it is behind the others. */
 const afterwards = (f, work, first) => (playing(f) || !f.after || !['main', 'campaign'].includes(f.tab) ? 0 : f.after.fresh && !f.after.done(work) ? first : 1.2);
 
+/* ---- the field on Out of combat: the DM's words alone, or the scene beside them when a service may read the books ---- */
+
+const tellOffer = (id, job, book) => {
+  const reads = (f) => book || f.here;
+  return {
+    // What the DM tells the players, of the place or of a check that was made (tell.js). Asked from the tab, so it is no offer of the card.
+    id, job, book, rung: 'quick', scene: true, when: () => 0,
+    words: (f) => ({ title: 'A description for the players', leaves: book ? 'what it is of and this scene of your book' : 'what it is of', from: reads(f) && f.scene ? `what it is of and ${nameOf(f.scene)}` : 'what it is of' }),
+    needs: () => 'What to describe, short',
+    build: (f) => ({ maxTokens: 160, temperature: 0.8, known: `${f.typed}\n${numbersOf(reads(f) ? f.scene : null, f.S.level)}`, about: f.about || null,
+      system: `You write what a Dungeon Master of a fantasy tabletop game tells the players. Speak to the characters as "you". Two or three short sentences, under 280 characters, with no headings and no lists. Only what they can see, hear, smell or find out: nothing they could not know, and nothing they decide or feel. ${NO_NUMBERS}${reads(f) && f.scene ? ' Do not contradict the scene.' : ''}`,
+      prompt: reads(f) && f.scene ? `THE SCENE: ${nameOf(f.scene)}\n${wordsOf(f.scene)}\n\nDESCRIBE: ${f.typed}` : `DESCRIBE: ${f.typed}` }),
+    put: async (draft, S) => {
+      const page = S.pages.find((p) => p.id === draft.scene);
+      if (!page) return toScene(draft, S);
+      await S.write(page, (now) => keepLine(now, { id: draft.about?.line || draft.id, tab: 'out', kind: 'tell', when: draft.about?.when || draft.typed, text: draft.text, by: 'ai' }));
+      return draft.about?.line ? `It stands with ${draft.about.when} now` : 'It stands under "Tell the players" now';
+    },
+  };
+};
+
+const askOffer = (id, job, book) => {
+  const reads = (f) => book || f.here;
+  return {
+    // The box in the card. It is always there, so it is no offer of its own.
+    id, job, book, rung: 'quick', scene: true, when: () => 0,
+    words: (f) => ({ title: 'Your question', leaves: book ? 'what you type and this scene of your book' : 'what you type', from: reads(f) && f.scene ? `your question and ${nameOf(f.scene)}` : 'your question' }),
+    needs: () => 'Ask anything, short',
+    build: (f) => ({ maxTokens: 350, temperature: 0.8, known: `${f.typed}\n${numbersOf(reads(f) ? f.scene : null, f.S.level)}`,
+      system: `You help a Dungeon Master of a fantasy tabletop game. ${PLAIN}${NO_NUMBERS}${reads(f) && f.scene ? ' Do not contradict the scene.' : ''}`,
+      prompt: reads(f) && f.scene ? `THE SCENE: ${nameOf(f.scene)}\n${wordsOf(f.scene)}\n\nTHE QUESTION: ${f.typed}` : f.typed }),
+    put: toScene,
+  };
+};
+
 export const OFFERS = [
   {
     // The pages of a book, so only a model on this computer does it, until the DM lets books out.
@@ -384,32 +419,12 @@ export const OFFERS = [
   idea('foe', 'combat', 'A monster for this scene'),
   idea('item', 'out', 'A magic item to find here'),
   idea('map', 'out', 'A map of this place'),
-  {
-    // What the DM tells the players, of the place or of a check that was made (tell.js). Asked from the tab, so it is no offer of the card.
-    id: 'tell', job: 'dm_ask', rung: 'quick', scene: true, when: () => 0,
-    words: (f) => ({ title: 'A description for the players', leaves: 'what it is of', from: f.here && f.scene ? `what it is of and ${nameOf(f.scene)}` : 'what it is of' }),
-    needs: () => 'What to describe, short',
-    build: (f) => ({ maxTokens: 160, temperature: 0.8, known: `${f.typed}\n${numbersOf(f.here ? f.scene : null, f.S.level)}`, about: f.about || null,
-      system: `You write what a Dungeon Master of a fantasy tabletop game tells the players. Speak to the characters as "you". Two or three short sentences, under 280 characters, with no headings and no lists. Only what they can see, hear, smell or find out: nothing they could not know, and nothing they decide or feel. ${NO_NUMBERS}${f.here && f.scene ? ' Do not contradict the scene.' : ''}`,
-      prompt: f.here && f.scene ? `THE SCENE: ${nameOf(f.scene)}\n${wordsOf(f.scene)}\n\nDESCRIBE: ${f.typed}` : `DESCRIBE: ${f.typed}` }),
-    put: async (draft, S) => {
-      const page = S.pages.find((p) => p.id === draft.scene);
-      if (!page) return toScene(draft, S);
-      await S.write(page, (now) => keepLine(now, { id: draft.about?.line || draft.id, tab: 'out', kind: 'tell', when: draft.about?.when || draft.typed, text: draft.text, by: 'ai' }));
-      return draft.about?.line ? `It stands with ${draft.about.when} now` : 'It stands under "Tell the players" now';
-    },
-  },
-  {
-    // The box in the card. It is always there, so it is no offer of its own.
-    id: 'ask', job: 'dm_ask', rung: 'quick', scene: true, when: () => 0,
-    words: (f) => ({ title: 'Your question', leaves: 'what you type', from: f.here && f.scene ? `your question and ${nameOf(f.scene)}` : 'your question' }),
-    needs: () => 'Ask anything, short',
-    build: (f) => ({ maxTokens: 350, temperature: 0.8, known: `${f.typed}\n${numbersOf(f.here ? f.scene : null, f.S.level)}`,
-      system: `You help a Dungeon Master of a fantasy tabletop game. ${PLAIN}${NO_NUMBERS}${f.here && f.scene ? ' Do not contradict the scene.' : ''}`,
-      prompt: f.here && f.scene ? `THE SCENE: ${nameOf(f.scene)}\n${wordsOf(f.scene)}\n\nTHE QUESTION: ${f.typed}` : f.typed }),
-    put: toScene,
-  },
+  tellOffer('tell', 'dm_ask', false),
+  tellOffer('tell-book', 'dm_ask_book', true),
+  askOffer('ask', 'dm_ask', false),
+  askOffer('ask-book', 'dm_ask_book', true),
 ];
+
 /** The rung of a work at this moment: a book stays here until the DM lets it out. */
 export const rungOf = (o) => (o.own ? '' : (o.book && !booksOut()) || (o.record && !recapsOut()) ? 'here' : o.rung);
 export const offerOf = (id) => OFFERS.find((o) => o.id === id) || null;
