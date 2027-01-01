@@ -49,6 +49,8 @@ import { broughtIn } from '../../core/life.js';
 import { heightPath, regionPins, regionsOf } from '../../core/heights.js';
 import { worldButton } from './world-bring.js';
 import { fits, listed, sideBySide, tuck, work } from './desk-fit.js';
+import { studioBox } from './studio.js';
+import { mapStrip } from './map-room.js';
 import { allOpen, goHeight, heightNow, heightsBar, isOpen, setOpen, settle, unfold } from './heights.js';
 import { pactLines, regionTab, regionsView } from './region.js';
 import { comingBox, counterButtons, countsBox, houseBox, placeTab } from './screen-campaign.js';
@@ -288,7 +290,7 @@ function arrive() {
 
 const pair = (...sides) => el('div', { class: 'desk-pair' }, sides.map((inside) => el('div', {}, inside)));
 
-const roomKeys = (rooms) => el('div', { class: 'heights-rooms', role: 'group', 'aria-label': 'More of the world' }, rooms.filter(([key]) => key !== 'moves').map(([key, words]) => unfold(key, key === 'quests' && openQuests(campaign) ? `${words} (${openQuests(campaign)})` : words, draw)));
+const roomKeys = (rooms) => el('div', { class: 'heights-rooms', role: 'group', 'aria-label': 'More of the world' }, rooms.filter(([key]) => key !== 'moves' && (key !== 'campaigns' || isOpen(key))).map(([key, words]) => unfold(key, key === 'quests' && openQuests(campaign) ? `${words} (${openQuests(campaign)})` : words, draw)));
 /** What the world waits for: an answer to its lines, or the turn whose days are over. */
 function movesWait() {
   const { open, over } = waitsOf(campaign);
@@ -306,10 +308,12 @@ function world(S) {
     ['quests', 'Quests', () => [questBoard({ campaign, events: () => events, onCampaign: adopt })]],
     ['moves', null, () => [movesPanel(desk)]],
     ['calendar', 'Calendar', () => [calendarPanel(desk)]],
-    ['maps', 'Maps', () => [mapPanel()]],
+    ['maps', 'Maps', () => [livingMaps(S), mapPanel()]],
+    ['studio', 'Art, voices and sounds', () => [studioBox(S)]],
     ['charts', 'Charts', () => [el('div', { 'data-board': '' }, theBoard()), pair(coinPanel(), standingsPanel())]],
     ['house', 'House rules', () => [houseBox(S)]],
-    ['books', 'Books', () => (bench() ? [] : [ingestPanel()])],
+    // Campaigns has its key in here while it is shut: the list at the top changes from one to another, and a row holds seven.
+    ['books', 'Books and campaigns', () => [bench() ? null : ingestPanel(), isOpen('campaigns') ? null : el('div', { class: 'btnrow' }, unfold('campaigns', 'Campaigns', draw))].filter(Boolean)],
     ['campaigns', 'Campaigns', () => [campaignPanel()]],
   ];
   // A part that is open, or a book that is filed, is the work then, and takes the length it needs.
@@ -1014,6 +1018,12 @@ function mapPicker() {
     },
   }, 'Use this image'));
   return [file, row];
+}
+
+/** The living maps: one of the world, and one of every scene that is open. */
+function livingMaps(S) {
+  return el('div', { class: 'panel rivets' }, el('span', { class: 'lvl' }, 'Living maps'),
+    el('p', { class: 'muted fine' }, 'The world and every scene, drawn with everything in them. Press Play there, and it goes to the big screen and the phones.'), mapStrip(S));
 }
 
 function mapPanel() {

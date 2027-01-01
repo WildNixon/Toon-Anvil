@@ -28,6 +28,7 @@ import { callIt } from './callit.js';
 import { canDescribe, describe, sceneAsk } from './helper.js';
 import { quickLines } from './lines.js';
 import { answersNow, askNow, canAskPhones, checkIsOut, finishNow, onAnswers, showCheck, watchNow } from './party.js';
+import { mapStrip } from './map-room.js';
 import { nameOf, personName } from './pointing.js';
 import { questsOf } from './quests.js';
 import { countFoe, fightHands, foeIn, foesListed, showOdds } from './screen-main.js';
@@ -364,7 +365,7 @@ function personRow(S, p) {
   return el('div', { class: 'scr-person', 'data-person': p.id },
     el('div', { class: 'scr-person-head' }, el('div', { class: 'grow' }, personName(S, p), note ? el('span', { class: 'muted fine' }, ` ${note}`) : null),
       btn('Talk', () => { if (readyTalkWith([p.id])) S.go('talk'); else toast('A talk is on already. End it first.', 'warn'); }, { name: `Get a talk ready with ${p.name || 'them'}`, keep: `scr:out:talk:${p.id}` })),
-    quickLines(() => ({ key: `npc:${p.id}`, name: p.name, it: { name: p.name, role: p.role, about: (p.notes || []).slice(0, 4).join(' ') } })),
+    quickLines(() => ({ key: `npc:${p.id}`, name: p.name, person: p.id, it: { name: p.name, role: p.role, about: (p.notes || []).slice(0, 4).join(' ') } })),
     mine.length ? el('div', { class: 'scr-person-checks' }, mine.map((c) => el('span', {}, el('strong', {}, checkName(c)), ' ', askKey(`${checkName(c)}, with ${p.name}`, c.ask, c.dc)))) : null);
 }
 
@@ -437,5 +438,5 @@ export function whereStrip(S) {
       onClick: i === at ? null : () => S.pickScene(p.id) }, String(i + 1))))) : null,
     shown.length ? el('p', { class: 'scr-quest' }, shown.map(({ q, near }) => el('span', {}, el('span', { class: 'chip' }, near < 3 ? 'Quest here' : 'Quest'), ' ', el('strong', {}, q.name || 'No name'),
       nextStep(q) ? el('span', { class: 'muted fine' }, ` Next: ${plainLinks(nextStep(q)).slice(0, 80)}`) : null)),
-    quests.length > shown.length ? el('span', { class: 'muted fine' }, ` and ${quests.length - shown.length} more`) : null) : null), helperBar(S));
+    quests.length > shown.length ? el('span', { class: 'muted fine' }, ` and ${quests.length - shown.length} more`) : null) : null), mapStrip(S), helperBar(S));
 }

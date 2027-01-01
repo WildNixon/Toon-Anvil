@@ -11,6 +11,7 @@ import { el, getState, keepsPlace } from '../../core/store.js';
 import * as session from '../../core/session.js';
 import { card, shows, trades } from '../../ui/trade.js';
 import { besidePlace } from '../../ui/beside.js';
+import { sceneHeard } from './studio-scene.js';
 import { anyLines } from './lines.js';
 import { diceRail } from '../../ui/components/dicerail.js';
 import { doneStrip } from '../../ui/components/liveside.js';
@@ -120,6 +121,7 @@ export function deskSide(S, tab, tools) {
     tools.table,
     // The world has it in the middle.
     S.campaign && S.height?.h !== 'world' ? readyList(S.campaign) : null,
+    sceneHeard(S),
     fold('ambience', 'Ambience', tools.ambience),
     fold('lines', 'Spoken lines', anyLines()),
     fold('voice', 'Voice', tools.voice)));
