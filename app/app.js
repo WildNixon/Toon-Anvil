@@ -1627,6 +1627,7 @@ async function boot() {
     again(() => import('./ui/handin.js')).then((m) => m.listen()).catch(() => {});
     again(() => import('./ui/quick.js')).then((m) => m.listen()).catch(() => {});
     again(() => import('./ui/cards-live.js')).then((m) => m.listen()).catch(() => {});
+    again(() => import('./ui/cast-live.js')).then((m) => m.listen()).catch(() => {});
   }
 
   // Overlays, in rank order. A table being open outranks the seat question:

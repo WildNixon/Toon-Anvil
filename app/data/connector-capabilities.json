@@ -6,10 +6,9 @@
     "Costs are ESTIMATES computed from the token counts below. The spend ledger records what a call actually used, which is the number that should be believed when the two disagree."
   ],
   "_notOffered": {
-    "why": "Three things are left out on purpose.",
+    "why": "Two things are left out on purpose.",
     "rules_adjudication": "No model decides a rule. It writes quickly, but it is no authority on your table.",
-    "balance_verdicts": "No model says whether a fight is fair. The app plays a campaign out hundreds of times to find that, and a guess would only sound the same.",
-    "read_aloud": "No service reads your own text aloud, because your text would have to be sent to it. Your own words stay on your computer. The voice changer on the Stage is something else: it runs on your computer and sends nothing."
+    "balance_verdicts": "No model says whether a fight is fair. The app plays a campaign out hundreds of times to find that, and a guess would only sound the same."
   },
   "pricesAsOf": "2026-12",
   "priceNote": "Published list prices, per million tokens, in US cents. They move, and this file does not move with them - treat every figure as 'roughly', and check your provider. The ledger's measured figures are the honest ones.",
@@ -841,6 +840,29 @@
       "insteadOf": "Your lore is in the World book, and you read it there yourself."
     },
     {
+      "id": "campaign_studio",
+      "title": "Write what to draw, say and hear",
+      "forSeat": "dm",
+      "kind": "llm",
+      "status": "built",
+      "contentClass": "user",
+      "book": true,
+      "rung": "steady",
+      "effort": "low",
+      "providers": [
+        "ollama",
+        "openai",
+        "anthropic",
+        "openrouter"
+      ],
+      "est": {
+        "inTokens": 2500,
+        "outTokens": 1300
+      },
+      "what": "For \"Art, voices and sounds\" on Campaign: reads a few people, places and things of the campaign at a time, and writes the words for each picture, lines for each person to say, and the sounds of each scene. The numbers here are for five of them. You can change all of it. It reads your book, so it stays on this computer until you let a service read parts of your books, in Settings under Helpers.",
+      "insteadOf": "Without it a picture is asked for by name alone, and only what the book reads aloud is said."
+    },
+    {
       "id": "homebrew_effects",
       "title": "Ask about homebrew powers",
       "forSeat": "dm",
@@ -905,7 +927,7 @@
     },
     {
       "id": "dm_scene_picture",
-      "title": "A picture of a monster or an item",
+      "title": "A picture of a place, a monster or an item",
       "forSeat": "dm",
       "kind": "image",
       "status": "built",
@@ -919,7 +941,7 @@
       "est": {
         "images": 1
       },
-      "what": "Draws a monster or a magic item that you added to a scene, from its name and look and the mood of the campaign's book, in the app's own words. You see the words before they go.",
+      "what": "Draws a monster or a magic item that you added to a scene, from its name and look and the mood of the campaign's book, in the app's own words. You see the words before they go. Under \"Art, voices and sounds\" on Campaign it also draws the places and handouts.",
       "insteadOf": "Without a choice from you, only your own computer draws, so no picture is ever bought by accident."
     },
     {

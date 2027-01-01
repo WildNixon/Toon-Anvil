@@ -25,6 +25,7 @@
 
 /tools/*             export-ignore
 /tools/adding.py     -export-ignore
+/tools/castboard.py  -export-ignore
 /tools/connectors.py -export-ignore
 /tools/ending.py     -export-ignore
 /tools/extras.py     -export-ignore
@@ -40,6 +41,7 @@
 /tools/shape.py      -export-ignore
 /tools/shelf.py      -export-ignore
 /tools/soundpack.py  -export-ignore
+/tools/studio.py     -export-ignore
 /tools/voicelines.py -export-ignore
 /tools/spend.py      -export-ignore
 /tools/spoken.py     -export-ignore

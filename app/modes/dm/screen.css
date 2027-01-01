@@ -543,6 +543,16 @@
 :root .fit[data-fit='out'] .scr-ask-bar button.act { padding-inline: 6px; }
 .fit[data-fit='out'] .scr-ask-bar { gap: 4px; }
 
+/* Art, voices and sounds: what can be made, a line for each kind. */
+.studio-groups { list-style: none; margin: 8px 0; padding: 0; }
+.studio-groups li { border-bottom: 1px solid var(--etch); }
+.studio-groups .talk-tick { display: flex; gap: 10px; align-items: flex-start; padding: 8px 0; min-height: 28px; }
+.studio-groups input { margin-top: 3px; flex: none; }
+.studio-why { display: block; }
+.studio-seen { margin: 0 0 8px; }
+.studio-seen img { display: block; width: 100%; height: auto; border-radius: 2px; }
+.line-list.is-own { margin-bottom: 8px; }
+
 /* Pause, stop and when it was saved: at the end of the row at the top of every tab. */
 .scr-pause { display: flex; align-items: center; gap: 6px; margin-left: auto; }
 .scr-pause .act { white-space: nowrap; }

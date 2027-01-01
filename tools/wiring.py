@@ -29,9 +29,9 @@ NAME = r"[A-Za-z_$][\w$]*"
 
 # What each server module keeps, by hand: a file name is put together as it goes.
 KEEPS = {
-    "table": ["data/table.json", "data/profiles/"], "connectors": ["secrets.json"], "spend": ["data/spend.jsonl"],
+    "table": ["data/table.json", "data/profiles/"], "connectors": ["secrets.json"], "castboard": ["data/cast.json"], "spend": ["data/spend.jsonl"],
     "adding": ["data/copies/", "library/extracted/"], "shelf": ["library/"], "giving": ["data/characters/", "data/chests/"], "trading": ["data/trades/", "data/characters/"],
-    "make_pdf": [], "session": [], "shape": [], "together": [], "extras": [], "pdf_book": ["library/extracted/"], "pdf_guard": [], "split_pdf": ["library/extracted/"],
+    "make_pdf": [], "session": [], "shape": [], "studio": ["data/studio/"], "together": [], "extras": [], "pdf_book": ["library/extracted/"], "pdf_guard": [], "split_pdf": ["library/extracted/"],
 }
 # Doors that keep a file of their own, without a module.
 FILES = {"/api/events": ["data/events.jsonl"], "/api/events/restore": ["data/events.jsonl"], "/api/copies": ["data/copies/"], "/api/copies/restore": ["data/copies/"],
@@ -501,6 +501,8 @@ def read() -> dict:
     frame = {"doors": [], "reads": [], "writes": [], "jobs": [], "files": sorted({f for f, _ in shell})}
     frame["doors"], frame["reads"], frame["writes"], frame["jobs"] = summed(shell)
     everything |= shell
+    # The big screen is a page of its own, without a seat.
+    everything |= front.from_([("tv.js", x) for x in front.files["tv.js"].parts])
 
     said = {d for f, n in everything for d in front.calls(f, n)[0]} | {d for f in front.files.values() if not f.id.startswith(SKIP) for n in f.parts for d in front.calls(f.id, n)[0]}
     gym = {d for f in front.files.values() if f.id.startswith(SKIP) for n in f.parts for d in front.calls(f.id, n)[0]}
