@@ -2062,3 +2062,4 @@ body.sandbox #view { padding-bottom: 86px; }
 .spell-cond > summary { min-height: 32px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .spell-cond[open] { flex-basis: 100%; }
 :where([data-seat='player']) :is(.spell-link, .spell-cond > summary) { min-height: 44px; }
+@media (max-width: 720px), (pointer: coarse) { .spell-link, .spell-cond > summary { min-height: 44px; } }
