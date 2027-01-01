@@ -8,7 +8,8 @@
  * who is in the fight and one who is not go the same way.
  */
 
-import { el, getState, md, sign, toast } from '../../core/store.js';
+import { readSpell } from '../../ui/spell-links.js';
+import { el, getState, sign, toast } from '../../core/store.js';
 import { changeRecord, compendiumWithCustom, db, notSaved } from '../../core/db.js';
 import { derive } from '../../core/derive.js';
 import { DAMAGE_TYPES } from '../../core/engine.js';
@@ -17,8 +18,7 @@ import { title } from '../../core/feats.js';
 import { readHeroes } from '../../core/hand.js';
 import { countOf } from '../../core/trade.js';
 import { isSeated } from '../../core/words.js';
-import { showSheet } from '../../ui/kit.js';
-import { pips, spellFacts } from '../../ui/forecast.js';
+import { pips } from '../../ui/forecast.js';
 import { tonguesPart } from '../../ui/tongues.js';
 import { write } from '../../ui/words.js';
 import { attackLines, speedOf } from './fighter.js';
@@ -121,8 +121,6 @@ function pack(h) {
 
 /* ---- spells ---- */
 
-const showSpell = (s) => showSheet(s.name, () => [spellFacts(s), el('div', { html: md(s.text || 'No text came with this spell.') }), s.higherLevel ? el('div', { html: md(`_At higher levels:_ ${s.higherLevel}`) }) : null].filter(Boolean));
-
 function spellBox(S, h, d) {
   const sc = d.spellcasting;
   if (!sc) return null;
@@ -130,7 +128,7 @@ function spellBox(S, h, d) {
   const byId = new Map((spells || []).map((s) => [s.id, s]));
   const own = [...new Set([...sc.known, ...sc.prepared])].map((id) => byId.get(id) || { id, name: id, level: 99 }).sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
   const given = sc.alwaysPrepared.map((g) => (spells || []).find((s) => s.name === g.name)).filter((s) => s && !own.some((o) => o.id === s.id));
-  const word = (s) => (s.level === 99 ? el('span', {}, s.name) : el('button', { type: 'button', class: 'about-name', 'data-keep': `hero:spell:${h.id}:${s.id}`, onClick: () => showSpell(s) }, s.name));
+  const word = (s) => (s.level === 99 ? el('span', {}, s.name) : el('button', { type: 'button', class: 'about-name', 'data-keep': `hero:spell:${h.id}:${s.id}`, onClick: () => readSpell(s) }, s.name));
   const line = (s, mine) => el('li', {}, word(s), ' ', el('small', { class: 'muted' }, s.level === 99 ? 'is in no book here' : s.level ? `level ${s.level}` : 'cantrip'),
     mine ? btn('\u00d7', () => S.act(() => change(S, h.id, (c) => ({ ...c, spells: { ...c.spells, known: (c.spells?.known || []).filter((x) => x !== s.id), prepared: (c.spells?.prepared || []).filter((x) => x !== s.id) } }))), { name: `Take ${s.name} away`, keep: `hero:unspell:${h.id}:${s.id}` })
       : el('small', { class: 'muted' }, ' always'));

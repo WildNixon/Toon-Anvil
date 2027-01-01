@@ -290,12 +290,23 @@ Then N6 and N8. Then N9 and N10. Then N7. N11 as soon as it is known what went w
 campaign that is going on, or heroes made before it lose their spells in the middle of a fight. N9 changes the press that every player
 knows, so it is a choice of the table.
 
-**To decide, by the DM:**
-1. N11: what did the voice do wrong?
-2. N12: only spells and classes of their own, or the book's too? Advised: their own. The book's spells stay as printed, and one
-   that bothers this table gets a house rule.
-3. N6: shut the button, with the DM able to let it through? Advised: yes, as the note says.
-4. N9: the damage as a second press for everybody, or by choice? Advised: for everybody at this table, with a switch.
+**Decided by the DM, on 2027-01-01:**
+1. N11: the voice works again. Nothing to build.
+2. N12: what is official is the yardstick for homebrew, and is never changed itself.
+3. N6: shut the button, and the DM can let one through.
+4. N9: yes, the damage is a second press for everybody, with a switch.
+
+**Built, all of it, for the release after 3.34.0.** Where it went another way than the table above says:
+- N6: a campaign that is going on is asked, and a new one shuts. Under Mechanics it is "What a spell needs".
+- N7: the card opens from the lists of a hero, from what somebody concentrates on, from a cast that waits for the DM, and from a
+  stat block. A player who can cast it has Cast on it. Names inside longer texts are still plain words.
+- N9: "The hit first, then the damage" under Mechanics turns it off. The DM hears the roll at once, and the damage when it is rolled.
+- N10: "Ready" under Mechanics turns it off.
+- N12: "All of them beside the book's" stands over the list of your own spells. Classes and subclasses had theirs. Monsters and magic
+  items of your own are not measured yet.
+
+**Still open:** may a player's phone say "Hit" or "Missed" by itself, which tells them the Armor Class bit by bit? And is Divine Smite
+chosen after the hit? Advised: yes to both.
 
 ## 1. What I checked, and what it changed
 

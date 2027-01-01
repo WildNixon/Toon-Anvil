@@ -25,6 +25,21 @@ and are left as they are.
   with the scene above or lets it stand alone. The pages of the book are not changed.
 - **The scene and its fight are one switch**, at the top of every tab while the screen runs. "Fight" brings the foes of the
   scene in and says how it stands. When it is over the DM is asked where it goes: back to the scene, or on to the next.
+- **The hit first, then the damage.** An attack shows its roll alone. "Roll the damage" is the next press, or "It missed". The DM
+  reads the roll at once, whom it gets past, and that the damage is still to come. The same for a spell that rolls to hit and for
+  the DM's foes. Mechanics has the switch, "The hit first, then the damage".
+- **Real dice count.** The damage can be typed in on the card. "Dice" beside a player's rolls has any die, and a place for
+  what a real d20 shows, which then counts for the next attack.
+- **Ready.** A player says what sets it off and what they do. It stands on the DM's screen, and "It happens" gives the player the
+  press and takes the Reaction. It is over when their next turn begins. A spell held so spends its slot at once and is held with Concentration.
+- **What a spell needs.** A spell with a material needs a Component Pouch or the focus of the class. In a new campaign its button
+  is shut without one and says what is missing; a campaign that is going on asks. The DM can let one through from Party.
+- **Languages.** Chosen when a hero is made, or later. They stand on the sheet, and for the DM in Party, in Talk ("Who speaks
+  what") and under the languages of a stat block.
+- **A spell is a link where it is named.** What somebody concentrates on, a cast that waits for the DM and the spells of a stat
+  block open the spell card, with Cast on it for a player who can. The conditions it speaks of open in place.
+- **Your own spells beside the book's.** World, Spells has them all in one list, the furthest off their level first. The book's
+  spells are the measure and are never changed.
 - **Dice for the DM.** "Dice" in the bar of a fight, or key Q on any tab, rolls any die, with a number to add and
   advantage. For a foe it has each check and save. Only the DM sees it. Before, there was one d20, two folds deep.
 - **An attack for a foe with no stat block.** "Write its attack" asks for a name, the bonus and the dice, and then it

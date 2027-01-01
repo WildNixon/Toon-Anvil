@@ -13,6 +13,7 @@
  * be turned over before it is applied.
  */
 
+import { spellLink } from '../../ui/spell-links.js';
 import { readyWords } from '../../core/ready.js';
 import { hitFirst } from '../../core/twostep.js';
 import { el, getState, inWords, sign, toast } from '../../core/store.js';
@@ -283,7 +284,7 @@ function castLines({ characters, sources, redraw }) {
     const did = open.feature ? 'used' : 'cast';
     const other = sheetDc(open, characters, sources, redraw);
     return el('div', { class: 'react-call cast-call', role: 'group', 'aria-label': `${open.spell}, ${did} by ${who}`, 'data-press': `cast|${open.id}` },
-      el('span', { class: 'cast-said' }, el('strong', {}, `${who} ${did} ${open.spell}`),
+      el('span', { class: 'cast-said' }, el('strong', {}, `${who} ${did} `, open.feature ? open.spell : spellLink(open.spell, open.id)),
         `${open.early ? ' before the fight' : ''}: ${save.toUpperCase()} save DC ${dc}${targets ? `, ${plural(targets, 'target')}` : ''}`,
         other ? el('small', {}, ` ${who}'s sheet says DC ${other} now.`) : null,
         busy ? el('small', {}, ` ${busy}`) : null),

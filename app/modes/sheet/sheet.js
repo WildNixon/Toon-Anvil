@@ -6,6 +6,7 @@
  * Chronicle is only rich because the sheet is honest about what happened.
  */
 
+import { conditionLinks, spellLink } from '../../ui/spell-links.js';
 import { cap, getState, el, inWords, listsHere, NEW_KINDS, notHere, notHereLine, sign, sources, md, toast, keeping, whenTyped } from '../../core/store.js';
 import * as sfx from '../../core/sfx.js';
 import { log, logAfter, newFeatures, getContext } from '../../core/events.js';
@@ -602,7 +603,7 @@ function focusLine(d) {
   const ch = getState().character;
   if (!focus) {
     import('../combat/focus.js').then((m) => { focus = m; if (shown()) draw(); }, () => {});
-    return d.concentration ? el('p', { class: 'hero-note' }, 'Concentrating on ', el('strong', {}, d.concentration)) : '';
+    return d.concentration ? el('p', { class: 'hero-note' }, 'Concentrating on ', spellLink(d.concentration, 'held')) : '';
   }
   return focus.focusNote({ key: ch.id, name: d.name, held: ch, save: focus.saveOf(d), up: d.hp.current > 0,
     act: answerFocus }) || '';
@@ -2078,7 +2079,7 @@ function spellName(s) {
     box.append(el('div', { class: 'spell-text' },
       el('p', { class: 'fine' }, [s.castingTime, s.range, s.duration].filter(Boolean).join(' · ')),
       otherTime(s) ? el('p', { class: 'fine' }, otherTime(s)) : null,
-      el('p', { class: 'fine' }, `Casting needs: ${castNeeds(s)}`),
+      el('p', { class: 'fine' }, `Casting needs: ${castNeeds(s)}`), conditionLinks(s),
       el('div', { html: md(s.text || 'No text came with this spell.') }),
       s.higherLevel ? el('div', { html: md(`_At higher levels:_ ${s.higherLevel}`) }) : null));
   });

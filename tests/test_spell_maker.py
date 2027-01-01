@@ -230,6 +230,21 @@ class Strength(Maker):
         self.told(page, "Brass Storm is changed")
         self.assertNotIn("again", self.disk("custom-spells", "brass-storm")["how"])
 
+    def test_all_of_them_stand_beside_the_books(self):
+        self.keep("custom-spells", STORM)
+        self.keep("custom-spells", {**STORM, "id": "big-storm", "name": "Big Storm", "level": 1, "how": {**STORM["how"], "damage": [{"dice": "20d8", "type": "lightning"}]}})
+        page = self.spells()
+        fold = page.locator("[data-keep='spells:beside']")
+        fold.locator("> summary").click()
+        over = fold.locator("[data-group='over']").inner_text()
+        self.assertIn("Big Storm", over)
+        said = fold.inner_text()
+        self.assertIn("2 of 2 could be measured", said)
+        self.assertEqual(sorted(fold.locator("li strong").all_inner_texts()), ["Big Storm", "Brass Storm"], "the book's are the measure, and are not judged")
+        page.click("[aria-label='Look at it: Big Storm']")
+        self.until(page, "() => document.querySelector(\"[aria-label='Its name']\").value === 'Big Storm'")
+        self.assertEqual(page.crashed, [])
+
     def test_what_a_machine_read_is_to_be_looked_over_first(self):
         page = self.spells()
         page.click("summary:has-text('Paste its words')")
