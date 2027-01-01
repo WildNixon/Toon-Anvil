@@ -130,6 +130,14 @@ export const seenByPlayers = () => { const d = desk(); return d && picture(d); }
 
 /* ---- what goes out ---- */
 
+// What a person pressed: { again, n, used }. Was another device quicker, it is done once more on top of what that one did.
+let pressed = null;
+const byHand = (fn, n = 0) => (...a) => {
+  const before = pressed;
+  pressed = { again: () => byHand(fn, n + 1)(...a), n, used: false };
+  try { return fn(...a); } finally { pressed = before; }
+};
+
 function send() {
   tell();
   const d = desk();
@@ -140,9 +148,20 @@ function send() {
   ours = ours || body.on;
   if (body.on) remember();
   last = body;
+  const hand = pressed;
   cast.put(body).then(() => { if (body === last) { sent = body.on; lost = false; } }, (err) => {
     // Another device was quicker: what it has is taken over, and not overwritten by what stood here before.
-    if (err.newer) { toast('Another of your devices changed the map. Here it is as it stands now.', 'warn'); cast.readCast(); return; }
+    if (err.newer) {
+      if (hand?.used) return;
+      if (hand) hand.used = true;
+      const where = at;
+      cast.readCast().then(() => {
+        // Stopped there, or another map: then it is not done again.
+        if (hand && hand.n < 3 && casting() && at === where) hand.again();
+        else toast('Another of your devices changed the map. Here it is as it stands now.', 'warn');
+      });
+      return;
+    }
     if (body !== last) return;
     if (!cast.goesAgain(err)) {
       toast(`The screens did not get it: ${err.message || err}`, 'bad');
@@ -361,11 +380,11 @@ function go(d, cue, timed = false) {
   arm(cue.wait);                               // a recording that does not come holds nothing up
   return sound(cue, mine, timed).catch(() => 0).then((takes) => { if (mine === turn && timer && takes) arm(takes); });
 }
-export function press(id) {
+export const press = byHand((id) => {
   const d = desk();
   const cue = d?.cues.find((c) => c.id === id);
   return cue ? go(d, cue) : undefined;
-}
+});
 function step(timed = false) {
   stopClock();
   const d = desk();
@@ -376,7 +395,7 @@ function step(timed = false) {
   if (st.say && !watching) { st = { ...st, say: null }; send(); } else tell();
 }
 /** Play: the screens show it, and what goes by itself goes. After Pause it goes on where it was. */
-export function play() {
+export const play = byHand(() => {
   if (!desk()) return;
   if (!on.tv && !on.phones) on = { tv: true, phones: true };
   playing = true;
@@ -389,8 +408,8 @@ export function play() {
   if (!was) { step(); return; }
   if (was.voice) { voice = was.voice; playLine(voice.id, voice.x, was.from); }
   arm(was.left);
-}
-export function pause() {
+});
+export const pause = byHand(() => {
   const speaks = voice && playingNow() === voice.id;
   rest = timer ? { left: Math.max(0.5, (due - Date.now()) / 1000), voice: speaks ? voice : null, from: speaks ? playedFor() : 0 } : null;
   turn += 1;
@@ -398,11 +417,11 @@ export function pause() {
   stopClock();
   quiet();
   send();
-}
+});
 /** The next one now, without the wait. */
-export function next() { const d = desk(); const cue = d && nextCue(d.cues, st); if (cue) go(d, cue); else step(); }
+export const next = byHand(() => { const d = desk(); const cue = d && nextCue(d.cues, st); if (cue) go(d, cue); else step(); });
 /** Over: the screens go back to what they were, and the map to how it was set up. */
-export function stop() {
+export const stop = byHand(() => {
   stopClock();
   turn += 1;
   rest = null;
@@ -411,8 +430,8 @@ export function stop() {
   st = fresh();
   on = { tv: false, phones: false };
   send();
-}
-export function show(what, yes) { on = { ...on, [what]: yes }; send(); }
+});
+export const show = byHand((what, yes) => { on = { ...on, [what]: yes }; send(); });
 
 /** One recording by hand: a second press stops it. What lies under goes on. */
 export function toggleSound(x) {
@@ -440,4 +459,4 @@ export async function keep(change) {
   } catch (err) { toast(err.message || String(err), 'bad'); tell(); return false; }
 }
 /** For now: it is over with Stop. */
-export function forNow(change) { st = { ...st, ...change(st) }; send(); }
+export const forNow = byHand((change) => { st = { ...st, ...change(st) }; send(); });

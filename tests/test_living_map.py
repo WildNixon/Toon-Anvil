@@ -735,6 +735,29 @@ class Played(Room):
         self.assertTrue(self.cast()["playing"])
         self.assertTrue(self.playing(one))
 
+    def test_a_press_that_another_device_was_quicker_than_is_done_on_top(self):
+        """The second device has not heard of the newest yet when it is pressed: the server refuses, and it goes again."""
+        for what, want in (("[data-keep='mr:cue:cue:speak:person:npc-mira']", "said"), ("[data-keep='mr:stop']", "off")):
+            with self.subTest(want=want):
+                one, two = self.desk(), self.desk()
+                one.click("[data-keep='mr:tv']")
+                two.wait_for_function("() => document.querySelector(\"[data-keep='mr:tv']\").getAttribute('aria-pressed') === 'true'")
+                answers = []
+                two.on("response", lambda r: answers.append(r.status) if r.url.endswith("/api/cast") and r.request.method == "POST" else None)
+                two.route("**/api/cast", lambda r: r.abort() if r.request.method == "GET" and not answers else r.continue_())
+                one.click("[data-keep='mr:cue:cue:foes']")
+                self.came(lambda: "cue:foes" in self.cast()["state"]["done"], True)
+                two.click(what)
+                if want == "said":
+                    self.came(lambda: self.cast()["state"]["done"], ["cue:foes", "cue:speak:person:npc-mira"])
+                else:
+                    self.came(lambda: self.cast().get("on"), None)
+                self.came(lambda: (two.wait_for_timeout(20), list(answers))[1], [412, 200])
+                one.click("[data-keep='mr:stop']")
+                self.came(lambda: self.cast().get("on"), None)
+                one.close()
+                two.close()
+
     def test_the_last_to_press_play_has_the_clock(self):
         one, two = self.desk(), self.desk()
         one.click("[data-keep='mr:play']")

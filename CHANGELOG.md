@@ -27,7 +27,7 @@ and are left as they are.
     It is heard at the DM's computer only.
   - **On a second screen.** "Put it on a screen" opens a second window, casts to a television, or gives a link for a
     browser on another device. That screen has no seat at the table and gets the map alone.
-  - **On two computers of the DM's** each shows what the other did, and neither undoes it. The one where Play was pressed has the sound. After a reload the Screen says
+  - **On two computers of the DM's** each shows what the other did, and neither undoes it. Pressed on both at once, both count. The one where Play was pressed has the sound. After a reload the Screen says
     what is shown and has its Stop. Another campaign takes the map off.
   - **On the phones.** Play takes everybody who is free to Now, where the map is. Whoever is in a fight or writing gets a card
     instead, and in a fight on a narrow screen it comes when the fight is over. Players get only what you show: what is hidden is not sent to them at all.
