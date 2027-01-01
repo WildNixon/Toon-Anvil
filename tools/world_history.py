@@ -5,6 +5,7 @@
     python tools/world_history.py --years 900 --seed 7
     python tools/world_history.py --realms "Vale, Marrow, Skerry"
     python tools/world_history.py --all                    the small things too
+    python tools/world_history.py --land my-land.json      about your own regions (the file: tools/world_bridge.py)
 
 Eight realms, their harvests, sicknesses, towns, houses, wars and battles, worked year by year. The same seed, years
 and names give the same history on any machine. It is free: no service is asked and nothing is saved here. What it
@@ -14,7 +15,8 @@ It is an old world: at least 900 years are worked, and you get the last of them.
 of the engine, and asking for 400 adds a century before them and changes none of them. Every asking under 900 years
 takes as long as 900.
 
-The world is the engine's made-up one: only the names of its realms are yours. Its numbers are first guesses.
+Without a land the world is the engine's made-up one: only the names of its realms are yours. With one it is your own
+regions and factions (world_bridge.py). Its numbers are first guesses.
 """
 from __future__ import annotations
 
@@ -129,7 +131,7 @@ def _renamed(world: dict, names: list[str]) -> dict:
     return walk(world)
 
 
-def make(seed=1, years=300, realms=None, small=False, apart=False) -> dict:
+def make(seed=1, years=300, realms=None, small=False, apart=False, land=None) -> dict:
     """A history: {"seed", "years", "names", "realms", "rules", "events", "left_out", "faults", "check"}.
 
     An event is {"year", "at", "rank", "kind", "about", "subject", "other", "secret", "line", "causes"}. `year` is
@@ -138,27 +140,47 @@ def make(seed=1, years=300, realms=None, small=False, apart=False) -> dict:
     chronicler would write down, 3 the small things of a year, which are left out unless `small`. `left_out` is how
     many those were. `names` are the DM's own and `rules` is the name of the engine's rules. `faults` is how many
     times the engine's own yearly checker found the world unsound: it should be 0, and the screen says so when it is
-    not. With `apart` the work is done in a process of its own, so that a server goes on answering."""
+    not. With `apart` the work is done in a process of its own, so that a server goes on answering.
+
+    `land` is the DM's own regions and factions (world_bridge.py), in place of the made-up realms and of `realms`. The
+    answer then has "mine": True, "land": a mark of what was sent without its names, and no "names"; the subject and
+    the other side of an event are ids of the DM's places and powers, where they are one."""
     if isinstance(seed, bool) or not isinstance(seed, int) or not 0 <= seed <= MOST_SEED:
         raise Refused(f"The seed is a whole number from 0 to {MOST_SEED:,}.")
     if isinstance(years, bool) or not isinstance(years, int) or not 1 <= years <= MOST_YEARS:
         raise Refused(f"A history runs from 1 to {MOST_YEARS:,} years.")
-    names = clean_names(realms)
+    if land is not None:
+        import world_bridge
+        try:
+            land = world_bridge.checked(land)
+        except ValueError as e:                          # one plain sentence for the DM
+            raise Refused(str(e)) from None
+    names = clean_names(realms) if land is None else []
     worked = max(LEAST_WORKED, years)
     before = worked - years
-    key = (seed, worked, tuple(names))
+    key = (seed, worked, tuple(names), json.dumps(land))
+    asked = (seed, worked, names) if land is None else (seed, worked, names, land)
     with _one_at_a_time:
         if _last.get("key") != key:
             _last.clear()
-            _last.update((_work_apart if apart else _work)(seed, worked, names), key=key)
+            _last.update((_work_apart if apart else _work)(*asked), key=key)
         last = dict(_last)
     told = [{"year": e["at"] - before, **e} for e in last["told"] if e["at"] > before]
     events = [e for e in told if small or e["rank"] <= 2]
+    mine = {} if land is None else {"mine": True, "land": world_bridge.mark_of(land)}
     return {"seed": seed, "years": years, "names": names, "realms": last["realms"], "rules": last["rules"],
-            "events": events, "left_out": len(told) - len(events), "faults": last["faults"], "check": last["check"]}
+            "events": events, "left_out": len(told) - len(events), "faults": last["faults"], "check": last["check"],
+            **mine}
 
 
-def _work(seed: int, years: int, names: list[str]) -> dict:
+def _work(seed: int, years: int, names: list[str], land: dict | None = None) -> dict:
+    if land is not None:
+        import world_bridge
+        try:
+            made = world_bridge.work(seed, years, land)
+        except ValueError as e:                          # the land was checked: this is ours, and names the DM cannot know
+            raise NotMade("The history of these regions could not be finished. The window of the server says why.") from e
+        return {**made, "told": _told(made["told"])}
     from worldengine import history
     from worldengine.rulings import Rulings
     parts = [name for name, _switch in history.PARTS]
@@ -170,11 +192,14 @@ def _work(seed: int, years: int, names: list[str]) -> dict:
         run.to(years, Rulings(run.seed, run.tied["rules"], run.tied["numbers"], run.tied["map"]))
     except ValueError as e:                              # the engine's own refusal, already one plain sentence
         raise Refused(str(e)) from None
-    told = [{"at": e["year"], "rank": e["rank"], "kind": e["kind"], "about": ABOUT.get(e["kind"], "realm"),
-             "subject": e["subject"], "other": e["other"], "secret": e["kind"] in SECRET,
-             "line": e["line"], "causes": list(e["causes"])} for e in run.told()]
-    return {"told": told, "faults": len(run.faults), "check": run.chain[run.state.year][:16],
+    return {"told": _told(run.told()), "faults": len(run.faults), "check": run.chain[run.state.year][:16],
             "realms": list(world["realms"]), "rules": history.RULES}
+
+
+def _told(events: list[dict]) -> list[dict]:
+    return [{"at": e["year"], "rank": e["rank"], "kind": e["kind"], "about": ABOUT.get(e["kind"], "realm"),
+             "subject": e["subject"], "other": e["other"], "secret": e["kind"] in SECRET,
+             "line": e["line"], "causes": list(e["causes"])} for e in events]
 
 
 # --------------------------------------------------------------------------
@@ -198,13 +223,13 @@ def _start() -> subprocess.Popen:
                             | getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0))
 
 
-def _work_apart(seed: int, years: int, names: list[str]) -> dict:
+def _work_apart(*asked) -> dict:
     """_work() in a second process. In the server's own, a long history makes every phone wait. Its stdin stays open
     while this server lives: when that ends, however it ends, the other side hears it and ends too."""
     try:
         proc = _start()
     except OSError:                                      # no second process here: slower for the phones, but it comes
-        return _work(seed, years, names)
+        return _work(*asked)
     late = threading.Event()
 
     def stop():
@@ -215,7 +240,7 @@ def _work_apart(seed: int, years: int, names: list[str]) -> dict:
     clock.start()
     try:
         # Only ASCII goes over, so no computer's own alphabet can spoil a name.
-        proc.stdin.write(json.dumps([seed, years, names]).encode("ascii") + b"\n")
+        proc.stdin.write(json.dumps(asked).encode("ascii") + b"\n")
         proc.stdin.flush()
         said = json.loads(proc.stdout.read())
         if not isinstance(said, dict) or not ("refused" in said or ANSWER <= set(said) and isinstance(said["told"], list)):
@@ -278,13 +303,18 @@ def main(argv=None) -> int:
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--years", type=int, default=300)
     ap.add_argument("--realms", default="", help="your names for the realms, with commas between (eight at most)")
+    ap.add_argument("--land", default="", help="a JSON file with your own regions and factions, in place of the made-up realms")
     ap.add_argument("--all", action="store_true", help="the small things of each year too")
     ap.add_argument("--json", action="store_true", help="print it as JSON")
     a = ap.parse_args(argv)
     try:
-        got = make(a.seed, a.years, a.realms, a.all)
-    except Refused as e:
-        print(e, file=sys.stderr)
+        land = json.loads(Path(a.land).read_text(encoding="utf-8-sig")) if a.land else None
+        got = make(a.seed, a.years, a.realms, a.all, land=land)
+    except (OSError, ValueError) as e:
+        if isinstance(e, Refused):
+            print(e, file=sys.stderr)
+        else:
+            print(f"The file {a.land} cannot be read as a land: {e}", file=sys.stderr)
         return 2
     if hasattr(sys.stdout, "reconfigure"):               # a name may hold a letter that a Windows window cannot write
         sys.stdout.reconfigure(errors="replace")

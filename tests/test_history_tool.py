@@ -19,6 +19,7 @@ import re
 import statistics
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import unittest
@@ -104,6 +105,31 @@ class TheTool(unittest.TestCase):
                     world_history.make(*args)
                 said = str(caught.exception)
                 self.assertTrue(said and "Traceback" not in said and len(said) < 200, said)
+
+
+class TheCommand(unittest.TestCase):
+    def setUp(self):
+        young(self)
+
+    def said(self, *args):
+        with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err:
+            code = world_history.main(["--years", str(YEARS), *args])
+        return code, out.getvalue(), err.getvalue()
+
+    def test_it_reads_a_land_of_the_dms_own(self):
+        land = {"places": [{"id": "a", "name": "District 9", "power": None, "size": "small", "terrain": "forest", "coast": False}], "powers": [], "touch": []}
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder, "land.json")
+            path.write_text(json.dumps(land), encoding="utf-8")
+            code, out, _err = self.said("--all", "--land", str(path))
+            self.assertEqual(code, 0)
+            self.assertIn("District 9", out)
+            for bad, why in (("{", "cannot be read as a land"), ('{"places": []}', "needs one region at least")):
+                path.write_text(bad, encoding="utf-8")
+                code, _out, err = self.said("--land", str(path))
+                self.assertEqual(code, 2)
+                self.assertIn(why, err)
+        self.assertEqual(self.said("--land", "no such file")[0], 2)
 
 
 class AnOldWorld(unittest.TestCase):
@@ -400,11 +426,12 @@ def made_lines(seed, years, names):
 
 
 class ThePanel(Screens):
+    """The made-up world. Without a region there is no other: a history of the DM's own is in tests/test_world_land.py."""
     HERE = ".world-history-panel"
 
     def setUp(self):
         super().setUp()
-        self.keep("campaigns", {**CAMPAIGN, "calendar": {"months": [{"name": "Thaw", "days": 20}, {"name": "Reaping", "days": 25}], "weekdays": ["Oneday"],
+        self.keep("campaigns", {**CAMPAIGN, "regions": [], "calendar": {"months": [{"name": "Thaw", "days": 20}, {"name": "Reaping", "days": 25}], "weekdays": ["Oneday"],
                                                          "moons": [], "start": {"year": 700, "month": 0, "date": 1}, "weekday": 0, "era": "", "festivals": []}})
         self.host()
         self.asked, self.more, self.hold, self.broken = [], [], {}, None

@@ -1,0 +1,578 @@
+"""The DM's own regions and factions as a world of the world engine, and the history back in the DM's names.
+
+    land = {"places": [{"id", "name", "power": a power's id or None, "size", "terrain", "coast"}],
+            "powers": [{"id", "name"}], "touch": [[a place's id, another's, "land" or "sea"]]}
+
+A place is a province of the engine and a power is a realm. Land that nobody holds is a realm of its own, told as "the
+people of" that place. Inside, each has a mark for a name: letters only, worked from its id alone. So a new name or
+another order of the lists changes nothing of what happens, and a name may hold anything: a number, a colon, an emoji.
+
+NOTHING OF THE ENGINE'S OWN SETTING IS TOLD. The engine's sentences are not passed on. Each is known by its pattern
+(SAID) and said again here, in words that are true of any world of fantasy; one that has no pattern is not told at all.
+The houses, the bloodlines and the map of hexes are left out of the year, and nothing lies near a wasteland.
+
+What holds what is the DM's and never changes here: a town that was taken in a war goes back at its peace.
+
+How many people live in a place, how far apart two places lie and how the weather is shared out are first guesses from
+four sizes and ten kinds of land. Every such number is PROVISIONAL: nobody has played them.
+
+It raises ValueError with one plain sentence for the DM. tools/world_history.py is who asks.
+"""
+from __future__ import annotations
+
+import hashlib
+import re
+
+MOST_PLACES = 40
+MOST_NAME = 200
+MOST_ID = 100
+SIZES = {"tiny": (20000, 1), "small": (60000, 2), "middling": (160000, 3), "large": (400000, 4)}   # people fed on good
+#                                                                                   land, days from its edge to its seat
+# The campaign's word for the land: the engine's, and how much of good land's harvest it gives, in thousandths.
+TERRAIN = {"forest": ("forest", 900), "mountain": ("mountains", 500), "swamp": ("marsh", 600), "coast": ("open", 1000),
+           "underdark": ("mountains", 400), "urban": ("open", 1300), "desert": ("desert", 350),
+           "arctic": ("desert", 300), "grave": ("hills", 500), "planar": ("open", 800)}
+OTHER_LAND = "forest"                    # what the rest of the app takes a word for that it does not know
+NO_SKY = ("underdark", "planar")         # no rain falls there and no storm stands over it
+FIRST_PEOPLE = 50                        # one in so many of those the land feeds live there in the first year
+SEA_DAYS, HILL_DAYS = 2, 1
+SIDES = {"land": 5, "sea": 4}            # how wide a border is, in the engine's measure
+PLACES_A_ZONE, MOST_ZONES = 6, 4         # the engine's own made-up world has four, of six provinces each
+LEADERS = 3                              # one realm in so many, the largest, learns first
+OPENING = 500                            # the first year any two may meet, as in the made-up world
+DRAWN_TO = 1600                          # the last year that ties between realms are drawn for
+LEFT_OUT = ("sheet", "houses", "kin")
+RULES = "land-1"                         # changes when the numbers above or the way a land is made change
+
+_ID = "[a-z]{24}"
+_MARK = re.compile("Zq([prz])" + _ID)
+
+
+# --------------------------------------------------------------------------
+# what was sent
+# --------------------------------------------------------------------------
+
+
+def _text(value, most: int, what: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{what} must be given in words.")
+    if len(value) > most:
+        raise ValueError(f"{what} can be {most} letters at most: \"{value[:40].strip()}...\" is longer.")
+    return value
+
+
+def _name(value, what: str) -> str:
+    """A name on one line. A half of a letter, which no file can hold, becomes a question mark."""
+    text = " ".join("".join(ch if ch.isprintable() or ch.isspace() or ord(ch) > 159 else " "
+                            for ch in _text(value, MOST_NAME, what)).split())
+    return _text(text.encode("utf-16", "surrogatepass").decode("utf-16", "replace").replace("\ufffd", "?"),
+                 MOST_NAME, what)
+
+
+def _rows(land: dict, key: str, most: int, many: str) -> list:
+    rows = land.get(key, [])
+    if not isinstance(rows, list):
+        raise ValueError(f"The land's {key} must be a list.")
+    if len(rows) > most:
+        raise ValueError(many)
+    return rows
+
+
+def checked(land) -> dict:
+    """The land, checked, with everything in the order of the ids, and nothing in it that was not asked for. How long
+    each list is comes first: this runs in the server, and a body can be large."""
+    if not isinstance(land, dict):
+        raise ValueError("The land must be given as its places, its powers and what touches what.")
+    too_many = f"A history can hold {MOST_PLACES} regions at most."
+    places = _rows(land, "places", MOST_PLACES, too_many)
+    powers = _rows(land, "powers", MOST_PLACES, f"A history can hold {MOST_PLACES} factions at most.")
+    touch = _rows(land, "touch", 2 * MOST_PLACES * MOST_PLACES, "The list of regions that touch is too long.")
+    if not places:
+        raise ValueError("A history of your regions needs one region at least.")
+    held, lands, pairs = {}, {}, set()
+    for row in powers:
+        if not isinstance(row, dict):
+            raise ValueError("Each faction must be given with its id and its name.")
+        key = _text(row.get("id"), MOST_ID, "A faction's id")
+        if key in held:
+            raise ValueError("Two factions were sent with the same id.")
+        held[key] = {"id": key, "name": _name(row.get("name"), "A faction's name")}
+    for row in places:
+        if not isinstance(row, dict):
+            raise ValueError("Each region must be given with its id, its name, its size and its land.")
+        key, name = _text(row.get("id"), MOST_ID, "A region's id"), _name(row.get("name"), "A region's name")
+        if key in lands:
+            raise ValueError("Two regions were sent with the same id.")
+        power, size, terrain, coast = (row.get(k) for k in ("power", "size", "terrain", "coast"))
+        if power is not None and (not isinstance(power, str) or power not in held):
+            raise ValueError(f"\"{name}\" is held by a faction that was not sent.")
+        if not isinstance(size, str) or size not in SIZES:
+            raise ValueError(f"The size of \"{name}\" must be tiny, small, middling or large.")
+        if not isinstance(terrain, str) or len(terrain) > MOST_ID:
+            raise ValueError(f"The land of \"{name}\" must be one word.")
+        if not isinstance(coast, bool):
+            raise ValueError(f"Whether \"{name}\" is on the coast must be yes or no.")
+        lands[key] = {"id": key, "name": name, "power": power, "size": size,
+                      "terrain": terrain if terrain in TERRAIN else OTHER_LAND, "coast": coast}
+    for row in touch:
+        if not isinstance(row, list) or len(row) != 3 or not all(isinstance(x, str) for x in row):
+            raise ValueError("Each two regions that touch must be given as two ids, and land or sea.")
+        a, b, how = row
+        if a not in lands or b not in lands:
+            raise ValueError("A region was said to touch one that was not sent.")
+        if a == b:
+            raise ValueError(f"\"{lands[a]['name']}\" was said to touch itself.")
+        if how not in SIDES:
+            raise ValueError("Two regions touch by land or by sea.")
+        # Nobody sails from a place that has no coast: there the way goes over land.
+        pairs.add((min(a, b), max(a, b), how if lands[a]["coast"] and lands[b]["coast"] else "land"))
+    used = {p["power"] for p in lands.values()}
+    return {"places": [lands[k] for k in sorted(lands)], "powers": [held[k] for k in sorted(held) if k in used],
+            "touch": [list(p) for p in sorted(pairs)]}
+
+
+def _hashed(*parts: str) -> bytes:
+    return hashlib.sha256(b"".join(b"%d:" % len(raw) + raw for raw in (p.encode("utf-8", "surrogatepass") for p in parts))).digest()
+
+
+def mark_of(land: dict) -> str:
+    """A short mark of a checked land, its names left out: while it is the same, so is the history."""
+    rows = [RULES, *(x for p in land["places"] for x in (p["id"], "-" if p["power"] is None else "+" + p["power"], p["size"],
+                                                         p["terrain"], str(p["coast"]))),
+            "touch", *(x for row in land["touch"] for x in row)]
+    return _hashed(*rows).hex()[:12]
+
+
+# --------------------------------------------------------------------------
+# the engine's world
+# --------------------------------------------------------------------------
+
+
+def _token(what: str, key: str) -> str:
+    """The engine's name for a place (p), a realm (r) or a stretch of weather (z). All are of one length and begin with
+    two letters that no word of the engine has together, so none is a part of another or of anything else."""
+    n, out = int.from_bytes(_hashed(what, key), "big"), ""
+    for _ in range(24):
+        n, k = divmod(n, 26)
+        out += chr(97 + k)
+    return "Zq" + what + out
+
+
+def _realms(land: dict) -> list[dict]:
+    """Who stands for what: each power, and each place that nobody holds. In the order of the ids, a power first."""
+    of = {}
+    for i, p in enumerate(land["places"]):
+        of.setdefault(("", p["power"]) if p["power"] is not None else ("free", p["id"]), []).append(i)
+    names = {("", p["id"]): p["name"] for p in land["powers"]}
+    names.update({("free", p["id"]): p["name"] for p in land["places"]})
+    return [{"id": key[1], "free": key[0] == "free", "name": names[key], "places": of[key],
+             "token": _token("r", key[0] + ":" + key[1])} for key in sorted(of, key=lambda k: (k[1], k[0]))]
+
+
+def _days(land: dict, far: int) -> tuple[list, list]:
+    """(the borders, the days from each place to each other): the sum of the steps from seat to seat, the shortest way."""
+    places, size = land["places"], len(land["places"])
+    at = {p["id"]: i for i, p in enumerate(places)}
+    days = [far] * (size * size)
+    for i in range(size):
+        days[i * size + i] = 0
+    out = lambda p: SIZES[p["size"]][1] + HILL_DAYS * (TERRAIN[p["terrain"]][0] == "mountains")
+    borders = []
+    for a, b, how in land["touch"]:
+        i, j = at[a], at[b]                              # the places are in the order of their ids, so i < j
+        borders.append((i, j, SIDES[how], how))
+        step = out(places[i]) + out(places[j]) + SEA_DAYS * (how == "sea")
+        if days[i * size + j] == far or step < days[i * size + j]:
+            days[i * size + j] = days[j * size + i] = step
+    for m in range(size):
+        for a in range(size):
+            one = days[a * size + m]
+            if one != far:
+                for b in range(size):
+                    two = days[m * size + b]
+                    if two != far and (days[a * size + b] == far or one + two < days[a * size + b]):
+                        days[a * size + b] = one + two
+    return sorted(borders), days
+
+
+def _middle(zone: list, days: list, size: int, far: int, places: list) -> int:
+    """The place a stretch is named after: one under the sky, that reaches the most of it, and is nearest to them all."""
+    def key(a: int) -> tuple:
+        ways = [days[a * size + b] for b in zone]
+        return (places[a]["terrain"] in NO_SKY, ways.count(far), sum(d for d in ways if d != far), a)
+    return min(zone, key=key)
+
+
+def _zones(land: dict, days: list, far: int) -> list[dict]:
+    """The stretches of country that share their weather: what lies together, cut where it is largest. Places that no
+    way joins are put with others only so that the weather is not told for each of them."""
+    places, size, zones, seen = land["places"], len(land["places"]), [], set()
+    for a in range(size):
+        if a not in seen:
+            zones.append([b for b in range(size) if days[a * size + b] != far])
+            seen.update(zones[-1])
+    want = max(1, min(MOST_ZONES, -(-size // PLACES_A_ZONE)))
+    while len(zones) > 1:                                # the smallest together first: a lone island has no weather
+        one, two = sorted(zones, key=lambda z: (len(z), z))[:2]                                     # of its own
+        if len(zones) <= want and len(one) + len(two) > size // want:
+            break
+        zones = [z for z in zones if z is not one and z is not two] + [sorted(one + two)]
+    while len(zones) < want:
+        most = max(zones, key=lambda z: (len(z), [-a for a in z]))
+        if len(most) < 2:
+            break
+        way = lambda a, b: days[a * size + b] if days[a * size + b] != far else 10 ** 6
+        _gone, one, two = max((way(a, b), -a, -b) for a in most for b in most if a < b)
+        near = [a for a in most if way(a, -one) <= way(a, -two)]
+        zones = [z for z in zones if z is not most] + [near, [a for a in most if a not in near]]
+    out = []
+    for z in sorted(zones):
+        m = _middle(z, days, size, far, places)
+        out.append({"places": z, "middle": m, "alone": all(days[m * size + b] == far for b in z if b != m),
+                    "sky": any(places[a]["terrain"] not in NO_SKY for a in z), "token": _token("z", places[m]["id"])})
+    return out
+
+
+def world_of(land: dict, seed: int) -> dict:
+    """The engine's world of a checked land. Who hates, claims and helps whom is drawn from the seed, among those that
+    touch."""
+    from worldengine import land as ground
+    from worldengine import relations
+    places, realms = land["places"], _realms(land)
+    borders, days = _days(land, ground.FAR)
+    zones = _zones(land, days, ground.FAR)
+    of = {i: r for r, realm in enumerate(realms) for i in realm["places"]}
+    zone = {i: z for z, row in enumerate(zones) for i in row["places"]}
+    room = [SIZES[p["size"]][0] * TERRAIN[p["terrain"]][1] // 1000 for p in places]
+    people = [n // FIRST_PEOPLE for n in room]
+    added = lambda values: [sum(values[i] for i in r["places"]) for r in realms]
+    touch = sorted({(min(of[a], of[b]), max(of[a], of[b])) for a, b, _sides, _how in borders if of[a] != of[b]})
+    names, large = [r["token"] for r in realms], added(room)
+    first = sorted(range(len(realms)), key=lambda r: (-large[r], r))[:-(-len(realms) // LEADERS)]
+    return {"realms": names, "people": added(people), "room": large, "rivers": touch, "routes": [],
+            "leaders": sorted(first), "opening": OPENING, "zones": [z["token"] for z in zones],
+            "waste_near": [0] * len(zones), "borders": borders, "days": days,
+            "provinces": [{"name": _token("p", p["id"]), "realm": of[i], "people": people[i], "room": room[i],
+                           "kind": TERRAIN[p["terrain"]][0], "coast": p["coast"], "zone": zone[i]}
+                          for i, p in enumerate(places)],
+            **relations.drawn(names, touch, seed, OPENING, DRAWN_TO)}
+
+
+# --------------------------------------------------------------------------
+# what is told
+# --------------------------------------------------------------------------
+
+# In the patterns: {a} {d} a realm, {p} {q} a place, {z} a stretch of weather. In what is said also {ap} {dp}: the
+# place of a realm that is land nobody holds. A name goes in once, by itself, and is never read again.
+#
+# Each: a kind, the engine's sentence, and what is said. Where there is a second, it is said when the place at stake
+# ({p}, or the land of {d}) has nobody over it: "X, which the people of X held" is no sentence. No "its", "is" or
+# "was" stands by a power's name: one may be "Kesh" and the next "the Merchant Princes".
+TRUCE = " A truce followed."
+WAR = "{a} went to war with {d}"
+OVER = (" over land that {d} held and {a} claimed.", " over {dp}, which {a} claimed.")
+SAID = (
+    ("ships", "{a} learned to sail the rivers.", "{a} opened the roads to the neighbouring lands, after a long age apart."),
+    ("colonial", "{a} came into its colonial age, with shared ventures and true charts.",
+     "{a} came into an age of learning, with true maps and ventures shared with the neighbouring lands."),
+    ("war", "{a} went to war with {d} over what {d} holds and {a} claims.", WAR + OVER[0], WAR + OVER[1]),
+    ("war", "{a} went to war with {d} again over what {d} holds and {a} claims: an earlier peace had given it nothing.",
+     WAR + " again over the same claim: an earlier peace had brought no land."),
+    ("war", "{a} went to war with {d}, its rival, to humble it.", WAR + ", an old rival."),
+    ("war", "{a} went to war with {d} to break the embargo.", WAR + " to break an embargo."),
+    ("war", "{a} went to war with {d} over a wrong not yet answered.", WAR + " over a wrong not yet answered."),
+    ("war", "{a} went to war with {d}, its equal in strength.", WAR + ", for the two were near equal in strength."),
+    ("peace", "{a} and {d} made peace with nothing won. A truce stands between them.",
+     "{a} and {d} made peace, and neither had won anything." + TRUCE),
+    ("peace", "{d} held off {a}, and peace was made with nothing conceded. A truce stands between them.",
+     "{d} held off {a}, and peace was made with nothing given up." + TRUCE),
+    ("peace", "{a} prevailed over {d}, and peace was made. A truce stands between them.",
+     "{a} prevailed over {d}, and peace was made." + TRUCE),
+    ("peace", "{a} prevailed over {d}, and peace was made; what {a} claims is the DM's to rule on. A truce stands between them.",
+     "{a} prevailed over {d}, and peace was made." + TRUCE),
+    ("peace", "{a} humbled its rival {d}, and peace was made. A truce stands between them.",
+     "{a} humbled {d}, an old rival, and peace was made." + TRUCE),
+    ("peace", "{a} prevailed over {d}, and the embargo was ended. A truce stands between them.",
+     "{a} prevailed over {d}, and the embargo was ended." + TRUCE),
+    ("peace", "{a} prevailed over {d}, and the old wrong is answered. A truce stands between them.",
+     "{a} prevailed over {d}, and the wrong was put right." + TRUCE),
+    ("claim pressed", "{a} won its war and could now take what it claims from {d}; nothing changes hands unless the DM rules so.",
+     "{d} kept the land that {a} claimed, though {a} had won the war.",
+     "{dp} stayed free, though {a} had won the war and claimed the land."),
+    ("battle", "{a} came against {d} at {p}, and had the field.", "{a} fought {d} at {p} and won the field.",
+     "{a} fought the people of {p} and won the field."),
+    ("battle", "{d} met {a} at {p}, and held the field.", "{a} fought {d} at {p}, and {d} held the field.",
+     "{a} fought the people of {p}, who held the field."),
+    ("battle", "{a} and {d} met at {p}, and neither had the field.", "{a} and {d} fought at {p}, and neither won.",
+     "{a} and the people of {p} fought, and neither won."),
+    ("siege", "{a} sat down before {p}, which {d} holds.", "{a} laid siege to {p}, which {d} held.", "{a} laid siege to {p}."),
+    ("retreat", "The army of {a} found too little to eat in {p}, and turned back.",
+     "An army sent by {a} found too little to eat in {p}, and turned back."),
+    ("sickness", "{w} broke out in {p}, {v}.", "{w} broke out in {p}, {v}."),
+    ("sickness", "The sickness in {p} came to {q} {v}.", "The sickness in {p} came to {q} {v}."),
+    ("sickness", "Strangers brought an old sickness to {p}, where nobody had had it before.",
+     "Strangers brought an old sickness to {p}, where nobody had had it before."),
+    ("hunger", "{p} went hungry year upon year, for {v}.", "{p} went hungry year upon year, for {v}."),
+    ("leaving", "People left {p} in great numbers for {q}, {v}.", "People left {p} in great numbers for {q}, {v}."),
+    ("settled", "People from {q}, where land was short, settled {p}, which lay empty.",
+     "People from {q}, where land was short, settled {p}, which lay empty."),
+    ("emptied", "The last people of {p} were gone, and it lay empty: the cause was {v}.",
+     "The last people of {p} were gone, and the land lay empty. The cause was {v}."),
+    ("great gathering", "The squalls met on their road and stood in a great storm across {z}.", "A great storm stood over {z}."),
+    ("failed harvest", "The harvest failed across {z} because {v}.", "The harvest failed across {z} because {v}."),
+    ("failed harvest", "The harvest failed again across {z} because {v}.", "The harvest failed again across {z} because {v}."),
+    ("failed harvest", "The harvests went on failing across {z} because {v}.",
+     "The harvests went on failing across {z} because {v}."),
+    ("food from abroad", "{p} can no longer feed itself, and lives on food from {q}.",
+     "{p} could no longer feed itself, and came to live on food from {q}."),
+    ("trade cut", "Food from {q} no longer comes to {p}: {v}.", "Food from {q} no longer came to {p}, for {v}."),
+    ("choice", "{a} {w}: what decided it was {v}.", "{a} {w}. What decided it was {v}."),
+    ("choice", "{a} {w}: {v}.", "{a} {w}. {v}."),
+)
+TAKEN = "{p} opened its gates to {a} when its food was gone; only the DM's word can make it {a}'s."
+FELL = "{p} opened the gates to {a} when the food was gone"
+BACK = (", and went back to {d} at the peace.", ", and was free again at the peace.")       # once the war is over
+# Words inside a sentence, where the engine's own would not do. What is not here and holds no mark is said as it is,
+# when it is in PLAIN: nothing of the engine's is passed on that nobody has read.
+WORDS = {
+    "its own craft": "the skill of the people at home",
+    "the opening of the rivers": "the old fears had faded", "first contact": "the first meeting with strangers",
+    "for too few were left to work its fields": "for too few were left to work the fields",
+    "too few were left to work its fields": "too few were left to work the fields",
+    "it held more people than it could feed": "there were more people than the land could feed",
+    "more mouths than its own fields can feed": "more mouths than the fields could feed",
+    "too little food in its store": "too little food in store", "the squalls' own road": "the winds of that year",
+    "what the other holds and it claims": "a claim on land", "an embargo that stands": "an embargo",
+    "the food inside was gone": "the food inside the walls was gone",
+    # what a realm did with its good years, and why
+    "sent settlers to its emptiest land": "sent settlers to the emptiest land",
+    "turned to its roads": "spent the good years on roads", "turned to its walls": "spent the good years on walls",
+    "gave its plenty to learning": "gave the plenty of the land to learning",
+    "chose to keep its store": "put the plenty of the land into store",
+    "the state of its granaries": "the state of the granaries",
+    "how many the land must feed": "how many mouths there were to feed",
+    "how things stood on its borders": "how near danger lay", "how far apart its lands lie": "how far apart the lands lay",
+    "what it could afford": "how much there was to spend", "its people's own leaning": "the leaning of the people",
+    "it was the better on every count": "it was the better choice on every count",
+    "several things told together": "several things together decided it", "there was enough for all it weighed": "there was enough for everything",
+}
+PLAIN = frozenset((
+    "a light sickness", "a sickness", "a great sickness", "an old sickness", "which lay under siege",
+    "where the people went hungry", "where too many lived too close", "which strangers had begun to visit",
+    "and nobody could say from where", "by sea", "along the road", "with the traders", "with travellers", "the siege",
+    "hunger", "crowding", "newly met peoples", "an army had eaten the land bare", "the harvests had failed",
+    "an army fed from the land", "poor harvests", "too many called to arms", "more people than the land feeds",
+    "driven out by hunger", "where the living was better", "a better living elsewhere",
+    "a crowded land beside an empty one", "the war", "the sickness", "too few hands to go on", "the rains kept away",
+    "storms lay on the fields", "the season turned cold", "broke new fields", "called up soldiers",
+    "how much was still to be done", "nothing else could be done", "an old rivalry", "a wrong not yet answered",
+    "near-equal strength", "the field was even", "neither could go on", "no food on the march",
+    "no food before the walls", "a war won over the claim", "by chance", "the war between them"))
+# The causes, and ends of sentences, that name somebody.
+NAMING = (
+    ("learned from {a}", "learned from {a}"), ("the sickness in {p}", "the sickness in {p}"),
+    ("{a} won the field", "{a} won the field"), ("{a} was the greater realm", "the greater strength of {a}"),
+    ("{d} opened gates to {a}", "gates in the land of {d} were opened to {a}", "the gates of {dp} were opened to {a}"),
+    ("{a} was lucky in the peace", "the luck of {a} in the peace"),
+    ("{a} sent nobody (given up: no army could be fed there)", "{a} sent nobody, for no army could be fed there"),
+    ("{a} sent nobody (given up: the enemy there was thought too strong)",
+     "{a} sent nobody, for the enemy there seemed too strong"),
+    ("{a} sent nobody (given up: other ground was worth more)", "{a} sent nobody, for other ground was worth more"),
+    ("war between {a} and {d}", "war between {a} and {d}"), ("{a} and {d} are at war", "{a} and {d} were at war"),
+    ("an embargo between {a} and {d}", "an embargo between {a} and {d}"),
+    ("an embargo stands between {a} and {d}", "an embargo stood between {a} and {d}"),
+    ("no way between {a} and {d}", "no way between {a} and {d}"),
+    ("{a} and {d} no longer reach each other", "{a} and {d} could no longer reach each other"),
+)
+# Towns. What is built, and why.
+BUILT = {"walls": "Walls were", "harbour": "A harbour was", "market": "A market was", "granary": "A granary was",
+         "temple": "A temple was", "academy": "An academy was", "workshop": "Workshops were"}
+WHY_BUILT = {"there was a coast and people enough to use it": "there was a coast, and people enough to use it",
+             "there were people enough to trade": "", "there were mouths to store for": "there were many mouths to store for",
+             "there were people enough to keep it": "", "there were people enough to live by a craft": "",
+             "there were true charts and people enough to teach": "there were true maps, and people enough to teach"}
+CHOSE = "the realm chose it"
+WHY_RUINED = {"a long siege": "in a long siege", "a sickness that emptied the town": "after a great sickness",
+              "hunger": "in a time of hunger", "long neglect": "after long neglect"}
+RUINED = {"a sickness that emptied the town": "a great sickness"}
+NO_RAIN = {"the rains kept away": "a blight lay on the crops", "storms lay on the fields": "a blight lay on the crops",
+           "the season turned cold": "a blight lay on the crops"}
+
+
+def _pattern(words: str):
+    """An engine's sentence as a pattern. {w} and {v} are words of its own, looked up one by one."""
+    slot = {"p": "Zqp" + _ID, "q": "Zqp" + _ID, "z": "Zqz" + _ID, "w": r"[^:]+?", "v": r".+"}
+    seen, out = set(), ""
+    for i, part in enumerate(re.split(r"\{(\w)\}", words)):
+        out += re.escape(part) if i % 2 == 0 else f"(?P={part})" if part in seen else \
+            f"(?P<{part}>{slot.get(part, 'Zqr' + _ID)})"
+        seen.update({part} if i % 2 else ())
+    return re.compile(out)
+
+
+_SAID = {}
+for _kind, _theirs, *_ours in SAID:
+    _SAID.setdefault(_kind, []).append((_pattern(_theirs), _ours))
+_NAMING = [(_pattern(theirs), ours) for theirs, *ours in NAMING]
+_TAKEN = _pattern(TAKEN)
+
+
+class Teller:
+    """The engine's events of one land, in the DM's names."""
+
+    def __init__(self, land: dict, zones: list[dict]):
+        places = land["places"]
+        self.place = {_token("p", p["id"]): p for p in places}
+        self.realm = {r["token"]: r for r in _realms(land)}
+        self.zone = {z["token"]: (places[z["middle"]], z) for z in zones}
+        self.over = {_token("p", places[i]["id"]): r for r in self.realm.values() for i in r["places"]}
+        self.peace = {}                                  # the years in which each two made peace
+
+    def told(self, events: list[dict]) -> list[dict]:
+        """Those that have a sentence here, each with its names and ids put back."""
+        for e in events:
+            if e["kind"] == "peace":
+                self.peace.setdefault(frozenset((e["subject"], e["other"])), []).append(e["year"])
+        out = []
+        for e in events:
+            line = self.line(e)
+            if line:
+                causes = [c for c in (self.cause(x, e) for part in e["causes"] for x in part.split("; ")) if c]
+                out.append({**e, "line": line, "causes": causes or ["by chance"], "subject": self.id(e["subject"]),
+                            "other": self.id(e["other"])})
+        return out
+
+    def id(self, word: str) -> str:
+        """The DM's id for a mark: a stretch of weather goes by the place it is named after."""
+        return self.zone[word][0]["id"] if word in self.zone else (self.place.get(word) or self.realm.get(word) or {"id": word})["id"]
+
+    def own(self, place: str) -> bool:
+        """Is there nobody over this place to name? A power of the same name is no news either."""
+        realm = self.over[place]
+        return realm["free"] or realm["name"].casefold() == self.place[place]["name"].casefold()
+
+    def ruler(self, place: str) -> str:
+        return "the people there" if self.own(place) else self.name(self.over[place]["token"])
+
+    def name(self, mark: str) -> str:
+        if mark in self.place:
+            return self.place[mark]["name"]
+        if mark in self.zone:
+            place, zone = self.zone[mark]
+            return place["name"] if zone["alone"] else "the lands around " + place["name"]
+        realm = self.realm[mark]
+        return ("the people of " if realm["free"] else "") + realm["name"]
+
+    def put(self, words: str, got: dict) -> str:
+        """The sentence with its names in it, all put in at once, so that no name is ever read as part of it. It begins
+        with a capital, as far as its first letter has one."""
+        names = {k: self.name(v) if _MARK.fullmatch(v) else v for k, v in got.items()}
+        names.update({k + "p": self.realm[v]["name"] for k, v in got.items() if v in self.realm})
+        return re.sub(r"\{(\w+)\}", lambda m: names[m.group(1)], words)
+
+    @staticmethod
+    def begun(line: str) -> str:
+        return (line[0].upper() if len(line[0].upper()) == 1 else line[0]) + line[1:]
+
+    def cause(self, words: str, e: dict) -> str:
+        """A few words of the engine's in ours, or "" for those nobody has read."""
+        low = words[:1].lower() + words[1:]
+        if low in NO_RAIN and not self.zone[e["subject"]][1]["sky"]:
+            return NO_RAIN[low]
+        if low in WORDS or low in PLAIN:
+            return WORDS.get(low, low)
+        if words == CHOSE:
+            return "the will of " + self.ruler(e["subject"])
+        if words in WHY_BUILT or words in WHY_RUINED:
+            return WHY_BUILT.get(words) or RUINED.get(words) or words
+        for pattern, ours in _NAMING:
+            m = pattern.fullmatch(words)
+            if m:
+                got = m.groupdict()
+                return self.put(ours[-1] if "d" in got and self.realm[got["d"]]["free"] else ours[0], got)
+        return ""
+
+    def line(self, e: dict) -> str:
+        """What is said of an event, or "" when it is not to be told."""
+        kind, words = e["kind"], e["line"]
+        if kind == "taking":
+            m = _TAKEN.fullmatch(words)
+            return self.taken(e, m.groupdict()) if m else ""
+        if kind.split(" ")[0] in BUILT:
+            return self.town(e)
+        for pattern, ours in _SAID.get(kind, ()):
+            m = pattern.fullmatch(words)
+            if not m:
+                continue
+            got = m.groupdict()
+            for k in ("w", "v"):
+                if k in got:
+                    got[k] = self.cause(got[k], e)
+                    if not got[k]:
+                        return ""
+            if kind in ("sickness", "choice"):           # words that begin a sentence of their own
+                k = "w" if kind == "sickness" else "v"
+                if k in got and (kind == "sickness" or ours[0].endswith(". {v}.")):
+                    got[k] = self.begun(got[k])
+            if kind == "great gathering" and not self.zone[got["z"]][1]["sky"]:
+                return ""                                # no sky, no storm
+            own = self.own(got["p"]) if "p" in got else "d" in got and self.realm[got["d"]]["free"]
+            return self.begun(self.put(ours[-1] if own else ours[0], got))
+        return ""
+
+    def taken(self, e: dict, got: dict) -> str:
+        """A place that fell. Who holds what never changes here, so at the peace it went back: said only of a war that
+        is over in the years that were worked."""
+        holder = self.over[got["p"]]
+        got["d"] = holder["token"]
+        over = any(year >= e["year"] for year in self.peace.get(frozenset((got["a"], got["d"])), ()))
+        return self.begun(self.put(FELL + (BACK[self.own(got["p"])] if over else "."), got))
+
+    def town(self, e: dict) -> str:
+        """What was built or fell. The engine knows one town to a province, and the DM's region may be a kingdom: so
+        things are built in it, and it builds nothing itself."""
+        (what, how), cause, place = e["kind"].split(" "), e["causes"][0], e["subject"]
+        got = {"p": place, "h": self.ruler(place)}
+        if how == "ruined":
+            if cause not in WHY_RUINED:
+                return ""
+            return self.put(f"The {what if what != 'workshop' else 'workshops'} of {{p}} fell into ruin {WHY_RUINED[cause]}.", got)
+        if cause == CHOSE:
+            why = " by the will of {h}"
+        elif cause in WHY_BUILT:
+            why = ", for " + (WHY_BUILT[cause] or cause)
+        else:
+            return ""
+        if how == "raised":
+            return self.put(f"{BUILT[what]} {'raised' if what == 'walls' else 'built'} in {{p}}{why}.", got)
+        many = what in ("walls", "workshop")
+        return self.put(f"The {'workshops' if what == 'workshop' else what} of {{p}} {'were' if many else 'was'} "
+                        f"{'raised' if what == 'walls' else 'built'} again out of the ruin{why}.", got)
+
+
+# --------------------------------------------------------------------------
+# the work
+# --------------------------------------------------------------------------
+
+
+def begin(land: dict, seed: int) -> tuple:
+    """(a run ready to work, its rulings, who tells it) for a checked land."""
+    from worldengine import history
+    from worldengine.rulings import Rulings
+    parts = [name for name, _switch in history.PARTS if name not in LEFT_OUT]
+    run = history.begin(world_of(land, seed), parts, seed)
+    rulings = Rulings(run.seed, run.tied["rules"], run.tied["numbers"], run.tied["map"])
+    # The great ships, and the craft that stands in for them, are the engine's own setting. With no route to what they
+    # are built from nobody has the first, and with this nobody finds the second.
+    rulings.add("number", 1, "there are no great ships in the DM's land", "always", name="lesser_odds", value=0)
+    return run, rulings, Teller(land, _zones(land, _days(land, -1)[1], -1))
+
+
+def work(seed: int, years: int, land: dict) -> dict:
+    """The history of a checked land: {"told": the engine's events with our words in them, "faults", "check", "realms",
+    "rules"}."""
+    from worldengine import history
+    run, rulings, teller = begin(land, seed)
+    run.to(years, rulings)
+    return {"told": teller.told(run.told()), "faults": len(run.faults), "check": run.chain[run.state.year][:16],
+            "realms": [r["name"] for r in teller.realm.values()], "rules": history.RULES + " " + RULES}
