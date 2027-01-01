@@ -1,0 +1,71 @@
+/* A living map (living-map.js): on the DM's desk, on a phone and on the big screen. */
+.lm { position: relative; width: 100%; height: 100%; min-height: 0; overflow: hidden; border-radius: 6px; background: #14161c; color: #fff; container-type: size; }
+.lm-stage { position: absolute; inset: 0; touch-action: none; cursor: grab; outline-offset: -3px; }
+.lm-stage:active { cursor: grabbing; }
+.lm-stage > * { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.lm-dark, .lm-sky, .lm-over { pointer-events: none; }
+.lm.no-names .lm-over, .lm.no-sky .lm-sky { visibility: hidden; }
+
+.lm-coin { fill: #24405e; }
+.lm-rim { fill: none; stroke: #e9d9a6; stroke-width: 4; }
+.lm-thing.is-foe .lm-coin { fill: #6d1a16; } .lm-thing.is-foe .lm-rim { stroke: #e08a6a; }
+.lm-thing.is-person .lm-coin { fill: #3c4f38; } .lm-thing.is-person .lm-rim { stroke: #cfe0b4; }
+.lm-thing.is-mine .lm-rim { stroke: #ffd34d; stroke-width: 6; }
+.lm-thing.is-fallen .lm-body { opacity: .45; }
+.lm-crest { image-rendering: pixelated; }
+.lm-face { clip-path: circle(50%); }
+.lm-letter { font: 700 26px Cinzel, Georgia, serif; fill: #fff; }
+.lm .is-hidden { opacity: .5; }
+.lm-thing.is-hidden { opacity: .62; }
+.lm-thing.is-hidden .lm-rim { stroke-dasharray: 7 6; }
+.lm-thing.is-new { animation: lm-in .7s ease-out; }
+@keyframes lm-in { from { opacity: 0; } }
+
+.lm-over text { font-family: 'Alegreya Sans', system-ui, sans-serif; font-weight: 700; font-size: calc(14px * var(--lm-k, 1)); fill: #fff; paint-order: stroke; stroke: rgba(12, 16, 28, .88); stroke-width: calc(4px * var(--lm-k, 1)); stroke-linejoin: round; }
+.lm-name text { font-size: max(calc(13px * var(--lm-k, 1)), 15px); transform: translateY(max(calc(13px * var(--lm-k, 1)), 15px)); }
+.lm-name.is-up text { transform: translateY(max(calc(-5px * var(--lm-k, 1)), -6px)); }
+.lm-name.is-out { display: none; }
+.lm-name.is-hidden text { fill: #d8dce4; font-style: italic; }
+.lm-place text { font-family: Cinzel, Georgia, serif; font-size: max(calc(15px * var(--lm-k, 1)), 22px); letter-spacing: .06em; fill: #fbf3dc; }
+.lm-place.is-land text { font-size: max(calc(17px * var(--lm-k, 1)), 30px); text-transform: uppercase; fill: #14243f; stroke: rgba(246, 250, 252, .9); }
+.lm-ring { fill: none; stroke: #ffd34d; stroke-width: 5; stroke-dasharray: 12 8; }
+
+.lm-flame { transform-box: fill-box; transform-origin: 50% 100%; animation: lm-flicker .5s ease-in-out infinite alternate; }
+.lm-glimmer { animation: lm-glimmer 2.2s ease-in-out infinite alternate; }
+.lm-ripple { transform-box: fill-box; transform-origin: center; animation: lm-ripple 2.6s ease-out infinite; }
+.lm-turn { transform-box: fill-box; transform-origin: center; animation: lm-turn 9s linear infinite; }
+.lm-stream { animation: lm-stream 3.4s linear infinite; }
+.lm-waves { animation: lm-waves 6s ease-in-out infinite alternate; }
+.lm-stage.is-shaken { animation: lm-shake .55s linear; }
+@keyframes lm-flicker { from { transform: scale(.94, .9) skewX(-3deg); } to { transform: scale(1.04, 1.1) skewX(4deg); } }
+@keyframes lm-glimmer { from { opacity: .62; } to { opacity: 1; } }
+@keyframes lm-ripple { from { transform: scale(.4); opacity: 1; } to { transform: scale(1.5); opacity: 0; } }
+@keyframes lm-turn { to { transform: rotate(360deg); } }
+@keyframes lm-stream { to { stroke-dashoffset: -208; } }
+@keyframes lm-waves { to { transform: translate(14px, 5px); } }
+@keyframes lm-shake { 20% { transform: translate(-7px, 4px); } 40% { transform: translate(8px, -5px); } 60% { transform: translate(-5px, -4px); } 80% { transform: translate(4px, 3px); } }
+
+.lm-title { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); max-width: 70%; padding: 4px 16px; font: 700 clamp(14px, 2.4cqw, 34px)/1.3 Cinzel, Georgia, serif; text-align: center; color: #fbf3dc; text-shadow: 0 2px 6px #000, 0 0 2px #000; pointer-events: none; }
+.lm-say { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); width: min(92%, 62em); max-height: 46%; overflow-y: auto; padding: 10px 18px; border-radius: 8px; background: rgba(14, 16, 24, .84); color: #fdf8ea; font: 400 clamp(15px, 1.9cqw, 30px)/1.4 Alegreya, Georgia, serif; }
+.lm-say p { margin: 0; max-width: none; color: inherit; }
+.lm-say strong { display: block; font-family: 'Alegreya Sans', sans-serif; font-size: .82em; color: #ffd98a; }
+.lm-say[hidden], .lm-title[hidden] { display: none; }
+
+.lm-keys { position: absolute; top: 8px; left: 8px; display: flex; flex-wrap: wrap; gap: 5px; max-width: calc(100% - 16px); }
+.lm-key { min-width: 34px; min-height: 34px; padding: 4px 9px; border: 1px solid rgba(255, 255, 255, .35); border-radius: 5px; background: rgba(18, 22, 34, .8); color: #fff; font: 600 13px/1 'Alegreya Sans', system-ui, sans-serif; cursor: pointer; }
+.lm-key[aria-pressed="false"] { opacity: .6; text-decoration: line-through; }
+.lm-key:focus-visible, .lm-stage:focus-visible { outline: 3px solid #ffd34d; }
+
+@media (prefers-reduced-motion: reduce) {
+  .lm *, .lm-stage.is-shaken { animation: none !important; }
+}
+
+/* On a player's screen: in the scene of Now, or above the rest on a wide one. */
+.scene.is-cast::before { display: none; }
+.scene.is-cast > .lm { position: absolute; inset: 0; border-radius: 0; }
+.scene.is-cast > :not(.lm) { z-index: 3; }
+.cast-panel { height: min(58vh, 620px); margin-bottom: 14px; }
+@container (max-width: 1000px) { .has-keys .lm-title { top: 48px; } }
+@container (max-width: 560px) { .lm-key[data-layer] { display: none; } .lm-title { max-width: 92%; } }
+/* A phone on its side: little height, so the words are small and the map keeps some of it. */
+@container (max-height: 260px) { .lm-key[data-layer] { display: none; } .lm-say { bottom: 4px; max-height: 42%; padding: 4px 10px; font-size: 14px; line-height: 1.25; } .has-keys .lm-title, .lm-title { top: 4px; font-size: 14px; } }

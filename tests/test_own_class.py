@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import functools
 import json
+import os
 import unittest
 
 import tests.test_words as words
@@ -18,6 +19,8 @@ from tests.test_link import hero
 from tests.test_own_origins import RULES, AtTheServer as Seats, Origins
 
 setUpModule, tearDownModule = words.setUpModule, words.tearDownModule
+
+SHOTS = os.environ.get("TOON_SHOTS")       # a folder, to look at the screens
 
 # The reader and the review's record with no page: nothing of them draws until it is asked to.
 READER = """
@@ -58,7 +61,8 @@ def shielded() -> dict:
 
 BRASS = {"id": "brass-hand", "kind": "subclass", "name": "Brass Hand", "class": "tinker", "ruleset": "2024", "casting": {"ability": "cha", "points": None},
          "features": [{"id": "brass-grip", "name": "Brass Grip", "level": 3, "text": "Your grip is brass.", "effects": [{"type": "damage_rider", "dice": "coil_die", "trigger": "on_hit"}]}]}
-KIM = {**hero("kim", "Kim Ironhand"), "abilities": {"str": 10, "dex": 14, "con": 14, "int": 16, "wis": 10, "cha": 12}}
+KIM = {**hero("kim", "Kim Ironhand"), "abilities": {"str": 10, "dex": 14, "con": 14, "int": 16, "wis": 10, "cha": 12},
+       "inventory": [{"id": "pouch", "name": "Component Pouch", "qty": 1}]}
 
 
 def kim(level, cls="tinker", subclass=None, **more):
@@ -99,11 +103,14 @@ class FromThePage(unittest.TestCase):
 
     def test_the_one_that_casts_as_a_paladin(self):
         rec = record("lamplighter")
+        slots = rec["casting"].pop("slots")
         self.assertEqual(rec["casting"], {"castsAs": "paladin", "ability": "int", "points": None})
+        self.assertEqual([len(slots), slots[0]], [20, []], "its own table, which has nothing at level 1")
         self.assertGreater(len(rec["spellList"]), 20)
         got = run("""const o = bench(PAGE); say(cls.classWarns(o));""", PAGE=LAMPLIGHTER)
-        self.assertEqual(got, ["Spell slots: at level 1 the page has none, and the Paladin has 2 of level 1. The Paladin's are used.",
-                               "It casts as a Paladin: its slots and how many spells it prepares are the Paladin's. Its spell list is the Paladin's, and it casts with Intelligence."])
+        self.assertEqual(got, ["Spell slots: at level 1 the page has none, and the Paladin has 2 of level 1. The page's are used. Look at them under \"Magic\".",
+                               "It has spell slots of its own. How many spells it prepares is the Paladin's where its table does not say it. Its spell list is the Paladin's, and it casts with Intelligence. "
+                               "Beside another class with slots it counts as a Paladin, and never has fewer than its own table gives."])
 
     def test_opened_again_it_is_the_same_and_an_export_comes_back(self):
         for name in ("tinker", "stoker", "lamplighter"):
@@ -218,10 +225,11 @@ class OnTheSheet(unittest.TestCase):
     def test_slots_of_a_paladin_and_the_ability_of_its_own(self):
         got = run("""const at = (...classes) => sheet({ ...K, classes }, C).spellcasting;
           const pal = (level) => sheet({ ...K, classes: [{ class: 'paladin', level }] }).spellcasting.slots;
-          say([Array.from({ length: 20 }, (_, i) => JSON.stringify(at({ class: 'lamplighter', level: i + 1 }).slots) === JSON.stringify(pal(i + 1))).every(Boolean),
+          say([Array.from({ length: 20 }, (_, i) => JSON.stringify(sheet({ ...K, classes: [{ class: 'lamplighter', level: i + 1 }] }, { ...C, casting: { ...C.casting, slots: undefined } }).spellcasting.slots) === JSON.stringify(pal(i + 1))).every(Boolean),
+            [1, 2, 5, 20].every((level) => JSON.stringify(at({ class: 'lamplighter', level }).slots) === JSON.stringify(C.casting.slots[level - 1])),
             at({ class: 'lamplighter', level: 5 }).ability, at({ class: 'lamplighter', level: 5 }).saveDc, at({ class: 'lamplighter', level: 4 }, { class: 'wizard', level: 3 }).slots]);""",
                   K=KIM, C=record("lamplighter"))
-        self.assertEqual(got, [True, "int", 14, [4, 3, 2]])
+        self.assertEqual(got, [True, True, "int", 14, [4, 3, 2]])
 
     def test_a_subclass_of_ones_own(self):
         got = run("""const at = (level, sub) => sheet({ ...K, classes: [{ class: 'tinker', level, subclass: sub }] }, C, B);
@@ -363,6 +371,33 @@ class InTheReview(Origins):
         self.assertEqual({k: v for k, v in kept.items() if k not in ("updatedAt", "columns", "sourceFile", "version")},
                          {k: v for k, v in record("tinker").items() if k not in ("columns", "sourceFile")})
         self.assertIn("d6 \u00b7 5 features", page.locator(".hb-row").inner_text())
+        self.assertEqual(page.crashed, [])
+
+    def test_its_own_spell_slots_are_written_line_by_line(self):
+        page = self.bench()
+        self.drop(page, ("lamplighter.md", LAMPLIGHTER))
+        self.press(page, "Open the review")
+        box = self.origin(page, "Lamplighter")
+        which = box.get_by_label("Its spell slots are", exact=True)
+        self.assertEqual(which.input_value(), "own", "the page has a table of its own")
+        lines = box.get_by_label("Its own spell slots", exact=False).last
+        lines.fill("1: 2\nmany: 3")
+        lines.blur()
+        self.press(page, "Save", ".hb-origin")
+        self.told(page, 'In its spell slots, "many: 3" is no level with its slots')
+        lines = box.get_by_label("Its own spell slots", exact=False).last
+        lines.fill("1: 2\n3: 4, 2")
+        lines.blur()
+        if SHOTS:
+            for wide in (1366, 360):
+                page.set_viewport_size({"width": wide, "height": 768})
+                lines.scroll_into_view_if_needed()
+                page.screenshot(path=f"{SHOTS}/slots-{wide}.png")
+        page.set_viewport_size({"width": 360, "height": 740})
+        self.assertLessEqual(page.evaluate("() => { const b = document.querySelector('.hb-origin'); return b.scrollWidth - b.clientWidth; }"), 1)
+        self.press(page, "Save", ".hb-origin")
+        self.told(page, "Lamplighter is saved.")
+        self.assertEqual(self.disk("homebrew", "lamplighter")["casting"]["slots"][:4], [[2], [2], [4, 2], [4, 2]])
         self.assertEqual(page.crashed, [])
 
     def test_the_review_knows_which_spells_are_kept_back(self):

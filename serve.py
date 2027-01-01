@@ -122,7 +122,9 @@ from shelf import file_hash, now_iso  # noqa: E402
 from table import (PICTURE_FIELD, PICTURE_TYPES, Damaged, FileBusy,  # noqa: E402
                    light_record, list_map, patiently, picture_of, plain_json, read_map, read_page,
                    read_record, set_aside, write_whole)
+import adding  # noqa: E402
 import buying  # noqa: E402
+import castboard  # noqa: E402
 import ending  # noqa: E402
 import landing  # noqa: E402
 import giving  # noqa: E402
@@ -3093,6 +3095,41 @@ class Handler(SimpleHTTPRequestHandler):
         local-machine bypass: every browser on the DM's machine is local."""
         return self._dm_or_solo("only the DM files books on the shelf")
 
+    def _cast(self, query: dict):
+        """What is shown now, as this reader may have it. `tv=1` asks as a big
+        screen: one with its own token, or a window on this computer."""
+        since = (query.get("since") or [None])[0]
+        token = self._token()
+        me = self._viewer()
+        dm = me is None or me.get("role") == "dm"
+        if "tv" in query:
+            mod = self._table()
+            may = not self._as and (self._is_local() or (dm and not self._waits())
+                                    or (mod is not None and mod.read().get("open") and castboard.is_screen(DATA, token)))
+            if not may:
+                return self._send_json({"error": "This screen has no place at the table.", "needsJoin": True}, 401)
+            return self._send_json(castboard.reader(DATA, "tv", since, token if castboard.is_screen(DATA, token) else "here"))
+        return self._send_json(castboard.reader(DATA, "dm" if dm else str(me.get("role")), since))
+
+    def _new_screen(self, payload):
+        """A place for a big screen: the DM asks for one, or the screen has the table's code."""
+        with _write_lock:                 # no table closes or opens between the question and the answer
+            out, status = self._place_for_screen(payload if isinstance(payload, dict) else {})
+        return self._send_json(out, status)
+
+    def _place_for_screen(self, payload: dict) -> tuple[dict, int]:
+        mod = self._table()
+        data = mod.read() if mod else {}
+        if not data.get("open"):
+            return {"error": "No table is open. Ask the DM to start one."}, 409
+        who = mod.whoami(self._token())
+        code = payload.get("code")
+        dm = bool(who and who.get("role") == "dm")
+        if not dm and not (isinstance(code, str) and data.get("code") and mod.normalise_code(code) == data["code"]):
+            return {"error": "That code does not match."}, 403
+        token = castboard.new_screen(DATA, dm)
+        return ({"ok": True, "token": token}, 200) if token else ({"error": "There are as many screens as the table takes. Turn one off and try again."}, 429)
+
     def _dm_or_solo(self, refusal: str):
         """(allowed, response_tuple) for what is the DM's at a table, and
         yours when you play alone."""
@@ -3701,6 +3738,26 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._send_json({"error": "bad json body"}, 400)
             return self._send_json(*read_pictures(str(payload.get("hash") or "")))
 
+        if parsed.path == "/api/shelf/adding":
+            # Around "Add all to the library": {act: "begin", document}, then {act: "going", key} while it
+            # lasts, then {act: "end", document, key, report}. tools/adding.py says what each is for.
+            payload = self._read_json()          # drain before judging
+            allowed, err = self._shelf_guard()
+            if not allowed:
+                return self._send_json(*err)
+            if not isinstance(payload, dict):
+                return self._send_json({"error": "bad json body"}, 400)
+            act, document, key = payload.get("act"), payload.get("document"), str(payload.get("key") or "")
+            if act == "going":
+                return self._send_json({"ok": adding.going(key)})
+            if act not in ("begin", "end") or not isinstance(document, str) or not safe_name(document):
+                return self._send_json({"error": "bad request"}, 400)
+            if act == "end":
+                return self._send_json(*adding.end(EXTRACTED / document, key, payload.get("report")))
+            if not (EXTRACTED / document).is_dir():
+                return self._send_json({"error": "That book is not in the library."}, 404)
+            return self._send_json(*adding.begin(DATA, document, key))
+
         if parsed.path == "/api/shelf/remove":
             # Undo an accidental drop. ONLY for uploads: an uploaded file's
             # source still sits wherever the user dragged it from, but a book
@@ -3810,6 +3867,22 @@ class Handler(SimpleHTTPRequestHandler):
             self.wfile.write(body)
             return None
 
+        # ---- the big screen (tools/castboard.py) -------------------------
+        if parsed.path == "/api/cast/screen":
+            return self._new_screen(self._read_json() or {})
+        if parsed.path == "/api/cast":
+            # The body first: a slow one may end after the table did, and is refused then.
+            payload = self._read_json()
+            with _write_lock:
+                allowed, err = self._dm_or_solo("only the DM shows a map")
+                if allowed and isinstance(payload, dict) and payload.get("table") is True and not (self._table() or table).read().get("open"):
+                    # Sent from a table that closed meanwhile. Who plays alone does not say that there is one.
+                    allowed, err = False, ({"error": "the table is closed"}, 409)
+                out, status = err if not allowed else castboard.put(DATA, payload, self._client()) if isinstance(payload, dict) else ({"error": "bad json body"}, 400)
+            if status == 200:
+                bump("cast", None, self._client())
+            return self._send_json(out, status)
+
         # ---- the table -------------------------------------------------
         if parsed.path.startswith("/api/table/"):
             mod = self._table()
@@ -3831,11 +3904,16 @@ class Handler(SimpleHTTPRequestHandler):
                 camp = ending.campaigns(DATA).get(safe_id(str(payload.get("campaignId") or "")))
                 if camp and camp[2]:
                     return self._send_json({"error": f"{camp[0]} is put away. Take it out again to play it."}, 409)
-                out = mod.open_table(
-                    payload.get("name") or "DM",
-                    campaign_id=safe_id(str(payload.get("campaignId") or ""))
-                    or None,
-                    campaign_name=payload.get("campaignName") or None)
+                with _write_lock:
+                    # What was shown before is not for who sits down now.
+                    off = castboard.over(DATA)
+                    out = mod.open_table(
+                        payload.get("name") or "DM",
+                        campaign_id=safe_id(str(payload.get("campaignId") or ""))
+                        or None,
+                        campaign_name=payload.get("campaignName") or None)
+                if off:
+                    bump("cast")          # the DM's own page too: its map is off as well
                 bump("table", None, self._client())
                 return self._send_json(out)
 
@@ -3848,9 +3926,16 @@ class Handler(SimpleHTTPRequestHandler):
                 fight = kind_dir("encounters") / "current.json"
                 with _write_lock:
                     together.mend(DATA)
+                    was = fight_kept() if fight.exists() else None
+                    # Stopped for the night in the middle of a fight: it waits where no seat can ask for it.
+                    if payload.get("hold") is True and giving.running(was):
+                        kept = mod.held_path(mod.campaign_marked() or mod.read().get("campaignId"))
+                        kept.parent.mkdir(parents=True, exist_ok=True)
+                        patiently(shutil.copyfile, fight, kept)
                     out = mod.close_table()
+                    if castboard.over(DATA):
+                        bump("cast")
                     if fight.exists():
-                        was = fight_kept()
                         patiently(fight.unlink)
                         bump("encounters", "current", self._client(), unseen=table.unsaid_fight("encounters", was, None))
                         settle_effects(mod, who, None, was)
@@ -3932,6 +4017,38 @@ class Handler(SimpleHTTPRequestHandler):
                 out = mod.set_started(bool(payload.get("started", True)))
                 bump("table", None, self._client())
                 return self._send_json(out)
+
+            if action == "held":
+                # The fight that was on when the table closed: go on with it, or let it go.
+                if not self._dm_token(mod, "only the DM goes on with the fight"):
+                    return None
+                kept, fight = mod.held_path(mod.campaign_marked() or mod.read().get("campaignId")), kind_dir("encounters") / "current.json"
+                with _write_lock:
+                    together.mend(DATA)
+                    try:
+                        held = read_record(kept)
+                    except (Damaged, OSError):
+                        return self._send_json({"error": "no fight is waiting"}, 404)
+                    if payload.get("do") == "bring":
+                        now = fight_kept() if fight.exists() else None
+                        if now and now.get("combatants") and now.get("fightId") != held.get("fightId"):
+                            return self._send_json({"error": "Another fight is there. Clear it first, then go on with this one"}, 409)
+                        # The same one, that the DM's own screen had kept and sent again: that is the newer.
+                        if not (now and now.get("combatants")):
+                            fight.parent.mkdir(parents=True, exist_ok=True)
+                            write_whole(fight, json.dumps(held, ensure_ascii=False, indent=1))
+                            bump("encounters", "current", self._client())
+                            settle_effects(mod, mod.whoami(self._token()), held, None)
+                    patiently(kept.unlink)
+                bump("table", None, self._client())
+                return self._send_json({"ok": True})
+
+            if action == "pause":
+                if not self._dm_token(mod, "only the DM pauses the session"):
+                    return None
+                out = mod.set_paused(payload.get("paused") is not False)
+                bump("table", None, self._client())
+                return self._send_json(out, 200 if out.get("ok") else 409)
 
             if action == "grant":
                 # Permit a character (or every player's character) to level.
@@ -4060,6 +4177,37 @@ class Handler(SimpleHTTPRequestHandler):
             except OSError as err:
                 return self._send_json({"error": f"It was made and could not be saved: {err.strerror or err}."}, 507)
 
+        if parsed.path in ("/api/studio/plan", "/api/studio/say", "/api/studio/keep", "/api/studio/drop"):
+            # What is made to be heard in one campaign (tools/studio.py).
+            payload = self._read_json()          # drain before judging
+            allowed, err = self._dm_or_solo("only the DM has things made for a campaign")
+            if not allowed:
+                return self._send_json(*err)
+            if payload is None:
+                return self._send_json({"error": "bad json body"}, 400)
+            tools_on_path()
+            import studio                                  # noqa: PLC0415
+            does, sid, out = parsed.path.rsplit("/", 1)[1], payload.get("id"), {}
+            try:
+                where = studio.folder(DATA, payload.get("campaign"))
+                if does == "plan":
+                    out = {"plan": studio.keep_plan(where, payload.get("plan"), payload.get("was"))}
+                elif does == "say":
+                    # It costs the DM's credits, so it is asked for like every other purchase.
+                    refusal = self._may_spend()
+                    if refusal:
+                        return self._send_json(*refusal)
+                    out = studio.say(where, sid, payload.get("row"), model=payload.get("model"), voice=payload.get("voice"), credits=payload.get("credits"))
+                elif does == "keep":
+                    studio.keep(where, sid, payload.get("row"), payload.get("audio"))
+                else:
+                    studio.drop(where, sid)
+                return self._send_json({"ok": True, **out, **({} if does == "plan" else {"made": studio.listing(where)})})
+            except studio.Refused as why:
+                return self._send_json(studio.connectors.without_keys({"error": str(why)}), 502 if does == "say" else 400)
+            except OSError as err:
+                return self._send_json({"error": f"It could not be saved: {err.strerror or err}."}, 507)
+
         if parsed.path == "/api/spoken":
             # The DM's own spoken note, for a program on this computer (tools/spoken.py).
             payload = self._read_json()          # drain before judging
@@ -4187,6 +4335,11 @@ class Handler(SimpleHTTPRequestHandler):
                     now = planned()
             if now.get("refusal"):
                 return self._send_json({"ok": False, "capability": cap_id, "error": now["refusal"]}, 502)
+            # The page says that the words of a picture or a sound were written out of the DM's book.
+            # It may have read the switch a while ago, so it is asked here, for whoever does it now.
+            if how in ("image", "make") and payload.get("book") is True and not connectors.stays_here(now) and not connectors.books_away():
+                return self._send_json({"ok": False, "error": "These words come out of your book, and they stay on this computer. Nothing was sent. "
+                                        "Settings, under Helpers, can let a service read parts of it."}, 403)
             said = payload.get("agreed")
             if (now["paid"] or said is not None) and not connectors.agreed(said, now):
                 return self._send_json(
@@ -4556,6 +4709,7 @@ class Handler(SimpleHTTPRequestHandler):
         together.sweep(DATA, secrets.token_hex(8), new, gone)
         if mod:
             mod.forget_evening(cid)
+            mod.held_path(cid).unlink(missing_ok=True)
         # What is remembered of the log is of another log now, and so is every place in it a browser holds.
         _SEAL = secrets.token_bytes(32)
         with _spent_lock:
@@ -4890,6 +5044,9 @@ class Handler(SimpleHTTPRequestHandler):
             if not allowed:
                 return self._send_json(*err)
 
+        if parts == ["api", "cast"]:
+            return self._cast(query)
+
         if parts == ["api", "handins"]:
             return self._handins([])
         if len(parts) == 4 and parts[:2] == ["api", "handins"]:
@@ -5112,6 +5269,8 @@ class Handler(SimpleHTTPRequestHandler):
                                  "chars": len(r.get("text") or ""),
                                  "confidence": r.get("confidence"),
                                  "page": r.get("page"),
+                                 # Whose spell the book says it is: the page counts those that are nobody's.
+                                 **({"classes": r["record"].get("classes") or []} if kind == "spell" and isinstance(r.get("record"), dict) else {}),
                                  **(like if isinstance(like, dict) else {"looks": like} if like else {})}
                                 for r, like in zip(rows, looks)
                             ]
@@ -5131,6 +5290,7 @@ class Handler(SimpleHTTPRequestHandler):
                         "contents": contents,
                         "subclasses": seen["subclasses"],
                         "other": other,
+                        "added": adding.last(d),               # what came of "Add all to the library"
                         "url": f"/library/extracted/{d.name}",
                     })
 
@@ -5244,6 +5404,24 @@ class Handler(SimpleHTTPRequestHandler):
                 except voicelines.Refused as why:
                     return self._send_json(voicelines.connectors.without_keys({"error": str(why)}), 502)
             path = voicelines.find(folder, parts[2].removesuffix(".mp3")) if parts[2].endswith(".mp3") else None
+            if path is None:
+                return self._send_json({"error": "not found"}, 404)
+            return self._send_file(path, "audio/mpeg")
+
+        if parts[:2] == ["api", "studio"] and len(parts) in (3, 4):
+            # The recordings of one campaign. A scene that was not played yet is in them.
+            allowed, err = self._dm_or_solo("only the DM has what is made for a campaign")
+            if not allowed:
+                return self._send_json(*err)
+            tools_on_path()
+            import studio                                  # noqa: PLC0415
+            try:
+                where = studio.folder(DATA, parts[2])
+            except studio.Refused as why:
+                return self._send_json({"error": str(why)}, 404)
+            if len(parts) == 3:
+                return self._send_json({"made": studio.listing(where), "plan": studio.plan(where)})
+            path = studio.find(where, parts[3].removesuffix(".mp3")) if parts[3].endswith(".mp3") else None
             if path is None:
                 return self._send_json({"error": "not found"}, 404)
             return self._send_file(path, "audio/mpeg")

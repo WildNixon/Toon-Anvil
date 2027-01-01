@@ -11,6 +11,7 @@ import { el, getState, keepsPlace } from '../../core/store.js';
 import * as session from '../../core/session.js';
 import { card, shows, trades } from '../../ui/trade.js';
 import { besidePlace } from '../../ui/beside.js';
+import { sceneHeard } from './studio-scene.js';
 import { anyLines } from './lines.js';
 import { diceRail } from '../../ui/components/dicerail.js';
 import { doneStrip } from '../../ui/components/liveside.js';
@@ -24,9 +25,10 @@ import { deskTools } from './stage.js';
 import { isAway } from '../../core/campaign.js';
 import { takeOutButton } from './wind-down.js';
 import { btn, fine, fold } from './screen-parts.js';
+import { isSeated } from '../../core/words.js';
 import { wordsPanel } from '../../ui/words.js';
+import { writeTo } from './herodesk.js';
 import { startSession } from '../lobby/begin.js';
-import { askAndClose } from '../lobby/close.js';
 import { rolledHere, tablesFold } from './ruletables.js';
 import { clingFold, dueLines } from './afflictions.js';
 import { dangerFold } from './dangers.js';
@@ -76,8 +78,8 @@ function tonight(S) {
   const away = isAway(S.campaign);
   const on = session.isOpen() && session.started();
   return el('section', { class: 'desk-tonight', 'aria-label': 'Tonight' }, el('h2', { class: 'desk-side-name' }, 'Tonight'),
-    away ? takeOutButton(S, 'scr:back') : on ? btn('Close the table', () => S.act(() => askAndClose(S.campaign, 'screen')), { keep: 'scr:close' }) : btn('Start the session', () => S.act(() => startSession('screen')), { keep: 'scr:start' }),
-    fine(away ? 'It is put away. No session starts in it before it is out again.' : on ? 'What was not used goes on the next prep sheet, and you can write the recap.' : session.isOpen() ? 'Everybody leaves the Lobby with you.' : 'It opens the table too. The code for the players is under Get ready.'));
+    away ? takeOutButton(S, 'scr:back') : on ? null : btn('Start the session', () => S.act(() => startSession('screen')), { keep: 'scr:start' }),
+    fine(away ? 'It is put away. No session starts in it before it is out again.' : on ? '"Stop for tonight" at the top ends it. What was not used goes on the next prep sheet, and you can write the recap.' : session.isOpen() ? 'Everybody leaves the Lobby with you.' : 'It opens the table too. The code for the players is under Get ready.'));
 }
 
 /** The Stage's tools, made once for each drawing: Combat has one of them, the side the rest. */
@@ -90,7 +92,7 @@ function party(heroes, S) {
     const tag = cell.querySelector('.hero-tag');
     const name = nameOf('hero', heroes[i].id, [...tag.childNodes], { class: 'hero-tag', keep: `hero:${heroes[i].id}` });
     if (tag.dataset.class) name.dataset.class = tag.dataset.class;
-    tag.replaceWith(name);
+    tag.replaceWith(el('span', { class: 'party-name' }, name, isSeated(heroes[i].id) ? writeTo(heroes[i].id, heroes[i].name || 'Unnamed', { small: true }) : null));
     cell.removeAttribute('title');       // it is among the numbers
   });
   return panel;
@@ -119,6 +121,7 @@ export function deskSide(S, tab, tools) {
     tools.table,
     // The world has it in the middle.
     S.campaign && S.height?.h !== 'world' ? readyList(S.campaign) : null,
+    sceneHeard(S),
     fold('ambience', 'Ambience', tools.ambience),
     fold('lines', 'Spoken lines', anyLines()),
     fold('voice', 'Voice', tools.voice)));

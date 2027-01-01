@@ -361,6 +361,23 @@ class TheDesk(Evening):
         self.assertEqual(dm.evaluate(WIDE, ".talk-panel"), [])
         self.assertEqual(dm.evaluate(SMALL, ".talk-panel"), [])
 
+    def test_enter_saves_words_that_a_redraw_put_back(self):
+        """The browser tells of no change to words that code wrote, so Enter did nothing until the field was left."""
+        book = self.open("dm-book", role="dm", token=self.dm)
+        book.evaluate("() => { location.hash = '#dm-book/people/npc-old-tom'; }")
+        book.locator("text=Old Tom").first.click()
+        book.locator(".talk-sheet > details > summary").first.click()
+        field = ".talk-sheet [data-keep$=':gate:new:1']"
+        book.fill(field, "He names his brother")
+        book.evaluate("() => import('./core/store.js').then((m) => m.repaint('data-talk-person'))")
+        self.assertEqual(book.input_value(field), "He names his brother")
+        book.press(field, "Enter")
+        self.came(lambda: [g["text"] for g in self.disk("npcs", "npc-old-tom")["social"]["gates"]], ["gives up the guild", "He names his brother"])
+        # Once, and not again when the field is left.
+        book.keyboard.press("Tab")
+        book.wait_for_timeout(400)
+        self.assertEqual(len(self.disk("npcs", "npc-old-tom")["social"]["gates"]), 2)
+
     def test_a_persons_sheet_saves_one_field_and_leaves_the_rest(self):
         book = self.open("dm-book", role="dm", token=self.dm)
         book.evaluate("() => { location.hash = '#dm-book/people/npc-old-tom'; }")

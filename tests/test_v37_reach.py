@@ -176,9 +176,12 @@ class OnTheDesk(Fight):
         return page
 
     def swing(self, page):
-        """The first attack of the page: made ready, and rolled."""
+        """The first attack of the page: made ready, rolled, and then its damage."""
+        n = len(self.story("attack_damage"))
         page.locator("main .attack").first.click()
         page.click(".action-sheet .f-main")
+        page.locator(".rc-damage .act:text-is('Roll the damage')").last.click()
+        self.came(lambda: len(self.story("attack_damage")), n + 1)
 
     def foe_hp(self, name="Ogre"):
         return next(c["hp"] for c in self.shared()["combatants"] if c["name"] == name)
@@ -193,7 +196,7 @@ class OnTheDesk(Fight):
         self.shows(dm, "a critical hit", ".hit-call")
         self.shows(dm, "Ann Ashdown", ".hit-call")
         self.assertEqual(self.foe_hp(), was, "nobody is hurt until the DM presses")
-        amount = self.story("attack")[-1]["payload"]["damage"]
+        amount = self.story("attack_damage")[-1]["payload"]["damage"]
         dm.dblclick(".hit-call button:has-text('Ogre')")
         self.came(self.foe_hp, was - amount)
         self.until(dm, "() => !document.querySelector('.hit-call')")
@@ -268,7 +271,7 @@ class OnTheDesk(Fight):
         ann.evaluate(self.EMBER)
         self.shows(dm, "and 5 fire with Ember Edge", ".hit-call")
         dm.dblclick(".hit-call button:has-text('Ogre')")
-        self.came(self.foe_hp, was - 5 - self.story("attack")[-1]["payload"]["damage"])
+        self.came(self.foe_hp, was - 5 - self.story("attack_damage")[-1]["payload"]["damage"])
         self.until(dm, "() => !document.querySelector('.hit-call')")
 
     def test_a_foe_with_no_armor_class_is_asked_about(self):
@@ -296,9 +299,8 @@ class OnTheDesk(Fight):
         ann = self.phone(self.ann, "ann")
         ann.evaluate(FALLS, 0.1)                 # a 3 on the die
         self.swing(ann)
-        self.shows(ann, "damage if it hits", "#rollcards")
         self.shows(dm, "Ogre misses", ".hit-call")
-        swing = self.story("attack")[-1]["payload"]
+        swing, hurts = self.story("attack")[-1]["payload"], self.story("attack_damage")[-1]["payload"]["damage"]
         self.assertLess(swing["total"], 11)
         # Who it was for, even pressed twice, is no blow.
         dm.dblclick(".hit-call button:has-text('Ogre')")
@@ -311,7 +313,7 @@ class OnTheDesk(Fight):
         dm.click(".hit-call button:has-text('Ogre')")
         dm.wait_for_timeout(450)
         self.press(dm, "It hits after all", ".hit-call")
-        self.came(self.foe_hp, was - swing["damage"])
+        self.came(self.foe_hp, was - hurts)
         self.until(dm, "() => !document.querySelector('.hit-call')")
         # And one that is let go is seen to.
         self.swing(ann)
@@ -320,7 +322,21 @@ class OnTheDesk(Fight):
         self.press(dm, "Missed", ".hit-call.is-short")
         self.until(dm, "() => !document.querySelector('.hit-call')")
         self.came(lambda: len(self.shared()["struck"]), 2)
-        self.assertEqual(self.foe_hp(), was - swing["damage"])
+        self.assertEqual(self.foe_hp(), was - hurts)
+
+    def test_the_dm_says_it_missed_before_there_is_any_damage(self):
+        dm = self.dm_page
+        self.fight(dm, ("Ogre", 1))
+        was = self.foe_hp()
+        ann = self.phone(self.ann, "ann")
+        ann.evaluate(FALLS, 0.1)                 # a 3 on the die
+        ann.locator("main .attack").first.click()
+        ann.click(".action-sheet .f-main")
+        self.shows(dm, "misses Ogre, AC 11", ".hit-call.is-waiting")
+        ann.click(".rc-damage .act:text-is('It missed')")
+        self.until(dm, "() => !document.querySelector('.hit-call')")
+        self.came(lambda: self.story("attack_damage")[-1]["payload"]["missed"], True)
+        self.assertEqual((self.foe_hp(), self.story("damage_dealt")), (was, []))
 
     def test_a_hit_that_missed_and_many_at_once(self):
         dm = self.dm_page

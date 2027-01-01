@@ -62,10 +62,10 @@ modes/dm/desk-fit.js modes/dm/desk-read.js modes/dm/pointing.js modes/dm/suggest
 modes/lobby/close.js modes/dm/wind-down.js ui/life-row.js modes/dm/voice.js modes/dm/bring-in.js
 core/ties.js core/adventure.js core/combatant.js core/hand.js modes/dm/trades.js modes/dm/board.js
 modes/dm/fightdesk.js modes/dm/party.js modes/dm/hidden.js core/providers.js modes/dm/soundboard.js
-modes/dm/look.js core/speak.js modes/dm/lines.js core/reveal.js core/quests.js core/prep.js
+modes/dm/look.js core/speak.js modes/dm/lines.js modes/dm/made-here.js core/studio.js modes/dm/studio-scene.js core/reveal.js core/quests.js core/prep.js
 modes/dm/callit.js core/timeline.js core/social.js core/scenes.js core/talkhelp.js
 core/calendar-text.js core/strikes.js modes/dm/landing.js ui/beside.js modes/dm/draft-keys.js
-modes/dm/dm-dice.js modes/dm/fight-bar.js modes/dm/fighter.js modes/dm/get-ready.js core/fit.js modes/dm/crossrefs.js
+modes/dm/dm-dice.js modes/dm/herodesk.js modes/dm/scene-list.js modes/dm/pause.js core/commands.js ui/forecast.js ui/spell-links.js ui/readying.js modes/dm/fight-bar.js modes/dm/fighter.js modes/dm/get-ready.js core/fit.js modes/dm/crossrefs.js
 modes/dm/dangers.js modes/dm/marks.js core/dangers.js
 modes/dm/talk-web.js modes/dm/screen-out.js modes/dm/lots.js modes/dm/counting.js modes/dm/region.js
 modes/dm/tell.js core/play-works.js modes/dm/helper-offers.js modes/dm/long-work.js
@@ -81,12 +81,13 @@ modes/dm/generators.js core/words.js core/recap.js core/ruletables.js core/affli
 core/moves.js core/moves-words.js core/spoken.js modes/dm/adventure.js modes/dm/names-check.js
 core/campaign-file.js version.js core/passing.js ui/qr.js modes/dm/bench.js core/misread.js
 ui/vendor/qrcodegen.js homebrew/adapters.js data/compendium/glossary.json
-data/compendium/magic-items.json data/compendium/monsters.json data/dm-tables.json`
+core/cast.js core/living-map.js core/map-shape.js core/map-play.js modes/dm/map-desk.js modes/dm/map-room.js
+ui/living-map.js ui/map-drawings.js data/compendium/magic-items.json data/compendium/monsters.json data/dm-tables.json`
 :`modes/now/now.js modes/sheet/sheet.js modes/fight/phone.js ui/counts.js modes/sheet/rollmode.js
 modes/sheet/agree.js modes/sheet/heal.js modes/sheet/cast.js modes/sheet/phone.js
-modes/sheet/extras.js modes/sheet/use.js modes/sheet/marks.js modes/sheet/craft.js ui/checks.js
+modes/sheet/extras.js ui/damage-step.js ui/dice-tray.js ui/readying.js ui/spell-links.js modes/sheet/use.js modes/sheet/marks.js modes/sheet/craft.js ui/checks.js
 ui/commands.js ui/frame.js modes/fight/room.js modes/fight/stage.js core/sorcery.js core/commands.js
-ui/forecast.js core/charges.js ui/fight-begins.js data/compendium/spells.json`;
+ui/forecast.js core/charges.js ui/fight-begins.js ui/cast-live.js core/cast.js data/compendium/spells.json`;
 list.split(/\s+/).forEach(function(f){
 var l=document.createElement('link');l.href='./'+f;
 if(/json$/.test(f)){l.rel='preload';l.as='fetch';l.crossOrigin=''}else l.rel='modulepreload';
@@ -122,6 +123,11 @@ document.head.append(l)})})()</script>
 <link rel="modulepreload" href="./core/ripples.js">
 <link rel="modulepreload" href="./modes/shop/pricing.js">
 <link rel="modulepreload" href="./core/derive.js">
+<link rel="modulepreload" href="./core/castgear.js">
+<link rel="modulepreload" href="./core/twostep.js">
+<link rel="modulepreload" href="./core/ready.js">
+<link rel="modulepreload" href="./core/tongues.js">
+<link rel="modulepreload" href="./ui/tongues.js">
 <link rel="modulepreload" href="./core/items.js">
 <link rel="modulepreload" href="./core/conditions.js">
 <link rel="modulepreload" href="./core/tilts.js">
@@ -218,6 +224,8 @@ document.head.append(l)})})()</script>
          than a mode, because the point is that it is true whatever screen
          you are looking at. -->
     <div id="serverdown" class="serverdown" role="alert" hidden></div>
+    <!-- The DM said "one moment" (modes/dm/pause.js). Not on the DM's own screen. -->
+    <div id="paused" class="serverdown is-quiet" role="status" hidden></div>
     <!-- Work kept on this device while the server was away (ui/noserver.js). -->
     <div id="notice" class="serverdown is-quiet" role="status" hidden></div>
   </div>

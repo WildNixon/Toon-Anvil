@@ -33,6 +33,7 @@ export const fightRuns = () => Boolean(atTable() ? turnNow() : getContext().figh
 /** Why it could not be paid for, as the player reads it. */
 const refusal = ({ reason, say }, spell, how) => ({
   pool: say,
+  gear: say,
   ritual: `${spell.name} is a Ritual only while you have it prepared`,
   'no slot': how.slot ? 'That slot is spent already' : 'No slot high enough is left',
 }[reason] || `${spell.name} cannot be cast now`);
@@ -40,7 +41,7 @@ const refusal = ({ reason, say }, spell, how) => ({
 /** What the button says that casts it all the same. */
 function yesWords(questions, spell) {
   const held = questions.find((q) => q.kind === 'concentration');
-  const against = questions.some((q) => q.kind === 'slot' || q.state === 'missing');
+  const against = questions.some((q) => q.kind === 'slot' || q.kind === 'gear' || q.state === 'missing');
   if (held?.on === spell.name) return against ? 'Cast it anyway, and let the first one go' : 'Cast it, and let the first one go';
   if (held) return `Cast it${against ? ' anyway' : ''}, and let ${held.on} go`;
   return against ? 'Cast anyway' : 'Cast it';
@@ -49,7 +50,7 @@ function yesWords(questions, spell) {
 /** The one sheet. Resolves 'yes', 'have' (and never ask for this one again), or null. */
 function askAll(questions, spell, again) {
   // A thing that is only shown, and that the pack does not know of.
-  const shown = questions.some((q) => q.kind === 'material' && q.state === 'missing' && !q.part?.used);
+  const shown = questions.some((q) => q.kind === 'gear' || (q.kind === 'material' && q.state === 'missing' && !q.part?.used));
   return askSheet(`Cast ${spell.name}?`, (done) => {
     const button = (words, answer, look = '') => el('button', { type: 'button', class: `act ${look}sheet-act`,
       onClick: () => done(answer) }, words);
@@ -92,7 +93,7 @@ export async function askFirst(spell, how, mech, { alone = null } = {}) {
  * try would have left is kept, and a hero who stands just so has paid. Only
  * for a minute from being told so, and not once the player has changed the slots by hand: after
  * that a hero can stand just so with nothing paid. */
-const PAID = ['slotState', 'pactUsed', 'resourceState', 'slotTurn', 'concentration', 'inventory', 'hasMaterials'];
+const PAID = ['slotState', 'pactUsed', 'resourceState', 'slotTurn', 'concentration', 'inventory', 'hasMaterials', 'castPass', 'readied'];
 const paidParts = (hero) => JSON.stringify([PAID.map((k) => hero[k] ?? null), (hero.toGive || []).map((x) => x.act)]);
 const SURE_AFTER = 60000;
 let unsure = null;      // { hero, spell, left, got, at }

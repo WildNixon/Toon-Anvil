@@ -50,12 +50,13 @@ function aimedIn() {
   const fight = liveRecord();
   return aimed.id && aimed.hero === getState().characterId && fight?.started && fight.fightId === aimed.fight && onStage(fight) ? fight : null;
 }
-aimsWith((fightId) => (aimed.fight === fightId && aimedIn() ? aimed.id : null));
+// Off the stage nobody stands anywhere, and still the DM's page knows whom the roll is for.
+aimsWith((fightId) => (aimed.fight === fightId && aimed.id && aimed.hero === getState().characterId && liveRecord()?.fightId === fightId ? aimed.id : null));
 
 /** "At whom?" with the foes as buttons, for a roll that is ready and has nobody to go to. Null when it has, and off the stage. */
 export function atWhom(then = null) {
   const { fight, id, foes, pick } = aimed;
-  if (!fight || id || foes.length < 2 || !pick) return null;
+  if (!fight || id || foes.length < 2 || !pick || !onStage(liveRecord())) return null;
   return el('div', { class: 'f-ways at-whom', role: 'group', 'aria-label': 'At whom?' }, el('strong', {}, 'At whom?'),
     foes.map((c) => el('button', { type: 'button', 'data-keep': `aim:${c.id}`, onClick: () => { pick(c.id); then?.(); } }, c.name)));
 }

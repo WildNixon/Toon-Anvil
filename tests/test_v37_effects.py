@@ -28,7 +28,7 @@ class Effects(Screens):
     def setUp(self):
         super().setUp()
         self.keep("characters", {**hero("ann", "Ann"), "classes": [{"class": "cleric", "level": 5}],
-                                 "spells": {"known": [], "prepared": ["bless", "bane", "aid"]}, "hasMaterials": ["bless"], "hp": {"current": 20, "max": 38, "temp": 0}})
+                                 "spells": {"known": [], "prepared": ["bless", "bane", "aid"]}, "hasMaterials": ["bless", "focus"], "hp": {"current": 20, "max": 38, "temp": 0}})
         self.keep("characters", hero("bob", "Bob"))
         self.keep("characters", hero("kim", "Kim"))
 

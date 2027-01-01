@@ -14,9 +14,11 @@
  * decoration.
  */
 
+import { gearFor } from './castgear.js';
+import { spokenBy } from './tongues.js';
 import {
   ABILITIES, SKILLS, abilityMod, proficiencyBonus, spellSlotsFor,
-  PACT_SLOTS, toCopper, carryCapacity, encumbrance, loadStep, exhaustionPenalty,
+  PACT_SLOTS, listNames, toCopper, carryCapacity, encumbrance, loadStep, exhaustionPenalty,
   ATTUNEMENT_LIMIT, classFormula, castingOf, CASTING_ABILITY, spellBudget, atSteps, slug, spellName,
   SIZES, isExhaustion, exhaustionSlows, pounds, ABILITY_NAMES, trainingSaid,
 } from './rules2024.js';
@@ -568,13 +570,16 @@ export function derive(character, sources = {}) {
     const id = String(entry.class).toLowerCase();
     const def = (sources.classes || []).find((c) => c.id === id);
     const how = castingOf(entry, sources.classes, sources.homebrew);
-    const casts = how.as && CASTING_ABILITY[how.as];
+    // A slot table of its own makes a caster of a class that borrows from nobody.
+    const casts = how.as ? CASTING_ABILITY[how.as] : how.slots && !how.points ? how.ability : null;
     const name = def?.name || capital(id);
     const ability = casts ? ch.spellcastingAbility || how.ability || casts : how.ability || featureAbility(features, name, id);
     if (!ability || saveDcs.some((x) => x.class === id)) continue;
     saveDcs.push({ ...numbersFor(id, name, ability), spells: Boolean(casts || how.points),
-      // No spell says that it is on the list of a class of the table's own.
-      ...(casts && def?.custom ? { on: (def.spellList || []).map((s) => s.name) } : {}),
+      // The spells of the rules do not say that they are on the list of a class of the table's own.
+      ...((casts || how.points) && def?.custom ? { on: (def.spellList || []).map((s) => s.name) } : {}),
+      // A spell may be for the subclass alone.
+      ...((casts || how.points) && def && entry.subclass ? { lists: listNames(entry, def, sources.homebrew) } : {}),
       ...(how.points ? { points: { ...how.points, pool: poolName(how.points.pool, name), most: mostOf(how.points.most, entry, def) } } : {}) });
   }
   // The first caster's, for a screen that has room for one.
@@ -756,6 +761,8 @@ export function derive(character, sources = {}) {
     checks,
     skills,
     passivePerception,
+    languages: spokenBy(ch, choices),
+    castGear: gearFor(ch, sources.tableRules, sources.classes),
     // [{ name, from: [who gave it] }]
     tools: heldTools,
 

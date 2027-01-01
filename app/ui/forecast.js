@@ -8,6 +8,7 @@
  * here works out a foe's Armor Class, and where the DM shows nothing there is nothing.
  */
 
+import { conditionLinks } from './spell-links.js';
 import { el, inWords, md, sign } from '../core/store.js';
 import { areaOf } from '../core/commands.js';
 import { needsFocus } from '../core/casting.js';
@@ -133,7 +134,7 @@ export function spellCard(spell, { ways, on = 0, off = null, forWay, wordsFor, w
       const way = ways[at];
       const one = forWay(way || { level: spell.level });
       const asks = way ? warn(way) : '';
-      box.replaceChildren(...[spellFacts(spell),
+      box.replaceChildren(...[spellFacts(spell), conditionLinks(spell),
         one.save ? el('p', { class: 'f-card-line' }, el('span', {}, `${ABILITY_NAMES[one.save.save]} save`), el('strong', {}, String(one.save.dc))) : null,
         one.f.kind === 'attack' ? el('p', { class: 'f-card-line' }, el('span', {}, 'To hit'), el('strong', {}, sign(one.f.toHit.mod))) : null,
         one.f.kind === 'attack' && one.why ? el('p', { class: 'fine' }, one.why) : null,

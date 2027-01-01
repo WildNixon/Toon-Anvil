@@ -1113,14 +1113,28 @@ def _brewed(giver) -> bool:
         or c.get("subclass") not in (None, "", SUBCLASSES[str(c["class"]).lower()]) for c in _classes(giver))
 
 
-def cast_as_high_as(giver) -> tuple:
+def _own_slots(giver, brew) -> int:
+    """The highest slot that the slot table of a class of the table's own gives them, or 0."""
+    top = 0
+    for c in _classes(giver) if brew else []:
+        rec = _dict(brew(str(c["class"]).lower())) if _line(c.get("class")) and c["class"] else {}
+        table = _dict(rec.get("casting")).get("slots") if rec.get("kind") == "class" else None
+        row = table[min(20, max(1, _whole(c.get("level")))) - 1:][:1] if isinstance(table, list) else []
+        cells = row[0][:9] if row and isinstance(row[0], list) else []
+        top = max([top, *(i for i, n in enumerate(cells, 1) if _whole(n) > 0)])
+    return top
+
+
+def cast_as_high_as(giver, brew=None) -> tuple:
     """(the highest slot of theirs, the highest level of any spell of theirs).
     Nobody has a spell of more than half their level, whether it is from a
     class, a feat, a species or a warlock's Arcanum; and nobody casts it from
-    a higher slot than they have. Homebrew may have given slots."""
+    a higher slot than they have. Homebrew may have given slots, and a class of
+    the table's own may have a slot table that goes higher."""
     levels = [(str(c.get("class")).lower(), min(20, _whole(c.get("level")))) for c in _classes(giver)]
     most = min(9, (max(1, sum(n for _, n in levels)) + 1) // 2)
     if _brewed(giver):
+        most = max(most, _own_slots(giver, brew))
         return most, most
     # Half the levels of a paladin or a ranger, rounded up, as spellSlotsFor().
     caster = sum(-int(-n * CASTS.get(c, 0) // 1) for c, n in levels)
@@ -1463,7 +1477,7 @@ def within(ask, spec, giver, brew=None) -> dict:
             raise Refused(f"{name} is not proficient in that skill.", 400)
     level = ask.get("level", spec.get("level") or 0)
     if spec.get("level") and _count(level):
-        slot, most = cast_as_high_as(giver)
+        slot, most = cast_as_high_as(giver, brew)
         if spec["level"] > most:
             raise Refused(f"{name} is not of a level to have {spec['name']}. The DM can give it.", 400)
         if level > max(slot, spec["level"]):

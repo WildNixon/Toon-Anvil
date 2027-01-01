@@ -279,6 +279,9 @@ button.f-row { cursor: pointer; }
 @media (max-width: 980px) {
   body:has(.frame) #quick { bottom: calc(var(--look-bottom) + 6px); }
   body:has(.frame):not(:has(.frame .scene)):has(.card-up) #quick { bottom: calc(var(--look-bottom) + var(--notice, 0px) + 12px); }
+  /* A card that waits for its damage stays up, so it stands over the quick button and not on it. */
+  body:has(.frame):has(#quick):has(#rollcards [data-asks]) #rollcards { bottom: calc(var(--look-bottom) + 64px); }
+  body:has(.frame):not(:has(.frame .scene)):has(.card-up):has(#quick):has(#rollcards [data-asks]) #rollcards { bottom: calc(var(--look-bottom) + var(--notice, 0px) + 70px); }
 }
 @media (prefers-reduced-motion: reduce) { .frame *, .action-sheet { animation: none !important; transition: none !important; } }
 

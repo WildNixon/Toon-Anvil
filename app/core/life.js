@@ -29,7 +29,7 @@
  * Pure: ui/life-row.js draws what lifeOf() says, and does what it names.
  */
 
-import { HOLES, TABS, chapterOf, adventuresIn, draftsOf, noticedWaits, isTab, openGaps, opensOn, scenesIn, sceneOf, screenOf } from './screen.js';
+import { HOLES, TABS, chapterOf, adventuresIn, draftsOf, noticedWaits, isTab, openGaps, opensOn, scenesIn, sceneWith, sceneOf, screenOf } from './screen.js';
 import { isObject } from './store.js';
 import { longHash } from './pages.js';
 
@@ -114,7 +114,7 @@ export function bookNext(campaign, pages, found = null) {
 function whereAt(campaign, pages) {
   const at = screenOf(campaign);
   const { scenes } = scenesIn(pages, at.root);
-  const scene = scenes.find((p) => p.id === at.scene) || scenes[0] || null;
+  const scene = sceneWith(scenes, at.scene) || scenes[0] || null;
   const top = scene ? chapterOf(scenes, scene.id) : null;
   return { scenes, scene, chapter: top ? scenes.filter((p) => chapterOf(scenes, p.id) === top) : [] };
 }

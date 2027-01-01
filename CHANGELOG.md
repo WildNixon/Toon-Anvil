@@ -16,6 +16,71 @@ and are left as they are.
 ## [Unreleased]
 
 ### Added
+- **A spell for one subclass.** A spell that says "Cleric: Life Domain" among its classes is offered in Build to who has that subclass,
+  and to nobody else. It is cast with the numbers of that class. A book that writes "Life Domain" or "Cleric (Life Domain)" is
+  understood when it is added. Where the subclass is not here, or picks no spells, the book's page says that nobody can choose the spell.
+- **A class with its own spell slots.** The slot table of a page is kept, where it was thrown away for that of the Wizard or the
+  Paladin. It can be looked over and changed under "Magic". Beside another class with slots the rules for several classes count, and
+  the hero never has fewer than the class's own table gives.
+- **Points pay for a spell that a player picked**, not only for one that a feature gives. A class that pays with points and says how
+  many spells are known has a spellbook in Build, up to the most that one spell may take. A hero of two classes pays the way of the
+  class whose numbers the spell is cast with, and the other way stays one press further.
+- **A living map of every scene, and of the world.** Out of combat, "Map of this scene" and "World map". Each is drawn
+  by itself from what the scene says, with no service and no key: its rooms or its ground, the light and the weather, the
+  party, the people, the foes, the traps, the furniture and the ways on. Foes stand in the room the page has them in. Drag
+  anything, or move it by its buttons, add to it, take it off. When there is more than a map holds, it says so.
+  - **Play** runs the scene: the party comes in, the words to read aloud stand on the map. What waits for its moment is one
+    press: a person speaks, the foes show themselves, the trap goes off. Change any of these, or write your own.
+  - **The sound goes with it.** What was recorded for the scene starts with Play and lies under the voices; read-aloud boxes
+    and lines play at their moments, and the next moment waits for them. The tab "Sound" has a button for every recording.
+    It is heard at the DM's computer only.
+  - **On a second screen.** "Put it on a screen" opens a second window, casts to a television, or gives a link for a
+    browser on another device. That screen has no seat at the table and gets the map alone.
+  - **On two computers of the DM's** each shows what the other did, and neither undoes it. Pressed on both at once, both count. The one where Play was pressed has the sound. After a reload the Screen says
+    what is shown and has its Stop. Another campaign takes the map off.
+  - **On the phones.** Play takes everybody who is free to Now, where the map is. Whoever is in a fight or writing gets a card
+    instead, and in a fight on a narrow screen it comes when the fight is over. Players get only what you show: what is hidden is not sent to them at all.
+    At the start that is the party and what your read-aloud text names. All else waits for you, under "What is here".
+- **One button for all art, voices and sounds of a campaign.** On Campaign, under "Art, voices and sounds". Claude, or
+  the model you choose, writes what each picture shows, three lines for each person, and the sounds of each scene. Then
+  everything that is missing is made: faces, scenes, places, handouts, monsters, items and maps; the boxes the book reads
+  aloud, told by a narrator; the lines, in a voice that fits; the sounds; and the app's own lines and sounds you lack.
+  - You see what it costs by kind, can leave a kind out or take one chapter, and say yes once. It stops before it comes to
+    more than a fifth above that sum, and your limit for one evening holds as always.
+  - "Only write the words" lets you read and change them before anything is drawn or recorded. One thing can be made again.
+  - Nothing that is there is written over, each thing is saved as it comes, and the next press goes on with the rest.
+  - The words of your book leave only if a service may read parts of your books. Without that, pictures are asked for by name.
+  - In play, "Seen and heard here" at the side plays the narrator and the sounds of the scene, and a person's own lines
+    stand above the app's. New pictures of places stay hidden from the players until you show them. The recordings
+    lie in `data/studio/`, which is not in git.
+- **"Hit" or "Missed" on the phone.** The DM's screen compares the roll with the foe the player tapped and sends the phone the one
+  word, never the Armor Class. With nobody tapped the DM presses whom it was for, and can change any answer. Mechanics has "Who says
+  if it hits", for a DM who wants to say it.
+- **Divine Smite after the hit.** It is a button on the card of a melee hit, with its slots. A miss spends nothing.
+- **Pause** stands at the top of every tab of the DM's Screen. The phones say "Paused"; the fight, whose turn it is and what runs out stay as they are. "Stop for tonight" stands beside it, and a line says when something was last saved.
+- **A fight is not lost when you stop.** Closing the table used to throw away a fight that was on. It waits now, and the next session offers "Go on with the fight" or "Let it go".
+- **Party**, a sixth tab for the DM (key 6): a hero at a press. Hit points, temporary hit points, conditions, Exhaustion, slots and other uses, the pack and the spells are changed there, in a fight or out of one.
+- **Write to them**: on that page, as an envelope beside each name of the party, in the small menu of a row of the fight, and beside a hero's numbers. Find and links to a hero open their page.
+- **Fewer, fuller scenes.** A book has a heading every few lines, and each became a scene. A short one with nothing in it
+  to play is now a part of the scene above it. "All", beside the scene, has the whole list, and there the DM puts one in
+  with the scene above or lets it stand alone. The pages of the book are not changed.
+- **The scene and its fight are one switch**, at the top of every tab while the screen runs. "Fight" brings the foes of the
+  scene in and says how it stands. When it is over the DM is asked where it goes: back to the scene, or on to the next.
+- **The hit first, then the damage.** An attack shows its roll alone. "Roll the damage" is the next press, or "It missed". The DM
+  reads the roll at once, whom it gets past, and that the damage is still to come. The same for a spell that rolls to hit and for
+  the DM's foes. Mechanics has the switch, "The hit first, then the damage".
+- **Real dice count.** The damage can be typed in on the card. "Dice" beside a player's rolls has any die, and a place for
+  what a real d20 shows, which then counts for the next attack.
+- **Ready.** A player says what sets it off and what they do. It stands on the DM's screen, and "It happens" gives the player the
+  press and takes the Reaction. It is over when their next turn begins. A spell held so spends its slot at once and is held with Concentration.
+- **What a spell needs.** A spell with a material needs a Component Pouch or the focus of the class. In a new campaign its button
+  is shut without one and says what is missing; a campaign that is going on asks. The DM can let one through from Party.
+- **Languages.** Chosen when a hero is made, or later. They stand on the sheet, and for the DM in Party, in Talk ("Who speaks
+  what") and under the languages of a stat block.
+- **A spell is a link where it is named.** What somebody concentrates on, a cast that waits for the DM and the spells of a stat
+  block open the spell card, with Cast on it for a player who can. The conditions it speaks of open in place.
+- **Your own spells beside the book's.** World, Spells has them all in one list, the furthest off their level first. The book's
+  spells are the measure and are never changed.
 - **Dice for the DM.** "Dice" in the bar of a fight, or key Q on any tab, rolls any die, with a number to add and
   advantage. For a foe it has each check and save. Only the DM sees it. Before, there was one d20, two folds deep.
 - **An attack for a foe with no stat block.** "Write its attack" asks for a name, the bonus and the dice, and then it
@@ -30,8 +95,30 @@ and are left as they are.
 - **A hit knows whom it is for.** With the stage on, a hit comes with the foe that the player tapped: "Land 4 on Ogre" is
   one press, and "Somebody else" has the others. A spell that asks for a save ticks that foe. A foe goes on at whoever it
   stands beside. A player who aimed at nobody is asked "At whom?" before the roll.
+- **How a book stands.** Open a book in the library and six steps say where it is: read, read back, names, in the
+  library, works, balance. Each says Done, Needs you, Cannot be done here or Not yet, with a count, and shows the things
+  behind it. Every saved thing is held against its page: whole, partly (a feature, a level or words are missing) or lost.
+  "Works" counts spells with numbers, subclasses that can be measured and limited uses that nothing counts. It only
+  looks: nothing is changed by it.
+- **"Add all to the library" gives spells their numbers.** The app reads the attack, the save and the dice out of each
+  spell's words, as the spell maker does, and marks them to be looked over. A spell whose words ask for a roll that the
+  app could not read is added as its words, and is named under "What needs you".
+- **Classes by their plain names.** A spell for "Wizards" is the Wizard's. A name that is no class
+  and no subclass here is shown and not kept. The page of a book counts the spells that are for no class. "Add all"
+  and "Keep all spells" ask once: leave them for you, or give them to everybody. Before, they were everybody's without a word.
+- **A copy before "Add all".** Your homebrew, spells, monsters and items are copied first, to a folder in `data/copies`
+  named for the day and the book, and the page says where. The newest 12 stay. Without the copy nothing is added.
+- **"Add all" keeps its report.** What was added, what was here and what needs you stays with the book, also when the
+  page was left.
+- **One "Add all" at a time.** A second tab, or another computer, is told which book is being added and why it waits.
+
+### Changed
+- On Campaign, Books and Campaigns share one button, "Books and campaigns". Campaigns has its key inside.
+- The note in Settings that no service reads your own text aloud is gone: with the switch for books, one may now.
 
 ### Fixed
+- **Enter saves a line that the screen had just drawn again.** The words stood there, and were saved only when the field was left.
+- Undo in the Build tab, pressed twice quickly, takes two picks back. The second press used to do nothing.
 - **The roll is read before the damage.** On the DM's screen the number rolled stands first and large.
 - **Extra dice go with their attack.** The DM answered twice, once for the attack and once for the 1d8 "when you hit". Now
   it is one line and one press, and a miss clears both.
@@ -45,11 +132,16 @@ and are left as they are.
   if it did before anybody is hurt. The same goes for a feature that makes an attack of its own.
 
 ### Planned
+- **The hand work around a book becomes part of the app.** Spells that get their numbers at import, a copy before
+  "Add all", a report that is kept, a read-back that says whole, partly or lost, and one page for each book that says
+  how it stands. See `docs/ACTION-PLAN-PDF-PREP.md`.
 - **The rest of the arena.** The stage is built (3.30.0), and distance counts on it (3.32.0). Still a plan: setups, goals and roles for fights, a real board copied
   by hand, and what is left of the talk screen. See `docs/ACTION-PLAN-ARENA.md`, `docs/ARENA-DRAWINGS.html`,
   `docs/ARENA-WIRING.html`, part 6 of `docs/ART-HANDOFF.md` and set E of `docs/SFX-HANDOFF.md`.
 - **A shopping list for sounds.** `docs/SFX-SHOPPING-LIST.md`: 130 sounds with the words to paste, what
   they cost, and which the app can play. Since 3.27 that is all but the 25 of set E.
+- **One damaged book does not hide the others.** A book whose folder had no report that could be read made the whole list
+  of the library fail.
 
 ## [3.34.1] - 2027-01-01
 

@@ -60,7 +60,8 @@ class AtTheTable(Table):
         pick = self.more(dm, "Kim Ironhand").locator("select[aria-label^='Cover of']")
         pick.select_option("half")
         self.came(self.on, [("Cover", 2)])
-        self.assertEqual(dm.evaluate("async () => { const r = await import('/modes/dm/runner.js'); return r.nowOf(r.state.combatants.find((c) => c.characterId === 'kim')).ac; }"), 13)
+        # It is on the disk a moment before the page has its answer.
+        self.came(lambda: dm.evaluate("async () => { const r = await import('/modes/dm/runner.js'); return r.nowOf(r.state.combatants.find((c) => c.characterId === 'kim')).ac; }"), 13)
         self.until(dm, "() => document.querySelector('select[aria-label^=\"Cover of Kim\"]')?.value === 'half'")
         shoot(dm, "press-cover")
         self.more(dm, "Kim Ironhand").locator("select[aria-label^='Cover of']").select_option("three")

@@ -286,9 +286,13 @@ class AnOldList(Origins):
         lists = lambda: {k: [{"title": r["title"], "chars": 9, "page": r["page"]} for r in now[k]] for k in ("spell", "magic_item", "feat") if k in now}                       # noqa: E731
         page.route("**/api/library*", lambda r: r.fulfill(json={"inbox": [], "inboxDir": "inbox", "accepts": [], "corpus": [], "reading": now.get("reading", []), "documents": [
             {"document": "rain", "hash": "ab12", "stale": now.get("stale", False), "gone": now.get("gone", False), "contents": {}, "subclasses": subs(), "other": lists()}]}))
-        page.route("**/library/extracted/rain/*.json", lambda r: r.fulfill(json=now[r.request.url.rsplit("/", 1)[1][:-5]]))
+        page.route("**/library/extracted/rain/*.json", lambda r: self.file(r, now.get(r.request.url.rsplit("/", 1)[1][:-5])))
         self.press(page, "Open library")
         page.click(".hb-library span:text-is('rain')")
+
+    def file(self, route, rows):
+        """As the server does it: a list that the book does not have is not found."""
+        route.fulfill(status=404, json={"error": "Not found"}) if rows is None else route.fulfill(json=rows)
 
     def again(self, page, now, **then):
         page.route("**/api/shelf/retry", lambda r: (now.update(stale=False, **then), r.fulfill(json={"ok": True, "say": "Found it."})))

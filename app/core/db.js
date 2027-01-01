@@ -233,6 +233,14 @@ function endsAfter(ms) {
   return stop.signal;
 }
 
+/* When something was last kept, from this screen: { at, lost }. `lost` is true while the last save did not arrive. */
+let keptNow = { at: 0, lost: false };
+const hearKept = new Set();
+const setKept = (now) => { keptNow = now; for (const fn of hearKept) fn(now); };
+export const lastKept = () => keptNow;
+export const onKept = (fn) => { hearKept.add(fn); };
+const SAVES = /^\/api\/(characters|campaigns?|encounters|events|pages|npcs|maps|scenes|buy|give|land|homebrew|custom-)/;
+
 class IndexedDBAdapter {
   constructor() { this.mode = 'local'; this.label = 'This device'; }
 
@@ -247,6 +255,7 @@ class IndexedDBAdapter {
   async put(kind, record) {
     record.updatedAt = new Date().toISOString();
     await tx(this.db, kind, 'readwrite', (s) => s.put(record));
+    setKept({ at: Date.now(), lost: false });
     return record;
   }
   async add(kind, record) {
@@ -467,7 +476,8 @@ class ServerAdapter {
       },
       ...(wait ? { signal: endsAfter(wait) } : {}),
       ...opts,
-    }).catch(silent);
+    }).catch((err) => { if (method !== 'GET' && SAVES.test(path)) setKept({ ...keptNow, lost: true }); return silent(err); });
+    if (res.ok && method !== 'GET' && SAVES.test(path)) setKept({ at: Date.now(), lost: false });
     if (!res.ok) {
       const body = await res.json().catch(() => null);
       const err = fault({ method, path, status: res.status, said: String(body?.error || '') });

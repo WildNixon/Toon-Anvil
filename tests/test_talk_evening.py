@@ -194,8 +194,9 @@ class Evening(Screens):
 
         # 2. It opens. Hidden still, the person is "Someone"; then the DM shows them.
         self.go("dm-stage")
-        dm.wait_for_selector("[data-talk-ready], .talk-panel > summary")
-        if not dm.locator("[data-talk-ready] button").first.is_visible():
+        # The list may come after the panel. A press on the heading of one that stands open already would fold it.
+        dm.wait_for_selector("[data-talk-ready]", state="attached")
+        if not dm.locator(".talk-panel").evaluate("(box) => box.open"):
             dm.click(".talk-panel > summary")
         self.press(dm, "Open it", "[data-talk-ready]")
         self.shows(dm, f"Players can't see {NAME} yet.", ".talk-ask")
@@ -312,8 +313,9 @@ class Evening(Screens):
                              "claims": [], "heard": [], "interest": 2, "patience": 3, "objections": []})
         self.go("dm-book")
         self.go("dm-stage")
-        dm.wait_for_selector("[data-talk-ready], .talk-panel > summary")
-        if not dm.locator("[data-talk-ready] button").first.is_visible():
+        # The list may come after the panel. A press on the heading of one that stands open already would fold it.
+        dm.wait_for_selector("[data-talk-ready]", state="attached")
+        if not dm.locator(".talk-panel").evaluate("(box) => box.open"):
             dm.click(".talk-panel > summary")
         self.press(dm, "Open it", "[data-talk-ready='scn-later00000']")
         self.shows(dm, "They still suspect the party, a little.", ".talk-ask")

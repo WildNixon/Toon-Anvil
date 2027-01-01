@@ -24,11 +24,13 @@ import * as session from '../../core/session.js';
 import { go, selectCharacter } from '../../app.js';
 import { art, conditionArt, landScene } from '../../ui/art.js';
 import { lookAgain } from '../../ui/cards.js';
+import { castScene } from '../../ui/cast-live.js';
 import { checksBoard } from '../../ui/checks.js';
 import { commandRows, isReady, unready } from '../../ui/commands.js';
 import { frame, liveSheet, scroller, sheetToo } from '../../ui/frame.js';
 import { icon } from '../../ui/icons.js';
 import { tabs } from '../../ui/kit.js';
+import { readyPart } from '../../ui/readying.js';
 import { countNotes } from '../../ui/counts.js';
 import { rollHistory } from '../../ui/components/rollcard.js';
 import {
@@ -141,6 +143,9 @@ function stageScene(box, fight, list, up, token, asks, redraw) {
 
 /** No fight: the place, and who is on the road together. */
 function campScene(heroes, asks, on, openYou) {
+  // The map the DM shows takes the place of the camp. What the table asks of this player still lies on it.
+  const shown = castScene();
+  if (shown) return el('div', { class: 'scene is-cast' }, shown, asks || '');
   const world = worldNow();
   const box = el('div', { class: 'scene is-camp' }, picture(world?.terrain));
   box.append(el('ul', { class: 'scene-party', 'aria-label': 'The party' }, heroes.map((h) => {
@@ -289,7 +294,7 @@ export function phone(parts) {
   if (!foes.some((c) => c.id === aim)) aim = foes.length === 1 ? foes[0].id : null;
   const target = foes.find((c) => c.id === aim) || null;
   // On the stage the next attack says whom it is for, and the DM's page walks the hero there.
-  setAim(fight && onStage(fight) ? fight : null, target?.id, foes, (id) => { aim = id; picked = id; redraw(); });
+  setAim(fight, target?.id, foes, (id) => { aim = id; picked = id; redraw(); });
   const watching = Boolean(fight) && !list.some(isMine);
   const playing = Boolean(d && d.hp.max > 0);
   const dying = playing && d.hp.current === 0;
@@ -329,6 +334,9 @@ export function phone(parts) {
       el('button', { type: 'button', class: 'act ghost', 'data-keep': 'now:rest', 'aria-haspopup': 'dialog', onClick: () => restSheet(parts.restButtons) }, icon('moon', 20), 'Rest')];
   }
 
+  const ready = fight && playing && !dying ? readyPart(fight, { does: parts.does, mine, redraw }) : null;
+  const waits = ready?.classList.contains('ready-row') ? ready : null;
+  if (waits) said.unshift(waits);
   const label = fight ? 'The fight' : 'Now';
   const rows = { label, top, foot, scroll: false };
   let box;
@@ -344,7 +352,7 @@ export function phone(parts) {
     const { say, act } = commandRows({ d, does: { ...parts.does, done: (c) => { if (fight && ['action', 'bonus'].includes(c.time) && !(c.kind === 'attack' && d.attacksPerAction > 1)) { useUp(fight, getState().characterId, c.time); redraw(); } } },
       pins: character.pins, fight, at: target && { id: target.id, name: target.name }, foes: foes.length, used: usedNow(fight, character.id), redraw, change });
     box = frame('play', { ...rows, look: scene(), act, look2: say ? null : row,
-      say: say || [asks.length > 1 ? el('p', {}, el('strong', {}, FEW(asks.length))) : said[0] || words({ d, fight, list, watching }), rolls, changing] });
+      say: say || [waits, asks.length > 1 ? el('p', {}, el('strong', {}, FEW(asks.length))) : waits ? null : said[0] || words({ d, fight, list, watching }), rolls, changing, waits ? null : ready] });
   }
   box.classList.add('room');
   box.classList.toggle('is-mine', isMyTurn());

@@ -400,8 +400,9 @@ const INSIDE = /\]\((people|heroes|pages|maps)\/([^()[\] \n]+)\)/g;
  */
 export function repoint(value, { ids, links }) {
   const swap = (s) => {
-    const [, before, id] = /^([a-z]+[:/])?([^:/\s]+)$/.exec(s) || [];
-    return ids.has(id) ? (before || '') + ids.get(id) : s;
+    // "person:npc-1", and on a living map also "cue:speak:person:npc-1" and "foe:own-1#2" (core/living-map.js).
+    const [, before, id, after] = /^((?:[a-z]+[:/])*)([^:/\s#~]+)([#~][^:/\s]*)?$/.exec(s) || [];
+    return ids.has(id) ? before + ids.get(id) + (after || '') : s;
   };
   const walk = (v, key) => {
     if (Array.isArray(v)) return v.map((x) => walk(x, key));

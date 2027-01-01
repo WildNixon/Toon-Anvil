@@ -58,7 +58,8 @@ class Screens(Browser):
 
     def story(self, kind=None):
         path = self.sandbox.data / "events.jsonl"
-        lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+        text = path.read_text(encoding="utf-8") if path.exists() else ""
+        lines = text[:text.rfind("\n") + 1].splitlines()          # the last one may be half written: the server is at it
         return [e for e in map(json.loads, lines) if kind in (None, e["type"])]
 
     def open(self, mode, role="player", token=None):
@@ -477,7 +478,7 @@ class Paid(Screens):
     def caster(self, cls, level, spells, fair=0.6):
         self.keep("characters", {**hero("kim", "Kim Ironhand"), "classes": [{"class": cls, "level": level}],
                                  "abilities": {"str": 16, "dex": 10, "con": 14, "int": 16, "wis": 10, "cha": 16},
-                                 "spells": {"known": [], "prepared": spells}})
+                                 "spells": {"known": [], "prepared": spells}, "hasMaterials": ["focus"]})
         page = self.open("sheet")
         # No natural 1 and no 20, whichever the app draws from.
         page.evaluate("(x) => { Math.random = () => x; crypto.getRandomValues = (a) => a.fill("
@@ -507,12 +508,11 @@ class Paid(Screens):
     def test_a_smite_the_story_missed_is_still_rolled(self):
         page = self.caster("paladin", 5, ["divine-smite"])
         self.attack(page)
-        page.locator(".action-sheet .extra", has_text="Divine Smite").locator("input").check()
         page.route("**/api/events", lambda r: r.abort() if r.request.method == "POST" else r.fallback())
         page.click(".action-sheet .f-main")
-        self.shows(page, "Unarmed Strike to hit")
-        self.attack(page)
-        self.until(page, "() => !document.querySelector(\".action-sheet .extra input[aria-label='Divine Smite']\").checked")
+        page.click(".rc-damage button:text-is('Divine Smite')")
+        page.click(".action-sheet button:has-text('Free: 2d8')")
+        self.shows(page, "Divine Smite, 2d8 goes with it", ".rc-damage")
         self.assertEqual(self.disk("characters", "kim")["resourceState"], {"Free Divine Smite": 0})
 
     def test_a_double_tap_pays_once(self):

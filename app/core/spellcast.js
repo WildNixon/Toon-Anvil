@@ -17,7 +17,8 @@
 import { tiltWords } from './tilts.js';
 import { parse, roll } from './dice.js';
 import { moreDice, pickSlot, resolveAttack, spellDice, useSlot } from './engine.js';
-import { castingFor, natTriggers } from './heroacts.js';
+import { ofClass } from './rules2024.js';
+import { castingFor, listedBy, natTriggers } from './heroacts.js';
 
 /** Played from their text: nothing is rolled at the moment of casting. */
 const LATER = new Set(['antipathy-sympathy', 'arcane-hand', 'conjure-celestial', 'conjure-elemental',
@@ -128,7 +129,7 @@ export function planSpell(spell, mech, d, { slotLevel = spell.level } = {}) {
   // Agonizing Blast and Potent Spellcasting are the hero's, not the spell's.
   const own = (made ? m.addsMod : modInWords(text)) ? by.mod : 0;
   const bonus = (d.spellcasting?.damageBonuses || []).filter((b) => b.spell === spell.name
-    || (spell.level === 0 && (spell.classes || []).includes(b.cantripsOf)))
+    || (spell.level === 0 && ofClass(spell, b.cantripsOf)))
     .reduce((n, b) => n + b.bonus, 0);
   const grown = (x) => (x.per ? moreDice(x.damage, x.per, steps) : x.damage);
   return { ...base, dice: sumOf(damage, (m.damageFlat || 0) + own + bonus),
@@ -280,13 +281,18 @@ export function slotChoices(sc, spell, pact = null) {
 
 /**
  * How a spell from a class that pays with points is paid for: { pool, left,
- * most, die, cost(level) }, or null. A spell with a pool of its own goes by that
+ * most, die, cost(level) }, or null. It is a spell that the class gives them, or
+ * one that they picked from its list. A spell with a pool of its own goes by that
  * one, and one that is free is free.
  */
 export function pointsOf(d, spell) {
   const granted = (d.grantedSpells || []).find((s) => s.name === spell.name);
-  if (!spell.level || !granted || granted.pool || granted.atWill) return null;
-  const points = (d.saveDcs || []).find((x) => x.points && x.name === granted.className)?.points;
+  if (!spell.level || granted?.pool || granted?.atWill) return null;
+  const casters = (d.saveDcs || []).filter((x) => x.spells);
+  // One that is on nobody's list is anybody's.
+  const picked = Boolean(d.spellcasting?.prepared?.includes(spell.id));
+  const points = casters.find((x) => x.points && ((granted && x.name === granted.className)
+    || (picked && (listedBy(x, spell) || (!spell.classes?.length && !casters.some((y) => listedBy(y, spell)))))))?.points;
   const pool = points && d.resources.find((r) => r.name === points.pool);
   if (!pool) return null;
   const table = points.cost && typeof points.cost === 'object' ? points.cost : null;
@@ -317,6 +323,18 @@ export function pointChoices(d, spell) {
 }
 
 /**
+ * What pays for this spell when nobody says: 'points' or 'slot', or null when neither can now. A hero of several
+ * classes may have both, and then it is the way of the class whose numbers it is cast with, while that lasts.
+ */
+export function paidFirst(d, spell) {
+  const by = pointsOf(d, spell);
+  const points = Boolean(by) && pointChoices(d, spell).length > 0;
+  const slot = Boolean(d.spellcasting) && (!by || d.spellcasting.prepared.includes(spell.id)) && Boolean(pickSlot(d.spellcasting, spell.level));
+  if (points && slot) return castingFor(d, spell)?.points ? 'points' : 'slot';
+  return points ? 'points' : slot ? 'slot' : null;
+}
+
+/**
  * Pay for a casting on the hero as they are now. `how` is {free}, {pool} for a
  * feature's own casting, which takes one, {pool, level} for points, {slot: {level, pact}} for the one that was picked, or
  * {pact} for the lowest that fits. {ritual} spends no slot and is always at the
@@ -324,6 +342,8 @@ export function pointChoices(d, spell) {
  */
 export function payFor(hero, d, spell, how = {}) {
   if (how.ritual) return { level: spell.level, patch: {} };
+  // Paid for when it was readied (core/ready.js).
+  if (how.held) return { level: how.level ?? spell.level, patch: {} };
   if (how.pool) {
     const left = d.resources.find((r) => r.name === how.pool)?.current || 0;
     const lack = how.level ? pointsLack(d, spell, how.level) : left < 1 ? `${how.pool} is used up` : null;

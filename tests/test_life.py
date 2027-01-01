@@ -536,17 +536,19 @@ class Row(Bell):
         page = self.desk("Main")
         for width in (1920, 1366, 1100, 981, 800, 390):
             page.set_viewport_size({"width": width, "height": 768})
-            for place in ("main", "combat", "out", "talk", "campaign"):
+            for place in ("main", "combat", "out", "talk", "campaign", "party"):
                 page.click(f"#modes [data-place='{place}']")
                 box = page.locator("#life").bounding_box()
                 self.assertLessEqual(box["height"], 48)
                 if width > 720:
                     self.assertEqual(box["height"], 44)
-                got = page.evaluate("""() => { const r = document.querySelector('#life'), b = r.querySelector('.life-go').getBoundingClientRect();
+                # A chart is drawn anew for its width one frame after it is shown (ui/charts/frame.js).
+                got = page.evaluate("""async () => { for (let i = 0; i < 3; i += 1) await new Promise(requestAnimationFrame);
+                  const r = document.querySelector('#life'), b = r.querySelector('.life-go').getBoundingClientRect();
                   return [document.documentElement.scrollWidth - innerWidth, r.scrollWidth - r.clientWidth, b.right <= innerWidth, b.height >= 24, r.querySelectorAll('.act').length]; }""")
                 self.assertLessEqual(max(got[:2]), 0, (width, place))
                 self.assertEqual(got[2:], [True, True, 1], (width, place))
-        self.assertEqual(page.locator("#modes [data-place]").count(), 5)
+        self.assertEqual(page.locator("#modes [data-place]").count(), 6)
         page.set_viewport_size({"width": 1366, "height": 768})
         page.evaluate("() => { location.hash = '#dm-deck'; }")
         page.wait_for_selector("main [data-rendered='dm-deck'] button:visible")
