@@ -545,7 +545,8 @@ class WhichTotalStands(Checks):
             self.taken(called(call=late, skill="perception"))
             table.close_table()
             self.open()
-            if self.lines(self.dm)[-1]["ts"][:19] == table.read()["createdAt"][:19]:
+            call, opened = self.lines(self.dm)[-1]["ts"][:23], table.read()["createdAt"][:23]
+            if call[:19] == opened[:19] and call < opened:      # a fast disk can do it all in one thousandth
                 break
         else:
             self.fail("never in the same second")
