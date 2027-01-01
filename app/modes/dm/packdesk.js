@@ -150,7 +150,9 @@ function changeFold(S, hero, it) {
   const text = el('textarea', { rows: '3', maxlength: '4000', placeholder: 'The player reads this. Left empty, they read what the book says.', 'data-keep': `${key}:text` }, it.text || '');
   const worn = box('worn', it.equipped);
   const tuned = needsAttunement(it) || it.attuned ? box('tuned', it.attuned) : null;
-  const at = chargeSpec(it) && today(hero, () => S.host.paint());
+  // Charges stand on a day, and the campaign may not have said yet which it is.
+  const at = chargeSpec(it) && today(hero);
+  if (chargeSpec(it) && !at) S.day ||= dayIsKnown().then((sure) => { if (sure) S.host.paint(); });
   const has = at && chargesOn(it, at.day);
   const left = has ? el('input', { type: 'number', min: '0', max: String(has.max), step: '1', inputmode: 'numeric', value: String(has.left), 'data-keep': `${key}:left` }) : null;
   const save = () => S.once(async () => {

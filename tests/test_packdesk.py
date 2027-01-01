@@ -5,6 +5,7 @@ PICTURES=<folder> also leaves a picture of the window, wide and at 390 px.
 """
 from __future__ import annotations
 
+import json
 import os
 import unittest
 from pathlib import Path
@@ -173,6 +174,42 @@ class OnTheDesk(_Trading):
         dm.click(".packdesk button:text-is('Roll treasure')")
         dm.wait_for_selector(".packdesk", state="detached")
         dm.wait_for_function("(was) => [...document.querySelectorAll('main h3')].some((h) => h.innerText === was)", arg=was)
+        self.assertEqual(dm.crashed, [])
+
+    def test_veiled_and_the_charges_that_are_left(self):
+        phone = self.phone("ann")
+        dm = self.opened()
+        self.give(dm, "Cloak of Invisibility")
+        self.came(lambda: self.names()[-1][0], "Cloak of Invisibility")
+        cloak = self.disk("characters", "ann")["inventory"][-1]["id"]
+        dm.click(f"li[data-thing='{cloak}'] .pd-change summary")
+        left = f"[data-keep='packdesk:ann:{cloak}:left']"
+        dm.wait_for_selector(left)
+        self.assertEqual(dm.input_value(left), "3")
+        dm.fill(left, "9")
+        dm.click(f"[data-keep='packdesk:ann:{cloak}:save']")
+        dm.wait_for_selector("#toast:has-text('It does not hold that many charges')")
+        dm.fill(left, "1")
+        dm.click(f"[data-keep='packdesk:ann:{cloak}:save']")
+        self.came(lambda: [self.pack()[cloak].get("charges", {}).get(k) for k in ("left", "day", "campaign")], [1, 12, "c"])
+        # Veiled: the phone is never sent what it is.
+        dm.fill("[data-keep='packdesk:name']", "Ring of Protection")
+        dm.click("[data-keep='packdesk:veil']")
+        dm.fill("input[aria-label='What it looks like, in a name']", "A dull ring")
+        dm.click("button:text-is('Give it as this')")
+        self.came(lambda: self.names()[-1][0], "A dull ring")
+        self.assertNotIn("Ring of Protection", json.dumps(self.disk("characters", "ann")))
+        phone.wait_for_selector(".p-thing:has-text('A dull ring')")
+        dm.wait_for_selector(".packdesk .pd-name:has-text('Veiled')")
+        self.assertEqual(dm.crashed + phone.crashed, [])
+
+    def test_find_opens_it(self):
+        dm = self.desk("dm-screen")
+        dm.keyboard.press("Control+k")
+        dm.fill(".find-top input", "Bob Tarn")
+        dm.click(".find-row:has-text('Bob Tarn')")
+        dm.click(".find-acts button:text-is('Open the pack')")
+        dm.wait_for_selector("[data-keep='packdesk:who:bob'][aria-pressed='true']")
         self.assertEqual(dm.crashed, [])
 
     def test_it_fits_a_phone(self):
