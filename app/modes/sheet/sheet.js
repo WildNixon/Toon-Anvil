@@ -1675,6 +1675,7 @@ async function rollAttack(atk, d) {
   const why = [
     attackWhy(atk, d),
     res.flank ? `Flanking: ${res.flank.words}` : '',
+    ...(res.ticks?.said || []),
     parts.length > 1
       ? parts.map((p) => `${p.amount} ${p.type} (${p.source})`).join(' + ')
       : '',

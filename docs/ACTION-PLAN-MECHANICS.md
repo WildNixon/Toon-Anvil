@@ -914,6 +914,9 @@ Conditions of the table's own; damage words such as "silvered" (the metals and m
 A tick that tilts one roll for a named reason (flanked, behind cover, surprised, underwater, dim light, a called shot); a press that rolls a rule's dice and lands them (falling, a hazard, a trap, a poison bought as goods, an object's hit points).
 - **Files:** `app/modes/dm/callit.js`, `fightdesk.js`, `runner.js`, `app/core/fight.js`, `weather.js`.
 - **Tests:** a tilt counts once and is gone; cover is one laid effect, never two; a secret rule's press writes nothing a seat can read.
+- **Built:** all 26 rules. 94 dangers and moves in the app's own words with a form for the DM's own (`app/data/dangers.json`, `app/core/dangers.js`, `app/modes/dm/dangers.js`), the marks on a line of the fight (`app/modes/dm/marks.js`), the ticks on one attack (`TICKS` in `app/core/fight.js`), taking 10 or 20 beside the odds of a check, and a bonus to some saves alone in an effect of the DM's own (`tools/giving.py`).
+- **Other than planned:** `weather.js` was not changed: heat, cold and wind are dangers the DM presses, and today's weather does not press them. What a danger leaves on a hero stands on their sheet by its name, also when the rule is a secret, for the sheet has to count it. The box says so.
+- **Open:** a hero's spell attack has no ticks. Two ticks that both take from a foe's attack show the bonus and not the odds. A foe has no Exhaustion. A thing that is broken is counted on one screen only.
 
 ### P8. Tables that do something · middle · rows: 9 · waits for P4 and step 1 of "every feature live"
 

@@ -137,9 +137,12 @@ export function readyAttack(c, { d, does, fight = null, at = null, redraw, extra
     const own = getState().derived || d;
     const atk = own.attacks.find((a) => a.name === c.atk.name) || c.atk;
     const again = () => { sheetToo(); };
-    return [forecastPanel(workOut({ kind: 'attack', terms: termsOf({ ...c, atk }, own), fight, at, mode: armed() })), atWhom(again),
+    const terms = termsOf({ ...c, atk }, own);
+    // The number on the button is the one that is rolled, with what the ticks add or take.
+    const toHit = atk.attackBonus + (terms.how.flank?.plus || 0) + (terms.how.ticks?.plus || 0);
+    return [forecastPanel(workOut({ kind: 'attack', terms, fight, at, mode: armed() })), atWhom(again),
       switcher('How it is rolled', [['', 'Normal'], ['adv', 'Advantage'], ['dis', 'Disadvantage']], armed() || '', (m) => { arm(m || null); again(); }), extras?.(own, again), does.wordsOf?.(atk, own),
-      el('button', { type: 'button', class: 'act f-main sheet-act', onClick: async () => { done(true); await does.rollAttack(atk, own); redraw(); } }, `Roll ${atk.name} ${sign(atk.attackBonus)}`)];
+      el('button', { type: 'button', class: 'act f-main sheet-act', onClick: async () => { done(true); await does.rollAttack(atk, own); redraw(); } }, `Roll ${atk.name} ${sign(toHit)}`)];
   }).then((yes) => { if (!yes) takeRollMode(); });
 }
 

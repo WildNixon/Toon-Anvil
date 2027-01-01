@@ -31,13 +31,14 @@ import { bends } from '../../core/laid.js';
 import { howItWorks } from '../../core/spellwork.js';
 import { oddsDesk } from '../../core/foeodds.js';
 import {
-  ABILITY_NAMES, BY_THE_DM, QUICK_FOES, auraKeepers, callDamage, callFrom, callWaiting, critsOn, flankGives, foeEdge, heroEvades,
+  ABILITY_NAMES, BY_THE_DM, QUICK_FOES, auraKeepers, callDamage, callFrom, callWaiting, critsOn, flankGives, foeEdge, heroEvades, tickedOn, ticksFor,
   hitChance, leftToDm, multiattack, readActions, rollEdge, saveMod, spread, timerWords, traitEdge, usualDamage,
 } from '../../core/fight.js';
 import { castsOf, damageOf, dayUses, resists, spellNamed, spellPuts, sureOf, usesLeft, workOf } from '../../core/foemagic.js';
 import * as runner from './runner.js';
 import * as lanes from './lanes.js';
 import { openDice, rollHidden, rolledList, writeAttack } from './dm-dice.js';
+import { marksOf, wardAgainst } from './marks.js';
 import { momentLines } from './ruletables.js';
 
 const fight = runner.state;
@@ -149,7 +150,7 @@ function aimedLine(hit, c, who, said, redraw) {
   const total = runner.hitParts(hit).reduce((n, p) => n + p.amount, 0);
   return el('div', { class: `react-call cast-call hit-call${lands ? '' : ' is-short'}`, role: 'group', 'aria-label': said, 'data-press': `hit|${hit.id}|at|${c.id}` },
     el('span', { class: 'cast-said', role: 'status' }, seen(hit.total), el('strong', {}, said), lands
-      ? `: ${hit.total === null ? '' : `${hit.total} to hit${hit.crit ? ', a critical hit' : `, hits AC ${acFor(hit, c)}${coverIn(hit, c)}`}${hit.flank ? `, with Flanking (${hit.flank})` : ''}. `}${harmOf(hit)}` : whyNot(hit, c)),
+      ? `: ${hit.total === null ? '' : `${hit.total} to hit${hit.crit ? ', a critical hit' : `, hits AC ${acFor(hit, c)}${coverIn(hit, c)}`}${hit.flank ? `, with Flanking (${hit.flank})` : ''}${(hit.ticks || []).map((t) => `, ${t}`).join('')}. `}${harmOf(hit)}` : whyNot(hit, c)),
     el('span', { class: 'btnrow' }, asks ? acField(hit, c, who, redraw) : null,
       lands ? el('button', { type: 'button', class: 'act', 'data-press': `hit|${hit.id}|${c.id}`, 'data-keep': `land:${hit.id}`, 'aria-label': `Land ${total} on ${c.name}: ${said}`, onClick: press(() => strike(hit, c, who, redraw)) }, `Land ${total} on ${c.name}`) : null,
       el('button', { type: 'button', class: `act small${lands ? ' ghost' : ''}`, 'data-press': `hit|${hit.id}|missed`, 'aria-label': `${said} missed`, onClick: press(() => { runner.answerHits(runner.hitIds(hit)); redraw(); }) }, 'Missed'),
@@ -174,7 +175,7 @@ function hitLines({ characters, redraw }) {
     if (on) return aimedLine(hit, on, who, said, redraw);
     return el('div', { class: 'react-call cast-call hit-call', role: 'group', 'aria-label': said, 'data-press': `hit|${hit.id}` },
       el('span', { class: 'cast-said' }, seen(hit.total), el('strong', {}, said),
-        `: ${hit.total === null ? '' : `${hit.total} to hit${hit.crit ? ', a critical hit' : ''}${hit.flank ? `, with Flanking (${hit.flank})` : ''}, `}${harmOf(hit)}${hit.ifHit ? ', only if the attack hit' : ''}`),
+        `: ${hit.total === null ? '' : `${hit.total} to hit${hit.crit ? ', a critical hit' : ''}${hit.flank ? `, with Flanking (${hit.flank})` : ''}${(hit.ticks || []).map((t) => `, ${t}`).join('')}, `}${harmOf(hit)}${hit.ifHit ? ', only if the attack hit' : ''}`),
       el('span', { class: 'btnrow' },
         foes.slice(0, FOES_SHOWN).map((c) => el('button', { type: 'button',
           class: `act small${reaches(c) === 'misses' ? ' ghost' : ''}`, 'aria-label': `${said} ${reaches(c) === 'misses' ? 'was for' : 'lands on'} ${c.name}${reaches(c) === 'misses' ? ', and misses' : ''}`, 'data-press': `hit|${hit.id}|${c.id}`,
@@ -323,6 +324,7 @@ const endsOf = (ends, by) => (ends ? `${ends.at}|${ends.whose === 'source' ? by 
 const putsOf = (puts, by) => (puts ? { puts: puts.names, ends: endsOf(puts.ends, by), repeats: Boolean(puts.again) && !puts.again.next, next: puts.again?.next || null } : {});
 
 /** Start asking, filled in from a monster's own action when there is one. */
+export function askSave(more = {}, redraw) { ask(more, redraw); }
 function ask(more = {}, redraw) {
   if (fight.call) {
     toast(`Another save is open${fight.call.label ? `, against ${fight.call.label}` : ''}. Apply it or drop it first.`, 'warn');
@@ -394,7 +396,7 @@ runner.oddsBy({
   work(now, { monsters, ...about }) {
     readSpells();
     return chances.work(now, { ...about, spells: spellBook.spells, numbers: spellBook.numbers, inAura: nearNow(monsters), cover: lanes.isOn(),
-      ready: Boolean(spellBook.numbers && monsters?.length), lain: runner.lain, acOf: (c) => runner.nowOf(c).ac,
+      ready: Boolean(spellBook.numbers && monsters?.length), lain: runner.lain, acOf: (c) => runner.nowOf(c).ac, hasCover: lanes.coverSaid,
       statOf: (c) => statOf(c, monsters), modOf: saveMod });
   },
 });
@@ -811,12 +813,12 @@ const swingsNow = () => {
  * How it rolls by the rules: { mode, words }, from its own traits, what
  * hampers it and what others laid on it. No words: nothing bends its attacks.
  */
-function ruleOf(c, monsters, more = [], act = null) {
+function ruleOf(c, monsters, more = [], less = [], act = null) {
   const stood = act ? lanes.tilt(c, targetOf(c), act) : { up: [], down: [] };
   const { attacks, attacksUp } = conditionRules(runner.nowOf(c).conditions);
   const laid = bends(runner.lain(c), 'attack');
   const up = [...traitEdge(c, { rows: fight.combatants, statOf: (x) => statOf(x, monsters), inAura: nearNow(monsters), lain: runner.lain }).attack, ...attacksUp, ...laid.up, ...stood.up, ...more];
-  const down = [...attacks, ...laid.down, ...stood.down];
+  const down = [...attacks, ...laid.down, ...stood.down, ...less];
   if (!up.length && !down.length) return { mode: '', words: null };
   const mode = down.length ? (up.length ? '' : 'dis') : 'adv';
   return { mode, words: `by the rules: ${{ adv: 'advantage', dis: 'disadvantage', '': 'one d20' }[mode]} (${[...up, ...down].join(', ')})` };
@@ -825,15 +827,22 @@ function ruleOf(c, monsters, more = [], act = null) {
 const isMelee = (act) => /_Melee[^_]*Attack Roll/i.test(act.text || '');
 const flankOf = (c, act) => (act && isFlanking(c) && isMelee(act) ? flankGives(getState().tableRules) : null);
 
-/** The DM's own choice in the box holds until they put it back. Flanking may turn that of one attack. */
+// The other ticks of each of them, by their id: the same that a hero has beside their extra dice.
+const ticks = new Map();
+const swims = (c, monsters) => /\bswim\b/i.test(String(statOf(c, monsters)?.speed || ''));
+const asHit = (c, act, monsters) => ({ ranged: !isMelee(act), weapon: Boolean(act.text), types: (act.parts || []).map((p) => p.type), pb: null, swims: swims(c, monsters) });
+const ticksOf = (c, act, monsters) => (act && ticks.get(c.id)?.size ? tickedOn(getState().tableRules, asHit(c, act, monsters), ticks.get(c.id), { foe: true }) : null);
+
+/** The DM's own choice in the box holds until they put it back. Flanking and the other ticks may turn that of one attack. */
 const modeOf = (c, monsters, act = null) => {
   const chosen = edges.get(c.id) || '';
   if (chosen) return chosen === 'one' ? '' : chosen;
-  return ruleOf(c, monsters, flankOf(c, act)?.advantage ? ['Flanking'] : [], act).mode;
+  const also = ticksOf(c, act, monsters);
+  return ruleOf(c, monsters, [...(flankOf(c, act)?.advantage ? ['Flanking'] : []), ...(also?.advantage ? also.said : [])], also?.disadvantage ? also.said : [], act).mode;
 };
 
 /** The bonus and the dice of one attack. Whether two d20 are rolled is modeOf()'s to say. */
-const plainly = (c, act) => ({ ...runner.ownRoll(c, act.bonus + (flankOf(c, act)?.plus || 0), 'attack'), advantage: false, disadvantage: false });
+const plainly = (c, act, monsters) => ({ ...runner.ownRoll(c, act.bonus + (flankOf(c, act)?.plus || 0) + (ticksOf(c, act, monsters)?.plus || 0), 'attack'), advantage: false, disadvantage: false });
 
 /** What a critical hit of theirs on that one does, by the rules of the table. */
 const critsBy = (c, target) => critsOn(settingsOf(getState().tableRules, 'critical-hits'), c, target);
@@ -846,13 +855,17 @@ function swing(c, act, monsters, passing = null) {
   const stood = at ? lanes.tilt(c, target, act) : null;
   const mode = modeOf(c, monsters, passing ? null : act);
   const rng = cryptoRng('monster');
-  const r = rollOwn(passing ? runner.ownRoll(c, act.bonus, 'attack') : plainly(c, act), { advantage: mode === 'adv', disadvantage: mode === 'dis' }, rng);
+  const r = rollOwn(passing ? runner.ownRoll(c, act.bonus, 'attack') : plainly(c, act, monsters), { advantage: mode === 'adv', disadvantage: mode === 'dis' }, rng);
   if (r.isFumble) runner.foeFumbled(c, act.name);
+  const also = passing ? null : ticksOf(c, act, monsters);
+  const ward = wardOf(target, act);
   const crits = critsBy(c, target);
   const parts = act.parts.map((p) => ({ type: p.type, amount: Math.max(0, roll(p.dice, { crit: r.isCrit, crits, rng }).total) }));
-  swingsNow().push({ id: Math.random().toString(36).slice(2), by: c.id, passing: passing?.id, cover, stood: stood && !edges.get(c.id) ? [...stood.up, ...stood.down].join(', ') : '', name: act.name, roll: r, parts, flank: passing ? undefined : flankOf(c, act)?.words, spared: r.isCrit && crits === 'none', note: act.note, then: act.then,
+  swingsNow().push({ id: Math.random().toString(36).slice(2), by: c.id, passing: passing?.id, cover, stood: stood && !edges.get(c.id) ? [...stood.up, ...stood.down].join(', ') : '', name: act.name, roll: r, parts, flank: passing ? undefined : flankOf(c, act)?.words, ticks: also?.said || [], spared: r.isCrit && crits === 'none', note: act.note, then: act.then,
     target: target?.id || null,
-    hit: r.isCrit ? true : r.isFumble ? false : target && !noAc(target) ? r.total >= runner.nowOf(target).ac + cover : null });
+    hit: r.isCrit ? true : r.isFumble ? false : target && !noAc(target) ? r.total >= runner.nowOf(target).ac + cover + (ward?.plus || 0) : null, ward: ward?.words });
+  // A called shot is for one attack.
+  for (const t of also ? ticksFor(getState().tableRules, [asHit(c, act, monsters)]) : []) if (t.once) ticks.get(c.id).delete(t.id);
   // On the stage it walks up to whoever it attacks, hit or miss.
   if (at) lanes.foeSwung(c, target, at);
 }
@@ -910,8 +923,8 @@ function swingLine(s, redraw, notSaved) {
   const how = !s.roll ? null : s.spared ? 'a natural 20, and a plain hit against a hero of that level' : s.roll.isCrit ? 'a critical hit' : s.roll.isFumble ? 'a natural 1, misses'
     : s.hit === null ? null : s.hit ? 'hits' : 'misses';
   const line = el('li', { class: `swing${s.hit === false ? ' is-miss' : ''}${s.roll?.isCrit && !s.spared ? ' is-crit' : ''}${s.done ? ' is-done' : ''}`, 'data-press': `swing|${s.id}` },
-    el('span', {}, s.roll ? seen(s.roll.total) : null, el('strong', {}, s.name), s.roll ? ` ${s.roll.total} to hit` : ' hits without a roll', s.flank ? ` with Flanking (${s.flank})` : '', s.stood ? ` (${s.stood})` : '',
-      target ? ` ${target.name}${s.roll ? `, AC ${noAc(target) ? 'not written down' : `${runner.nowOf(target).ac + (s.cover || 0)}${s.cover ? ' with half cover' : ''}`}` : ''}` : '', how ? `: ${how}` : '',
+    el('span', {}, s.roll ? seen(s.roll.total) : null, el('strong', {}, s.name), s.roll ? ` ${s.roll.total} to hit` : ' hits without a roll', s.flank ? ` with Flanking (${s.flank})` : '', (s.ticks || []).map((t) => `, ${t}`).join(''), s.stood ? ` (${s.stood})` : '',
+      target ? ` ${target.name}${s.roll ? `, AC ${noAc(target) ? 'not written down' : `${runner.nowOf(target).ac + (s.cover || 0)}${s.cover ? ' with half cover' : ''}${s.ward ? ` ${s.ward}` : ''}`}` : ''}` : '', how ? `: ${how}` : '',
       s.hit === false ? '' : `. ${partsWords(s.parts)}${s.note ? `, ${s.note}` : ''}`));
   const acts = el('span', { class: 'btnrow' });
   if (s.done) acts.append(el('span', { class: 'muted fine' }, s.done));
@@ -948,18 +961,21 @@ function swingLine(s, redraw, notSaved) {
   return line;
 }
 
+/** Armor that counts against this kind of attack alone. */
+const wardOf = (target, act) => (target ? wardAgainst(target, !act.text ? 'spell' : isMelee(act) ? 'melee' : 'ranged') : null);
+
 /** What one swing is worth against whoever is aimed at, in a few words. */
-function oddsWords(c, act, target, mode) {
+function oddsWords(c, act, target, mode, monsters) {
   const usual = act.parts.reduce((n, p) => n + spread(p.dice).mean, 0);
   if (!target) return `about ${Math.round(usual)}`;
   // With what lies on both of them: a die that is added counts as its average.
-  const own = plainly(c, act);
+  const own = plainly(c, act, monsters);
   const m = { advantage: mode === 'adv', disadvantage: mode === 'dis', crits: critsBy(c, target) };
   const bonus = Math.round(own.mod + own.dice.reduce((n, x) => n + average(x.dice) * (x.less ? -1 : 1), 0));
   const from = lanes.tag(c, target, act);
   const far = from ? `, ${from}` : '';
   if (noAc(target)) return `about ${Math.round(usual)}${far}`;
-  const ac = runner.nowOf(target).ac + lanes.coverOf(c, target, act);
+  const ac = runner.nowOf(target).ac + lanes.coverOf(c, target, act) + (wardOf(target, act)?.plus || 0);
   return `${pct(hitChance(bonus, ac, m).hit)} to hit, about ${usualDamage({ ...act, bonus }, ac, m).toFixed(1)} a swing${far}`;
 }
 
@@ -1084,6 +1100,8 @@ export function actsRow(c, { monsters, redraw, notSaved }) {
       [...(rule ? [['', rule], ['one', 'one d20']] : [['', 'one d20']]), ['adv', 'advantage'], ['dis', 'disadvantage']]
         .map(([v, words]) => el('option', { value: v, selected: v === chosen || null }, words)));
     edge.addEventListener('change', () => { edges.set(c.id, edge.value); redraw(); });
+    const mineOn = ticks.get(c.id) || new Set();
+    const also = ticksFor(getState().tableRules, attacks.map((a) => asHit(c, a, monsters)));
     const flanked = attacks.some(isMelee) && flankGives(getState().tableRules);
     const by = keepersOf(c, monsters);
     const words = `within 10 feet of ${by.map((k) => k.name).join(' or ')}`;
@@ -1092,6 +1110,9 @@ export function actsRow(c, { monsters, redraw, notSaved }) {
       flanked ? el('label', { class: 'check' }, el('input', { type: 'checkbox', checked: isFlanking(c), 'aria-label': `${c.name} flanks`,
         'data-keep': `flank:${c.id}`, onChange: (e) => { flanks.set(c.id, e.target.checked); redraw(); } }),
       `Flanking, ${flanked.words} in melee`) : null,
+      also.map((t) => el('label', { class: 'check' }, el('input', { type: 'checkbox', checked: mineOn.has(t.id), 'aria-label': `${c.name}: ${t.foe}`,
+        'data-keep': `tick:${t.id}:${c.id}`, onChange: (e) => { if (e.target.checked) mineOn.add(t.id); else mineOn.delete(t.id); ticks.set(c.id, mineOn); redraw(); } }),
+      `${t.foe}, ${t.words}`)),
       by.length ? el('button', { class: `act ${stands ? '' : 'ghost '}small`, type: 'button', 'data-keep': `near:${c.id}`,
         'aria-pressed': String(stands), 'aria-label': `${c.name}: advantage ${words}`, title: 'Press it when they stand there. It holds until you press again, or until one of those named falls or cannot act.',
         onClick: () => { turnNear(c.id, monsters); redraw(); } }, `Advantage ${words}`) : null));
@@ -1108,10 +1129,10 @@ export function actsRow(c, { monsters, redraw, notSaved }) {
       } }, `Multiattack: ${words}`));
   }
   for (const a of attacks) {
-    buttons.append(el('button', { class: 'act ghost small', type: 'button', title: oddsWords(c, a, target, modeOf(c, monsters, a)),
+    buttons.append(el('button', { class: 'act ghost small', type: 'button', title: oddsWords(c, a, target, modeOf(c, monsters, a), monsters),
       'aria-label': `${a.name}, ${sign(a.bonus)} to hit`,
       onClick: () => { swing(c, a, monsters); spend(costOf(c, a, stat)); redraw(); } },
-    `${a.name} ${sign(a.bonus)}`, el('small', { class: 'acts-odds' }, ` ${oddsWords(c, a, target, modeOf(c, monsters, a))}${leftWords(c, costOf(c, a, stat))}`)));
+    `${a.name} ${sign(a.bonus)}`, el('small', { class: 'acts-odds' }, ` ${oddsWords(c, a, target, modeOf(c, monsters, a), monsters)}${leftWords(c, costOf(c, a, stat))}`)));
   }
   for (const a of acts.filter((x) => x.kind === 'save')) {
     const cost = costOf(c, a, stat);
@@ -1129,7 +1150,7 @@ export function actsRow(c, { monsters, redraw, notSaved }) {
     leftWords(c, cost) ? el('small', { class: 'acts-odds' }, leftWords(c, cost)) : null));
   }
   // A press on an attack is about who swings, at whom and how, and not about the numbers that stand around.
-  box.dataset.press = JSON.stringify(['acts', fight.fightId, c.id, target?.id || null, edges.get(c.id) || '', isFlanking(c), nearNow(monsters).includes(c.id)]);
+  box.dataset.press = JSON.stringify(['acts', fight.fightId, c.id, target?.id || null, edges.get(c.id) || '', isFlanking(c), [...(ticks.get(c.id) || [])], nearNow(monsters).includes(c.id)]);
   if (stat.written) buttons.append(writes());
   if (buttons.children.length) box.append(buttons);
   if (spells.length) box.append(spellRow(c, spells, { monsters, redraw }));
@@ -1281,10 +1302,12 @@ function handRow(c, { redraw }) {
 export function row(c, ctx) {
   const acts = c.kind === 'pc' || ctx.barred ? null : actsRow(c, ctx);
   const uses = usesRow(c, ctx);
-  const now = [uses, ctx.active ? acts : null].filter(Boolean);
+  const marks = marksOf(c, statOf(c, ctx.monsters), ctx, { ask, aim: targetOf(c)?.id || null });
+  const line = (all, words) => (all.length ? el('div', { class: 'btnrow marks', role: 'group', 'aria-label': `${words} ${c.name}` }, all) : null);
+  const now = [uses, line(marks.now, 'Say of'), ctx.active ? acts : null].filter(Boolean);
   return {
     now: now.length ? el('div', { class: 'c-now' }, now) : null,
-    more: [ctx.active ? null : acts, effectsRow(c, ctx), handRow(c, ctx)].filter(Boolean),
+    more: [ctx.active ? null : acts, line(marks.more, 'Marks on'), effectsRow(c, ctx), handRow(c, ctx)].filter(Boolean),
   };
 }
 

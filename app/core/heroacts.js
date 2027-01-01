@@ -24,14 +24,17 @@ import { ridesOnHit, waitsForHit } from './featurecards.js';
  * critical hit doubles. `target` is {ac, name} when somebody knows it.
  *
  * `crits` is what a critical hit does at this table (roll() in dice.js), and
- * `flank` is what flanking gives this attack (flankGives() in fight.js).
+ * `flank` is what flanking gives this attack (flankGives() in fight.js), and
+ * `ticks` what the other ticks do to it (tickedOn() there).
  */
 export function attackTerms(atk, d, {
-  advantage = false, disadvantage = false, extraDamage = [], target = null, flank = null, crits, rng,
+  advantage = false, disadvantage = false, extraDamage = [], target = null, flank = null, ticks = null, crits, rng,
 } = {}) {
-  return [flank?.plus ? { ...atk, attackBonus: atk.attackBonus + flank.plus } : atk, {
+  const plus = (flank?.plus || 0) + (ticks?.plus || 0);
+  return [plus ? { ...atk, attackBonus: atk.attackBonus + plus } : atk, {
     attackerName: d.name, critRange: d.critRange || 20,
-    advantage: advantage || Boolean(atk.advantage) || Boolean(flank?.advantage), disadvantage: disadvantage || Boolean(atk.disadvantage),
+    advantage: advantage || Boolean(atk.advantage) || Boolean(flank?.advantage) || Boolean(ticks?.advantage),
+    disadvantage: disadvantage || Boolean(atk.disadvantage) || Boolean(ticks?.disadvantage),
     extraDamage, target, crits, rng, dice: atk.dice || [],
   }];
 }
@@ -43,6 +46,7 @@ export function attackTerms(atk, d, {
 export function rollAttack(atk, d, how = {}) {
   const res = resolveAttack(...attackTerms(atk, d, how));
   if (how.flank) res.events[0].payload.flank = how.flank.words;
+  if (how.ticks) res.events[0].payload.ticks = how.ticks.ids;
   const set = natTriggers(d, res.roll.nat, how.rng);
   return { ...res, told: set.told, events: [...res.events, ...set.events] };
 }

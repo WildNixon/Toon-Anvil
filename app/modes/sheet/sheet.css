@@ -178,6 +178,8 @@
 .extra input { flex: none; width: 22px; height: 22px; margin: 0; accent-color: var(--accent-2); }
 .extra small { display: block; font-size: 13px; line-height: 1.3; color: var(--muted); }
 .extra select { width: calc(100% - 24px); min-width: 0; margin: 0 12px 10px; }
+.extras-more summary { min-height: 44px; display: flex; align-items: center; gap: 8px; cursor: pointer; font: 500 15px/1.3 var(--ui); }
+.extras-more .extra { margin: 6px 0 0; }
 /* Ten dice of a Fireball take two lines on the card. */
 .rollcard .rc-faces { flex-wrap: wrap; }
 /* Nor do three added dice stand beside each other. */

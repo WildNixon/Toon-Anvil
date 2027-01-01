@@ -185,6 +185,12 @@ class Counts(unittest.TestCase):
         plain = [13, False, None]
         self.assertEqual(got, [[[15, True, "Half Cover +2"], plain], [plain, plain], [plain, plain]])
 
+    def test_the_chance_at_a_foe_in_a_cover_the_dm_said_counts_one_cover(self):
+        got = self.run_js("const o = await at('core/foeodds.js'); const f = await at('core/forecast.js'); const toHit = { mod: 7, critFrom: 20, dice: [] }; const far = f.behindCover(toHit);"
+                          "const odds = (has) => o.oddsFor([{ hits: [toHit, far, { mod: 5, critFrom: 20, dice: [] }], saves: [] }], { show: 'numbers', rows: [{ id: 'f', kind: 'monster' }], statOf: () => null, modOf: () => 0, acOf: () => 17, hasCover: () => has, lain: () => null, inAura: [], naturals: false }).sheets[0];"
+                          "return [false, true].map((has) => { const s = odds(has); return [s[f.blowKey(toHit)].need, s[f.blowKey(far)].need, s['hit 5 20 0'].need]; });")
+        self.assertEqual(got, [[10, 12, 12], [10, 10, 12]])
+
     def test_the_chances_have_an_answer_behind_cover_on_the_stage_only(self):
         got = self.run_js("const o = await at('core/foeodds.js'); const d = { attacks: [{ name: 'Bow', attackBonus: 5, damage: '1d8', damageBonus: 3, ranged: true }], advantages: [], disadvantages: [], features: [] };"
                           "const mods = (cover) => [...new Set(o.blowsOf(d, { cover }).hits.map((h) => h.mod))]; return [mods(false), mods(true)];")
@@ -585,6 +591,20 @@ class Desk(menu.Fight):
         self.until(page, "() => document.querySelectorAll('[data-fight-bar] .swings li').length === 3")
         self.assertNotIn("a foe on", page.locator("[data-fight-bar] .swings li").last.inner_text())
         shot(page, "desk-cover")
+        self.assertEqual(page.crashed, [])
+
+    def test_cover_the_dm_said_and_half_cover_never_add_up(self):
+        page = self.on_stage()
+        self.set_rows(page, p1={"at": 0}, f0={"at": 90})
+        self.aim_at(page, "Goblin Warrior 1", "Bo Reed")
+        self.until(page, "() => /Shortbow.*half cover/s.test(document.querySelector('[data-fight-bar] .acts-list').innerText)")
+        page.evaluate("""async () => { const r = await import('/modes/dm/runner.js'); const { newAct } = await import('/core/hand.js');
+          const c = r.state.combatants.find((x) => x.id === 'p1');
+          await r.layOwn({ hero: c.characterId }, { act: newAct(), time: {}, own: { name: 'Cover', says: 'Behind a wall.', group: 'half-cover', amount: 5, rules: [{ type: 'ac_bonus', value: 5 }] } }); }""")
+        self.until(page, "() => { const t = document.querySelector('[data-fight-bar] .acts-list').innerText; return t.includes('Shortbow') && !t.includes('half cover'); }")
+        page.evaluate("() => [...document.querySelectorAll('[data-fight-bar] .acts-list button')].find((b) => b.innerText.includes('Shortbow')).click()")
+        # 11 and 5 more. With both it would be 18.
+        self.until(page, "() => document.querySelector('[data-fight-bar] .swings')?.innerText.includes('AC 16')")
         self.assertEqual(page.crashed, [])
 
     def test_a_strike_in_passing_is_offered_and_the_dm_says(self):
