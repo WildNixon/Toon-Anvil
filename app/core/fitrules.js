@@ -91,7 +91,7 @@ export function fitToRules(from, sources, lists) {
     const all = lists.spells;
     const nameOf = (id) => all.find((s) => s.id === id)?.name || id;
     const gifts = (derive(hero, sources).grantedSpells || []).map((s) => s.name);
-    const look = () => spellbookProblems(hero, lists.classes, all, gifts);
+    const look = () => spellbookProblems(hero, lists.classes, all, gifts, lists.homebrew);
     let p = look();
     if (!p.caster) {
       const n = (hero.spells?.known || []).length + (hero.spells?.prepared || []).length;

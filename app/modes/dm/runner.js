@@ -58,6 +58,7 @@ import { bare, hand, newAct, readHeroes } from '../../core/hand.js';
 import * as session from '../../core/session.js';
 import * as sfx from '../../core/sfx.js';
 import { show as showMoment, roundMoment } from '../../ui/moments.js';
+import { FIGHT_PLACES } from '../../ui/art.js';
 import { classOf, crest } from '../../ui/classes.js';
 import { gauge } from '../../ui/charts/index.js';
 import { editor } from '../../ui/charts/edit.js';
@@ -110,6 +111,8 @@ export const state = {
   // DM alone: { moves: [{ id, words, before }], heard: [event id] }. No phone is sent the second.
   arena: null,
   arenaDm: null,
+  // The place the DM picked (FIGHT_PLACES of ui/art.js), for the picture behind it. Null: the land of the region. Phones hear it with the initiative.
+  where: null,
 };
 
 /** The one shared encounter. A table runs one fight at a time. */
@@ -143,6 +146,7 @@ export function reset() {
   state.near = {};
   state.arena = null;
   state.arenaDm = null;
+  state.where = null;
   lastBands.clear();
   openRows.clear();
   foeChecks.clear();
@@ -238,13 +242,14 @@ export function snapshot() {
     ...(Object.keys(state.near).length ? { near: state.near } : {}),
     ...(state.arena ? { arena: state.arena } : {}),
     ...(state.arenaDm ? { arenaDm: state.arenaDm } : {}),
+    ...(state.where ? { where: state.where } : {}),
     combatants: state.combatants.map(({ stat, ...rest }) => rest),
   };
 }
 
 /** Every field snapshot() can have. A new one goes in here too, or it is never taken away again. */
 const FIELDS = ['round', 'turn', 'started', 'showMonsterHp', 'showMonsterAc', 'fightId', 'gone', 'timers', 'call', 'notes', 'asked', 'early', 'casts', 'odds', 'near',
-  'arena', 'arenaDm', 'heard', 'struck', 'blows', 'effects', 'combatants'];
+  'arena', 'arenaDm', 'where', 'heard', 'struck', 'blows', 'effects', 'combatants'];
 
 /** Replace local state with what the server has. */
 export function adopt(record) {
@@ -273,6 +278,7 @@ export function adopt(record) {
   state.near = record.near && typeof record.near === 'object' ? record.near : {};
   state.arena = record.arena && typeof record.arena === 'object' ? record.arena : null;
   state.arenaDm = record.arenaDm && typeof record.arenaDm === 'object' ? record.arenaDm : null;
+  state.where = typeof record.where === 'string' ? record.where : null;
   // Keep the id counter ahead of whatever arrived, or the next combatant
   // added collides with one already in the list.
   for (const c of state.combatants) {
@@ -2902,7 +2908,7 @@ export function runnerPanel({ characters = [], sources, monsters = [], redraw,
   } else {
     say.append(el('h3', {}, `${state.combatants.length} in the fight`));
     say.append(el('p', { class: 'muted fine' }, 'Roll initiative when everyone is in.'));
-    if (isShared()) say.append(el('p', { class: 'fine', 'data-unmet': '' }, 'Players do not see the foes yet. They see them when you roll initiative.'));
+    if (isShared()) say.append(el('p', { class: 'fine', 'data-unmet': '' }, 'Players do not see the foes yet. They see them when you roll initiative.'), whereRow(redraw));
   }
 
   const controls = el('div', { class: 'btnrow', 'data-press': `turn|${state.fightId}|${state.round}|${upId()}|${state.combatants.length}` });
@@ -2976,6 +2982,14 @@ export function runnerPanel({ characters = [], sources, monsters = [], redraw,
   }
   panel.append(builder({ characters, sources, monsters, redraw, desk }));
   return panel;
+}
+
+/** Where the fight is: the picture behind it on the players' screens. */
+function whereRow(redraw) {
+  const pick = el('select', { 'data-keep': 'fight:where' }, el('option', { value: '' }, 'The land you are in'),
+    Object.entries(FIGHT_PLACES).map(([id, name]) => el('option', { value: id, selected: id === state.where || null }, name)));
+  pick.addEventListener('change', () => { state.where = pick.value || null; publish(); redraw(); });
+  return el('div', { class: 'builder-line fight-where' }, el('label', { title: 'The picture behind the fight, on the players\u2019 screens' }, 'Where it is', pick));
 }
 
 /** Who else is in it, and what that does to how hard it is. */
@@ -3054,6 +3068,8 @@ function builder({ characters, sources, monsters, redraw, desk }) {
       },
     }, 'Add')));
   if (desk) make.append(...desk.build({ characters, sources, monsters, redraw }));
+  // Before the fight it stands under the button that begins it.
+  if (state.started && isShared()) make.append(whereRow(redraw));
   return box;
 }
 

@@ -23,6 +23,18 @@ and are left as they are.
   - It takes up to 40 regions. With fewer than four it says that the history will be thin. 32 regions take about four to seven seconds. It is free and asks no service. Also `python tools/world_history.py --land my-land.json`.
   - How big a place is, how far apart two places lie and how the weather is shared out are first guesses that nobody has played yet. Two or three wars come in 300 years, sometimes four, however many regions you have.
 - **A map maker's file brings more with it:** which states touch, how many people live there and which have a harbour. Only you can see these. For a campaign you have already, drop the same file again.
+- **Backdrops made for a fight.** Swamp, town and dungeon hall have a large picture of their own behind the fighters, never stretched, with
+  empty ground where they stand. "Where it is", over the list before initiative and in "Add to the fight" after it, picks the place;
+  left alone it is the land of the region. The phones hear of it when initiative is rolled. The other lands keep the strip they had, until theirs is drawn.
+- **A spell for one subclass.** A spell that says "Cleric: Life Domain" among its classes is offered in Build to who has that subclass,
+  and to nobody else. It is cast with the numbers of that class. A book that writes "Life Domain" or "Cleric (Life Domain)" is
+  understood when it is added. Where the subclass is not here, or picks no spells, the book's page says that nobody can choose the spell.
+- **A class with its own spell slots.** The slot table of a page is kept, where it was thrown away for that of the Wizard or the
+  Paladin. It can be looked over and changed under "Magic". Beside another class with slots the rules for several classes count, and
+  the hero never has fewer than the class's own table gives.
+- **Points pay for a spell that a player picked**, not only for one that a feature gives. A class that pays with points and says how
+  many spells are known has a spellbook in Build, up to the most that one spell may take. A hero of two classes pays the way of the
+  class whose numbers the spell is cast with, and the other way stays one press further.
 - **A living map of every scene, and of the world.** Out of combat, "Map of this scene" and "World map". Each is drawn
   by itself from what the scene says, with no service and no key: its rooms or its ground, the light and the weather, the
   party, the people, the foes, the traps, the furniture and the ways on. Foes stand in the room the page has them in. Drag
@@ -93,6 +105,22 @@ and are left as they are.
 - **A hit knows whom it is for.** With the stage on, a hit comes with the foe that the player tapped: "Land 4 on Ogre" is
   one press, and "Somebody else" has the others. A spell that asks for a save ticks that foe. A foe goes on at whoever it
   stands beside. A player who aimed at nobody is asked "At whom?" before the roll.
+- **How a book stands.** Open a book in the library and six steps say where it is: read, read back, names, in the
+  library, works, balance. Each says Done, Needs you, Cannot be done here or Not yet, with a count, and shows the things
+  behind it. Every saved thing is held against its page: whole, partly (a feature, a level or words are missing) or lost.
+  "Works" counts spells with numbers, subclasses that can be measured and limited uses that nothing counts. It only
+  looks: nothing is changed by it.
+- **"Add all to the library" gives spells their numbers.** The app reads the attack, the save and the dice out of each
+  spell's words, as the spell maker does, and marks them to be looked over. A spell whose words ask for a roll that the
+  app could not read is added as its words, and is named under "What needs you".
+- **Classes by their plain names.** A spell for "Wizards" is the Wizard's. A name that is no class
+  and no subclass here is shown and not kept. The page of a book counts the spells that are for no class. "Add all"
+  and "Keep all spells" ask once: leave them for you, or give them to everybody. Before, they were everybody's without a word.
+- **A copy before "Add all".** Your homebrew, spells, monsters and items are copied first, to a folder in `data/copies`
+  named for the day and the book, and the page says where. The newest 12 stay. Without the copy nothing is added.
+- **"Add all" keeps its report.** What was added, what was here and what needs you stays with the book, also when the
+  page was left.
+- **One "Add all" at a time.** A second tab, or another computer, is told which book is being added and why it waits.
 
 ### Changed
 - **It asks before it gives something away.** Showing the players a line of a history asks first when it names a faction or a region they have not heard of, and says which. In a history of your own regions it does so also when that one has another name by now, or is gone from your campaign.
@@ -137,11 +165,16 @@ and are left as they are.
   if it did before anybody is hurt. The same goes for a feature that makes an attack of its own.
 
 ### Planned
+- **The hand work around a book becomes part of the app.** Spells that get their numbers at import, a copy before
+  "Add all", a report that is kept, a read-back that says whole, partly or lost, and one page for each book that says
+  how it stands. See `docs/ACTION-PLAN-PDF-PREP.md`.
 - **The rest of the arena.** The stage is built (3.30.0), and distance counts on it (3.32.0). Still a plan: setups, goals and roles for fights, a real board copied
   by hand, and what is left of the talk screen. See `docs/ACTION-PLAN-ARENA.md`, `docs/ARENA-DRAWINGS.html`,
   `docs/ARENA-WIRING.html`, part 6 of `docs/ART-HANDOFF.md` and set E of `docs/SFX-HANDOFF.md`.
 - **A shopping list for sounds.** `docs/SFX-SHOPPING-LIST.md`: 130 sounds with the words to paste, what
   they cost, and which the app can play. Since 3.27 that is all but the 25 of set E.
+- **One damaged book does not hide the others.** A book whose folder had no report that could be read made the whole list
+  of the library fail.
 
 ## [3.34.0] - 2027-01-01
 

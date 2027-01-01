@@ -130,7 +130,7 @@ export function openQuestions(ch, derived, compendium) {
   out.push(...skillLines(ch, derived, compendium.classes));
 
   const book = spellbookProblems(ch, compendium.classes || [], compendium.spells || [],
-    (derived?.grantedSpells || []).map((s) => s.name));
+    (derived?.grantedSpells || []).map((s) => s.name), compendium.homebrew);
   if (book.caster) {
     const left = (n, one, many) => n > 0 && out.push({ key: 'spells', text: `${n} ${n === 1 ? one : many}` });
     left(book.budget.cantrips - book.count.cantrips, 'cantrip', 'cantrips');

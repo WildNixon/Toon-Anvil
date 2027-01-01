@@ -30,7 +30,7 @@ NAME = r"[A-Za-z_$][\w$]*"
 # What each server module keeps, by hand: a file name is put together as it goes.
 KEEPS = {
     "table": ["data/table.json", "data/profiles/"], "connectors": ["secrets.json"], "castboard": ["data/cast.json"], "spend": ["data/spend.jsonl"],
-    "shelf": ["library/"], "giving": ["data/characters/", "data/chests/"], "trading": ["data/trades/", "data/characters/"],
+    "adding": ["data/copies/", "library/extracted/"], "shelf": ["library/"], "giving": ["data/characters/", "data/chests/"], "trading": ["data/trades/", "data/characters/"],
     "soundpack": ["data/sounds/"], "voicelines": ["data/lines/"], "asked": ["data/asked.json"], "overnight": ["data/overnight.json"], "handin": ["data/handins/"],
     "make_pdf": [], "session": [], "shape": [], "studio": ["data/studio/"], "together": [], "extras": [], "pdf_book": ["library/extracted/"], "pdf_guard": [], "world_history": [], "split_pdf": ["library/extracted/"],
 }

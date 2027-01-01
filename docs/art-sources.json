@@ -531,6 +531,36 @@
    ],
    "seed": 8001,
    "prompt": "sprite sheet of exactly 9 separate character portraits in a strict grid of 3 rows and 3 columns, one portrait centred in each cell, wide empty gaps between portraits, no grid lines, no borders, plain flat pale cream background with nothing else on it. Row 1: adult female orc, green skin, two small lower tusks, black braided hair, leather armour, adult male tiefling, crimson skin, curved black horns, short black beard, dark coat, adult male half-elf, slightly pointed ears, short beard, brown hair, blue tunic. Row 2: adult female half-elf, slightly pointed ears, blonde wavy hair, violet tunic, adult male half-orc, grey-green skin, small tusks, short dark hair, stubble, iron collar, adult female half-orc, grey-green skin, small tusks, red mohawk braid, leather collar. Row 3: adult male eagle-headed birdfolk, brown and white feathers, big yellow beak, leather harness, adult female parrot-headed birdfolk, blue and green feathers, orange beak, bead necklace, adult male bugbear, shaggy brown fur, bear-like goblin face, long ears, leather straps. Head and shoulders character portraits of clothed adults, calm friendly heroic faces, in the style of the reference portraits, all the same scale with a bold dark outline. Each bust including horns, ears and wings fits inside 44 by 44 pixels in its own cell, with a clear gap to its neighbours., retro RPG arcade game art, 16-bit console era pixel art, bold dark outline, bright saturated limited palette, light from upper left, simple readable shape, no text, no letters, no numbers, no logo"
+  },
+  "fights_hall": {
+   "style": "rd_pro__painterly",
+   "drawn": [
+    384,
+    256
+   ],
+   "seed": 8111,
+   "prompt": "16-bit console era pixel art battle background, side view, painted to every edge, open empty flat ground across the lower third, large simple shapes, soft muted distance, one light from the upper left, no people, no creatures, no text, no letters, no borders: a dungeon hall, flagstones, two torches on a stone wall",
+   "kept": "the first of four. A sword lay on the floor of all four, for moments/down was sent as a reference and has one. It is covered with floor from the same picture"
+  },
+  "fights_swamp": {
+   "style": "rd_pro__painterly",
+   "drawn": [
+    384,
+    256
+   ],
+   "seed": 8102,
+   "prompt": "16-bit console era pixel art battle background, side view, painted to every edge, open empty flat ground across the lower third, large simple shapes, soft muted distance, one light from the upper left, no people, no creatures, no text, no letters, no borders: a low muddy bank, still green water behind, two leaning trees at the far sides",
+   "kept": "the second of four"
+  },
+  "fights_town": {
+   "style": "rd_pro__painterly",
+   "drawn": [
+    384,
+    256
+   ],
+   "seed": 8103,
+   "prompt": "16-bit console era pixel art battle background, side view, painted to every edge, open empty flat ground across the lower third, large simple shapes, soft muted distance, one light from the upper left, no people, no creatures, no text, no letters, no borders: a cobbled square at dusk, timbered houses at both sides, a pale sky between them",
+   "kept": "the third of four"
   }
  },
  "pictures": {
@@ -694,6 +724,9 @@
   "species/orc-female": "pro4_sp2",
   "species/orc-male": "pro_species",
   "species/tiefling-female": "pro_species",
-  "species/tiefling-male": "pro4_sp2"
+  "species/tiefling-male": "pro4_sp2",
+  "fights/hall": "fights_hall",
+  "fights/swamp": "fights_swamp",
+  "fights/town": "fights_town"
  }
 }
