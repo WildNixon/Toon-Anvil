@@ -8,7 +8,7 @@
  * the next cover takes the place of the one before.
  */
 
-import { el, getState, sources, toast } from '../../core/store.js';
+import { el, getState, inTurn, sources, toast } from '../../core/store.js';
 import { changeRecord, db } from '../../core/db.js';
 import { derive } from '../../core/derive.js';
 import { campaignHere, dmRules, heardOwnRules } from '../../core/campaign.js';
@@ -30,18 +30,17 @@ const LUCK = 'Luck on loan';
 const LENT = { name: LUCK, says: 'Your next roll has Advantage. The one after it has Disadvantage.', rules: [{ type: 'advantage_rule', mode: 'advantage', on: 'D20 Tests' }] };
 const OWED = { name: LUCK, says: 'You pay it back: your next roll has Disadvantage.', harm: true, rules: [{ type: 'advantage_rule', mode: 'disadvantage', on: 'D20 Tests' }] };
 
-let busy = false;
+// One after the other: a choice made while the last one is being saved waits for it, and looks then at what is there.
+const oneByOne = inTurn();
 /** Take what is there of that name off, and lay this. Null lays nothing. */
-async function mark(c, name, own, { redraw, notSaved }) {
-  if (busy) return;
-  busy = true;
+const mark = (c, name, own, { redraw, notSaved }) => oneByOne(async () => {
   try {
     const there = runner.ownOn(c, name);
     // One of the DM's own takes the place of the last by its name, so only the end of it needs a press of its own.
     if (own) await runner.layOwn(toOf(c), { act: newAct(), own, time: {} });
     else if (there) await runner.endOwn(toOf(c), there.id);
-  } catch (err) { notSaved(err); } finally { busy = false; redraw(); }
-}
+  } catch (err) { notSaved(err); } finally { redraw(); }
+});
 
 function coverPick(c, ctx) {
   const now = runner.ownOn(c, 'Cover')?.amount;
