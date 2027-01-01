@@ -1,6 +1,7 @@
 # Action plan: the prep and repair work becomes part of the app
 
-**Status: a plan. Nothing here is built.** Written 2027-01-01, against Toon Anvil 3.34.0.
+**Status: the first two groups of section 5 are built, the rest is a plan.** Written 2027-01-01, against Toon Anvil
+3.34.0, and added to the same day when a newer handoff brought four more changes to the app's code (part I).
 
 A whole library went in by hand: about 150 PDFs were sorted, read, repaired, printed again, read back, imported and
 then repaired a second time. Two handoffs describe that work, one for everything before the import and one for
@@ -27,7 +28,8 @@ Three sentences of theirs carry the most weight:
 - **"Found" is not "works".** Every name arrived, and still no spell could be measured and fewer than half of
   the subclasses could be played in the balance test.
 - **A new import brings the old faults back.** Seven scripts had to be run again, in order, after each one.
-- **An update overwrites the program.** Four changes to the app's own code had to be merged back by hand.
+- **An update overwrites the program.** Eight changes to the app's own code have to be merged back by hand, and two
+  of them in a fixed order.
 
 ## 2. How a book gets in today
 
@@ -56,6 +58,9 @@ What is **not** there, and cost the most hand work:
 | A spell with no class is offered to everybody, and nobody is told | About a quarter of the spells | After 2 |
 | Homebrew cannot be moved under another class in the app | Merges were done by script, and broke three things | After 3 |
 | No list of heroes to delete, and no sounds of one campaign | Two more changes to the app's code | After 8 |
+| Nothing marks a saved record as the published version, so anybody at the DM's seat can change it or remove it | A lock, as a change to the app's code | After 8 |
+| The balance measure holds a subclass against one standard subclass, and sees little or nothing in some published ones | Two changes to the app's code, one after the other | After 8 |
+| The counter of a shop knows a hero's skills, and not the features that help in talks | One more change to the app's code | After 8 |
 
 ## 3. The idea: one page for each book, "How this book stands"
 
@@ -111,7 +116,7 @@ Each part can ship alone. Sizes: S is a day or two, M a week, L more.
 | A7 | **Limited uses with no counter are found at import.** "Once a long rest" with nothing to tick goes under "What needs you" with the counter the app would make | `live.js` has half of it and no screen shows it. This is PU-68 | M | `live.js`, `mapping.js` |
 | A8 | **A spell list by name finds its spell.** Level is compared as well as name, and small words and capitals do not count | Two traps named in the handoff | S | `rules2024.js` |
 
-A3 and A5 are two of the four changes that were being merged back after every update. With them in the app, that
+A3 and A5 are two of the eight changes that are being merged back after every update. With them in the app, that
 step of the handoff is gone for those two.
 
 ### Part B. The safety that was kept by hand
@@ -165,6 +170,20 @@ step of the handoff is gone for those two.
 | G1 | A list for the DM in the lobby to delete old heroes, with the same question before each as today | S |
 | G2 | Sounds of one campaign, beside the sounds of the computer. The sound files stay on the DM's computer and never come into this repository | M |
 
+### Part I. The published version, and what a subclass is held against
+
+These four are changes that one table runs already and puts back after each update. They are written for that table's
+books, so they are read and built again here, and not copied in.
+
+| # | What | Size | Touches |
+|---|---|---|---|
+| I1 | **A record can be marked "Official" and is locked.** Edit and Remove are off, for the page and for the server, and "Make one like it" gives a copy to change. Only the DM sets the mark and takes it off. A book's own version and the published one can stand side by side under two names | M | `serve.py`, `homebrew-ui.js`. Reviewed by somebody who did not write it |
+| I2 | **The measure plays more of what a published subclass does**, and heroes of two classes | L | `sim/hero.js`, `sim/written.js` |
+| I3 | **Held against a range and not against one.** A subclass is right when it lies between the weakest and the strongest published one of its class. Needs I2, for a range with unseen ones in it is wrong. It changes what "balanced" means in "Balance all", where the DM chose one standard and a band of 5 points, so it is asked first | L | `sim/`, `homebrew/balance.js` |
+| I4 | **The counter knows the gifts for talks.** A feature that helps in the DM's talks helps when haggling too, with its name beside the roll | S | `modes/shop/shop.js`, `core/featurecards.js` |
+
+Many social spells are words only and change no roll in a talk. That is for a later plan.
+
 ### Part H. The guide for authors
 
 | # | What | Size |
@@ -182,7 +201,8 @@ step of the handoff is gone for those two.
 4. **A6, A7, A8, D4.** Classes and names.
 5. **B3, B4, D2.** Try first, take back, and repairs that are put on again. D2 is the large one, and it is what makes a second import safe.
 6. **C2, C3, C4, D3.**
-7. **E, F, G, H**, as wanted.
+7. **I1 and I4**, then **I2 and I3** once the DM has said yes to the new measure.
+8. **E, F, G, H**, as wanted.
 
 ## 6. What stays with a person
 
