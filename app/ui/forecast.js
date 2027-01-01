@@ -12,7 +12,7 @@ import { el, inWords, md, sign } from '../core/store.js';
 import { areaOf } from '../core/commands.js';
 import { needsFocus } from '../core/casting.js';
 import { ABILITY_NAMES } from '../core/fight.js';
-import { blowKey, forecastAttack, forecastSpell, oddsSay, leanOf, saveKey } from '../core/forecast.js';
+import { behindCover, blowKey, forecastAttack, forecastSpell, oddsSay, leanOf, saveKey } from '../core/forecast.js';
 import { answerTo } from '../core/foeodds.js';
 import { tiltWords } from '../core/tilts.js';
 import { askSheet } from './kit.js';
@@ -44,15 +44,17 @@ export function workOut({ kind, terms, spell = null, fight, at, mode }) {
   const { d } = terms;
   const f = kind === 'attack' ? forecastAttack(terms.atk, d, terms.how) : forecastSpell(terms.plan, d, terms.how);
   const save = f.save ? f : f.then?.save ? f.then : terms.ask;
-  const key = f.kind === 'attack' ? blowKey(f.toHit) : save ? saveKey(save.save, save.dc) : null;
+  // Half Cover is 2 more to its Armor Class, which is 2 less on the roll: the DM's page answers for both.
+  const half = f.kind === 'attack' && terms.place?.half;
+  const key = f.kind === 'attack' ? blowKey(half ? behindCover(f.toHit) : f.toHit) : save ? saveKey(save.save, save.dc) : null;
   const odds = at && key ? answerTo(fight?.odds, at.id, key, spell?.id) : null;
   const said = oddsSay(odds);
   const lean = f.kind === 'attack' ? leanOf(f.toHit) : 0;
   const tilt = kind === 'attack' ? terms.atk.tilt : terms.plan?.tilt;
   const armed = mode === 'adv' ? 'you chose Advantage' : mode === 'dis' ? 'you chose Disadvantage' : '';
-  const why = f.kind === 'attack' ? [lean > 0 ? 'Advantage' : lean < 0 ? 'Disadvantage' : '', [...tiltWords(tilt), armed, terms.how.flank ? 'flanking' : ''].filter(Boolean).join(', ')].filter(Boolean).join(': ') : '';
+  const why = f.kind === 'attack' ? [lean > 0 ? 'Advantage' : lean < 0 ? 'Disadvantage' : '', [...tiltWords(tilt), armed, terms.how.flank ? 'flanking' : '', terms.how.stood].filter(Boolean).join(', ')].filter(Boolean).join(': ') : '';
   const added = (f.toHit?.dice || []).map((x) => `${x.less ? '-' : '+'}${x.dice} ${x.from}`).join(', ');
-  const base = { f, need: odds?.need || null, lean, why: [why, added].filter(Boolean).join('. '), bad: lean < 0,
+  const base = { f, need: odds?.need || null, lean, why: [why, half ? 'Half cover, +2 to its AC' : '', terms.place?.short ? `${terms.place.short} feet short` : '', added].filter(Boolean).join('. '), bad: lean < 0,
     damage: damageWords(f), crit: f.crit ? `Critical: ${spanOf(f.crit)}` : '', key, save };
   if (f.kind === 'attack') {
     return { ...base, big: said?.big || `${sign(f.toHit.mod)}`, small: said ? `to hit ${at.name}` : 'to hit' };

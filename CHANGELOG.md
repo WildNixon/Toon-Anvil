@@ -16,6 +16,18 @@ and are left as they are.
 ## [Unreleased]
 
 ### Added
+- **On the stage, distance counts.** With the stage turned on (it still starts off), a shot at long range or with a foe
+  on the shooter has Disadvantage, and so does one at somebody who is Prone and far off. Whoever has their own front
+  line between them and the attack has Half Cover: +2 to Armor Class and to Dexterity saves. Foes flank, and use Pack
+  Tactics and 10-foot auras, by where they stand. Every button of an attack says "reaches", "long range" or how many
+  feet it is short. Nothing is refused, and what the DM chooses by hand goes before all of it.
+- **Strikes in passing.** When somebody walks away from a foe they fight, or runs past one, the desk offers that one a
+  strike, for its Reaction. The DM says yes or no to each. Nobody strikes by themselves.
+- **Blasts catch who stands in them.** The form for a save is filled in with those inside, names friends who are in it
+  before anything is asked, and lets the DM move the spot.
+- **On the phone**: how an attack stands to the foe you tapped, cover, and a box "Where you stand" to take it off when
+  the DM says otherwise. The chance that is shown counts the cover.
+- **Rough ground and a Dash** on the stage: one box for the whole fight, one button for whoever is up.
 - **A subclass says what it is.** Pick one in Build or on the sheet, and a card shows its picture, what it says of
   itself, and each thing it gives with its level.
 - **Two subclasses side by side.** "Compare two subclasses" sets two of one class next to each other, level by level,
@@ -34,8 +46,7 @@ and are left as they are.
   people and talks, with two sample books to copy. It lists sentences that work and sentences that do not.
 
 ### Planned
-- **The rest of the arena.** The stage is built (3.30.0). Still a plan: distance that counts (speed, range,
-  Disadvantage, strikes in passing, half cover, blasts), setups, goals and roles for fights, a real board copied
+- **The rest of the arena.** The stage is built (3.30.0), and distance counts on it (above). Still a plan: setups, goals and roles for fights, a real board copied
   by hand, and what is left of the talk screen. See `docs/ACTION-PLAN-ARENA.md`, `docs/ARENA-DRAWINGS.html`,
   `docs/ARENA-WIRING.html`, part 6 of `docs/ART-HANDOFF.md` and set E of `docs/SFX-HANDOFF.md`.
 - **A shopping list for sounds.** `docs/SFX-SHOPPING-LIST.md`: 130 sounds with the words to paste, what

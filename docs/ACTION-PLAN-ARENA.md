@@ -2,8 +2,8 @@
 
 Written 2026-12-29, against 3.15.2 (`d928533`), and brought up to 3.29.0 on 2026-12-31. It starts
 from your arena notes of 28 December: four places in a line, real feet underneath, people moved by
-the attacks they make, and a screen of its own for talks. **The stage is built, in 3.30.0. The rest
-is a plan.** Section 0 says what is there and what comes next. The drawings of the screens, the flow
+the attacks they make, and a screen of its own for talks. **The stage is built, in 3.30.0, and
+distance counts on it since. The rest is a plan.** Section 0 says what is there and what comes next. The drawings of the screens, the flow
 and the wiring are in [ARENA-DRAWINGS.html](ARENA-DRAWINGS.html). What joins to what, and how each
 turn goes on the screens, is in [ARENA-WIRING.html](ARENA-WIRING.html).
 
@@ -25,8 +25,35 @@ photo; the DM sets up fights, talks and roles, and a role never changes a number
 | The server | `tools/table.py` | A foe's place goes out after initiative. `arenaDm` and a foe's `walked` never do |
 | Tests | `tests/test_stage.py` | The rules, what a phone is sent, the phone at 360 pixels, and a round on the DM's screen |
 
-**Nothing counts yet.** No attack is refused or changed. When a foe walks more than it had, the
-desk says by how much.
+In 3.30.0 nothing counted yet. Since then it does:
+
+### Built after 3.30.0: distance counts
+
+| Part | Where | What it does |
+|---|---|---|
+| The rules | `app/core/arena.js` | `aimAt`, `halfCover`, `strikesAt`, `flanks`, `areaIn`, `inBlast`, `bestSpot`, `sparedBy` |
+| A foe's roll | `app/modes/dm/lanes.js`, `fightdesk.js` | Long range, a foe on the shooter, Prone near and far, Pack Tactics, Flanking and 10-foot auras from the feet. Half Cover in the Armor Class. The DM's own choice wins |
+| Strikes in passing | the same two | Offered for a turn, to whoever was left or run past and has a Reaction. None for Flyby and its like. Who can Disengage is said |
+| Blasts | the same two, `app/core/fight.js` | Who stands inside is ticked, friends are named, the spot can be moved, Half Cover is 2 more on the Dexterity save |
+| A player's roll | `app/modes/fight/stage.js`, `app/modes/sheet/extras.js`, `cast.js` | The same rules for the foe they tapped, a small word on each button, and a box that takes it off |
+| The measuring | `app/sim/distance.js` | The fights of the written campaign twice, with the same dice: with places and without. The balancer does not use it |
+
+**What it does to fights.** 200 campaigns each way, four plain heroes (two in front, two in back):
+
+| Fights | Wins in 100, as before | With distance |
+|---|---|---|
+| The written test campaign, levels 1 to 20 | 83.0 | 83.9 |
+| Its whole days, without losing a fight | 69.7 | 72.9 |
+| Built at high difficulty, level 3, up to 3 foes | 92.7 | 94.0 |
+| Built at high difficulty, level 3, up to 5 foes | 54.9 | **62.5** |
+| Built at high difficulty, level 5, up to 5 foes | 94.7 | 97.5 |
+
+The campaign stays within the 5 points. The hardest small fights get easier, by 7 to 8 points, because foes
+need a turn to get there. What a free foe does is a guess (one in four goes for the back line): at none of them
+the campaign is at 80.7, and at all of them at 87.7. Single levels move more than the average, both ways.
+
+**Not in it yet:** standing up for half the speed, Careful Spell and Sculpt Spells by themselves (the desk names
+them and the DM unticks), abilities that lengthen a range, and the aim of a feature's own button.
 
 ### What the versions since changed for this plan
 
@@ -34,7 +61,7 @@ desk says by how much.
 |---|---|
 | The phone got one fight screen with a scene, and a tap on a foe already aims at it | The stage is that scene in four places. The aim only had to be sent |
 | A talk has the whole screen of a phone, and features count in a talk (3.29) | Of section 4, the person in the middle is there. Left: whoever spoke last stepping forward, Take them aside, and setups and roles for talks |
-| Players see their chances against a foe | In the next step the attack buttons say "reaches" or "Disadvantage" in the same line |
+| Players see their chances against a foe | The attack buttons say "reaches" or "Disadvantage" in the same line |
 | Features from a book have buttons that send damage and saves to the fight desk (3.29) | They can carry the aim too. Not done yet |
 | The version numbers 3.16 to 3.20 were used for other work | Section 6 has no numbers any more, only the order |
 
@@ -52,11 +79,9 @@ desk says by how much.
 
 ### Next, in this order
 
-1. **Distance counts.** Speed, range, Disadvantage, strikes in passing, half cover, blasts. Measured in the
-   simulator first, against your written test campaign, within 5 points.
-2. **Setups, goals and roles for fights.**
-3. **What is left of the talk screen.**
-4. **A real board, copied by hand.** Then a photo.
+1. **Setups, goals and roles for fights.**
+2. **What is left of the talk screen.**
+3. **A real board, copied by hand.** Then a photo.
 
 ## 1. What I checked, and what it changed
 

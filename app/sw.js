@@ -375,6 +375,7 @@ const SHELL = [
   './core/fight.js',
   './core/arena.js',
   // The balance measure of the Homebrew screen fights with it.
+  './sim/distance.js',
   './sim/encounter.js',
   // "Measure balance & playstyle" in Homebrew, which has to work on a train too.
   './sim/campaign.js',
