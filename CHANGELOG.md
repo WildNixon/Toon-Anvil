@@ -45,6 +45,9 @@ and are left as they are.
   if it did before anybody is hurt. The same goes for a feature that makes an attack of its own.
 
 ### Planned
+- **The hand work around a book becomes part of the app.** Spells that get their numbers at import, a copy before
+  "Add all", a report that is kept, a read-back that says whole, partly or lost, and one page for each book that says
+  how it stands. See `docs/ACTION-PLAN-PDF-PREP.md`.
 - **The rest of the arena.** The stage is built (3.30.0), and distance counts on it (3.32.0). Still a plan: setups, goals and roles for fights, a real board copied
   by hand, and what is left of the talk screen. See `docs/ACTION-PLAN-ARENA.md`, `docs/ARENA-DRAWINGS.html`,
   `docs/ARENA-WIRING.html`, part 6 of `docs/ART-HANDOFF.md` and set E of `docs/SFX-HANDOFF.md`.
