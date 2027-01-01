@@ -561,6 +561,96 @@ class Building(Played):
         self.assertEqual(self.page_.crashed, [])
 
 
+class ThePresses(Played):
+    """What each press then does is in tests/test_presses.py and tests/test_dangers.py.
+    Here the switch reaches the phone and the fight that are open already."""
+
+    FAMILIES = {f["id"]: f["name"] for f in data("table-rules.json")["families"]}
+
+    def turn(self, rid, **moved):
+        """The other way from how the table has it, and is it on now? This table is
+        older than these rules, so each is off until the DM has said so."""
+        rule = RULES[rid]
+        on = not self.laid(rid).get("on", False)
+        self.change(rid, self.FAMILIES[rule["family"]], "Turn it on" if on else "Turn it off", **(moved if on else {}))
+        return on
+
+    def mine(self, hook):
+        return [r["id"] for r in RULES.values() if hook in r.get("hooks", []) and not r.get("waits")]
+
+    def test_the_ticks_on_one_attack(self):
+        bow = {"id": "lb", "name": "Longbow", "kind": "weapon", "category": "Martial Ranged Weapons", "damage": "1d8 piercing", "properties": "Ammunition (Range 150/600; Arrow), Heavy, Two-Handed", "equipped": True, "qty": 1}
+        rec = self.disk("characters", "kim")
+        self.keep("characters", {**rec, "inventory": [*rec["inventory"], bow]})
+        kim = self.phone(MID)
+        ticks = {"into-melee": ["Into a fight"], "called-shots": ["Called shot"], "aim-first": ["I did not aim"], "light": ["I cannot see it", "It cannot see me"], "underwater": ["Under water"]}
+        self.assertEqual({r["id"] for r in RULES.values() if any(h.startswith("roll:attack") for h in r.get("hooks", [])) and not r.get("waits") and r["id"] != "flanking"} - set(ticks), set())
+        costs = {"into-melee": {"costs": "minus4"}, "called-shots": {"costs": "minus2"}}
+        plain = self.attack(kim, "Longbow")["total"]
+        self.ready(kim, "Longbow")
+        there = "(names) => names.every((n) => document.querySelector(`.action-sheet input[aria-label='${n}']`))"
+        gone = "(names) => names.every((n) => !document.querySelector(`.action-sheet input[aria-label='${n}']`))"
+        for rid, names in ticks.items():
+            with self.subTest(rid):
+                for _ in range(2):
+                    on = self.turn(rid, **costs.get(rid, {}))
+                    self.until(kim, there if on else gone, names)
+                if not on:
+                    self.turn(rid)
+                    self.until(kim, there, names)
+        # And what was chosen on the page is what is rolled.
+        more = ".action-sheet .extras-more"
+        if kim.locator(f"{more}:not([open])").count():
+            kim.click(f"{more} > summary")
+        kim.check(".action-sheet input[aria-label='Into a fight']")
+        kim.check(".action-sheet input[aria-label='Called shot']")
+        got = self.attack(kim, "Longbow")
+        self.assertEqual((got["ticks"], got["total"]), (["into-melee", "called-shots"], plain - 6))
+        self.assertEqual(self.page_.crashed, [])
+
+    def test_the_presses_on_a_line_of_the_fight(self):
+        dm = self.desk()
+        self.press(dm, "Everyone")
+        self.foe(dm, "Goblin Warrior")
+        shown = {"surprise": "button[aria-label='Kim Ironhand is surprised']", "cover": "select[aria-label='Cover of Kim Ironhand']", "luck-on-loan": "button[aria-label='Luck on loan: Kim Ironhand']",
+                 "armor-against-one": "select[aria-label^='Armor of Kim Ironhand']", "grapple-shove": "button[aria-label='Goblin Warrior grapples somebody']", "knock-out": "button[aria-label^='Goblin Warrior is knocked out']"}
+        self.assertEqual(set(self.mine("dm:mark")), set(shown))
+        for rid, box in shown.items():
+            with self.subTest(rid):
+                if rid == "grapple-shove":
+                    self.press(dm, "Roll initiative & start")
+                    self.came(lambda: self.shared()["started"], True)
+                if rid == "knock-out":
+                    dm.evaluate("""async () => { const r = await import('/modes/dm/runner.js'); await r.blow(r.state.combatants.find((c) => c.kind !== 'pc').id, -99, null, {}); }""")
+                for _ in range(2):
+                    on = self.turn(rid)
+                    self.until(dm, "([box, on]) => Boolean(document.querySelector(box)) === on", [box, on])
+        self.assertEqual((dm.crashed, self.page_.crashed), ([], []))
+
+    def test_each_rule_of_what_may_happen_to_somebody(self):
+        named = {d["rule"]: d["name"] for d in data("dangers.json")["dangers"]}
+        mine = self.mine("dm:danger")
+        self.assertEqual(set(mine), set(named), "a rule with nothing to press, or something to press by no rule")
+        dm = self.open("dm-screen", role="dm", token=self.dm)
+        dm.evaluate("() => { location.hash = '#dm-screen/campaign'; }")
+        for rid in mine:
+            with self.subTest(rid):
+                on = self.turn(rid, **({"most": 30} if rid == "falling" else {}))
+                self.until(dm, "([name, on]) => [...document.querySelectorAll(\"[data-keep='danger:what'] option\")].some((o) => o.textContent === name) === on", [named[rid], on])
+        self.assertEqual((dm.crashed, self.page_.crashed), ([], []))
+
+    def test_taking_10(self):
+        dm = self.open("dm-screen", role="dm", token=self.dm)
+        fold = "[data-keep='party:check']"
+        dm.click(f"{fold} > summary")
+        dm.select_option(f"{fold} [data-keep='party:check:what']", "s:stealth")
+        dm.fill(f"{fold} [data-keep='party:check:dc']", "15")
+        for _ in range(2):
+            on = self.turn("take-ten")
+            self.until(dm, "(on) => Boolean(document.querySelector('[data-take=kim]')) === on", on)
+        self.assertEqual((dm.crashed, self.page_.crashed), ([], []))
+
+
 class ZNothingLeftOut(unittest.TestCase):
     """Last in the file, so that every test before it has run."""
 

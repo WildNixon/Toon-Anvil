@@ -65,6 +65,8 @@ Reload any page that is still open: 26 more rules on the page Mechanics have a s
 
 ### Fixed
 - The button under an attack on a phone says the number that is rolled. With flanking for +2 it left that out.
+- A rule switched on or off in another window is at once on the fight that is open on the Stage. Until now it came with the
+  next press there.
 
 ### Not yet
 - The stage changes no roll yet, so you say who has cover, who cannot see and how far somebody fell. A hero's spell attack has no ticks.
