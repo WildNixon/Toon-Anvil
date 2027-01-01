@@ -16,7 +16,7 @@ import giving
 setUpModule, tearDownModule = screens.setUpModule, screens.tearDownModule
 
 HELD = ("concentration", "concentrationId", "concentrationSaves", "concentrationLast", "concentrationClock")
-WIZARD = {"classes": [{"class": "wizard", "level": 10}]}
+WIZARD = {"classes": [{"class": "wizard", "level": 10}], "hasMaterials": ["focus"]}
 
 
 class Doors(Table):
@@ -252,7 +252,7 @@ class AtATable(doors.Doors, screens.Table):
         self.table()
         a = self.disk("characters", "ann")
         spells = ["haste", "hold-person"]
-        self.keep("characters", {**a, "classes": [{"class": "wizard", "level": 5}], "spells": {"known": spells, "prepared": spells}})
+        self.keep("characters", {**a, "classes": [{"class": "wizard", "level": 5}], "hasMaterials": ["focus"], "spells": {"known": spells, "prepared": spells}})
         ann = self.phone("ann", self.ann)
         self.cast(ann, "Haste")
         self.pick(ann, "Bob")

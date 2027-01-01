@@ -477,7 +477,7 @@ class Paid(Screens):
     def caster(self, cls, level, spells, fair=0.6):
         self.keep("characters", {**hero("kim", "Kim Ironhand"), "classes": [{"class": cls, "level": level}],
                                  "abilities": {"str": 16, "dex": 10, "con": 14, "int": 16, "wis": 10, "cha": 16},
-                                 "spells": {"known": [], "prepared": spells}})
+                                 "spells": {"known": [], "prepared": spells}, "hasMaterials": ["focus"]})
         page = self.open("sheet")
         # No natural 1 and no 20, whichever the app draws from.
         page.evaluate("(x) => { Math.random = () => x; crypto.getRandomValues = (a) => a.fill("

@@ -149,6 +149,8 @@ class InTheRoom(Room):
         page.wait_for_timeout(300)             # a second tap at once is a slip of the thumb
         page.click("[data-keep='ready:go']")
         self.shows(page, "Unarmed Strike", "#rollcards")
+        if page.locator("#rollcards [data-asks]").count():      # all but a natural 1: the card waits for the damage
+            page.click("#rollcards button:text-is('Roll the damage')")
         page.click(".f-tabs .tab:has-text('Checks')")
         self.assertTrue(page.locator(".room .skill:has-text('Stealth')").first.is_visible())
         self.assertFalse(page.locator(".f-cmd").first.is_visible())
