@@ -372,8 +372,25 @@ export async function setStarted(started = true) {
 
 export function started() { return Boolean(cached?.started); }
 
+/** The DM says "one moment": every seat reads it, and the fight, the turn and what runs out stay as they are. */
+export async function setPaused(paused = true) {
+  const out = await api('/api/table/pause', { method: 'POST', body: JSON.stringify({ paused }) });
+  await settled();
+  return out;
+}
+/** The fight that was on when the table last closed: { name, round, foes }, or null. Only the DM reads it. */
+export const heldFight = () => (isOpen() && cached?.heldFight) || null;
+/** Go on with it, or let it go. */
+export async function takeHeld(bring) {
+  const out = await api('/api/table/held', { method: 'POST', body: JSON.stringify({ do: bring ? 'bring' : 'forget' }) });
+  await settled();
+  return out;
+}
+export const paused = () => isOpen() && Boolean(cached?.paused);
+
 export async function closeTable() {
-  const out = await api('/api/table/close', { method: 'POST' });
+  // A fight that is on waits for the next session, and only the DM is told of it.
+  const out = await api('/api/table/close', { method: 'POST', body: JSON.stringify({ hold: true }) });
   if (!out.ok) return out;      // still open, and still theirs to close
   setToken(null);
   await settled();

@@ -7113,7 +7113,7 @@ export const SUITES = [
               c.ok(got.includes(item),
                 `${who}: ${item} resolved from the SRD`, got.join(', '));
             }
-            c.ok(hero.inventory.every((i) => i.qty === 1 && i.equipped),
+            c.ok(hero.inventory.every((i) => i.qty === 1 && (i.equipped || i.kind === 'gear')),
               `${who}: the kit arrives equipped`);
 
             if (recipe.spells) {
@@ -9387,14 +9387,14 @@ export const SUITES = [
       },
       {
         id: 'five_places',
-        title: 'Five places for each seat, and every old address still in one of them',
+        title: 'Five places for a player, six for the DM, and every old address still in one of them',
         async run(c) {
           c.feature('nav', 'shell');
           const { menuOf, placeOf } = await import('../core/places.js');
           const names = (menu) => menu.places.map((p) => p.label).join(',');
           const dmIds = ['dm-screen', 'dm-stage', 'dm-deck', 'dm-prep', 'dm-world', 'dm-book', 'dm-story', 'dm-setup', 'settings', 'lobby'];
           const dm = menuOf('dm', dmIds);
-          c.eq(names(dm), 'Main,Combat,Out of combat,Talk,Campaign', 'the DM has five');
+          c.eq(names(dm), 'Main,Combat,Out of combat,Talk,Campaign,Party', 'the DM has six');
           const atTable = menuOf('player', ['now', 'sheet', 'pack', 'shop', 'table', 'chronicle', 'rp', 'settings', 'lobby']);
           c.eq(names(atTable), 'Now,Hero,Pack,Story,Party', 'a player at a table has five');
           const inFight = menuOf('player', ['now', 'fight', 'sheet', 'pack', 'shop', 'table', 'chronicle', 'rp', 'settings', 'lobby']);

@@ -277,7 +277,7 @@ class OnTheSheet(Held, Screens):
         self.assertIsNone(page.evaluate("async () => (await import('/modes/sheet/rollmode.js')).armed()"), "spent")
 
     def test_another_spell_takes_its_place(self):
-        self.holds("Bless", classes=[{"class": "wizard", "level": 5}], spells={"known": [], "prepared": ["fly"]},
+        self.holds("Bless", classes=[{"class": "wizard", "level": 5}], spells={"known": [], "prepared": ["fly"]}, inventory=[{"id": "pouch", "name": "Component Pouch", "qty": 1}],
                    concentrationSaves={"on": "Bless", "due": [{"id": "a", "dc": 12}]})
         page = self.open("sheet")
         doors.hero_page(page, "spells")

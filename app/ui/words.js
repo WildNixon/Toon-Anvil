@@ -19,6 +19,8 @@ export function write(to = null) {
   const from = mine();
   const list = people(getState().characters || [], from);
   if (!list.length) { toast('Nobody has joined the table yet.', 'warn'); return null; }
+  // Never to whoever stands first instead.
+  if (to && !list.some(([id]) => id === to)) { toast('No player sits at the table with that hero now.', 'warn'); return null; }
   return askSheet('A word to somebody', (close) => {
     const who = el('select', { 'aria-label': 'To' }, list.map(([id, name]) => el('option', { value: id, selected: id === to || null }, name)));
     const says = el('textarea', { rows: '3', maxlength: String(LONG), 'aria-label': 'What you say' });
@@ -34,6 +36,7 @@ export function write(to = null) {
         go.disabled = false;
       }
     } }, 'Send it');
+    queueMicrotask(() => { if (to) says.focus(); });
     return [el('label', { class: 'field' }, 'To', who), says, fine, go];
   });
 }

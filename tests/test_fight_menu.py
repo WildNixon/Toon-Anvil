@@ -68,6 +68,11 @@ class Fight(Bell):
         self.until(page, """() => { const row = document.querySelector('.combatant.is-picked').getBoundingClientRect(), bar = document.querySelector('[data-fight-bar]').getBoundingClientRect();
           return row.top >= 0 && row.bottom <= bar.top + 1; }""")
 
+    def stood(self, page):
+        """For a failure: who is picked, and where their row, the bar and the page stand."""
+        return page.evaluate("""() => { const box = (s) => { const r = document.querySelector(s)?.getBoundingClientRect(); return r ? [r.top, r.bottom].map(Math.round) : null; };
+          return JSON.stringify({ row: box('.combatant.is-picked'), bar: box('[data-fight-bar]'), at: Math.round(scrollY), long: document.documentElement.scrollHeight, who: document.querySelector('.combatant.is-picked')?.innerText.slice(0, 30) }); }""")
+
     def second(self):
         """Another window of the DM's, on the same fight."""
         other = self.open("dm-screen", role="dm", token=self.dm)
@@ -337,7 +342,10 @@ class TheOrderAndTheBar(Fight):
                     self.until(page, "([i, hp]) => document.querySelector(`.turn-one[data-who='${i}'] small`).innerText.startsWith(`${hp}/`)", [i, had - 3])
                 except AssertionError as err:
                     self.fail(f"{err} {self.stands_at(page, hit)}")          # seen on GitHub now and then: say where it stands
-                self.clear_of_the_bar(page)
+                try:
+                    self.clear_of_the_bar(page)
+                except AssertionError as err:
+                    self.fail(f"{err} {self.stood(page)}")
         self.assertEqual(page.crashed, [])
 
     def test_in_a_long_fight_the_picked_one_stands_clear_of_the_bar(self):

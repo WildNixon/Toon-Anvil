@@ -929,6 +929,25 @@ class Heard(Room):
         where = self.sandbox.data / "studio" / "c" / "sounds.json"
         where.write_text(json.dumps({**self.ROWS, "aloud-bridge01": {**self.ROWS["aloud-bridge01"], "text": text}}), encoding="utf-8")
 
+    def test_a_scene_with_short_pages_in_it_has_one_map_with_all_of_it(self):
+        """core/screen.js, joinShort: what stands and sounds in the short page is on the map, and stays when something is kept."""
+        book = {"kind": "lore", "campaignId": "c", "adventure": "b", "createdAt": "2026-12-01T10:00:00.000Z"}
+        self.keep("pages", {**book, "id": "pg-root", "name": "The Book", "parts": []})
+        self.keep("pages", {**book, **BRIDGE, "within": "pg-root", "order": 1, "depth": 1})
+        self.keep("pages", {**book, "id": "pg-bank", "name": "The Bank", "within": "pg-root", "order": 2, "depth": 2, "run": {"joins": True},
+                            "parts": [{"id": "a", "who": "dm", "text": "A statue stands in the reeds."}]})
+        where = self.sandbox.data / "studio" / "c" / "sounds.json"
+        where.write_text(json.dumps({**self.ROWS, "sound-crash01": {"name": "Wood cracks", "page": "pg-bank"}}), encoding="utf-8")
+        desk = self.desk()
+        has = """() => import('./modes/dm/map-desk.js').then((m) => { const d = m.desk(); return [d.at, d.map.things.some((t) => t.draw === 'statue'), m.heard(d).once.map((x) => x.id), m.seenByPlayers().things.some((t) => t.draw === 'statue')]; })"""
+        self.came(lambda: desk.evaluate(has), ["pg-bridge", True, ["sound-crash01"], False])
+        desk.evaluate("() => import('./modes/dm/map-desk.js').then((m) => m.keep((p) => ({ ...p, label: 'Kept' })))")
+        self.came(lambda: self.disk("pages", "pg-bridge")["run"]["living"]["label"], "Kept")
+        self.assertEqual(desk.evaluate(has), ["pg-bridge", True, ["sound-crash01"], False])
+        self.assertEqual(len(self.disk("pages", "pg-bridge")["parts"]), 2)
+        desk.evaluate("() => import('./modes/dm/map-desk.js').then((m) => { m.open('world'); m.open('pg-bank'); })")
+        self.assertEqual(desk.evaluate(has), ["pg-bridge", True, ["sound-crash01"], False])
+
     def test_the_voice_goes_to_the_words_that_are_shown(self):
         self.long_box()
         desk = self.desk()

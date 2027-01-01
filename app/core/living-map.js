@@ -22,7 +22,7 @@ import { blob, dice, inside } from './map-shape.js';
 import { bare, sentences } from './checks.js';
 import { longHash, partsOf } from './pages.js';
 import { foesOf, layOut, roomsIn, thingsOf } from './scene-things.js';
-import { chapterOf, sceneOf } from './screen.js';
+import { chapterOf, sceneOf, sceneWith } from './screen.js';
 import { placesIn, regionsOf } from './heights.js';
 import { countSaid, forms } from './adventure.js';
 
@@ -636,7 +636,7 @@ export function worldMap({ campaign, pages = [], scenes = [], heroes = [], at = 
   const few = (all, n, now) => (all.length > n && now && all.indexOf(now) >= n ? [...all.slice(0, n - 1), now] : all.slice(0, n));
   const current = regions.find((r) => r.id === campaign.currentRegionId) || regions[0];
   const tops = scenes.filter((p) => (p.depth ?? 1) <= 1);
-  const chapter = chapterOf(scenes, campaign.screen?.scene) || tops[0];
+  const chapter = chapterOf(scenes, sceneWith(scenes, campaign.screen?.scene)?.id) || tops[0];
   let undrawn = Math.max(0, regions.length ? regions.length - 32 : tops.length - 24);
   const upTo = (all, n) => { undrawn += Math.max(0, all.length - n); return all.slice(0, n); };
   const rows = regions.length ? few(regions, 32, current).map((r) => ({ id: `land:${r.id}`, region: r.id, name: r.name || 'No name', terrain: r.terrain || 'forest', note: cut(r.note, 220),

@@ -39,5 +39,7 @@ export function openMade(campaign) {
 export const asPlayed = (campaign, id, row) => ({ id, ...row, url: urlOf(campaign, id) });
 const rows = (fit) => Object.entries(made).filter(([, r]) => fit(r)).map(([id, r]) => asPlayed(at, id, r));
 export const linesOfPerson = (person) => rows((r) => r.kind === 'line' && r.person === person);
-export const aloudOf = (page) => rows((r) => r.kind === 'aloud' && r.page === page);
-export const soundsOf = (page) => rows((r) => r.kind === 'sound' && r.page === page);
+/** A scene may have short pages in it (core/screen.js, joinShort): what was made for those belongs to it. */
+const madeFor = (page, r) => r.page === page.id || Boolean(page.joined?.some((p) => p.id === r.page));
+export const aloudOf = (page) => rows((r) => r.kind === 'aloud' && madeFor(page, r));
+export const soundsOf = (page) => rows((r) => r.kind === 'sound' && madeFor(page, r));

@@ -32,7 +32,7 @@ check came with 3.15.0.
 
 ## 3.13: one screen for the evening
 
-- **The Screen**: five tabs for any campaign, Set up and Run. What the book leaves
+- **The Screen**: five tabs for any campaign (six since Party), Set up and Run. What the book leaves
   open is offered by the app or drafted by a model on the DM's computer.
 - **Monsters, magic items, maps and sounds** have a place in each scene, and a key in
   Settings can make them.

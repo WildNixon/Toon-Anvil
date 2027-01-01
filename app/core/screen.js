@@ -1,8 +1,8 @@
 /**
  * SCREEN - what the DM's one screen works out, and nothing it draws.
  *
- * The screen (modes/dm/screen-mode.js) has five tabs: Main, Combat, Out of
- * combat, Talk, Campaign. What stands on them comes from three hands, always in
+ * The screen (modes/dm/screen-mode.js) has six tabs: Main, Combat, Out of
+ * combat, Talk, Campaign, Party. What stands on them comes from three hands, always in
  * this order:
  *
  *   the book   sceneOf(page) reads the checks, traps, "if they ..." and foes
@@ -18,6 +18,7 @@
  *                  `id` the gap it fills, or random for one of the DM's own
  *     skip:  [gap id]          left out: the DM needs nothing there
  *     opens?                   the tab this scene opens on, when the DM chose
+ *     joins?: true | false     whether the DM put it in with the scene above it, or said that it stands alone
  *     counts?: { monster id: how many }      where the DM fitted the fight to the party
  *   }
  *   page.drafts = [{ id, text }]    what a model wrote and nobody has kept.
@@ -41,7 +42,7 @@ import { ABILITIES, ABILITY_NAMES, CR_XP, SKILLS, fightDifficulty } from './rule
 import { critsOn, hitChance, multiattack, readActions, spread, usualDamage } from './fight.js';
 import { byFace, settingsOf } from './tablerules.js';
 import { askedIn, bare, chanceOf, heroCheck, sentences } from './checks.js';
-import { foesOn } from './adventure.js';
+import { foesOn, wasChanged } from './adventure.js';
 import { longHash, partsOf } from './pages.js';
 
 const list = (x) => (Array.isArray(x) ? x : []);
@@ -49,7 +50,7 @@ const str = (x) => (typeof x === 'string' ? x : '');
 const held = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
 const sum = (a) => a.reduce((n, x) => n + x, 0);
 
-export const TABS = { main: 'Main', combat: 'Combat', out: 'Out of combat', talk: 'Talk', campaign: 'Campaign' };
+export const TABS = { main: 'Main', combat: 'Combat', out: 'Out of combat', talk: 'Talk', campaign: 'Campaign', party: 'Party' };
 export const isTab = (t) => Object.hasOwn(TABS, t);
 
 export { bare };
@@ -589,6 +590,53 @@ export const screenOf = (campaign) => (campaign?.screen && typeof campaign.scree
 export const adventuresIn = (pages) => pages.filter((p) => p.adventure && !p.within && !p.boxOf && !p._error)
   .sort((a, b) => str(a.createdAt).localeCompare(str(b.createdAt)));
 
+/* ---- short headings ---- */
+
+/** So few words are no scene of their own, and no more than so many are put in with one. */
+const FEW = 90;
+const MANY = 700;
+const wordsOn = (page) => partsOf(page).reduce((n, p) => n + (p.text.match(/\S+/g) || []).length, 0);
+/** What the DM did with it, or what stands in it, makes it a scene. */
+const holdsNothing = (page) => { const s = sceneOf(page); return ![s.aloud, s.checks, s.traps, s.ifs, s.foes, s.waves, s.ways, s.shut, s.people].some((x) => x.length) && !s.road && !s.looks; };
+/** "2. The Wheel", "Area B4": a place of the map, which the book sends people to by its number. */
+const NUMBERED = /^(?:area |room )?[A-Z]{0,2}\d{1,3}[a-z]?(?:[.:)]|\s*$|\s+-)/i;
+const untouched = (page) => !NUMBERED.test(page.name || '') && !page.run && !draftsOf(page).length && !list(page.noticed).length && !page.mapId && !list(page.foes).length && !wasChanged(page);
+
+const joinedOf = new WeakMap();      // head -> { parts, page }: the same pages give the same scene, for much goes by that
+function withParts(head, parts) {
+  if (!parts.length) return head;
+  const was = joinedOf.get(head);
+  if (was && was.parts.length === parts.length && was.parts.every((p, i) => p === parts[i])) return was.page;
+  const own = (p) => [{ id: `${p.id}:title`, text: `**${p.name || 'No name'}**`, who: 'dm' }, ...partsOf(p)].map((x) => ({ ...x, of: p.id }));
+  const page = { ...head, parts: [...partsOf(head), ...parts.filter((p) => partsOf(p).length).flatMap(own)], foes: [...new Set([...list(head.foes), ...parts.flatMap((p) => list(p.foes))])], joined: parts };
+  joinedOf.set(head, { parts, page });
+  return page;
+}
+
+/**
+ * An adventure book has a heading every few lines, and each of them came in as
+ * a page. A short one with nothing in it to play is a part of the scene above
+ * it, in the same chapter. The pages themselves are not touched, so the DM can
+ * say otherwise at any time: page.run.joins. Of a scene made so, `joined` has
+ * the pages that are in it.
+ */
+export function joinShort(pages) {
+  const out = [];
+  let full = 0;
+  for (const page of pages) {
+    const at = out.at(-1);
+    const n = wordsOn(page);
+    const said = runOf(page).joins;
+    const deep = (page.depth ?? 1) > 1;       // a chapter begins a scene, unless the DM says otherwise
+    if (at && (said === true || (deep && said !== false && page.adventure && n <= FEW && full + n <= MANY && untouched(page) && holdsNothing(page)))) { at.parts.push(page); full += n; } else { out.push({ head: page, parts: [] }); full = n; }
+  }
+  return out.map(({ head, parts }) => withParts(head, parts));
+}
+/** The scene that a page is played in: itself, or the one it was put in with. */
+export const sceneWith = (scenes, id) => scenes.find((p) => p.id === id) || scenes.find((p) => p.joined?.some((x) => x.id === id)) || null;
+/** Put it in with the scene above it, or let it stand alone. */
+export const setJoins = (page, joins) => withRun(page, { joins });
+
 /**
  * The scenes of the screen, in order: the parts of the adventure that is open,
  * or, where none came in, the DM's own places and lore.
@@ -597,7 +645,7 @@ export function scenesIn(pages, rootId = null) {
   const roots = adventuresIn(pages);
   const root = roots.find((r) => r.id === rootId) || roots.at(-1) || null;
   if (rootId !== 'own' && root) {
-    return { root, scenes: pages.filter((p) => p.within === root.id && !p.boxOf && !p._error).sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || a.id.localeCompare(b.id)) };
+    return { root, scenes: joinShort(pages.filter((p) => p.within === root.id && !p.boxOf && !p._error).sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || a.id.localeCompare(b.id))) };
   }
   return { root: null, scenes: pages.filter((p) => ['lore', 'place'].includes(p.kind) && !p.adventure && !p._error)
     .sort((a, b) => str(a.createdAt).localeCompare(str(b.createdAt))) };

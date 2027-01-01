@@ -6,7 +6,8 @@ the attacks they make, and a screen of its own for talks. **The stage is built, 
 distance counts on it since. The rest is a plan.** Section 0 says what is there and section 0a what comes next. The drawings of the screens, the flow
 and the wiring are in [ARENA-DRAWINGS.html](ARENA-DRAWINGS.html). What joins to what, and how each
 turn goes on the screens, is in [ARENA-WIRING.html](ARENA-WIRING.html). **What to do next is in section 0a**, misses are in
-section 0b, and what is needed from you is in section 0c. What the DM said after playing is in section 0d.
+section 0b, and what is needed from you is in section 0c. What the DM said after playing is in section 0d,
+and the plan from the written notes of that night in section 0e.
 
 Your seven decisions stand and are not asked again: the app may know where people stand, with a
 switch that starts off; turns, not timer bars; friends in a blast are hit; no half damage for the
@@ -189,8 +190,8 @@ sends both. That is quick, and it stays. But then the DM's page has to hold the 
 | M3 | The card on the phone said "8 damage", as if it had landed | **Mended.** "8 damage if it hits", for weapons and for spells that roll to hit |
 | M4 | The DM answers twice: for the attack, and for the extra dice that go with it | **Mended.** One line says both, and one press lands or clears both |
 | M5 | A feature that makes an attack of its own rolls no d20. The player rolls it by hand and says the total | Open |
-| M6 | Divine Smite, and dice with a price, are paid when the roll is made. Only a natural 1 is spared, so a miss still costs the slot. The rules let the player decide after the hit | Open |
-| M7 | The player is never told if it hit. They hear it from the DM | Open |
+| M6 | Divine Smite, and dice with a price, are paid when the roll is made. Only a natural 1 is spared, so a miss still costs the slot. The rules let the player decide after the hit | **Mended for the smite**: it is asked for on the card, after the hit. Dice of your own with a price are still paid with the roll |
+| M7 | The player is never told if it hit. They hear it from the DM | **Mended.** Their phone says "Hit" or "Missed" |
 | M8 | A foe with no Armor Class written down is hit by every roll | **Mended.** The DM is asked for it, and it is kept. "It hits" is there to say so at once |
 
 | Step | What | Mends | Size | Done when |
@@ -252,13 +253,63 @@ Which version was played is not known.
 |---|---|---|---|
 | T1 | The damage was there before the DM saw the roll | **Mended.** Nothing lands without a press, and the number rolled stands first and large | Play it again. If it is still too fast: the roll first, and the damage after a second press, as a choice of the table |
 | T2 | Whose turn it is, and the hit points, read clear | The turn strip and the rows | Keep both as they are |
-| T3 | The heroes did not begin with all of their gear, and some spells did not say what casting them asks for | **Spells mended**: each card says "Casting needs", with the material. Gear is open | Ask how the gear was missing: by the story, or by the app |
+| T3 | The heroes did not begin with all of their gear, and some spells did not say what casting them asks for | **Spells mended**: each card says "Casting needs", with the material. Gear: see N6 in section 0e | |
 | T4 | Restrained in the app follows the rules: speed 0. The adventure had a kind that lets you walk | **Mended.** "Shackled" is there to start from: as Restrained, and they can walk | |
 | T5 | Conditions that the DM writes | **Built.** Start from a condition, change a tick, and keep it. From then on it is one press among the conditions of a row | |
 | T6 | The DM could roll nothing in a fight and used real dice | **Built.** "Dice", key Q: any die, and the checks and saves of a foe. A foe with no stat block can be given an attack | Play it |
-| T7 | Going into a fight and out of it was muddy. The DM did not know where to take the scene, and scenes want to be split up better | **A part is built, in 3.32.0:** Out of combat shows the chapter, the scene, and the scenes of the chapter as steps to press. Going into a fight and out of it is as it was | Play that tab. The rest waits for the DM's notes of the whole night |
+| T7 | Going into a fight and out of it was muddy. The DM did not know where to take the scene, and scenes want to be split up better | **A part is built, in 3.32.0:** Out of combat shows the chapter, the scene, and the scenes of the chapter as steps to press. Going into a fight and out of it is as it was | Play that tab. The rest is N1 to N3 in section 0e |
 
-**To ask the DM again:** how the gear was missing (T3), and the notes of the night (T7).
+**Since answered:** the written notes of the night came on 2027-01-01. They are in section 0e.
+
+## 0e. The written notes of the night, and the plan from them
+
+Three handwritten pages, from the DM and the players, read against 3.34.0. "Now" is from reading the code. None of it was
+played for this table.
+
+| No. | What was written | What the app does now | What to build |
+|---|---|---|---|
+| N1 | Trouble finding the way through the scenes. Too many "mini" chapters | Each heading of an adventure book becomes a page, and each page is a scene, however short. Pages can be joined by hand only | Short headings become parts of the scene above them. The DM sees the joined list once and can split or join. Nothing of the book is lost |
+| N2 | Fighting is not fluid. Going in and out of it was muddy | A scene and its fight are two tabs. Ending a fight leaves the DM on Combat | One strip on both tabs: the scene, its fight, and what comes next. "Start the fight" brings the foes of the scene. Ending it goes back to the scene and offers the next one |
+| N3 | Where to pause and save has to be clear | There is no pause. Everything is saved as it happens, and no screen says so. "Close the table" stands on Main alone, and its warning is about players losing their seats | "Pause" on every tab: the phones say so, and the fight, turn and timers stay. "Stop for tonight" beside it. A line that says when it was last saved |
+| N4 | The DM needs the heroes' sheets close by, to change them on the fly. A party tab | Hit points, conditions and the pack can be changed, each in another place. There is no page of one hero for the DM | "Party" for the DM: a hero at a press, with hit points, slots, conditions, pack, spells and languages to change there |
+| N5 | A message from the DM to one player is hard to find. Perhaps on the hero's sheet | It is there, as "Words", a fold far down beside the work, and only while a table is open | "Write to them" on that hero page, in the small menu of a row and beside each name of the party |
+| N6 | Link the component to the cast. No arcane focus, or a component that is not on them: block the spell | 189 of the 339 spells have a material. The 56 with a price are looked for in the pack, and "I have it" goes past that. Of the other 133 nothing is asked, so a hero with no focus casts them | A spell with a material needs it, a Component Pouch or the focus of that class. Without it the button is shut and says what is missing. The DM can let it through once. A switch under Mechanics: shut, ask, or do not count |
+| N7 | Spells need cards that open, with links to cast and to what they do | A card opens in a fight, with its ways to cast and what casting needs. In other lists less of it is there | The same card everywhere a spell is named, with Cast on it, and each condition it puts on as a link |
+| N8 | Languages: added for players, a choice of them, and a section linked for the DM | Only the Ranger's and the Rogue's extra languages are chosen. Common and the two that everybody has are missing, and no sheet shows any | The choice when a hero is made, and later for those that are there. On the sheet. For the DM: who speaks what, in Party, in Talk, and beside the languages of a foe |
+| N9 | Players: individual dice rolls | A press on an attack rolls to hit and damage at once. A player has no free die but the one the DM sends | Roll to hit, then the damage as a second press. A tray with any die. Real dice can be typed in |
+| N10 | Players: hold an action during the turn | Ready is in the rules text alone | "Ready": what sets it off, and what they do. It stands with the DM in sight, one press lets it happen, and it takes the Reaction. It ends at their next turn. A spell held so uses its slot at once and needs Concentration |
+| N11 | The ElevenLabs voice for lines has to be fixed | The code from the key to the recording was read and no fault was found. It was not tried, for it uses credits | What did it say, or not do? Then the cause can be found |
+| N12 | Balance all spells and everything | Spells and classes of one's own can be measured against the book's | To agree first what it means, see below |
+
+One line, on disguise and its material, was crossed out. That one is right as it is: Disguise Self has no material.
+
+**The order:** first N3, N4 and N5, which are small and help the DM at once. Then N1 and N2 together, the way through the evening.
+Then N6 and N8. Then N9 and N10. Then N7. N11 as soon as it is known what went wrong. N12 last, for the steps before it change what spells cost.
+
+**What to watch.** N1 must not change pages the DM has written in, and a scene that was played keeps its marks. N6 starts as "ask" in a
+campaign that is going on, or heroes made before it lose their spells in the middle of a fight. N9 changes the press that every player
+knows, so it is a choice of the table.
+
+**Decided by the DM, on 2027-01-01:**
+1. N11: the voice works again. Nothing to build.
+2. N12: what is official is the yardstick for homebrew, and is never changed itself.
+3. N6: shut the button, and the DM can let one through.
+4. N9: yes, the damage is a second press for everybody, with a switch.
+
+**Built, all of it, for the release after 3.34.0.** Where it went another way than the table above says:
+- N6: a campaign that is going on is asked, and a new one shuts. Under Mechanics it is "What a spell needs".
+- N7: the card opens from the lists of a hero, from what somebody concentrates on, from a cast that waits for the DM, and from a
+  stat block. A player who can cast it has Cast on it. Names inside longer texts are still plain words.
+- N9: "The hit first, then the damage" under Mechanics turns it off. The DM hears the roll at once, and the damage when it is rolled.
+- N10: "Ready" under Mechanics turns it off.
+- N12: "All of them beside the book's" stands over the list of your own spells. Classes and subclasses had theirs. Monsters and magic
+  items of your own are not measured yet.
+
+**Answered, yes to both, and built.** The DM's screen knows the Armor Class and the cover, and sends the phone one word. The number
+stays with the DM. With no foe tapped the DM presses whom it was for, and the DM can always say "Hits after all" or "It missed".
+"Who says if it hits", under "The hit first, then the damage" in Mechanics, leaves it to the DM's press. Divine Smite is a button on
+the card of a melee hit: which slot, and then the damage. A miss spends nothing. Where the damage is rolled at once, the box to tick
+beforehand is still there.
 
 ## 1. What I checked, and what it changed
 

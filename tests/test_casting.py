@@ -32,7 +32,7 @@ const sources = { classes: await book('classes'), species: await book('species')
 const { mechanics } = await read('spell-mechanics.json');
 const spell = (id) => spells.find((s) => s.id === id);
 const hero = (cls, level, more = {}) => ({ id: 'ann', name: 'Ann', classes: cls ? [{ class: cls, level }] : more.classes, hp: { current: 20 },
-  abilities: { str: 10, dex: 10, con: 10, int: 18, wis: 18, cha: 18 }, inventory: [],
+  abilities: { str: 10, dex: 10, con: 10, int: 18, wis: 18, cha: 18 }, inventory: [{ id: 'pouch', name: 'Component Pouch', qty: 1 }],
   spells: { prepared: spells.map((s) => s.id), known: [] }, ...more });
 const sheet = (h) => derive(h, sources);
 const cast = (h, id, how = {}, more = {}) => casting.castNow(h, sheet(h), typeof id === 'string' ? spell(id) : id, how, more);

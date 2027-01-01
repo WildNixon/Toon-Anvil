@@ -1,5 +1,5 @@
 /**
- * Where the screens stand in the menu: five places for a player, five for the DM.
+ * Where the screens stand in the menu: five places for a player, six for the DM.
  *
  * A screen keeps its own address, whatever place it is in, so a link in a note
  * from last year still opens it. "dm-screen/talk" is a part of a screen, and
@@ -26,6 +26,7 @@ const DM = [
   P('out', 'Out of combat', ['dm-screen/out', 'Out of combat']),
   P('talk', 'Talk', ['dm-screen/talk', 'Talk']),
   P('campaign', 'Campaign', ['dm-screen/campaign', 'Campaign']),
+  P('party', 'Party', ['dm-screen/party', 'Party']),
 ];
 /** What is done between sessions, in one fold of the DM's rail. */
 const WORKSHOP = ['dm-prep', 'dm-world', 'dm-book', 'dm-story', 'dm-mechanics', 'dm-setup', 'lobby'];

@@ -23,7 +23,7 @@ class Play(Room):
         hero = self.disk("characters", "kim")
         self.keep("characters", {**hero, "classes": [{"class": "wizard", "level": 5}],
                                  "spells": {"known": ["fire-bolt"], "prepared": ["magic-missile", "shield", "fireball", "misty-step"], "slotsUsed": {}},
-                                 "inventory": [{"id": "i1", "name": "Potion of Healing", "qty": 2}, {"id": "i2", "name": "Dagger", "kind": "weapon", "qty": 1, "equipped": True}], **more})
+                                 "inventory": [{"id": "pouch", "name": "Component Pouch", "qty": 1}, {"id": "i1", "name": "Potion of Healing", "qty": 2}, {"id": "i2", "name": "Dagger", "kind": "weapon", "qty": 1, "equipped": True}], **more})
 
     def fits(self, page, what):
         got = page.evaluate(SIZES, "main .frame, .action-sheet")

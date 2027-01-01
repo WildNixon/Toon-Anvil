@@ -13,6 +13,8 @@ import { dataFile } from '../../core/db.js';
 import { gainTemp } from '../../core/engine.js';
 import { settingsOf } from '../../core/tablerules.js';
 import { howItWorks } from '../../core/spellwork.js';
+import { gearLack } from '../../core/materials.js';
+import { hitFirst, holdBlow, holdHits } from '../../core/twostep.js';
 import { payFor, planSpell, pointChoices, pointsLack, pointsOf, pointWords, rollSpell, slotChoices } from '../../core/spellcast.js';
 import * as sfx from '../../core/sfx.js';
 import {
@@ -94,6 +96,8 @@ async function castOnce(spell, how, screen) {
   // The prices of the materials too. Without that file nothing is asked about them.
   const [numbers] = await Promise.all([spellNumbers(), loadMaterials()]);
   const mech = howItWorks(spell, numbers);
+  const gear = how.held ? null : gearLack(spell, getState().derived);
+  if (gear?.shut) { toast(`${spell.name} needs ${gear.what}. There is none in your pack.`, 'bad'); return false; }
   const before = paidAlready(spell);       // the last press, whose answer was lost
   let pay = how;
   if (how.points && before) pay = { pool: pointsOf(getState().derived, spell)?.pool, level: before.level };
@@ -108,7 +112,7 @@ async function castOnce(spell, how, screen) {
     if (pick === null) return false;
     pay = { pool: by.pool, level: levels[Number(pick)].level };
   }
-  if (spell.level > 0 && !how.slot && !how.points && !how.free && !how.pool && !how.ritual && !before) {
+  if (spell.level > 0 && !how.slot && !how.points && !how.free && !how.pool && !how.ritual && !how.held && !before) {
     const { derived: d } = getState();
     const slots = slotChoices(d.spellcasting, spell, how.pact ?? null);
     if (slots.length > 1) {
@@ -173,6 +177,22 @@ async function castOnce(spell, how, screen) {
   } finally { fx?.release(one); screen.draw(); }
 }
 
+/** Ready a spell: it is paid for now and held, and nothing is rolled. True when it is. */
+export async function holdSpell(spell, ready) {
+  await loadMaterials();
+  const gear = gearLack(spell, getState().derived);
+  if (gear?.shut) { toast(`${spell.name} needs ${gear.what}. There is none in your pack.`, 'bad'); return false; }
+  const slots = spell.level ? slotChoices(getState().derived.spellcasting, spell, null) : [];
+  const pick = slots.length > 1 ? await actionSheet({ title: `${spell.name}: which slot?`, actions: slots.map((s, i) => ({ id: String(i), label: `Level ${s.level}${s.pact ? ' pact' : ''}` })) }) : '0';
+  if (pick === null) return false;
+  const how = { ...(slots.length ? { slot: slots[Number(pick)] } : {}), ready };
+  const yes = await askFirst(spell, how, null);
+  const done = yes && await payCast(spell, how, null, yes);
+  if (!done) return false;
+  for (const ev of done.events) await logAfter(ev.type, ev.payload);
+  return true;
+}
+
 /**
  * Does casting this end hiding? 'words' for a spell with a Verbal component,
  * 'attack' for one that makes an attack roll, else null. (SRD, Hide: "you make
@@ -192,16 +212,24 @@ async function castIt(spell, pay, mech, yes, { numbers, screen, how, alone, owes
   const plan = planSpell(spell, mech, was, { slotLevel: level });
   const res = plan && rollSpell(plan, was, castHow(plan, screen.rollMode, spell));
   const ask = askOf(spell, mech, plan, res, { d: was, targets });
+  const hold = Boolean(res?.hits.length) && plan.kind === 'attack' && hitFirst(getState().tableRules);
+  const told = hold ? holdHits(res) : res;
   sfx.spellIs(spell);
-  const line = castEvent(done.hero, spell, done, { res, ask });
+  const line = castEvent(done.hero, spell, done, { res: told, ask });
   // Asked before the line is sent: the turn may move on while it travels.
   const fight = fightRuns();
   const written = await logAfter(line.type, line.payload, { characterId: line.characterId,
-    ...(res ? { summary: `${describe(line.type, line.payload)}: ${res.line}` } : {}) });
+    ...(res ? { summary: `${describe(line.type, line.payload)}: ${told.line}` } : {}) });
   for (const ev of done.events) await logAfter(ev.type, ev.payload);
   if (res) {
-    for (const one of res.rolls) screen.rolled(one);
-    for (const ev of res.events) await logAfter(ev.type, ev.payload);
+    // Each ray that may hit holds its damage back. A natural 1 is not among the hits.
+    let at = -1;
+    for (const one of res.rolls) {
+      const waits = hold && one.d20 && !one.d20.isFumble;
+      if (waits) at += 1;
+      screen.rolled(waits ? { ...one, hold: { parts: res.hits[at].parts, written, at } } : one);
+    }
+    for (const ev of hold ? holdBlow(res.events) : res.events) await logAfter(ev.type, ev.payload);
     await screen.tell({ events: [], told: res.told });
   }
   const said = how.ritual ? `${spell.name} cast as a Ritual, ${done.minutes} minutes`

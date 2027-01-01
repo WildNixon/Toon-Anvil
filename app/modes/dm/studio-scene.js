@@ -24,7 +24,7 @@ const row = (x, words) => {
 /** In the order of the book, and only what still says what stands there. */
 function aloudHere(page) {
   const now = partsOf(page).filter((p) => p.as === 'read').flatMap((p) => inPieces(bare(p.text)));
-  const have = aloudOf(page.id);
+  const have = aloudOf(page);
   return now.map((t) => have.find((x) => x.text === spoken(t))).filter(Boolean);
 }
 
@@ -49,7 +49,7 @@ export function sceneHeard(S) {
   let host = null;
   const draw = () => {
     const aloud = aloudHere(page);
-    const sounds = soundsOf(page.id);
+    const sounds = soundsOf(page);
     const src = pictureOf(page, () => host?.paint?.());
     const any = aloud.length || sounds.length || src;
     return any ? [fold('studio-scene', 'Seen and heard here', [

@@ -222,7 +222,7 @@ class HowTheyStand(unittest.TestCase):
                 # A campaign from before the rule plays as it did, and is offered it.
                 old = bool(r.get("before")) and not r.get("waits") and n < 4
                 want = r["before"].get("on", r["book"]["on"]) if old else r["book"]["on"] and not r.get("waits")
-                self.assertEqual((differs, on, offer, odd), (False, want, old and want != r["book"]["on"], False), rid)
+                self.assertEqual((differs, on, offer, odd), (False, want, old and (want != r["book"]["on"] or bool(r["before"].get("settings"))), False), rid)
 
     def test_what_is_not_built_cannot_be_on(self):
         waiting = [i for i, r in RULE.items() if r.get("waits")]

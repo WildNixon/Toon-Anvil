@@ -23,12 +23,12 @@ class Clock:
 
 
 class ATap(unittest.TestCase):
-    def tap(self, lands_after=None, to=None, lost=None):
-        """What is said of one tap of Damage by a hero on 60 hit points."""
+    def tap(self, lands_after=None, to=None, lost=None, on=60, heal=False, told_after=None):
+        """What is said of one tap of Damage, or of Heal, by a hero on 60 hit points."""
         clock = Clock()
         night = session.Night.__new__(session.Night)
         night.faults, night.wrong, night.taps, night.lossy = Counter(), [], 0, False
-        night.rng = mock.Mock(randint=lambda _a, _b: 5, random=lambda: 0.5, choice=lambda all_: all_[0])
+        night.rng = mock.Mock(randint=lambda _a, _b: 5, random=lambda: 0.9 if heal else 0.5, choice=lambda all_: all_[0])
         night.type = lambda *_: None
         clock.evaluate = lambda *_: None
         night.phones = {"kim": clock}
@@ -36,8 +36,9 @@ class ATap(unittest.TestCase):
         def hp(_hid):
             if lost is not None and clock.now >= lost:
                 night.faults["request lost"] = 1
-            return to if lands_after is not None and clock.now >= lands_after else 60
+            return to if lands_after is not None and clock.now >= lands_after else on
         night.hp = hp
+        night.told = lambda: int(told_after is not None and clock.now >= told_after)
         with mock.patch.object(session, "time", clock):
             night.hits("kim")
         return night.wrong, clock.now
@@ -56,6 +57,12 @@ class ATap(unittest.TestCase):
         self.assertEqual(wrong, [])
         self.assertLess(took, 2)
         self.assertEqual(self.tap(1, 55, lost=0.5)[0], ["kim: 60 -5 should be 60, is 55"])
+
+    def test_a_heal_at_full_is_waited_for_by_its_line_in_the_story(self):
+        """It changes no number, and on a slow phone the DM's next hit came before it."""
+        wrong, took = self.tap(on=session.HP_MAX, heal=True, told_after=3)
+        self.assertEqual(wrong, [])
+        self.assertGreaterEqual(took, 3)
 
 
 if __name__ == "__main__":

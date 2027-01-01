@@ -18,6 +18,7 @@ import * as cast from '../../core/cast.js';
 import { patched, playersSee, sceneMap, worldMap } from '../../core/living-map.js';
 import { EFFECTS, asItStands, begin, cuesOf, doCue, nextCue, readState, withOwn } from '../../core/map-play.js';
 import { regionPins } from '../../core/heights.js';
+import { sceneWith } from '../../core/screen.js';
 import { weatherFor } from '../../core/weather.js';
 import { spoken } from '../../core/studio.js';
 import { classOf } from '../../ui/classes.js';
@@ -61,10 +62,12 @@ export function stand(next) {
   }
   S = next;
   if (other) { whose = id; asked = null; listens = false; resume(); }
-  const newer = at && at !== 'world' ? S.pages.find((p) => p.id === at) : null;
+  const newer = at && at !== 'world' ? pageOf(at) : null;
   if (newer && String(newer.updatedAt || '') >= String(page?.updatedAt || '')) page = newer;
   if (casting()) soon();
 }
+/** The scene with the short pages that are in it (core/screen.js, joinShort), or a page that is no scene. */
+const pageOf = (id) => S.scenes.find((p) => p.id === id) || S.pages.find((p) => p.id === id) || null;
 /** What is shown follows the scene and the heroes: it goes out again when the players would see another picture. */
 let waits = false;
 function soon() {
@@ -108,7 +111,7 @@ function base() {
   }
   const i = S.scenes.findIndex((p) => p.id === at);
   const region = regions().find((r) => r.id === (page.regionId || S.campaign.currentRegionId)) || null;
-  const map = sceneMap({ page, monsters: new Map((S.ctx.monsters || []).map((m) => [m.id, m])), people: S.people, heroes, next: i >= 0 && S.scenes[i + 1] ? [S.scenes[i + 1]] : [], sounds: soundsOf(page.id), region, sky: skyOf(region) });
+  const map = sceneMap({ page, monsters: new Map((S.ctx.monsters || []).map((m) => [m.id, m])), people: S.people, heroes, next: i >= 0 && S.scenes[i + 1] ? [S.scenes[i + 1]] : [], sounds: soundsOf(page), region, sky: skyOf(region) });
   const down = new Set(heroes.filter((h) => h.down).map((h) => `hero:${h.id}`));
   return { ...map, things: map.things.map((t) => (down.has(t.id) ? { ...t, fallen: true } : t)) };
 }
@@ -183,6 +186,7 @@ function salted() {
 /** Open a map. The one that is shown goes on as it stood; another begins anew and leaves the screens. */
 export function open(which) {
   news();
+  if (which !== 'world') which = sceneWith(S.scenes, which)?.id || which;
   if (which === at) { salted(); tell(); return; }
   stopClock();
   const others = othersShow();
@@ -192,7 +196,7 @@ export function open(which) {
   rest = null;
   st = fresh();
   at = which;
-  page = which === 'world' ? null : S.pages.find((p) => p.id === which) || null;
+  page = which === 'world' ? null : pageOf(which);
   if (S.campaign) openMade(S.campaign.id);
   needPins();
   if (sent && others) letGo(); else if (sent) on = { tv: false, phones: false };
@@ -223,7 +227,7 @@ function adopt(was) {
   if (which !== 'world' && !S.pages.some((p) => p.id === which)) return false;
   if (which !== at) { stopClock(); if (playing) quiet(); playing = false; rest = null; }
   at = which;
-  page = S.pages.find((p) => p.id === which) || null;
+  page = pageOf(which);
   const said = st.say?.n || 0;
   st = readState(was.state);
   on = { tv: was.tv === true, phones: was.phones === true };
@@ -279,10 +283,10 @@ function arm(seconds) { clearTimeout(timer); due = Date.now() + seconds * 1000; 
  * app's own backgrounds, chosen for this map.
  */
 export function heard(d = desk()) {
-  const all = page ? soundsOf(page.id) : [];
+  const all = page ? soundsOf(page) : [];
   const own = d?.patch.sound || {};
   const people = (d?.map.things || []).filter((t) => t.kind === 'person').map((t) => ({ id: t.id, name: t.name, lines: linesOfPerson(t.id.replace(/^person:/, '')) })).filter((p) => p.lines.length);
-  return { under: all.filter((x) => x.loop), once: all.filter((x) => !x.loop), aloud: page ? aloudOf(page.id) : [], people, bed: own.bed || null, off: list(own.off) };
+  return { under: all.filter((x) => x.loop), once: all.filter((x) => !x.loop), aloud: page ? aloudOf(page) : [], people, bed: own.bed || null, off: list(own.off) };
 }
 export const linesHere = (thing) => linesOfPerson(String(thing).replace(/^person:/, ''));
 
@@ -313,7 +317,7 @@ function recordingOf(a) {
   const words = spoken(a.text || '');
   if ((!page && !a.who) || !words) return null;
   return a.who ? linesOfPerson(a.who.replace(/^person:/, '')).find((l) => spoken(l.text || '') === words)
-    : aloudOf(page.id).find((l) => spoken(l.text || '').includes(words));
+    : aloudOf(page).find((l) => spoken(l.text || '').includes(words));
 }
 /**
  * What is heard at the DM's computer: a recording where there is one, and the app's own
@@ -323,7 +327,7 @@ function recordingOf(a) {
 async function sound(cue, mine, timed) {
   for (const a of cue.acts) {
     if (a.do === 'fx' && EFFECTS[a.kind]?.[1]) sfx.play(EFFECTS[a.kind][1]);
-    if (a.do === 'sound') { const x = soundsOf(at).find((s) => s.id === a.id); if (x) startBed(x); }
+    if (a.do === 'sound') { const x = (page ? soundsOf(page) : []).find((s) => s.id === a.id); if (x) startBed(x); }
   }
   // Of two who speak at once the screens show the last, so that one is heard.
   const a = cue.acts.filter((x) => x.do === 'say').at(-1);
@@ -429,7 +433,7 @@ export async function keep(change) {
       S = { ...S, campaign: S.now() };
     } else {
       const saved = await S.write(page, (p) => ({ ...p, run: { ...(p.run || {}), living: write(p.run?.living) } }));
-      if (saved?.id === at) page = saved;
+      if (saved?.id === at) page = page.joined ? { ...saved, parts: page.parts, foes: page.foes, joined: page.joined } : saved;
     }
     send();
     return true;

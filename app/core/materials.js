@@ -32,6 +32,16 @@ export function materialsFor(spell) {
   return parts.map((part) => ({ gem: false, n: 1, what: String(spell.material || '').replace(/, which the spell consumes$/, '').replace(/--/g, ', '), ...part }));
 }
 
+/** Does this spell ask for a material that a pouch or a focus stands in for? One with a price is asked for by itself. */
+export const needsGear = (spell, d) => /(^|[^A-Za-z])M([^A-Za-z]|$)/.test(String(spell.components || '').replace(/\(.*/s, ''))
+  && !materialsFor(spell).length && !(d?.grantedSpells || []).find((s) => s.name === spell.name)?.noMaterial;
+/** What is missing for it, in words, or null. `shut` when this table does not let it be cast so. */
+export function gearLack(spell, d) {
+  const gear = d?.castGear;
+  if (!gear?.lack || !needsGear(spell, d)) return null;
+  return { what: gear.lack, pass: gear.pass, shut: gear.how === 'shut' && !gear.pass, says: `Needs ${gear.lack}` };
+}
+
 const wordsOf = (name) => (String(name || '').toLowerCase().match(/[a-z]+/g) || [])
   .map((w) => (w.length >= 4 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w));
 const isGround = (words) => words.some((w) => ['dust', 'powder', 'powdered'].includes(w));

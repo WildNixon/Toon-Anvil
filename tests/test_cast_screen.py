@@ -41,7 +41,8 @@ class Casting(Screens):
     def caster(self, cls, level, prepared, **more):
         self.keep("characters", {**hero("kim", "Kim Ironhand"), "classes": [{"class": cls, "subclass": None, "level": level}],
                                  "abilities": {"str": 16, "dex": 10, "con": 14, "int": 16, "wis": 16, "cha": 16},
-                                 "spells": {"known": [], "prepared": prepared}, **more})
+                                 "spells": {"known": [], "prepared": prepared},
+                                 "inventory": [{"id": "pouch", "name": "Component Pouch", "qty": 1}], **more})
 
     def kim(self):
         return self.disk("characters", "kim")
@@ -519,8 +520,13 @@ class OneSlotATurn(Casting):
 
     def smite(self, page):
         page.click("main button[aria-label='Roll Unarmed Strike']")
-        page.locator(f"{SHEET} .extra", has_text="Divine Smite").locator("input").check()
         page.click(f"{SHEET} .f-main")
+        self.pay(page)
+
+    def pay(self, page):
+        """After the hit: the smite is asked for on the card of the roll."""
+        page.click(".rc-damage button:text-is('Divine Smite')")
+        page.click(f"{SHEET} button:has-text('Level 1 slot')")
 
     def test_a_smite_is_asked_about_before_the_dice(self):
         self.caster("paladin", 5, ["divine-smite"], resourceState={"Free Divine Smite": 0},
@@ -529,14 +535,13 @@ class OneSlotATurn(Casting):
         before = self.kim()
         self.smite(page)
         self.assertIn("Bless", self.asked(page)[0])
-        self.assertEqual(page.locator("#rollcards .rollcard").count(), 0, "no die has fallen")
         self.answer(page, "Not now")
         page.wait_for_timeout(400)
-        self.assertEqual((self.kim(), self.story(), page.locator("#rollcards .rollcard").count()), (before, [], 0))
-        self.smite(page)
+        self.assertEqual((self.kim(), self.spells(), self.story("attack_damage")), (before, [], []))
+        self.pay(page)
         self.asked(page)
         self.answer(page, "Cast anyway")
-        self.shows(page, "Unarmed Strike to hit")
+        self.shows(page, "Divine Smite, 2d8 goes with it", ".rc-damage")
         self.assertEqual((self.kim()["slotState"], self.kim()["slotTurn"]["spells"]), ({"1": 1}, ["Bless", "Divine Smite"]))
         self.assertEqual([p["spell"] for p in self.spells()], ["Divine Smite"])
 
@@ -545,8 +550,10 @@ class OneSlotATurn(Casting):
         page = self.book(self.table(), door="attacks")
         page.evaluate(FALLS, 0)
         before = self.kim()
-        self.smite(page)
-        self.told(page, "A miss, so no slot was spent")
+        page.click("main button[aria-label='Roll Unarmed Strike']")
+        page.click(f"{SHEET} .f-main")
+        self.shows(page, "Fumble", "#rollcards")
+        self.assertEqual(page.locator("#rollcards button:text-is('Divine Smite')").count(), 0)
         self.assertEqual((self.kim(), self.spells()), (before, []))
 
 

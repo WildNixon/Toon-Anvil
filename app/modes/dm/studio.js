@@ -133,7 +133,7 @@ const mayTell = (mine, job) => booksOut(mine) || !goesOut(dealOf(mine, job));
 function scenesOf(scope, S) {
   if (scope === 'all') return null;
   const inside = S.scenes.filter((p) => chapterOf(S.scenes, p.id)?.id === scope);
-  return inside.length ? inside : null;
+  return inside.length ? inside.flatMap((p) => [p, ...(p.joined || [])]) : null;
 }
 function listOf(mine, S, scope = mine.scope) {
   const entries = entriesOf({ people: S.people, pages: S.pages, scenes: scenesOf(scope, S) });
