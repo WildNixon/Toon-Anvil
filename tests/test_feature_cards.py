@@ -47,6 +47,19 @@ class FromTheWords(unittest.TestCase):
                          ["action", {"ability": "con", "dc": "con", "half": True}, {"max": "con", "min": 1, "recharge": "long"}, ["blinded"]])
         self.assertEqual(c["rolls"], [{"to": "damage", "dice": ["2d6"], "flat": None, "least": 0, "type": "radiant", "steps": [[11, "3d6"]]}])
 
+    def test_what_waits_for_an_attack_that_hits(self):
+        texts = (("When you hit a creature with a weapon attack, you deal an extra 1d8 radiant damage.", True),
+                 ("Once per turn when you hit with a melee attack, you can deal 5 extra force damage.", True),
+                 ("As a Bonus Action, make a melee spell attack against a creature within 5 feet. On a hit, it takes 2d8 necrotic damage.", True),
+                 ("As an action, you can make a ranged spell attack. If it hits, the target takes 2d6 cold damage.", True),
+                 ("As an action, you hurl a spark at a creature within 30 feet. It takes 2d6 lightning damage.", False),
+                 ("When you are hit by a melee attack, you can use your reaction to deal 5 fire damage to the attacker.", False),
+                 ("When a creature hits you, you can use your reaction. It takes 2d6 thunder damage.", False),
+                 ("As an action, each foe within 10 feet takes fire damage equal to half your hit points.", False))
+        got = ask("const { waitsForHit } = await import(app + 'core/featurecards.js');"
+                  f"console.log(JSON.stringify({json.dumps([t for t, _ in texts])}.map(waitsForHit)));")
+        self.assertEqual(got, [waits for _, waits in texts])
+
     def test_how_often(self):
         rest = " and you regain all expended uses when you finish a long rest."
         for text, uses in (

@@ -1049,7 +1049,8 @@ function byKind(parts) {
 /**
  * What the players of this fight rolled to hit, or cast without a save, and
  * the DM has not seen to: [{ id, characterId, what, total, crit, parts }],
- * oldest first. `total` is null for one that never misses. A natural 1 is not
+ * oldest first. `total` is null for one that rolls nothing: it never misses, or
+ * with `ifHit` it goes with an attack and counts only if that one hit. A natural 1 is not
  * among them: it missed whoever it was for.
  */
 const FLANKS = ['Advantage', '+2', '+1'];
@@ -1067,7 +1068,7 @@ export function openHits(events, fight, now = Date.now()) {
       const id = swing ? ev.id : `${ev.id}:${i}`;
       if (done.has(id) || !soundParts(h?.parts) || (h.total !== null && !isWhole(h.total, -20, 99))) return;
       out.push({ id, at: ev.ts, characterId: ev.characterId || null, what: String((swing ? p.weapon : p.spell) || 'An attack').slice(0, 60),
-        total: h.total, crit: h.crit === true, parts: byKind(h.parts),
+        total: h.total, crit: h.crit === true, parts: byKind(h.parts), ...(h.ifHit === true ? { ifHit: true } : {}),
         ...(FLANKS.includes(p.flank) ? { flank: p.flank } : {}) });
     });
   }

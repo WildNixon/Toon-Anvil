@@ -5,7 +5,8 @@ from your arena notes of 28 December: four places in a line, real feet underneat
 the attacks they make, and a screen of its own for talks. **The stage is built, in 3.30.0. The rest
 is a plan.** Section 0 says what is there, and section 0a what comes next. The drawings of the screens, the flow
 and the wiring are in [ARENA-DRAWINGS.html](ARENA-DRAWINGS.html). What joins to what, and how each
-turn goes on the screens, is in [ARENA-WIRING.html](ARENA-WIRING.html). **What to do next is in section 0a.**
+turn goes on the screens, is in [ARENA-WIRING.html](ARENA-WIRING.html). **What to do next is in section 0a**, misses are in
+section 0b, and what is needed from you is in [HANDOFF-ARENA.md](HANDOFF-ARENA.md).
 
 Your seven decisions stand and are not asked again: the app may know where people stand, with a
 switch that starts off; turns, not timer bars; friends in a blast are hit; no half damage for the
@@ -133,6 +134,34 @@ with "Put back", which moves only that one.
   stays with the DM, so the phone never says "it can get to you".
 - **Names must be read by whoever does not see the picture.** Each place, each join and each "reaches" is a word
   for a screen reader too.
+
+## 0b. A miss does nothing
+
+Written 2027-01-01, after misses were seen to do damage at the table. This holds with the stage on or off.
+
+**Why it happened.** A phone does not know the foe's Armor Class, so it rolls the damage together with the attack and
+sends both. That is quick, and it stays. But then the DM's page has to hold the damage back when the roll misses, and it did not.
+
+| No. | What | State |
+|---|---|---|
+| M1 | Pressing a foe landed the damage even where its button said "misses" | **Mended.** It says "misses Ogre, AC 11. No damage." and "It hits after all" is there for a late die |
+| M2 | A feature with its own button, 1d8 or a flat 5 more "when you hit", went out as damage that never misses. So did a feature that makes an attack of its own | **Mended.** The line says "only if the attack hit", and the DM is asked before anybody is hurt |
+| M3 | The card on the phone said "8 damage", as if it had landed | **Mended.** "8 damage if it hits", for weapons and for spells that roll to hit |
+| M4 | The DM answers twice: for the attack, and for the extra dice that go with it | Open |
+| M5 | A feature that makes an attack of its own rolls no d20. The player rolls it by hand and says the total | Open |
+| M6 | Divine Smite, and dice with a price, are paid when the roll is made. Only a natural 1 is spared, so a miss still costs the slot. The rules let the player decide after the hit | Open |
+| M7 | The player is never told if it hit. They hear it from the DM | Open |
+| M8 | A foe with no Armor Class written down is hit by every roll | Open |
+
+| Step | What | Mends | Size | Done when |
+|---|---|---|---|---|
+| **A** | The extra dice carry the attack they go with. Missed, they go with it. Hit, they land on the same foe with the same press | M4 | M | One press for an attack and all that rides on it. A miss clears both |
+| **B** | A feature that says "make a melee spell attack" rolls it, with the hero's own bonus | M5 | M | It shows "hits" or "misses" for each foe, as a weapon does |
+| **C** | The DM's answer goes back to the phone: "Hit" or "Missed", with no Armor Class and no hit points | M7 | M | The phone that rolled says it within a few seconds, and no other number of the foe is sent |
+| **D** | What has a price is offered after "Hit". Where the table wants it at once, as today, a miss gives it back | M6 | L, after C | A missed smite costs no slot. A double press gives back one slot, not two |
+| **E** | A foe with no Armor Class asks the DM for it at the first attack | M8 | S | No roll lands on a foe whose Armor Class nobody knows, unless the DM says so |
+
+**Order:** E and A first, then C, then D and B. A goes well with step 1 of section 0a, which touches the same line on the DM's desk.
 
 ## 1. What I checked, and what it changed
 

@@ -94,8 +94,8 @@ function strike(hit, c, who, redraw) {
   redraw();
 }
 
-/** Does that roll get past their Armor Class? A dart rolls nothing, a critical hit always lands, and with no Armor Class written down nobody can say no. */
-const gets = (hit, c) => { const { ac } = runner.nowOf(c); return hit.total === null || hit.crit || !Number.isFinite(ac) || hit.total >= ac; };
+/** Does that roll get past their Armor Class? What rides on an attack is the DM's to say. A dart rolls nothing, a critical hit always lands, and with no Armor Class written down nobody can say no. */
+const gets = (hit, c) => { const { ac } = runner.nowOf(c); return !hit.ifHit && (hit.total === null || hit.crit || !Number.isFinite(ac) || hit.total >= ac); };
 const short = new Map();       // the hits that fell short of whoever the DM said: hit id -> { on, at }
 const SAME_PRESS_MS = 400;     // a double press on a name answers nothing
 
@@ -111,10 +111,10 @@ function shortLine(hit, c, who, said, redraw) {
   // The second half of a double press on the name lands on one of these, and is no answer.
   const press = (work) => () => { if (performance.now() - (short.get(hit.id)?.at || 0) < SAME_PRESS_MS) return; short.delete(hit.id); work(); };
   return el('div', { class: 'react-call cast-call hit-call is-short', role: 'group', 'aria-label': said, 'data-press': `hit|${hit.id}|short` },
-    el('span', { class: 'cast-said', role: 'status' }, el('strong', {}, said), `: ${hit.total} to hit misses ${c.name}, AC ${runner.nowOf(c).ac}. No damage.`),
+    el('span', { class: 'cast-said', role: 'status' }, el('strong', {}, said), hit.ifHit ? `: did the attack it goes with hit ${c.name}?` : `: ${hit.total} to hit misses ${c.name}, AC ${runner.nowOf(c).ac}. No damage.`),
     el('span', { class: 'btnrow' },
       el('button', { type: 'button', class: 'act small', 'data-press': `hit|${hit.id}|missed`, 'aria-label': `${said} missed`, onClick: press(() => { runner.answerHits([hit.id]); redraw(); }) }, 'Missed'),
-      el('button', { type: 'button', class: 'act ghost small', 'data-press': `hit|${hit.id}|after-all`, 'aria-label': `${said} hits ${c.name} after all`, onClick: press(() => strike(hit, c, who, redraw)) }, 'It hits after all'),
+      el('button', { type: 'button', class: 'act ghost small', 'data-press': `hit|${hit.id}|after-all`, 'aria-label': `${said} hits ${c.name} after all`, onClick: press(() => strike(hit, c, who, redraw)) }, hit.ifHit ? 'It hit' : 'It hits after all'),
       el('button', { type: 'button', class: 'act ghost small', 'aria-label': `${said} is for somebody else`, onClick: press(redraw) }, 'Somebody else')));
 }
 
@@ -130,7 +130,7 @@ function hitLines({ characters, redraw }) {
     if (on && !gets(hit, on)) return shortLine(hit, on, who, said, redraw);
     return el('div', { class: 'react-call cast-call hit-call', role: 'group', 'aria-label': said, 'data-press': `hit|${hit.id}` },
       el('span', { class: 'cast-said' }, el('strong', {}, said),
-        `: ${hit.total === null ? '' : `${hit.total} to hit${hit.crit ? ', a critical hit' : ''}${hit.flank ? `, with Flanking (${hit.flank})` : ''}, `}${kindWords(hit.parts)}`),
+        `: ${hit.total === null ? '' : `${hit.total} to hit${hit.crit ? ', a critical hit' : ''}${hit.flank ? `, with Flanking (${hit.flank})` : ''}, `}${kindWords(hit.parts)}${hit.ifHit ? ', only if the attack hit' : ''}`),
       el('span', { class: 'btnrow' },
         foes.slice(0, FOES_SHOWN).map((c) => el('button', { type: 'button',
           class: `act small${reaches(c) === 'misses' ? ' ghost' : ''}`, 'aria-label': `${said} ${reaches(c) === 'misses' ? 'was for' : 'lands on'} ${c.name}${reaches(c) === 'misses' ? ', and misses' : ''}`, 'data-press': `hit|${hit.id}|${c.id}`,

@@ -207,7 +207,7 @@ export function rollSpell(p, d, { advantage = false, disadvantage = false, crits
         parts: res.damageParts.map((x, at) => ({ amount: x.amount, type: [p, p.also][at].type || null })) });
       rolls.push({ label: `${p.name}${p.times > 1 ? ` ${i} of ${p.times}` : ''} to hit`, d20: res.roll,
         total: res.roll.total, crit: res.crit, extra: res.fumble ? 'A miss'
-          : p.also ? partWords(res.damageParts.map((x, at) => ({ n: x.amount, type: [p, p.also][at].type }))) : `${res.total} ${typeWords(p)}`,
+          : `${p.also ? partWords(res.damageParts.map((x, at) => ({ n: x.amount, type: [p, p.also][at].type }))) : `${res.total} ${typeWords(p)}`}${res.hit === null ? ' if it hits' : ''}`,
         why: [p.note, tiltWords(p.tilt).join(', ')].filter(Boolean).join(' · ') });
       events.push(...res.events.filter((ev) => ev.type !== 'attack'));
       const set = natTriggers(d, res.roll.nat, rng);

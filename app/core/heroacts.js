@@ -13,6 +13,7 @@ import {
 } from './engine.js';
 import { roll } from './dice.js';
 import { resolveFormula } from './formula.js';
+import { waitsForHit } from './featurecards.js';
 
 /**
  * What one attack roll is made of: [the attack, how it is rolled], as resolveAttack
@@ -404,10 +405,12 @@ function useCard(a, hero, d, rng, { again = false, type = null } = {}) {
   }
   const line = said.join(', ');
   const ask = a.save && Number.isInteger(a.saveDc) ? { save: a.save.ability, dc: a.saveDc, half: card.half, damage: parts.slice(0, 3), ...(card.targets ? { targets: card.targets } : {}) } : null;
-  const hits = !a.save && parts.length ? [{ total: null, nat: null, crit: false, parts }] : null;
+  // Dice that ride on an attack are worth nothing when it misses, and the app did not see that roll: the DM is asked.
+  const ifHit = card.when === 'hit' || waitsForHit(a.text);
+  const hits = !a.save && parts.length ? [{ total: null, nat: null, crit: false, parts, ...(ifHit ? { ifHit: true } : {}) }] : null;
   events.push(ask || hits
     ? { type: 'spell_cast', payload: { spell: a.name, feature: true, ...(line ? { result: line } : {}), ...(ask ? { ask } : {}), ...(hits ? { hits } : {}) } }
     : { type: 'homebrew_trigger', payload: { feature: a.name, result: line || 'used' } }, ...back);
   const foe = a.save ? `${a.save.ability.toUpperCase()} save, DC ${a.saveDc ?? 'from the DM'}${card.half ? ', half on a success' : ''}` : '';
-  return { patch, events, ask, told: [{ text: `${a.name}: ${[line, foe, card.conditions?.join(' and ')].filter(Boolean).join('. ') || 'used'}`, tone: 'info' }] };
+  return { patch, events, ask, told: [{ text: `${a.name}: ${[line, foe, card.conditions?.join(' and '), hits && ifHit ? 'Only if the attack hits' : ''].filter(Boolean).join('. ') || 'used'}`, tone: 'info' }] };
 }

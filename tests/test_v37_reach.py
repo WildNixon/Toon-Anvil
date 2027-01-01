@@ -190,6 +190,37 @@ class OnTheDesk(Fight):
         dm.wait_for_timeout(600)
         self.assertEqual(dm.locator(".hit-call").count(), 0, "another page of the DM does not ask again")
 
+    def test_damage_that_rides_on_an_attack_waits_for_the_dm_to_say_it_hit(self):
+        """A feature's dice, or its flat 5, are rolled apart from the attack they belong to."""
+        dm = self.dm_page
+        self.fight(dm, ("Ogre", 1))
+        was = self.foe_hp()
+        ann = self.phone(self.ann, "ann")
+        send = """async () => {
+          const { useAction } = await import('/core/heroacts.js');
+          const { log } = await import('/core/events.js');
+          const { getState } = await import('/core/store.js');
+          const { character, derived } = getState();
+          const a = { name: 'Ember Edge', text: 'When you hit with a melee attack, you deal 5 extra fire damage.',
+            card: { when: 'hit', pays: [], rolls: [{ to: 'damage', dice: [], flat: '5', least: 0, type: 'fire' }] } };
+          for (const ev of useAction(a, character, derived).events) await log(ev.type, ev.payload);
+        }"""
+        ann.evaluate(send)
+        self.shows(dm, "only if the attack hit", ".hit-call")
+        dm.dblclick(".hit-call button:has-text('Ogre')")
+        self.shows(dm, "did the attack it goes with hit Ogre?", ".hit-call")
+        dm.wait_for_timeout(500)
+        self.assertEqual(self.foe_hp(), was)
+        self.press(dm, "Missed", ".hit-call")
+        self.until(dm, "() => !document.querySelector('.hit-call')")
+        self.assertEqual((self.foe_hp(), self.story("damage_dealt")), (was, []))
+        ann.evaluate(send)
+        self.shows(dm, "only if the attack hit", ".hit-call")
+        dm.click(".hit-call button:has-text('Ogre')")
+        dm.wait_for_timeout(450)
+        self.press(dm, "It hit", ".hit-call")
+        self.came(self.foe_hp, was - 5)
+
     def test_a_roll_that_misses_hurts_nobody_until_the_dm_says_it_hits_after_all(self):
         dm = self.dm_page
         self.fight(dm, ("Ogre", 1))

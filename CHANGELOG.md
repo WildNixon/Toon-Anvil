@@ -38,6 +38,9 @@ and are left as they are.
   where the button said "misses". Now the line says that it misses, with the foe's Armor Class, and nobody is hurt.
   "It hits after all" is there for a die that was added late. A player's card says "8 damage if it hits", because
   their phone does not know the foe's Armor Class.
+- **Extra damage "when you hit" waits for the hit.** A feature with its own button, such as 1d8 or a flat 5 more when
+  you hit, was sent to the DM as damage that never misses. Now the line says "only if the attack hit", and asks the DM
+  if it did before anybody is hurt. The same goes for a feature that makes an attack of its own.
 - **A second class trains you in less.** Each class counted in full, so a wizard who took one level of Fighter wore
   plate. Now a second class brings the weapons and armour that the rules give beside another one, and "+ Multiclass"
   says which before you take it. It also brings its tool, which was missing: a Rogue Thieves' Tools, a Bard one
@@ -52,6 +55,8 @@ and are left as they are.
   listed with nine steps to mend it: `docs/ACTION-PLAN-ARENA.md`, section 0a. First the app stops asking what it
   knows, then one list on the DM's desk, then each attack says whether it reaches.
 - **Backdrops made for a fight.** An order for 16 pictures, with size, words and price: `docs/ART-HANDOFF.md`, part 7.
+- **A miss that costs nothing.** What is left of misses, in five steps: `docs/ACTION-PLAN-ARENA.md`, section 0b.
+  What is needed from you is in `docs/HANDOFF-ARENA.md`.
 - **The rest of the arena.** The stage is built (3.30.0). Still a plan: distance that counts (speed, range,
   Disadvantage, strikes in passing, half cover, blasts), setups, goals and roles for fights, a real board copied
   by hand, and what is left of the talk screen. See `docs/ACTION-PLAN-ARENA.md`, `docs/ARENA-DRAWINGS.html`,
