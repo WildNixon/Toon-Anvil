@@ -11,10 +11,13 @@ NOTHING OF THE ENGINE'S OWN SETTING IS TOLD. The engine's sentences are not pass
 (SAID) and said again here, in words that are true of any world of fantasy; one that has no pattern is not told at all.
 The houses, the bloodlines and the map of hexes are left out of the year, and nothing lies near a wasteland.
 
-What holds what is the DM's and never changes here: a town that was taken in a war goes back at its peace.
+What holds what is the DM's and never changes here: a town that was taken in a war goes back at its peace. And no war
+begins so late that it is still on in the last year: who is at war by now is for the DM to say.
 
 How many people live in a place, how far apart two places lie and how the weather is shared out are first guesses from
-four sizes and ten kinds of land. Every such number is PROVISIONAL: nobody has played them.
+four sizes and ten kinds of land. Every such number is PROVISIONAL: nobody has played them. How often war comes is the
+engine's own and goes by no land: two or three in 300 years for all of it, in years drawn from the seed alone. So with
+many regions each has fewer wars, and a size or a border put right changes who fights, why and how it ends, not when.
 
 It raises ValueError with one plain sentence for the DM. tools/world_history.py is who asks.
 """
@@ -269,10 +272,11 @@ def world_of(land: dict, seed: int) -> dict:
 # ({p}, or the land of {d}) has nobody over it: "X, which the people of X held" is no sentence. No "its", "is" or
 # "was" stands by a power's name: one may be "Kesh" and the next "the Merchant Princes".
 TRUCE = " A truce followed."
+NO_FIGHT = " It never came to a battle."         # before the truce, or a side would prevail out of nothing
 WAR = "{a} went to war with {d}"
 OVER = (" over land that {d} held and {a} claimed.", " over {dp}, which {a} claimed.")
 SAID = (
-    ("ships", "{a} learned to sail the rivers.", "{a} opened the roads to the neighbouring lands, after a long age apart."),
+    ("ships", "{a} learned to sail the rivers.", "{a} opened the way to the neighbouring lands, after a long age apart."),
     ("colonial", "{a} came into its colonial age, with shared ventures and true charts.",
      "{a} came into an age of learning, with true maps and ventures shared with the neighbouring lands."),
     ("war", "{a} went to war with {d} over what {d} holds and {a} claims.", WAR + OVER[0], WAR + OVER[1]),
@@ -283,7 +287,7 @@ SAID = (
     ("war", "{a} went to war with {d} over a wrong not yet answered.", WAR + " over a wrong not yet answered."),
     ("war", "{a} went to war with {d}, its equal in strength.", WAR + ", for the two were near equal in strength."),
     ("peace", "{a} and {d} made peace with nothing won. A truce stands between them.",
-     "{a} and {d} made peace, and neither had won anything." + TRUCE),
+     "{a} and {d} made peace, and neither gained anything by it." + TRUCE),
     ("peace", "{d} held off {a}, and peace was made with nothing conceded. A truce stands between them.",
      "{d} held off {a}, and peace was made with nothing given up." + TRUCE),
     ("peace", "{a} prevailed over {d}, and peace was made. A truce stands between them.",
@@ -399,7 +403,7 @@ WHY_BUILT = {"there was a coast and people enough to use it": "there was a coast
              "there were people enough to keep it": "", "there were people enough to live by a craft": "",
              "there were true charts and people enough to teach": "there were true maps, and people enough to teach"}
 CHOSE = "the realm chose it"
-WHY_RUINED = {"a long siege": "in a long siege", "a sickness that emptied the town": "after a great sickness",
+WHY_RUINED = {"a long siege": "in the siege", "a sickness that emptied the town": "after a great sickness",
               "hunger": "in a time of hunger", "long neglect": "after long neglect"}
 RUINED = {"a sickness that emptied the town": "a great sickness"}
 NO_RAIN = {"the rains kept away": "a blight lay on the crops", "storms lay on the fields": "a blight lay on the crops",
@@ -434,25 +438,45 @@ class Teller:
         self.zone = {z["token"]: (places[z["middle"]], z) for z in zones}
         self.over = {_token("p", places[i]["id"]): r for r in self.realm.values() for i in r["places"]}
         self.peace = {}                                  # the years in which each two made peace
+        self.war = {}                                    # and went to war
+        self.fight = {}                                  # and met: a battle, a siege or a place that fell
+        self.named = set()                               # the ids of everybody the last line was about
 
     def told(self, events: list[dict]) -> list[dict]:
-        """Those that have a sentence here, each with its names and ids put back."""
+        """Those that have a sentence here, each with its names and ids put back. Two things are added. `who` is the ids
+        of everybody the line names, for whoever asks later if the players know them all. `says` is a mark of what is
+        said, whatever anybody is called: with another land the same two can make peace in the same year, and the other
+        side has won."""
         for e in events:
-            if e["kind"] == "peace":
-                self.peace.setdefault(frozenset((e["subject"], e["other"])), []).append(e["year"])
+            if e["kind"] in ("war", "peace"):
+                years = self.war if e["kind"] == "war" else self.peace
+                years.setdefault(frozenset((e["subject"], e["other"])), []).append(e["year"])
+            elif e["kind"] in ("battle", "siege", "taking") and e["subject"] in self.over:
+                self.fight.setdefault(frozenset((e["other"], self.over[e["subject"]]["token"])), []).append(e["year"])
         out = []
         for e in events:
+            self.named = set()
             line = self.line(e)
             if line:
+                who, quiet = sorted(self.named), e["kind"] == "peace" and self.unfought(e)
+                if quiet:
+                    line = line[:-len(TRUCE)] + NO_FIGHT + TRUCE
+                says = _hashed(e["line"], *e["causes"][:e["kind"].split(" ")[0] in BUILT], *["no fight"] * quiet).hex()[:8]
                 why = [x for part in e["causes"] for x in part.split("; ")]
                 if e["kind"] == "peace" and any(x.endswith(TURNED) for x in why):
                     why = [x for x in why if not IN_SPITE.fullmatch(x)]
                 if e["kind"] == "peace":
                     why = [x for x in why if x[:1].lower() + x[1:] not in GROUNDS]
                 causes = [c for c in (self.cause(x, e) for x in why) if c]
-                out.append({**e, "line": line, "causes": causes or ["by chance"], "subject": self.id(e["subject"]),
-                            "other": self.id(e["other"])})
+                out.append({**e, "line": line, "causes": causes, "subject": self.id(e["subject"]),
+                            "other": self.id(e["other"]), "who": who, "says": says})
         return out
+
+    def unfought(self, peace: dict) -> bool:
+        """Did this war end before the two had met at all? Not of a war whose beginning is not known."""
+        both = frozenset((peace["subject"], peace["other"]))
+        began = max((y for y in self.war.get(both, ()) if y <= peace["year"]), default=None)
+        return began is not None and not any(began <= y <= peace["year"] for y in self.fight.get(both, ()))
 
     def id(self, word: str) -> str:
         """The DM's id for a mark: a stretch of weather goes by the place it is named after."""
@@ -464,7 +488,10 @@ class Teller:
         return realm["free"] or realm["name"].casefold() == self.place[place]["name"].casefold()
 
     def ruler(self, place: str) -> str:
-        return "the people there" if self.own(place) else self.name(self.over[place]["token"])
+        if self.own(place):
+            return "the people there"
+        self.named.add(self.over[place]["id"])
+        return self.name(self.over[place]["token"])
 
     def name(self, mark: str) -> str:
         if mark in self.place:
@@ -480,6 +507,8 @@ class Teller:
         with a capital, as far as its first letter has one."""
         names = {k: self.name(v) if _MARK.fullmatch(v) else v for k, v in got.items()}
         names.update({k + "p": self.realm[v]["name"] for k, v in got.items() if v in self.realm})
+        marks = (got.get(k[0]) for k in re.findall(r"\{(\w+)\}", words))
+        self.named.update(self.id(v) for v in marks if v and _MARK.fullmatch(v))
         return re.sub(r"\{(\w+)\}", lambda m: names[m.group(1)], words)
 
     @staticmethod
@@ -533,8 +562,8 @@ class Teller:
         return ""
 
     def taken(self, e: dict, got: dict) -> str:
-        """A place that fell. Who holds what never changes here, so at the peace it went back: said only of a war that
-        is over in the years that were worked."""
+        """A place that fell. Who holds what never changes here, so at the peace it went back. Each war is over in the
+        years that were worked (work): of one that was not, nothing is said of a peace."""
         holder = self.over[got["p"]]
         got["d"] = holder["token"]
         over = any(year >= e["year"] for year in self.peace.get(frozenset((got["a"], got["d"])), ()))
@@ -544,13 +573,14 @@ class Teller:
         """What was built or fell. The engine knows one town to a province, and the DM's region may be a kingdom: so
         things are built in it, and it builds nothing itself."""
         (what, how), cause, place = e["kind"].split(" "), e["causes"][0], e["subject"]
-        got = {"p": place, "h": self.ruler(place)}
+        got = {"p": place}
         if how == "ruined":
             if cause not in WHY_RUINED:
                 return ""
             return self.put(f"The {what if what != 'workshop' else 'workshops'} of {{p}} fell into ruin {WHY_RUINED[cause]}.", got)
         if cause == CHOSE:
             why = " by the will of {h}"
+            got["h"] = self.ruler(place)
         elif cause in WHY_BUILT:
             why = ", for " + (WHY_BUILT[cause] or cause)
         else:
@@ -583,8 +613,12 @@ def begin(land: dict, seed: int) -> tuple:
 def work(seed: int, years: int, land: dict) -> dict:
     """The history of a checked land: {"told": the engine's events with our words in them, "faults", "check", "realms",
     "rules"}."""
-    from worldengine import history
+    from worldengine import history, relations
     run, rulings, teller = begin(land, seed)
+    # The last year is the campaign's own. A war still on in it would tell the DM that two of theirs are at war today,
+    # and leave a place they hold with its enemy.
+    late = max(1, years - relations.numbers()["war_longest"] + 1)
+    rulings.add("number", late, "who is at war by the last year is the DM's to say", "always", name="war_odds", value=0)
     run.to(years, rulings)
     return {"told": teller.told(run.told()), "faults": len(run.faults), "check": run.chain[run.state.year][:16],
             "realms": [r["name"] for r in teller.realm.values()], "rules": history.RULES + " " + RULES}

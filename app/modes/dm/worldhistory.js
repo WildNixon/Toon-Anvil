@@ -29,14 +29,14 @@
  * FEW ROWS. The great events come first. What comes often is one row that opens.
  */
 
-import { el, toast } from '../../core/store.js';
+import { el, plainLinks, toast } from '../../core/store.js';
 import { authHeaders, db, serverBase } from '../../core/db.js';
 import * as live from '../../core/live.js';
 import { changeCampaign, listMaps } from '../../core/campaign.js';
 import { calendarOf, dateOf } from '../../core/calendar.js';
-import { addEvent } from '../../core/timeline.js';
-import { askedOf, folded, keptAs, markOf, MOST_DATE, MOST_SEED, MOST_YEARS, remember, toKeep, yearOf } from '../../core/world-history.js';
-import { forgetPlace, landOf, MOST_PLACES, onMap, rightedOf, sameLand, setPlace, setTouch, SIZES } from '../../core/world-land.js';
+import { addEvent, lineOf } from '../../core/timeline.js';
+import { askedOf, folded, keptAs, keptOtherwise, markOf, MOST_DATE, MOST_SEED, MOST_YEARS, remember, toKeep, yearOf } from '../../core/world-history.js';
+import { forgetPlace, isRighted, landOf, mapOfRegions, MOST_PLACES, onMap, sameLand, setPlace, setTouch, SIZES } from '../../core/world-land.js';
 import { eventsOf, keepEvent, once, repaintDays, dayPanel } from './days.js';
 
 const OLD = 900;             // the years that are always worked: LEAST_WORKED in tools/world_history.py
@@ -74,28 +74,37 @@ function lastYearOf(campaign, years) {
 
 const hasRegions = (campaign) => (campaign.regions || []).some((r) => r?.id);
 
-/** The DM's own map, for where the pins are. Nobody asks for it before a history of their regions is looked at. */
-let sheet = { of: null, map: null, read: null };
+/** The DM's maps, for where the pins are. Nobody asks for them before a history of their regions is looked at. */
+let sheet = { of: null, maps: new Map(), read: null, failed: false };
 let hearing = false;
-function readMap(campaign, again = false) {
+function readMaps(campaign, again = false) {
   if (!hearing) {
     hearing = true;
-    live.subscribe(['maps'], () => { const { campaign: now } = desk(); if (now && sheet.of === now.id) readMap(now, true); });
+    live.subscribe(['maps'], () => { const { campaign: now } = desk(); if (now && sheet.of === now.id) readMaps(now, true); });
   }
   if (sheet.of === campaign.id && !again) return sheet.read;
-  const mine = { of: campaign.id, map: sheet.of === campaign.id ? sheet.map : null, read: null };
+  const mine = { of: campaign.id, maps: sheet.of === campaign.id ? sheet.maps : new Map(), read: null, failed: false };
   sheet = mine;
   mine.read = (async () => {
+    const got = new Map();
     try {
-      const id = campaign.mapId || (await listMaps(campaign))[0]?.id;
-      const map = id ? await db.get('maps', id) : null;
-      mine.map = map && { w: map.w, h: map.h, pins: map.pins };      // not its picture, which can be 8 MB
-    } catch { return; }                                  // without it the places stand as they come
-    if (sheet === mine && mine.map) repaintDays();
+      for (const { id, updatedAt } of await listMaps(campaign)) {
+        const had = mine.maps.get(id);
+        if (had?.updatedAt && had.updatedAt === updatedAt) { got.set(id, had); continue; }
+        const map = await db.get('maps', id);            // one after the other: each comes with its picture, which can be 8 MB and is not kept
+        if (map) got.set(id, { id, updatedAt, createdAt: map.createdAt, w: map.w, h: map.h, pins: map.pins });
+      }
+      mine.maps = got;
+    } catch {                                            // said on the panel, and asked for again when the DM does something
+      mine.maps = new Map([...mine.maps, ...got]);
+      mine.failed = true;
+    }
+    if (sheet === mine) repaintDays();
   })();
   return mine.read;
 }
-const landNow = (campaign) => landOf(campaign, onMap(sheet.of === campaign.id ? sheet.map : null, campaign));
+const unread = (campaign) => sheet.of === campaign.id && sheet.failed;
+const landNow = (campaign) => landOf(campaign, onMap(sheet.of === campaign.id ? mapOfRegions([...sheet.maps.values()], campaign) : null, campaign));
 
 /** What the campaign says by now: a record that was read again is another object. */
 const newest = (campaign) => { const now = desk().campaign; return now?.id === campaign.id ? now : campaign; };
@@ -133,7 +142,7 @@ export function worldHistoryPanel(story) {
     }
     const own = hasRegions(campaign);
     const mine = own && view.mine;
-    if (mine) readMap(campaign);
+    if (mine) readMaps(campaign);
     const keep = 'It is free and nothing leaves this computer. Keep the lines that suit your campaign. They go to the timeline, hidden from players.';
     return [el('span', { class: 'lvl' }, 'A history for this world'),
       own ? whose() : el('p', { class: 'muted fine' }, 'Add regions on Campaign, and the history can be of your own.'),
@@ -176,8 +185,10 @@ function landPart(campaign) {
   const n = got.land.places.length;
   return [
     n && n < THIN ? el('p', { class: 'fine' }, `${n === 1 ? 'With one place' : `With ${n} places`} the history will be thin: there are few to trade with and few to fight.`) : null,
+    unread(campaign) ? el('p', { class: 'warn fine', role: 'status' }, 'Your maps could not be read, so nothing here goes by your pins, and the history may not be the one you would get with them. '
+      + 'They are read again when you make the history.') : null,
     got.left ? el('p', { class: 'fine' }, `The history takes ${MOST_PLACES} regions at most. ${count(got.left, 'region is', 'regions are')} left out, the smallest.`) : null,
-    el('div', {}, button('land', ['What the history goes by', mark(land.open)], () => { land.open = !land.open; repaintDays(); }, { 'aria-expanded': String(land.open) })),
+    el('div', {}, button('land', ['What the history goes by', mark(land.open)], () => { land.open = !land.open; if (unread(campaign)) readMaps(campaign, true); repaintDays(); }, { 'aria-expanded': String(land.open) })),
     land.open ? el('div', { class: 'world-land' }, el('p', { class: 'fine' }, 'How large a region is, whether it lies on the coast and who its neighbours are decide who trades with whom and who fights whom. '
       + 'Much of it may be a guess. Open a region and put it right. The region itself is not changed.'), regionList(campaign, got)) : null,
   ].filter(Boolean);
@@ -212,26 +223,29 @@ function regionCard(campaign, got, r, near) {
   const called = new Map(got.all.map((x) => [x.id, x.name]));
   const key = (name) => `land:${r.id}:${name}`;
   const wild = r.held ? null : button(key('wild'), 'Nobody lives here', () => right(campaign, (c) => setPlace(c, r.id, { wild: !r.wild })), { 'aria-pressed': String(r.wild) });
-  const righted = rightedOf(campaign);
-  const touched = Object.keys(righted.touch).some((k) => k.startsWith(`${r.id}|`) || k.endsWith(`|${r.id}`));
-  const back = Object.hasOwn(righted.places, r.id) || touched ? button(key('back'), 'Take back what I put right', async () => {
+  const back = isRighted(campaign, r.id) ? button(key('back'), 'Take back what I put right', async () => {
     await right(campaign, (c) => forgetPlace(c, r.id), `${r.name} is as it was before you put it right`);
     landAt(r.id);
   }) : null;
-  const pick = el('select', { 'data-keep': `worldhistory:${key('size')}`, 'aria-label': `How large ${r.name} is`,
-    onChange: async () => {
-      const typed = pick.value;
-      if (await right(campaign, (c) => setPlace(c, r.id, { size: typed }))) return;
-      const field = fieldOf(key('size'));                // not saved: it says again what is so
-      if (field) field.value = r.size;
-    } }, SIZES.map((s) => el('option', { value: s, selected: s === r.size }, cap(s))));
+  const pick = (name, label, is, all, what) => el('select', { 'data-keep': `worldhistory:${key(name)}`, 'aria-label': label,
+    onChange: async (e) => {
+      const chosen = e.target.value;
+      if (await right(campaign, (c) => setPlace(c, r.id, what(chosen)))) return;
+      const field = fieldOf(key(name));                  // not saved: it says again what is so
+      if (field) field.value = is;
+    } }, all.map(([value, words]) => el('option', { value, selected: value === is }, words)));
+  const holder = (campaign.factions || []).find((f) => f?.id === r.held);
   const more = got.all.filter((x) => x.sent && x.id !== r.id && !near.some(([id]) => id === x.id)).sort((a, b) => byName(a.name, b.name));
   const add = el('select', { 'data-keep': `worldhistory:${key('who')}`, 'aria-label': `Another neighbour of ${r.name}` },
     el('option', { value: '' }, 'Choose a region'), more.map((x) => el('option', { value: x.id }, x.name)));
   return el('div', { class: 'world-land-card', role: 'group', 'aria-label': r.name },
+    r.wild ? null : el('p', { class: 'fine' }, holder ? `Held by ${holder.name || 'No name'}.` : 'Nobody holds it, so it stands for itself.'),
     r.wild ? el('p', { class: 'fine' }, 'It is not in the history.') : [
-      el('div', { class: 'world-land-line' }, el('label', {}, el('span', { class: 'fine' }, 'Size'), pick), from(size)),
-      el('div', { class: 'world-land-line' }, button(key('coast'), 'On the coast', () => right(campaign, (c) => setPlace(c, r.id, { coast: !r.coast })), { 'aria-pressed': String(r.coast) }), from(coast))],
+      el('div', { class: 'world-land-line' }, el('label', {}, el('span', { class: 'fine' }, 'Size'),
+        pick('size', `How large ${r.name} is`, r.size, SIZES.map((s) => [s, cap(s)]), (s) => ({ size: s }))), from(size)),
+      // Both are said in words: "On the coast, from the map file" beside a button that is not pressed reads as a yes.
+      el('div', { class: 'world-land-line' }, el('label', {}, el('span', { class: 'fine' }, 'Sea'),
+        pick('coast', `Is ${r.name} on the coast`, r.coast ? 'yes' : 'no', [['yes', 'On the coast'], ['no', 'Not on the coast']], (s) => ({ coast: s === 'yes' }))), from(coast))],
     wild ? el('div', { class: 'world-land-line' }, wild) : null,
     r.sent ? [el('p', { class: 'fine' }, near.length ? 'Its neighbours:' : 'It touches nobody.'),
       el('ul', { class: 'world-land-near' }, near.sort((a, b) => byName(called.get(a[0]), called.get(b[0]))).map(([id, why]) => el('li', {}, el('span', { class: 'grow' }, called.get(id), ' ', from(why)),
@@ -306,7 +320,7 @@ async function work(why, campaign, { years, ends, seed, names, mine = false, sen
     Object.assign(view, { made, small, said: '', ends: why === 'made' ? String(ends) : view.ends });
   };
   try {
-    if (mine) await readMap(newest(campaign));
+    if (mine) await readMaps(newest(campaign), unread(campaign));
     // The small things are those of the history that is here, whatever was put right since.
     const land = mine ? sent || landNow(newest(campaign)).land : null;
     made = { ...await ask({ seed, years, small, ...(mine ? { land } : { realms: names }) }), ends, ...(mine ? { sent: land } : {}) };
@@ -351,11 +365,13 @@ function lineRow(campaign, kept, e) {
   const year = yearOf(e, made);
   const page = keptAs(kept, e, made);
   const done = Boolean(page);
+  const before = done ? null : keptOtherwise(kept, e, made);
   const id = idOf(e);
   return el('li', {},
     el('span', { class: 'timeline-when' }, `Year ${year}`),
     el('span', { class: 'grow' }, e.secret ? [onlyYou(), ' '] : null, e.line, why(e),
-      done && Number.isInteger(page.year) && page.year !== year ? el('span', { class: 'muted fine' }, ` On the timeline it is in year ${page.year}.`) : null),
+      done && Number.isInteger(page.year) && page.year !== year ? el('span', { class: 'muted fine' }, ` On the timeline it is in year ${page.year}.`) : null,
+      before ? el('span', { class: 'muted fine' }, ` The line you kept of this says something else: "${plainLinks(lineOf(before))}"`) : null),
     button(`keep:${id}`, done ? 'Kept' : 'Keep', () => once(`worldhistory:${id}`, async () => {
       keepEvent(await addEvent(campaign, e.line, { year, fromHistory: markOf(e, made) }));
     }, 'Kept on the timeline, hidden from players'),
@@ -393,7 +409,7 @@ const whoseYears = ({ realms, mine }) => (mine && realms.length > 8 ? `${realms.
 
 /** What the list was made from, and what is so by now. */
 function landMoved(campaign, { mine, land, sent }, was) {
-  if (!mine) return null;
+  if (!mine || unread(campaign)) return null;            // the maps were not read: that is said, and nothing of this is known
   const now = landNow(campaign).land;
   const names = (l) => JSON.stringify([l.places, l.powers].map((all) => all.map((x) => x.name)));
   const words = !sameLand(sent, now) ? 'What the history goes by has changed since this list was made. Make it again, and the list follows. The lines you kept stay as they are.'

@@ -109,6 +109,9 @@ have six. `python tools/world_grade.py` measures it.
 **Built.** Up to 40 regions. Not met everywhere: eight regions take under 2 seconds, but 32 take about 4, and 6 to 7 when
 nobody holds any of them. How large a place is, how many days apart two places lie and how the weather is shared out are
 first guesses that nobody has played. The engine's own setting, its houses and its family lines are not told of your regions.
+How often war comes goes by no land: two or three in 300 years for all your regions together, in years that the seed alone
+draws. So thirty regions see no more war than three, and what you put right changes who fights, why and how it ends, but
+not the year. No war begins so late that it is still on in the last year: who is at war today is yours to say, until W4.
 
 | | |
 |---|---|

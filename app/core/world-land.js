@@ -16,7 +16,7 @@
  *
  *   campaign.worldHistory.land = {
  *     places: { <region's id>: { size?, coast?, wild? } },    wild: nobody lives there
- *     touch: { '<id>|<id>': true | false } }                  the two in order
+ *     touch: { '<id>|<id>': true | false } }                  the two in order (touchKey)
  *
  * It changes no region. What is kept for a region that is gone is not used.
  * A name is never looked at: a region that is renamed has the same history.
@@ -32,7 +32,10 @@ const LONGEST_NAME = 200;               // and this
 
 const list = (v) => (Array.isArray(v) ? v : []);
 const inOrder = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
-export const touchKey = (a, b) => [a, b].sort(inOrder).join('|');
+/** An id of somebody else's file may hold the line that stands between two: then one key would be that of two borders. */
+const inKey = (id) => id.replace(/[%|]/g, encodeURIComponent);
+export const touchKey = (a, b) => [a, b].sort(inOrder).map(inKey).join('|');
+const isOf = (key, id) => key.split('|').includes(inKey(id));
 const own = (o, key) => (isObject(o) && Object.hasOwn(o, key) ? o[key] : undefined);
 
 /* ------------------------------------------------------------------ */
@@ -63,10 +66,12 @@ function putRight(c, change) {
 }
 export const setPlace = (c, id, what) => putRight(c, ({ places }) => { places[id] = { ...places[id], ...what }; });
 export const setTouch = (c, a, b, yes) => putRight(c, ({ touch }) => { touch[touchKey(a, b)] = yes; });
+/** Did the DM put anything of this region right? */
+export const isRighted = (campaign, id) => { const { places, touch } = rightedOf(campaign); return Object.hasOwn(places, id) || Object.keys(touch).some((key) => isOf(key, id)); };
 /** Back to what it was before the DM said anything of this region. */
 export const forgetPlace = (c, id) => putRight(c, ({ places, touch }) => {
   delete places[id];
-  for (const key of Object.keys(touch)) if (key.startsWith(`${id}|`) || key.endsWith(`|${id}`)) delete touch[key];
+  for (const key of Object.keys(touch)) if (isOf(key, id)) delete touch[key];
 });
 
 /* ------------------------------------------------------------------ */
@@ -83,6 +88,18 @@ export function onMap(map, campaign) {
   const there = (id, p) => ({ id, x: p.x * wide, y: p.y });
   return { pins: regionPins(map, campaign).map((p) => there(p.id, p)),
     towns: list(map?.pins).filter((p) => p && p.linkKind !== 'region' && p.regionId && Number.isFinite(p.x) && Number.isFinite(p.y)).map((p) => there(p.regionId, p)) };
+}
+
+/**
+ * Of all the maps the one that shows where the regions lie: the most of them stand on it. Never the one on the table
+ * because it is there: the party goes down into a cave, and the history of the world above would be another one.
+ */
+export function mapOfRegions(maps, campaign) {
+  const ids = new Set(list(campaign?.regions).map((r) => r?.id));
+  const marks = (map) => { const { pins, towns } = onMap(map, campaign); return [new Set([...pins, ...towns].map((p) => p.id).filter((id) => ids.has(id))).size, pins.length]; };
+  const [best] = list(maps).filter(Boolean).map((map) => ({ map, by: marks(map) }))
+    .sort((a, b) => b.by[0] - a.by[0] || b.by[1] - a.by[1] || inOrder(String(a.map.createdAt || ''), String(b.map.createdAt || '')) || inOrder(a.map.id, b.map.id));
+  return best?.map || null;
 }
 
 /** What the files of map makers say of the regions: id -> { world, near: ids or null, people, port, x, y }. */

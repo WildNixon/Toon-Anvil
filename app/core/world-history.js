@@ -20,11 +20,15 @@
  *
  * ON A KEPT LINE, a page of kind 'event':
  *
- *   page.fromHistory = { at, kind, subject, other, seed, names, line, secret?, mine? }
+ *   page.fromHistory = { at, kind, subject, other, seed, names, line, secret?, mine?, who?, says? }
  *
  * `at` is the engine's own year. So a kept line is known by what it is, and not
  * by its date or its words, which the DM may change. With `mine` the subject and
  * the other are the ids of regions and factions, so a new name changes nothing.
+ * Two more come with it. `who` is the ids of everybody the line names, and `says`
+ * the server's mark of what it says of them. When the DM puts a size right, the
+ * same two may make peace in the same year, and the other side has won: that is
+ * another line.
  * `line` is what the engine
  * said: while the page still says it, it is not the DM's own writing. It is the
  * DM's alone: redact_page sends named fields, and this is none of them. Lines
@@ -66,14 +70,20 @@ export const yearOf = (line, made) => made.ends - made.years + line.year;
 
 /** What is written on the page of a kept line. */
 export const markOf = (e, made) => ({ at: e.at, kind: e.kind, subject: e.subject, other: e.other, seed: made.seed, names: [...made.names],
-  line: e.line, ...(e.secret ? { secret: true } : {}), ...(made.mine ? { mine: true } : {}) });
+  line: e.line, ...(e.secret ? { secret: true } : {}), ...(made.mine ? { mine: true, who: [...(e.who || [])], says: e.says } : {}) });
 
 const WHICH = ['at', 'kind', 'subject', 'other', 'seed', 'names'];
+const alike = (had, e, made) => (had.mine === true) === (made.mine === true) && WHICH.every((k) => same(had[k], k in made ? made[k] : e[k]));
+/** Of the made-up world the seed and the names say it all: there is no mark, and no need of one. */
+const saysSo = (had, e, made) => made.mine !== true || had.says === e.says;
 
 /** The page of this line, when it is on the timeline already. One kept before it had a mark is known by its words and year. */
 export const keptAs = (pages, e, made) => pages.find((p) => (isObject(p.fromHistory)
-  ? (p.fromHistory.mine === true) === (made.mine === true) && WHICH.every((k) => same(p.fromHistory[k], k in made ? made[k] : e[k]))
+  ? alike(p.fromHistory, e, made) && saysSo(p.fromHistory, e, made)
   : p.year === yearOf(e, made) && lineOf(p) === e.line));
+
+/** The page of a line that was kept when the history told this same thing otherwise, or null. */
+export const keptOtherwise = (pages, e, made) => pages.find((p) => isObject(p.fromHistory) && alike(p.fromHistory, e, made) && !saysSo(p.fromHistory, e, made)) || null;
 
 /** Written by the engine, and not changed by the DM since. */
 export const isEngines = (page) => isObject(page?.fromHistory) && lineOf(page) === page.fromHistory.line;
@@ -101,13 +111,17 @@ const plain = (v) => String(v ?? '').normalize('NFC').toLowerCase().replace(/\s+
 /**
  * The factions and regions in a kept line that no player has heard of, by its text
  * and by what the engine said it is about: [{ what: 'faction' | 'region', name }].
- * Which they are is as in tools/table.py, redact_campaign and region_hidden.
+ * Which they are is as in tools/table.py, redact_campaign and region_hidden. The
+ * ids find one that has another name by now, which the line does not say. One that
+ * is gone from the campaign is { what: 'gone' }: nobody can tell any more.
  */
 export function unheardIn(page, campaign) {
   if (!isObject(page?.fromHistory) || !campaign) return [];
   const rows = [...(campaign.factions || []).filter(isObject).map((f) => ({ what: 'faction', id: f.id, name: f.name, hidden: !f.public })),
     ...(campaign.regions || []).filter(isObject).map((r) => ({ what: 'region', id: r.id, name: r.name, hidden: r.shown === false && r.id !== campaign.currentRegionId }))];
-  const about = [page.fromHistory.subject, page.fromHistory.other].filter(Boolean);
+  const { mine, who, subject, other } = page.fromHistory;
+  const whole = Array.isArray(who) ? who : [];
+  const about = mine === true ? [subject, other, ...whole] : [];
   let text = plain(lineOf(page));
   const named = new Set();
   // The longest first, and of two of one name the one they know: "Salt March" is not a hidden "Salt".
@@ -117,7 +131,9 @@ export function unheardIn(page, campaign) {
     text = rest;
     named.add(x);
   }
-  return rows.filter((x) => x.hidden && (named.has(x) || (page.fromHistory.mine === true && about.includes(x.id)))).map(({ what, name }) => ({ what, name: String(name || '').trim() || 'No name' }));
+  const gone = mine === true && isEngines(page) && whole.some((id) => !rows.some((x) => x.id === id));
+  return [...rows.filter((x) => x.hidden && (named.has(x) || about.includes(x.id))).map(({ what, name }) => ({ what, name: String(name || '').trim() || 'No name' })),
+    ...(gone ? [{ what: 'gone', name: '' }] : [])];
 }
 
 /* ------------------------------------------------------------------ */
@@ -164,7 +180,7 @@ const FAMILY = {
 const GREAT_MINE = { ...GREAT, taking: counted('time a region opened its gates', 'times a region opened its gates') };
 const OTHER_MINE = { ...OTHER, raised: built('raised', 'buildings were raised', 'regions'), ruined: built('lost their', 'buildings fell to ruin', 'regions'),
   mended: built('raised again their', 'buildings were raised again', 'regions'), storm: counted('great storm', 'great storms'),
-  learning: counted('age of learning began', 'ages of learning began'), opened: counted('time old roads were opened', 'times old roads were opened'),
+  learning: counted('age of learning began', 'ages of learning began'), opened: counted('time the way to other lands was opened', 'times the way to other lands was opened'),
   food: counted('change in who feeds whom', 'changes in who feeds whom'), people: counted('time land was left or settled', 'times land was left or settled') };
 const FAMILY_MINE = { ...FAMILY, colonial: 'learning', ships: 'opened', 'food from abroad': 'food', 'trade cut': 'food', leaving: 'people', settled: 'people', emptied: 'people' };
 const familyOf = (kinds) => (kind) => (Object.hasOwn(kinds, kind) ? kinds[kind] : /^\w+ (raised|ruined|mended)$/.exec(kind)?.[1] || 'other');

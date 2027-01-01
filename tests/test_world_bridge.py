@@ -72,8 +72,15 @@ class WhatIsTold(unittest.TestCase):
                     self.assertEqual([c for e in events for part in e["causes"] for c in part.split("; ") if not teller.cause(c, e)], [])
                     which = [(e["year"], e["kind"], e["subject"], e["other"]) for e in told]
                     self.assertEqual(len(which), len(set(which)), "a kept line is known by these four")
+                sieges = {(e["year"], e["subject"]) for e in told if e["kind"] == "siege"}
                 for e in told:
                     kinds.add(e["kind"])
+                    if " in the siege" in e["line"]:
+                        self.assertTrue({(e["year"], e["subject"]), (e["year"] - 1, e["subject"])} & sieges, e["line"])
+                    # Everybody whose name stands in the line is in `who`, or has the same name as one who is.
+                    self.assertLessEqual(set(e["who"]), ids)
+                    self.assertTrue(e["who"])
+                    self.assertEqual(without(e["line"], land), without(e["line"], {"places": [x for x in land["places"] + land["powers"] if x["id"] in e["who"]], "powers": []}))
                     said = " / ".join([e["line"], *e["causes"]])
                     bare = without(said, land)
                     self.assertIsNone(SETTING.search(bare), said)
@@ -142,6 +149,45 @@ class WhatIsTold(unittest.TestCase):
         self.assertIn("the rains kept away", weather.WHY)
 
 
+class WhatComesAfterAWar(unittest.TestCase):
+    """The end of a history is the campaign's own day, and there everybody holds what the DM says."""
+
+    def setUp(self):
+        self.addCleanup(world_history._last.clear)
+        self.land = land_of(3, held=(0, 1, 2))
+
+    def wars(self, seed, years):
+        told = world_history.make(seed, years, small=True, land=self.land)["events"]
+        return [[e for e in told if e["kind"] == kind] for kind in ("war", "peace", "taking")]
+
+    def test_no_war_is_on_in_the_last_year(self):
+        # A longer history shows when a war begins; then one is asked for that would end in the next year.
+        late = [(seed, at[-1] + 1) for seed in (1, 2, 3, 4) for at in [[e["at"] for e in self.wars(seed, 1100)[0] if e["at"] > 900]] if at]
+        self.assertGreater(len(late), 1)
+        for seed, years in late:
+            with self.subTest(seed=seed, years=years):
+                war, peace, taken = self.wars(seed, years)
+                self.assertNotIn(years - 1, [e["at"] for e in war])
+                self.assertTrue(war)
+                self.assertEqual(len(war), len(peace))
+                self.assertTrue(all(e["line"].endswith("at the peace.") for e in taken))
+
+    def test_a_war_without_a_battle_says_so(self):
+        seen = set()
+        land = world_bridge.checked(self.land)
+        k, m = list(world_bridge.Teller(land, []).realm)[:2]
+        place = world_bridge._token("p", next(p["id"] for p in land["places"] if p["power"] == world_bridge.Teller(land, []).realm[m]["id"]))
+        event = lambda kind, year, subject, other, line: {"kind": kind, "year": year, "subject": subject, "other": other, "line": line, "causes": ["by chance"]}
+        war = event("war", 7, k, m, f"{k} went to war with {m}, its rival, to humble it.")
+        peace = lambda year: event("peace", year, k, m, f"{k} prevailed over {m}, and peace was made. A truce stands between them.")
+        fight = event("battle", 8, place, k, f"{k} came against {m} at {place}, and had the field.")
+        for events, quiet in (([war, peace(9)], True), ([war, fight, peace(9)], False), ([war, fight, peace(9), {**war, "year": 20}, peace(21)], True), ([peace(9)], False)):
+            last = world_bridge.Teller(land, []).told(events)[-1]
+            self.assertEqual(last["line"].endswith("peace was made. It never came to a battle. A truce followed."), quiet, last["line"])
+            seen.add(last["says"])
+        self.assertEqual(len(seen), 2, "and it is another line than that of a war that was fought")
+
+
 class TheWords(unittest.TestCase):
     """Who holds a place, and how that is said."""
 
@@ -201,6 +247,27 @@ class TheWords(unittest.TestCase):
         self.assertEqual(why((-1, 0), 1, (200, 100)), ["the greater strength of Kesh"])
         self.assertEqual(why((1, 0), 0), ["neither could go on"])
         self.assertEqual(why((0, 0), 0), ["the field was even", "neither could go on"])
+        # When all that is left was no reason for it, none is made up: "by chance" is a word of the engine's.
+        event = {"kind": "peace", "subject": k, "other": f, "year": 7, "line": relations.PEACE[0].format(a=k, d=f), "causes": ["an old rivalry"]}
+        self.assertEqual(self.teller.told([event])[0]["causes"], [])
+
+    def test_a_peace_with_nothing_won_does_not_deny_the_battles(self):
+        self.assertEqual(self.said("peace", f"{self.kesh} and {self.free} made peace with nothing won. A truce stands between them."),
+                         "Kesh and the people of Marrow made peace, and neither gained anything by it. A truce followed.")
+
+    def test_a_line_says_who_is_in_it_and_what_it_says_of_them(self):
+        k, f, a = self.kesh, self.free, self.at["a"]
+        one = lambda kind, line, **more: self.teller.told([{"kind": kind, "line": line, "subject": a, "other": f, "year": 7, "causes": ["by chance"], **more}])[0]
+        fell = one("taking", f"{a} opened its gates to {f} when its food was gone; only the DM's word can make it {f}'s.")
+        self.assertEqual(fell["who"], ["a", "b"])
+        siege = one("siege", f"{f} sat down before {a}, which {k} holds.")
+        self.assertEqual(siege["who"], ["a", "b", "k"], "the holder too, who is neither subject nor other")
+        walls = one("walls raised", "", other="", causes=["the realm chose it"])
+        self.assertEqual((walls["line"], walls["who"]), ("Walls were raised in vale by the will of Kesh.", ["a", "k"]))
+        self.assertEqual(one("siege", f"{f} sat down before {a}, which {k} holds.")["says"], siege["says"])
+        won = {"kind": "peace", "subject": k, "other": f, "year": 9, "causes": ["by chance"]}
+        ends = [f"{k} prevailed over {f}, and peace was made. A truce stands between them.", f"{f} held off {k}, and peace was made with nothing conceded. A truce stands between them."]
+        self.assertEqual(len({e["says"] for e in self.teller.told([{**won, "line": line} for line in ends])}), 2, "the other side has won")
 
     def test_where_there_is_no_sky_no_storm_is_told(self):
         land = world_bridge.checked({**land_of(1), "places": [{**land_of(1)["places"][0], "name": "Deep", "power": None, "terrain": "underdark"}]})

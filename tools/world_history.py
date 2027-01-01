@@ -144,7 +144,8 @@ def make(seed=1, years=300, realms=None, small=False, apart=False, land=None) ->
 
     `land` is the DM's own regions and factions (world_bridge.py), in place of the made-up realms and of `realms`. The
     answer then has "mine": True, "land": a mark of what was sent without its names, and no "names"; the subject and
-    the other side of an event are ids of the DM's places and powers, where they are one."""
+    the other side of an event are ids of the DM's places and powers, where they are one. Each event has two more: "who",
+    the ids of everybody its line names, and "says", a mark of what it says whatever they are called."""
     if isinstance(seed, bool) or not isinstance(seed, int) or not 0 <= seed <= MOST_SEED:
         raise Refused(f"The seed is a whole number from 0 to {MOST_SEED:,}.")
     if isinstance(years, bool) or not isinstance(years, int) or not 1 <= years <= MOST_YEARS:
@@ -199,7 +200,7 @@ def _work(seed: int, years: int, names: list[str], land: dict | None = None) -> 
 def _told(events: list[dict]) -> list[dict]:
     return [{"at": e["year"], "rank": e["rank"], "kind": e["kind"], "about": ABOUT.get(e["kind"], "realm"),
              "subject": e["subject"], "other": e["other"], "secret": e["kind"] in SECRET,
-             "line": e["line"], "causes": list(e["causes"])} for e in events]
+             "line": e["line"], "causes": list(e["causes"]), **{k: e[k] for k in ("who", "says") if k in e}} for e in events]
 
 
 # --------------------------------------------------------------------------

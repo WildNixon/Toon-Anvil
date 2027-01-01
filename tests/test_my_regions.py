@@ -173,12 +173,48 @@ class TheLand(unittest.TestCase):
         self.assertEqual(got[9], ["id", "regions", "note", "worldHistory"])
 
     def test_a_kept_line_of_mine_is_never_one_of_the_made_up_world(self):
-        line = {"at": 700, "kind": "war", "subject": "f1", "other": "f2", "line": "Kesh went to war with Birch."}
+        line = {"at": 700, "kind": "war", "subject": "f1", "other": "f2", "line": "Kesh went to war with Birch.", "who": ["f1", "f2"], "says": "ab12"}
         told = {"seed": 7, "names": [], "mine": True, "years": 300, "ends": 699}
         got = node("""const page = (made, e = g.line) => ({ kind: 'event', year: 499, parts: [{ id: 'p', text: e.line, who: 'party' }], fromHistory: h.markOf(e, made) });
           const up = { ...g.told, mine: undefined }; const now = { ...g.line, line: 'New Kesh went to war with Birch.' };
           return [h.markOf(g.line, g.told), [[g.told, g.told], [g.told, up], [up, g.told], [up, up]].map(([a, b]) => Boolean(h.keptAs([page(a)], now, b)))];""", line=line, told=told)
         self.assertEqual(got, [{**line, "seed": 7, "names": [], "mine": True}, [True, False, False, True]])
+
+    def test_a_line_that_says_the_opposite_is_not_the_kept_one(self):
+        """Two regions, and then one of them put right: with the same seed the war comes in the same year, and the other side wins it."""
+        self.addCleanup(world_history._last.clear)
+        place = lambda i, size: {"id": f"r{i}", "name": f"Land {i}", "power": None, "size": size, "terrain": "forest", "coast": False}
+        make = lambda seed, size: world_history.make(seed, 300, land={"places": [place(1, size), place(2, "middling")], "powers": [], "touch": [["r1", "r2", "land"]]})
+        other = None
+        for seed in range(1, 12):
+            one, two = make(seed, "large"), make(seed, "tiny")
+            by = lambda made: {(e["at"], e["subject"], e["other"]): e for e in made["events"] if e["kind"] == "peace"}
+            other = next(((one, two, e, by(two)[key]) for key, e in by(one).items() if key in by(two) and by(two)[key]["line"] != e["line"]), None)
+            if other:
+                break
+        self.assertIsNotNone(other)
+        one, two, kept, now = other
+        got = node("""const page = { id: 'p', kind: 'event', year: 1, parts: [{ id: 'x', text: g.kept.line, who: 'party' }], fromHistory: h.markOf(g.kept, g.one) };
+          return [[g.kept, g.one], [g.now, g.two]].map(([e, made]) => [Boolean(h.keptAs([page], e, made)), h.keptOtherwise([page], e, made)?.id ?? null]);""",
+                   kept=kept, now=now, one={**one, "ends": 900, "events": []}, two={**two, "ends": 900, "events": []})
+        self.assertEqual(got, [[True, None], [False, "p"]])
+
+    def test_the_map_with_the_regions_is_read_whatever_lies_on_the_table(self):
+        pins = lambda *ids: [{"id": f"p{i}", "linkKind": "region", "linkId": i, "x": .1, "y": .2} for i in ids]
+        town = {"id": "t", "linkKind": "page", "linkId": "x", "regionId": "b", "x": .3, "y": .3}
+        world, cave, old = ({"id": "world", "w": 1, "h": 1, "createdAt": "2", "pins": pins("a", "b")}, {"id": "cave", "w": 1, "h": 1, "createdAt": "1", "pins": [town, None]},
+                            {"id": "old", "w": 1, "h": 1, "createdAt": "1", "pins": pins("a", "gone", "gone2")})
+        got = node("""const l = await import(app + '/core/world-land.js');
+          return [[], [null], [g.cave, g.world, g.old], [g.old, g.world, g.cave], [g.cave, g.old]].map((all) => ['world', 'cave', null].map((mapId) => l.mapOfRegions(all, { ...g.c, mapId })?.id ?? null));""",
+                   c=camp(region("a"), region("b")), world=world, cave=cave, old=old)
+        self.assertEqual(got, [[None] * 3, [None] * 3, ["world"] * 3, ["world"] * 3, ["old"] * 3])
+
+    def test_an_id_with_the_line_between_two_in_it_is_of_one_border(self):
+        got = node("""const l = await import(app + '/core/world-land.js'); const c = g.c; l.setTouch(c, 'a', 'b|c', true); const one = l.landOf(c, g.given).guesses;
+          const was = ['a', 'b|c', 'a|b', 'c'].map((id) => l.isRighted(c, id)); l.forgetPlace(c, 'c'); l.forgetPlace(c, 'a|b'); const left = structuredClone(c.worldHistory); l.forgetPlace(c, 'b|c');
+          return [one['a'].touch['b|c'], one['a|b'].touch.c ?? null, was, left, c.worldHistory ?? null];""",
+                   c=camp(region("a"), region("b|c"), region("a|b"), region("c")), given={"pins": [pin(i, n / 10, .5) for n, i in enumerate(("a", "a|b", "b|c", "c"))], "towns": []})
+        self.assertEqual(got, ["you", None, [True, True, False, False], {"land": {"touch": {"a|b%7Cc": True}}}, None])
 
     def test_who_is_named_that_no_player_has_heard_of(self):
         c = camp(region("r1", "Salt March"), region("r2", "Deep Fen", shown=False), region("r3", "Aldmark"), region("here", "Nook", shown=False),
@@ -191,6 +227,13 @@ class TheLand(unittest.TestCase):
         self.assertEqual(ask("The Saltings and Aldmark fell at Nook."), [])
         self.assertEqual(ask("The Kingdom of Aldmark's banner."), ["Kingdom of Aldmark"])
         self.assertEqual(ask("A town they used to call Ald fell.", "f4", "r2"), ["Kingdom of Aldmark", "Deep Fen"], "by what it is about, whatever it says")
+        # The third one in a line is neither its subject nor its other, and may have another name by now, or be gone.
+        whole = lambda *who, text="Salt March opened the gates to The Crown, and went back to Old Aldmark at the peace.", was=None: node("return h.unheardIn(g.page, g.c);", c=c, page={
+            "kind": "event", "parts": [{"id": "p", "text": text, "who": "dm"}], "fromHistory": {"at": 1, "kind": "taking", "subject": "r1", "other": "f3", "mine": True, "who": list(who), "line": was or text}})
+        self.assertEqual(whole("r1", "f3", "f4"), [{"what": "faction", "name": "Kingdom of Aldmark"}])
+        self.assertEqual(whole("r1", "f3", "f9"), [{"what": "gone", "name": ""}])
+        self.assertEqual(whole("r1", "f3", "f9", was="Another line."), [], "what the DM wrote anew is theirs")
+        self.assertEqual(whole("r1", "f3"), [])
         self.assertEqual(ask("Something.", "f4", mine=False), [], "there the subject is a name of the made-up world")
         self.assertEqual(ask("Deep Fen flooded.", mine=False), ["Deep Fen"])
         self.assertEqual(node("return [h.unheardIn({ kind: 'event', parts: [{ text: 'Deep Fen' }] }, g.c), h.unheardIn({ fromHistory: {} }, null)];", c=c), [[], []], "the DM's own lines are theirs")
@@ -228,20 +271,20 @@ class TheRows(unittest.TestCase):
 
     def test_the_words_are_true_of_a_land(self):
         e = lambda kind, n=12, rank=2: [{"at": i, "rank": rank, "kind": kind, "subject": f"r{i}", "other": "", "line": "x"} for i in range(n)]
-        for kind, want in (("colonial", "12 ages of learning began"), ("ships", "12 times old roads were opened"), ("great gathering", "12 great storms"), ("food from abroad", "12 changes in who feeds whom"),
+        for kind, want in (("colonial", "12 ages of learning began"), ("ships", "12 times the way to other lands was opened"), ("great gathering", "12 great storms"), ("food from abroad", "12 changes in who feeds whom"),
                            ("settled", "12 times land was left or settled"), ("academy raised", "12 regions raised academies"), ("walls ruined", "12 regions lost their walls")):
             self.assertEqual(self.rows(e(kind)), [want])
         self.assertEqual(self.rows(e("taking", 20, 1)), ["20 times a region opened its gates"])
 
 
-def answer(body, mark="m1", more=()):
+def answer(body, mark="m1", more=(), ends="a"):
     """The server's answer about a land, in the agreed form. What it says follows what was sent."""
     land = body["land"]
     names = {x["id"]: x["name"] for x in land["places"] + land["powers"]}
     who = list(dict.fromkeys(p["power"] or p["id"] for p in land["places"]))
     a, b = (who * 2)[:2]
     e = lambda at, rank, kind, about, subject, line, other="": {"at": at, "year": at - 900 + body["years"], "rank": rank, "kind": kind, "about": about, "subject": subject,
-                                                               "other": other, "secret": False, "line": line, "causes": []}
+                                                               "other": other, "secret": False, "line": line, "causes": [], "who": [x for x in (subject, other) if x], "says": f"{kind} {ends}"}
     told = [e(700, 1, "war", "war", a, f"{names[a]} went to war with {names[b]}.", b), e(720, 2, "sickness", "land", land["places"][0]["id"], f"A sickness came to {land['places'][0]['name']}."),
             e(730, 3, "market raised", "realm", land["places"][0]["id"], f"{land['places'][0]['name']} raised a market."), *more]
     return {"seed": body["seed"], "years": body["years"], "names": [], "mine": True, "land": mark, "realms": [names[i] for i in who], "rules": "r-1",
@@ -259,7 +302,7 @@ class MyRegions(Screens):
         super().setUp()
         self.keep("campaigns", camp(*REGIONS, factions=FACTIONS))
         self.host()
-        self.mark, self.asked = "m1", []
+        self.mark, self.asked, self.ends = "m1", [], "a"
 
     def story_page(self, width=None, stub=True):
         page = self.page(role="dm", last="kim", token=self.dm)
@@ -272,7 +315,7 @@ class MyRegions(Screens):
             body = json.loads(route.request.post_data)
             self.asked.append(body)
             if "land" in body:
-                route.fulfill(json=answer(body, self.mark))
+                route.fulfill(json=answer(body, self.mark, ends=self.ends))
             else:
                 line = {"at": 700, "year": 100, "rank": 1, "kind": "war", "about": "war", "subject": "Amber", "other": "Birch", "secret": False, "line": "Amber went to war with Birch.", "causes": []}
                 route.fulfill(json={"seed": body["seed"], "years": body["years"], "names": [], "realms": ["Amber", "Birch"], "rules": "r-1", "events": [line], "left_out": 0, "faults": 0, "check": "x"})
@@ -308,7 +351,8 @@ class MyRegions(Screens):
         self.key(page, "keep:700:war:r1:f1").click()
         self.shows(page, "Kept", self.HERE)
         kept = [p for p in self.get("/api/pages?kind=event", token=self.dm).body if "fromHistory" in p]
-        self.assertEqual(kept[0]["fromHistory"], {"at": 700, "kind": "war", "subject": "r1", "other": "f1", "seed": 7, "names": [], "line": "Salt March went to war with House: North.", "mine": True})
+        self.assertEqual(kept[0]["fromHistory"], {"at": 700, "kind": "war", "subject": "r1", "other": "f1", "seed": 7, "names": [], "line": "Salt March went to war with House: North.", "mine": True,
+                                                  "who": ["r1", "f1"], "says": "war a"})
         now = self.disk("campaigns", "c")
         drop = lambda c: {k: v for k, v in c.items() if k not in ("worldHistory", "updatedAt", "voice")}
         self.assertEqual(drop(now), drop(before), "nothing else of the campaign is touched")
@@ -396,16 +440,18 @@ class MyRegions(Screens):
         page.keyboard.press("Enter")
         self.assertEqual(self.on(page), "worldhistory:land:r1")
         self.shows(page, "a guess", ".world-land-card")
+        self.shows(page, "Nobody holds it, so it stands for itself.", ".world-land-card")
         # Its size.
         self.key(page, "land:r1:size").select_option("large")
         self.came(self.history, {"land": {"places": {"r1": {"size": "large"}}}})
         self.shows(page, "yours", ".world-land-card")
         self.assertIn("Salt March: large", self.key(page, "land:r1").inner_text())
         # The coast, by the keyboard, which stays where it is.
+        self.assertEqual(self.key(page, "land:r1:coast").locator("option:checked").inner_text(), "Not on the coast", "no is said too")
         self.key(page, "land:r1:coast").focus()
-        page.keyboard.press("Space")
+        page.keyboard.press("ArrowUp")
         self.came(lambda: self.history()["land"]["places"]["r1"]["coast"], True)
-        self.until(page, "(s) => document.querySelector(s).ariaPressed === 'true'", f"{self.HERE} [data-keep='worldhistory:land:r1:coast']")
+        self.until(page, "(s) => document.querySelector(s).value === 'yes'", f"{self.HERE} [data-keep='worldhistory:land:r1:coast']")
         self.assertEqual(self.on(page), "worldhistory:land:r1:coast")
         # A neighbour less: what was pressed is gone, and the keyboard goes back to the row.
         off = page.locator(".world-land-near button")
@@ -426,6 +472,7 @@ class MyRegions(Screens):
         self.shows(page, "Salt March: nobody lives here", self.HERE)
         self.assertEqual(self.key(page, "land:r1:size").count(), 0)
         self.key(page, "land:r2").click()
+        self.shows(page, "Held by House: North.", ".world-land-card")
         self.assertEqual((self.key(page, "land:r2:wild").count(), page.locator(".world-land-card").count()), (0, 1), "one region is open at a time")
         # All of it back.
         self.key(page, "land:r1").click()
@@ -457,9 +504,10 @@ class MyRegions(Screens):
         self.assertEqual(page.crashed, [])
 
     def test_the_pins_on_the_dms_map_are_read(self):
-        at = {"r1": .1, "r2": .3, "r3": .5, "r4": .7, "r5": .9}
-        self.keep("maps", {"id": "m", "name": "World", "campaignId": "c", "image": "data:image/png;base64,AA", "w": 100, "h": 100,
-                           "pins": [{"id": i, "x": x, "y": .5, "kind": "location", "linkKind": "region", "linkId": i, "label": i} for i, x in at.items()]})
+        self.world_map()
+        # The party is in a cave: its map lies on the table, and the world above is as it was.
+        self.keep("maps", {"id": "cave", "name": "Cave", "campaignId": "c", "image": "data:image/png;base64,AA", "w": 100, "h": 100, "pins": []})
+        self.keep("campaigns", {**self.disk("campaigns", "c"), "mapId": "cave"})
         page = self.story_page()
         self.key(page, "land").click()
         self.key(page, "land:r2").click()
@@ -468,6 +516,45 @@ class MyRegions(Screens):
         self.key(page, "make").click()
         self.shows(page, "300 years of", self.HERE)
         self.assertEqual([t[:2] for t in self.asked[0]["land"]["touch"]], [["r1", "r2"], ["r2", "r3"], ["r3", "r4"], ["r4", "r5"]])
+
+    def world_map(self):
+        at = {"r1": .1, "r2": .3, "r3": .5, "r4": .7, "r5": .9}
+        self.keep("maps", {"id": "m", "name": "World", "campaignId": "c", "image": "data:image/png;base64,AA", "w": 100, "h": 100,
+                           "pins": [{"id": i, "x": x, "y": .5, "kind": "location", "linkKind": "region", "linkId": i, "label": i} for i, x in at.items()]})
+
+    def test_maps_that_cannot_be_read_are_said_and_read_again(self):
+        self.world_map()
+        down = [True]
+        routed = lambda page: page.route("**/api/maps/m", lambda r: r.fulfill(status=500, json={"error": "no"}) if down[0] else r.continue_())
+        page = self.story_page()
+        routed(page)
+        page.reload()
+        self.shows(page, "Your maps could not be read", self.HERE)
+        self.key(page, "land").click()
+        self.key(page, "land:r2").click()
+        self.assertNotIn("from your pins", page.inner_text(self.HERE))
+        down[0] = False
+        self.key(page, "make").click()
+        self.shows(page, "300 years of", self.HERE)
+        self.assertEqual([t[:2] for t in self.asked[-1]["land"]["touch"]], [["r1", "r2"], ["r2", "r3"], ["r3", "r4"], ["r4", "r5"]])
+        self.shows(page, "from your pins", ".world-land-near")
+        self.assertNotIn("could not be read", page.inner_text(self.HERE))
+        self.assertEqual(page.crashed, [])
+
+    def test_a_line_that_came_out_otherwise_can_be_kept_too(self):
+        page = self.story_page()
+        self.key(page, "make").click()
+        self.key(page, "keep:700:war:r1:f1").click()
+        self.until(page, "(s) => document.querySelector(s).innerText === 'Kept'", f"{self.HERE} [data-keep='worldhistory:keep:700:war:r1:f1']")
+        self.assertNotIn("says something else", page.inner_text(self.HERE))
+        self.ends = "b"
+        self.key(page, "make").click()
+        self.shows(page, 'The line you kept of this says something else: "Salt March went to war with House: North."', self.HERE)
+        again = self.key(page, "keep:700:war:r1:f1")
+        self.assertEqual((again.inner_text(), again.get_attribute("aria-disabled")), ("Keep", None))
+        again.click()
+        self.came(lambda: sorted(p["fromHistory"]["says"] for p in self.get("/api/pages?kind=event", token=self.dm).body if "fromHistory" in p), ["war a", "war b"])
+        self.assertEqual(page.crashed, [])
 
     def test_few_regions_none_and_none_that_is_lived_in(self):
         self.keep("campaigns", camp(*REGIONS[:2], factions=FACTIONS))
@@ -518,6 +605,8 @@ class MyRegions(Screens):
                                                            "parts": [{"id": "pt", "text": text, "who": "party"}], "fromHistory": {"at": 700, "kind": "war", "subject": subject, "other": other, "seed": 7, "names": [], "line": text, "mine": True}, **more}
         self.keep("pages", line("pg-hid", "The Ropewalk went to war with the people of Deep Fen.", "f2", "r4"))
         self.keep("pages", line("pg-ok", "House: North went to war with the people of Oum.", "f1", "r5"))
+        self.keep("pages", line("pg-gone", "Hale laid siege to Oum, which Vell held.", "r5", "r3", fromHistory={"at": 800, "kind": "siege", "subject": "r5", "other": "r3", "seed": 7, "names": [],
+                                "line": "Hale laid siege to Oum, which Vell held.", "mine": True, "who": ["r5", "r3", "f9"], "says": "x"}))
         page = self.story_page()
         page.evaluate("() => { window.asked = []; window.confirm = (said) => { window.asked.push(said); return false; }; }")
         asked = lambda: page.evaluate("() => window.asked")
@@ -529,6 +618,11 @@ class MyRegions(Screens):
         page.locator("[data-keep='event:show:pg-ok']").click()
         self.came(lambda: self.disk("pages", "pg-ok")["shown"], True)
         self.assertEqual(len(asked()), 1, "of what they know nothing is asked")
+        # Of one that is gone from the campaign nobody can tell, so it asks.
+        page.locator("[data-keep='event:show:pg-gone']").click()
+        self.until(page, "() => window.asked.length === 2")
+        self.assertIn("no longer in your campaign", asked()[1])
+        page.evaluate("() => { window.asked.length = 1; }")
         # In the World book: the switch of the page, and Reveal under its text.
         page.locator("[data-event='pg-hid']").get_by_text("Change", exact=True).click()
         page.locator("[data-keep='book:shown:true']").click()
