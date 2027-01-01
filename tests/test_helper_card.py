@@ -206,6 +206,29 @@ class Card(Rungs, Bell):
             self.assertIn(word, said)
         self.assertEqual([r["capability"] for r in self.ledger()], ["dm_ask"])
 
+    def test_the_field_of_the_tab_sends_the_scene_once_a_service_may_read_the_books(self):
+        field = "[data-keep='helper:scene']"
+        page = self.helper()
+        page.fill(field, "What sits on the roof?")
+        page.press(field, "Enter")
+        page.wait_for_selector(DRAFT)
+        body, = self.sent()
+        self.assertNotIn("cracked bell", json.dumps(body))
+        self.assertIn("Not the scene", page.inner_text(".helper-here-terms"))
+        # The DM's own switch in Settings lets the scene go, and the server holds the job to it.
+        self.assertEqual(self.keys({"booksAway": True}).status, 200)
+        page.reload()
+        page.wait_for_selector(field)
+        self.until(page, "() => /sent the scene too/.test(document.querySelector('.helper-here-terms').textContent)")
+        page.fill(field, "Who rang it last?")
+        page.press(field, "Enter")
+        self.came(lambda: len(self.sent()), 2)
+        self.assertIn("cracked bell", json.dumps(self.sent()[-1]))
+        self.assertIn("Who rang it last?", self.sent()[-1]["messages"][-1]["content"])
+        self.assertEqual([r["capability"] for r in self.ledger()], ["dm_ask", "dm_ask_book"])
+        self.assertEqual(self.keys({"booksAway": False}).status, 200)
+        self.assertIsNone(self.will("dm_ask_book").get("service"), "without the switch it stays on this computer")
+
     def test_a_model_here_reads_the_scene_too(self):
         page = self.helper()
         self.local(page)

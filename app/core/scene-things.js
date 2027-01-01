@@ -175,3 +175,53 @@ export function layOut(rooms) {
   return { cells, ways: rooms.flatMap((r) => r.to.filter((n) => n > r.n).map((n) => [r.n, n])),
     w: Math.max(0, ...cells.map((c) => c.x)) + 1, h: Math.max(0, ...cells.map((c) => c.y)) + 1 };
 }
+
+/* ------------------------------------------------------------------ */
+/* the things a scene's own words name                                 */
+/* ------------------------------------------------------------------ */
+
+const LOOT = /\b(treasure|chest|coffer|contains?|holds?|carr(?:y|ies|ying)|hidden|hides?|loot|pouch|sack|purse|hoard|finds?|found|reward|wears?|wields?|pockets?)\b/i;
+const escaped = (w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const sentences = (text) => String(text || '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').split(/(?<=[.!?])\s+|\n+/).filter((s) => s.trim());
+
+/**
+ * The items of the books that the text names: [{ id, name, magic, count, item }], in the order they are named.
+ * A magic item counts wherever its name stands. A plain thing (a rope, a lamp) is scenery as often as not, so it
+ * counts only in a sentence that speaks of treasure, of carrying or of finding. The longest name wins: "Potion of
+ * Healing" is not also a "Potion". `gear` is the equipment book: { weapons, armor, gear }.
+ */
+export function itemsNamed(text, magic = [], gear = null) {
+  const plain = [...list(gear?.weapons), ...list(gear?.armor), ...list(gear?.gear)];
+  const low = String(text || '').toLowerCase();
+  // One word of a name ("ring", "staff", "rod") is a word of the language too: such a name counts as a plain thing does.
+  const books = [...list(magic).map((item) => ({ item, magic: true })), ...plain.map((item) => ({ item, magic: false }))]
+    .filter((b) => typeof b.item?.name === 'string' && b.item.name.length > 2).sort((a, b) => b.item.name.length - a.item.name.length)
+    .map((b) => ({ ...b, sure: b.magic && /\s/.test(b.item.name.trim()), words: b.item.name.trim().split(/\s+/) }))
+    // Only a name whose first word stands in the text at all is worth a pattern.
+    .filter((b) => low.includes(b.words[0].toLowerCase()))
+    .map((b) => {
+      // "Potions of Healing": the first word may stand in the plural, and so may the last. A name may begin with "+" or end with ")".
+      const [first, ...more] = b.words.map(escaped);
+      return { ...b, how: new RegExp(`(?:\\b(\\d{1,3}|a|an|the|one|two|three|four|five|six)\\s+)?(?<![\\w+])${[`${first}(?:s|es)?`, ...more].join('\\s+')}(?:s|es)?(?!\\w)`, 'i') };
+    });
+  const found = new Map();
+  for (const said of sentences(text)) {
+    let rest = said;
+    const loot = LOOT.test(said);
+    for (const b of books) {
+      if (!b.sure && !loot) continue;
+      const m = b.how.exec(rest);
+      if (!m) continue;
+      // "The chest", "the staff of the inn": a plain word with "the" is the room's own, and no find.
+      if (!b.sure && /^the$/i.test(m[1] || '')) continue;
+      rest = rest.replace(b.how, ' ');
+      const n = { two: 2, three: 3, four: 4, five: 5, six: 6 }[String(m[1]).toLowerCase()] || (/^\d+$/.test(m[1] || '') ? Number(m[1]) : 1);
+      const key = `${b.magic ? 'm' : 'g'}:${b.item.id || b.item.name}`;
+      const at = text.indexOf(said) * 1000 + m.index;
+      if (found.has(key)) found.get(key).count += n; else found.set(key, { id: b.item.id || b.item.name, name: b.item.name, magic: b.magic, count: n, item: b.item, at });
+    }
+  }
+  return [...found.values()].sort((a, b) => a.at - b.at).map(({ at, ...x }) => x);
+}
+/** The coins a text names, as it says them: ["120 gp", "40 sp"]. */
+export const coinsNamed = (text) => [...String(text || '').matchAll(/\b(\d{1,3}(?:,\d{3})*|\d+)\s?(cp|sp|ep|gp|pp)\b/gi)].map((m) => `${m[1]} ${m[2].toLowerCase()}`);

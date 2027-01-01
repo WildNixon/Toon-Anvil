@@ -9,10 +9,11 @@ import { db } from '../../core/db.js';
 import { addMap, listMaps } from '../../core/campaign.js';
 import { newId } from '../../core/pages.js';
 import { oddNumber, wordsOf } from '../../core/screen.js';
-import { THINGS, dropIdea, dropThing, ideasOf, keepThing, layOut, likes, pictureWords, putIdea, putPicture, readThing, recordOf, roomsIn, thingAsk, thingsOf } from '../../core/scene-things.js';
+import { coinsNamed, itemsNamed, THINGS, dropIdea, dropThing, ideasOf, keepThing, layOut, likes, pictureWords, putIdea, putPicture, readThing, recordOf, roomsIn, thingAsk, thingsOf } from '../../core/scene-things.js';
 import { drawFor } from '../../core/portraits.js';
 import { goesOut } from '../../core/providers.js';
 import { showSheet } from '../../ui/kit.js';
+import { describeItem } from '../shop/describe.js';
 import { dmData, openInWorld, openMonster } from './shared.js';
 import { IDEA, canWrite, priceWords, whoDoes, writeAll, writingNow } from './screen-model.js';
 import { area, box, btn, fine, line, pick } from './screen-parts.js';
@@ -201,13 +202,39 @@ const idea = (S, x) => asDraft(el('div', { class: 'scr-gap', 'data-idea': x.kind
   another: canInvent() ? () => S.again(`idea-${x.kind}`, { old: x.id, typed: x.made?.words || '', made: x.made }) : null, busy: Boolean(writingNow()),
   more: [btn('Change', () => edit(S, x), { name: `Change ${x.name}` })] });
 
+/* ---- the items the scene's own words name ---- */
+
+const asItem = (x) => (x.magic ? { ...x.item, kind: 'magic', magical: true } : x.item);
+/** The items of the books that this scene names, with what the books say of each. */
+export function namedHere(S) {
+  if (!S.scene) return [];
+  const books = { equipment: S.ctx.sources().equipment, items: S.ctx.magicItems || [] };
+  return itemsNamed(wordsOf(S.scene), books.items, books.equipment).map((x) => ({ ...x, about: describeItem(asItem(x), books), cost: x.item.cost || '' }));
+}
+const readItem = (x) => showSheet(x.name, () => el('div', {}, x.about.facts.length || x.cost ? el('p', { class: 'item-facts' }, [...x.about.facts, x.cost && `Costs ${x.cost}`].filter(Boolean).join(' \u00b7 ')) : null,
+  ...String(x.about.text || 'The book says no more of it.').split('\n\n').map((t) => el('p', {}, t.replace(/_/g, '')))));
+/** Each with its numbers in a line, the whole of it a press away, and the way to hand it out. */
+function namedRows(S) {
+  const named = namedHere(S);
+  const coins = coinsNamed(wordsOf(S.scene));
+  if (!named.length && !coins.length) return [];
+  return [el('span', { class: 'eyebrow scr-sub' }, 'Named in the text'),
+    ...named.map((x) => el('div', { class: 'scr-if scr-named', 'data-named': x.id }, el('p', { class: 'scr-when' }, x.count > 1 ? `${x.count} \u00d7 ` : '', x.name, ' ', el('span', { class: 'chip' }, x.magic ? 'Magic item' : 'Gear')),
+      fine([...x.about.facts, x.cost && `Costs ${x.cost}`].filter(Boolean).join(' \u00b7 ') || 'The book has no numbers for it.'),
+      el('div', { class: 'btnrow' }, btn('Read the rules', () => readItem(x), { name: `Read ${x.name}`, keep: `scr:named:read:${x.id}` }),
+        btn('Hand it out', () => openInWorld('loot', { name: x.name, from: S.scene.name }), { name: `Hand out ${x.name}`, keep: `scr:named:hand:${x.id}` })))),
+    coins.length ? el('p', { class: 'scr-named-coins' }, el('span', { class: 'chip' }, 'Coins'), ` ${coins.join(', ')}`) : null,
+    fine('The app found these names in the scene. It does not know whether they are treasure.')];
+}
+
 /** One kind of them. While the screen runs, only what was kept. */
 export function thingsBox(S, kind) {
   if (!S.scene) return null;
   const have = thingsOf(S.scene, kind);
-  if (S.run && !have.length) return null;
+  const named = kind === 'item' ? namedRows(S) : [];
+  if (S.run && !have.length && !named.length) return null;
   const a = THINGS[kind];
-  return box(BOX[kind], have.filter((x) => form?.id !== x.id).map((x) => kept(S, x)), S.run ? null : [
+  return box(BOX[kind], have.filter((x) => form?.id !== x.id).map((x) => kept(S, x)), named, S.run ? null : [
     ...ideasOf(S.scene, kind).filter((x) => form?.id !== x.id).map((x) => idea(S, x)),
     canInvent() && form?.kind !== kind ? line(`thing:wish:${kind}`, sentAway() ? `What ${a} do you want? Only these words are sent${manner(S).leaves}` : `What ${a} do you want? You can leave this empty`, wish[kind] || '', (v) => { wish[kind] = v; }, { long: 400 }) : null,
     form?.kind === kind ? editor(S) : el('div', { class: 'btnrow' }, btn(`Make a ${a}`, () => { form = { id: newId('th'), kind, name: '', like: '', text: '' }; S.redraw(); }, { keep: `scr:make:${kind}` }),

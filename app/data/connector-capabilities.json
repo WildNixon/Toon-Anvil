@@ -597,6 +597,29 @@
       "insteadOf": "The app has a line of its own for what a scene leaves open, and rolls people, rumours and traps."
     },
     {
+      "id": "dm_ask_book",
+      "title": "Answer a question of the DM's, with the scene",
+      "forSeat": "dm",
+      "kind": "llm",
+      "status": "built",
+      "contentClass": "user",
+      "book": true,
+      "rung": "quick",
+      "effort": "low",
+      "providers": [
+        "ollama",
+        "openai",
+        "anthropic",
+        "openrouter"
+      ],
+      "est": {
+        "inTokens": 4300,
+        "outTokens": 250
+      },
+      "what": "On the Out of combat tab, the same with the open scene of your book beside your words: an answer for you, or a description for the players. It reads your book, so it stays on this computer until you let a service read parts of your books, in Settings under Helpers.",
+      "insteadOf": "The app has a line of its own for what a scene leaves open, and rolls people, rumours and traps."
+    },
+    {
       "id": "rule_words",
       "title": "A rule in plain words",
       "forSeat": "dm",

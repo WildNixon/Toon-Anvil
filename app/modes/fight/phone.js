@@ -39,7 +39,7 @@ import { extrasBar } from '../sheet/extras.js';
 import { armed, rollModeBar } from '../sheet/rollmode.js';
 import { onThem, restSheet } from '../sheet/phone.js';
 import { face, isMine, itemsPanel, remember, shape } from './room.js';
-import { closeWords, feetWords, onStage, placesOf, setAim } from './stage.js';
+import { betweenWords, closeWords, feetWords, onStage, placesOf, setAim } from './stage.js';
 
 let tab = 'act';
 let picked = null;        // whose line is told
@@ -171,7 +171,7 @@ const allRolls = () => liveSheet('Your rolls', () => el('ul', { class: 'f-rows' 
 function closer(c, fight, list) {
   const is = shape(c);
   const me = fight && onStage(fight) ? list.find(isHeld) : null;
-  const where = fight && onStage(fight) ? [me ? feetWords(me, c) : '', closeWords(c, list)].filter(Boolean).join(' ') : '';
+  const where = fight && onStage(fight) ? [me ? feetWords(me, c) : '', closeWords(c, list), me ? betweenWords(me, c, list) : ''].filter(Boolean).join(' ') : '';
   const conds = c.conditions || [];
   const against = againstWords(conds);
   return el('p', { class: 'room-closer', role: 'status' }, el('strong', {}, c.name), `: ${is.said ? `${is.said.toLowerCase()}, ` : ''}${is.word}${is.said ? ' hit points' : ''}. `,
@@ -289,7 +289,7 @@ export function phone(parts) {
   if (!foes.some((c) => c.id === aim)) aim = foes.length === 1 ? foes[0].id : null;
   const target = foes.find((c) => c.id === aim) || null;
   // On the stage the next attack says whom it is for, and the DM's page walks the hero there.
-  setAim(fight && onStage(fight) ? fight.fightId : null, target?.id);
+  setAim(fight && onStage(fight) ? fight : null, target?.id);
   const watching = Boolean(fight) && !list.some(isMine);
   const playing = Boolean(d && d.hp.max > 0);
   const dying = playing && d.hp.current === 0;

@@ -1387,12 +1387,18 @@ export function prevTurn() {
   const { kept, next } = state.notes || {};
   const waits = kept ? { ...next, [upId()]: kept } : next;
   const last = steps.pop();
+  const left = `${state.round}|${upId()}`;
   if (last?.at === placeKey()) {
     const back = rules3.stepBack(state, last.undo);
     if (last.places && arena.isOn(state)) {
       placeRows(arena.putBack(state.combatants, last.places));
       // The moves of the turn that is taken back are gone with it: there is nothing of them left to undo.
-      if (state.arenaDm) state.arenaDm = { ...state.arenaDm, moves: [] };
+      // So are the strikes in passing those walks gave, and its Dash.
+      if (state.arenaDm) {
+        const stays = (list) => (list || []).filter((x) => x.turn !== left);
+        const { offers, grants, dash } = state.arenaDm;
+        state.arenaDm = { ...state.arenaDm, moves: [], offers: stays(offers), grants: stays(grants), dash: dash?.turn === left ? null : dash || null };
+      }
     }
     noted([], last.kept, waits, last.again);
     return { back };
