@@ -122,6 +122,7 @@ function open(saved) {
     p.effects = live(f.effects).filter((e) => !takenUp(o, e, p, f, d, entries));
     return p;
   });
+  o._lent = list(d.progression);
   o._had = list(d.columns).map((c) => ({ key: c.key, name: c.name }));
   const { castsAs, ability, points, slots: its } = obj(d.casting);
   o.cast = { ...o.cast, how: points ? 'points' : CASTS_AS.includes(castsAs) || ownSlotsAt(its, 1) ? 'as' : 'none', as: castsAs || (ownSlotsAt(its, 1) ? '' : 'wizard'), slots: ownSlotsAt(its, 1) ? slotLines(its) : null, ability: ability || '',
@@ -840,7 +841,7 @@ export function classWarns(o, made = []) {
     out.push(`${o._mind ? `The page names ${ABILITY_NAMES[o._mind]} as its spellcasting ability` : 'Its features give it spells'}, and it is set to "It does not cast". Choose how it casts.`);
   }
   out.push(...orphans(o));
-  if (o.cast.how === 'as' && !o.cast.as) out.push('It has spell slots of its own and borrows nothing. Its spell list is the one below, and its numbers by level say how many it prepares. Beside another class with slots, its own are added.');
+  if (o.cast.how === 'as' && !o.cast.as) out.push('It has spell slots of its own and borrows nothing. Its spell list is the one below. Beside another class with slots, its own are added.');
   else if (o.cast.how === 'as') {
     const as = nameOf(o.cast.as);
     const mind = ABILITY_NAMES[o.cast.ability || MIND[o.cast.as]];
@@ -850,7 +851,8 @@ export function classWarns(o, made = []) {
       : `It casts as a ${as}: its slots, its spell list and ${mind} are the ${as}'s.${o.cast.as === 'sorcerer' ? ' Sorcery Points do not come with them.' : ''}`);
   }
   const picks = columnsOn(o).some((c) => PREPARED.test(c.name));
-  if (o.cast.how === 'points' && o.spells.trim() && !picks) out.push('It has a spell list, and nothing says how many of these spells a hero picks, so Build offers none. Add a number by level with the name "Prepared Spells".');
+  const unsaid = o.cast.how === 'points' ? !picks : o.cast.how === 'as' && !o.cast.as && !picks && !o._lent?.[0]?.includes('Prepared Spells');
+  if (o.spells.trim() && unsaid) out.push('It has a spell list, and nothing says how many of these spells a hero picks, so Build offers none. Add a number by level with the name "Prepared Spells".');
   if (o.cast.how === 'points' && !picks && !o.features.some((f) => (f.suggestions || []).some((s) => s.effect?.type === 'always_prepared_spells')) && !Object.values(o.great).some(Boolean)) {
     out.push('It pays for spells with points, and nothing here gives it a spell yet. Add the rule "Spells that are always prepared" to what gives them, here or in a subclass.');
   }
@@ -955,7 +957,7 @@ export function countedOn(o) {
 
 /** The level table, as feats.js and spellBudget() read it: the feats, and how many spells are prepared. */
 function progressionOf(o, columns, features) {
-  const lent = o.cast.how === 'as' ? borrowedClass(o.cast.as)?.progression || [] : [];
+  const lent = o.cast.how === 'as' ? (o.cast.as ? borrowedClass(o.cast.as)?.progression : o._lent) || [] : [];
   // Where its own table has no slots yet, there is nothing to prepare a spell for.
   const own = o.cast.how === 'as' && o.cast.slots !== null ? slotsSaid(o.cast.slots).rows : null;
   const budget = (o.cast.how === 'none' ? [] : ['Cantrips', 'Prepared Spells']).map((name) => {

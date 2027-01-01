@@ -640,7 +640,13 @@ export function listNames(entry, def, homebrew = []) {
 }
 /** A name to hold beside another, whatever its capitals and marks are. slug() knows no letters beyond a to z. */
 export const nameKey = (name) => String(name ?? '').normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '');
-const sameList = (said, list) => said === list || (said.includes(':') && list.includes(':') && nameKey(said) === nameKey(list));
+function sameList(said, list) {
+  if (said === list) return true;
+  const [a, b] = [oneSubclass(said), oneSubclass(list)];
+  if (!a || !b || nameKey(a.class) !== nameKey(b.class)) return false;
+  // An id is made by slug(), which leaves out what is no a to z.
+  return nameKey(a.subclass) === nameKey(b.subclass) || slug(a.subclass) === b.subclass;
+}
 /** Does this spell name one of these lists? */
 export const namesList = (s, lists) => [s.classes || []].flat().some((n) => lists.some((l) => sameList(String(n), l)));
 /** Is it a spell of this class, be it for one subclass of it alone? */
@@ -652,16 +658,14 @@ export const ofClass = (s, name) => [s.classes || []].flat().some((n) => n === n
  */
 export const onLists = (s, lists) => (s.classes?.length ? namesList(s, lists) : Boolean(s.custom));
 
-/** The highest level of a spell that points can pay for, by the class's own price list, the most that one may take and how many there are. */
+/**
+ * The highest level of a spell that points can pay for, by the class's own price list and by the most that one may
+ * take. How many points there are is no limit here: a feature, a subclass or a rule of the table may give more.
+ */
 function pointsReach(points, def, level) {
-  // A number of the class at this level. What only the whole sheet can work out is no limit here.
-  const at = (v) => {
-    const column = (def.columns || []).find((c) => c.key === v);
-    const n = Array.isArray(v) || column ? atSteps(column ? column.steps : v, level) : v === 'classlevel' ? level : v;
-    return typeof n === 'number' || /^\d+$/.test(n) ? Number(n) : Infinity;
-  };
-  const pool = (def.features || []).flatMap((f) => f?.effects || []).find((e) => e?.type === 'resource' && e.name === points.pool);
-  const most = Math.min(at(points.most), pool ? at(pool.max) : Infinity);
+  const column = (def.columns || []).find((c) => c.key === points.most);
+  const said = column ? atSteps(column.steps, level) : points.most;
+  const most = typeof said === 'number' || /^\d+$/.test(said) ? Number(said) : Infinity;
   const table = points.cost && typeof points.cost === 'object' ? points.cost : null;
   return Math.max(0, ...[1, 2, 3, 4, 5, 6, 7, 8, 9].filter((l) => { const n = table ? Number(table[l]) : l; return n > 0 && n <= most; }));
 }
