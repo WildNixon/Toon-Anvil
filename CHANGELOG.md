@@ -15,6 +15,35 @@ and are left as they are.
 
 ## [Unreleased]
 
+### Added
+- **Dice for the DM.** "Dice" in the bar of a fight, or key Q on any tab, rolls any die, with a number to add and
+  advantage. For a foe it has each check and save. Only the DM sees it. Before, there was one d20, two folds deep.
+- **An attack for a foe with no stat block.** "Write its attack" asks for a name, the bonus and the dice, and then it
+  rolls and lands like any other.
+- **Conditions of your own.** In "Give an effect", start from a condition and change what it does: "Shackled" is
+  Restrained with the feet free. Kept, it stands among the conditions of each row, and is one press. No player is sent the list.
+- **A spell says what casting it needs.** The card names the words, the gesture and the material.
+- **With the stage on, the four places are the list.** The DM had two lists of the same fighters, and the lower one was
+  mostly out of sight. Now each row stands in its place, with hit points, Armor Class, feet, the same menu and the same keys.
+  Four heroes and six foes fit a laptop. Key P and then 1 to 4 puts the picked one in a place. "Undo" is there until the
+  next turn, and each older move has "Put back", which moves only that one.
+- **A hit knows whom it is for.** With the stage on, a hit comes with the foe that the player tapped: "Land 4 on Ogre" is
+  one press, and "Somebody else" has the others. A spell that asks for a save ticks that foe. A foe goes on at whoever it
+  stands beside. A player who aimed at nobody is asked "At whom?" before the roll.
+
+### Fixed
+- **The roll is read before the damage.** On the DM's screen the number rolled stands first and large.
+- **Extra dice go with their attack.** The DM answered twice, once for the attack and once for the 1d8 "when you hit". Now
+  it is one line and one press, and a miss clears both.
+- **A foe with no Armor Class is not hit by everything.** The DM is asked for the number, and the roll is read again.
+- **A roll that misses does no damage.** When a player's hit waited on the DM's screen, pressing a foe landed it even
+  where the button said "misses". Now the line says that it misses, with the foe's Armor Class, and nobody is hurt.
+  "It hits after all" is there for a die that was added late. A player's card says "8 damage if it hits", because
+  their phone does not know the foe's Armor Class.
+- **Extra damage "when you hit" waits for the hit.** A feature with its own button, such as 1d8 or a flat 5 more when
+  you hit, was sent to the DM as damage that never misses. Now the line says "only if the attack hit", and asks the DM
+  if it did before anybody is hurt. The same goes for a feature that makes an attack of its own.
+
 ### Planned
 - **The rest of the arena.** The stage is built (3.30.0), and distance counts on it (3.32.0). Still a plan: setups, goals and roles for fights, a real board copied
   by hand, and what is left of the talk screen. See `docs/ACTION-PLAN-ARENA.md`, `docs/ARENA-DRAWINGS.html`,

@@ -109,6 +109,7 @@ export function deskSide(S, tab, tools) {
     // Who hides, and what each foe makes of it.
     hiddenPanel(heroes, { foes: fight.combatants, statOf: (c) => (c.kind === 'pc' ? null : desk.statOf(c, S.ctx.monsters)), laid: lain, redraw: S.redraw }),
     party(heroes, S),
+    el('p', { class: 'side-dice' }, btn('Roll dice', () => desk.dice(null, S.ctx.monsters), { keep: 'side:dice' })),
     session.isOpen() ? fold('dice', 'Dice', diceRail(heroes), true) : null,
     session.isOpen() ? fold('words', 'Words', wordsPanel(), true) : null,
     newsFold(S),

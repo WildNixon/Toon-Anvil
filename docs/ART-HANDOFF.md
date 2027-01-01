@@ -173,15 +173,17 @@ Added 2026-12-29, for `docs/ACTION-PLAN-ARENA.md`. **A list of places. No pictur
 
 The stage works with what the app has: class emblems stand in for the heroes, the ten land strips are the sky, and a foe is a plain drawn shape. So nothing below holds up a build.
 
-### E. Make these first: 35 pictures
+### E. Make these first: 35 pictures, now 23
+
+E4 and E5 are replaced by part 7.
 
 | # | Place | New art | Count | Drawn | Shown | Notes |
 |---|---|---|---|---|---|---|
 | E1 | **A hero in the scene** | One standing figure for each class, whole body, facing left, clear background | 12 | 32x32 | 64 | The class's own colours as the palette. The figure is the class, not the person: no face that says who it is |
 | E2 | **A hero who is down** | One marker laid on the ground: a dropped shield and a helmet | 1 | 32x32 | 64 | Turning a figure on its side blurs pixel art, so it is its own picture |
 | E3 | **A foe nobody has shown** | A dark hooded shape in three sizes: small, middling, large | 3 | 32x32 | 64, and 96 for large | In the ink red, with a pale outline. It must say nothing but "a foe, this big" |
-| E4 | **The ground** under each land strip | A band that repeats sideways, one for each of the ten lands | 10 | 64x16 | 128x32, repeated | `tile_x` on. The land strip above it is the one the app has |
-| E5 | **A hall and a door** | Two strips that stand in for the land in those setups | 2 | 176x48 | 352x96 | Stone walls with torches; one doorway seen from inside |
+| E4 | **Replaced by part 7.** **The ground** under each land strip | A band that repeats sideways, one for each of the ten lands | 10 | 64x16 | 128x32, repeated | `tile_x` on. The land strip above it is the one the app has |
+| E5 | **Replaced by part 7.** **A hall and a door** | Two strips that stand in for the land in those setups | 2 | 176x48 | 352x96 | Stone walls with torches; one doorway seen from inside |
 | E6 | **Marks on the scene** | Aim, close, half cover, falls short, reaction ready, flying, surprised | 7 | 16x16 | 32 | One colour (`rd_fast__1_bit`), used as a mask so each takes the colour of its place. A word stands beside each |
 
 ### F. Good next: 42 pictures
@@ -215,6 +217,76 @@ The stage works with what the app has: class emblems stand in for the heroes, th
 - F5: "robed figure with no face, seen from the front, [arms folded, weight on both feet / shifting, one hand raised / turned half away toward a door]".
 
 **When putting it in:** the same as part 5. Also: every figure faces the other side, so a foe behind the party is drawn mirrored in CSS; a missing picture leaves the stand-in of today; and no picture of a foe may be chosen from anything the player was not sent.
+
+## 7. Backdrops for a fight: the order
+
+Added 2027-01-01. **Not ordered yet.** It is step 6 of `docs/ACTION-PLAN-ARENA.md`, section 0a. It takes the place
+of E4 (ten bands of ground) and E5 (a hall and a door), because the ground is now part of the picture: 12 fewer to make.
+
+**Why new ones.** The ten strips are 176 by 48, made for the top of Party and Market, and they stay there. A fight
+shows them in a box of 360 by 187 on a small phone, 412 by 462 on a tall one and 1140 by 423 on a wide screen. They
+are blown up 3.9 to 9.6 times, with the sides cut away. Trees and rocks stand where the fighters stand.
+
+**What to ask for**
+
+| | |
+|---|---|
+| Size | 384 by 256. Shown at exactly 2 times on phones (768 by 512) and 3 times on wide screens (1152 by 768), cut by the box and never stretched |
+| What must be in the middle | The box cuts a lot. On the smallest phone only 180 by 94 of it is seen, so the cut is held at the middle and with its lower edge 24 up from the bottom. It then shows lines 138 to 232 from the top, a tall phone lines 1 to 232, a wide screen 91 to 232. So the edge between the ground and the land behind runs at about 165 to 170, and the one thing that says "this is a swamp" shows within the middle 180 |
+| Ground | The lower third is flat, plain and empty. The fighters stand there |
+| Light and dark | Darker and less bright than the strips, so that figures and bars stand out. Test: made blurred and small, the fighters are still the first thing seen |
+| Style | `rd_pro__painterly`, with the matching strip of the app and the kept pilot pictures as `reference_images` |
+| Night | Not ordered. A dark blue layer in CSS does it |
+| Files | `app/assets/art/fights/<name>.png`, 32 colours or fewer, in `app/sw.js` |
+
+**The 16.** Put each after this opening:
+
+> 16-bit console era pixel art battle background, side view, painted to every edge, open empty flat ground across the lower third, large simple shapes, soft muted distance, one light from the upper left, no people, no creatures, no text, no letters, no borders
+
+| No. | Name | What is in it | Note |
+|---|---|---|---|
+| H1 | `forest` | a pine clearing, tall dark trunks at both sides, green haze behind | Keep the one in the app as reference |
+| H2 | `swamp` | a low muddy bank, still green water behind, two leaning trees at the far sides | **Pilot** |
+| H3 | `town` | a cobbled square at dusk, timbered houses at both sides, a pale sky between them | **Pilot** |
+| H4 | `mountain` | a bare stone ledge, far snowy peaks in pale violet |  |
+| H5 | `coast` | a wide wet beach, a cliff at the far left, pale sea and sky |  |
+| H6 | `desert` | flat packed sand, low dunes, one broken arch far off |  |
+| H7 | `arctic` | a flat snowfield, blue ice walls at both sides, faint green light in the sky |  |
+| H8 | `graveyard` | a worn path of grey earth, leaning stones at the sides, a low moon |  |
+| H9 | `underground` | a cave floor of flat rock, blue crystals at the sides, darkness behind |  |
+| H10 | `planes` | a floating slab of red rock, a pale violet whirl far behind |  |
+| H11 | `hall` | a dungeon hall, flagstones, two torches on a stone wall | **Pilot**. Takes the place of E5 |
+| H12 | `crypt` | a low vault, stone coffins along the back wall, one shaft of cold light |  |
+| H13 | `tavern` | an inn room with the tables pushed aside, a fire at the far left, plank floor |  |
+| H14 | `throne` | a castle hall, long plain floor, tall windows, banners with no signs on them |  |
+| H15 | `sewer` | a brick tunnel, a walkway over dark water, one grate with light |  |
+| H16 | `deck` | the deck of a ship, rails and ropes at the sides, sea and sky behind |  |
+
+**How to order, in three goes**
+
+1. **Pilot: swamp, town and hall, four tries each.** Put them in, look at them on a real phone with a full fight
+   in front. Change the opening words if they are too busy.
+2. **The other eight lands**, with the kept pilots as references.
+3. **The other five indoors.**
+
+**What it costs.** Read on 1 January 2027 in [Retro Diffusion's own examples](https://github.com/Retro-Diffusion/api-examples):
+Pro is $0.18 a picture up to 256 pixels and $0.26 above that, Core is $0.10 at any size. With four tries each:
+
+| | Pro | Core |
+|---|---|---|
+| Pilot, 12 tries | $3.12 | $1.20 |
+| All 16, 64 tries | $16.64 | $6.40 |
+
+Start on Pro, as the strips were. Ask the price first with `check_cost: true`, which is free. Read the terms again
+before the order: those in `ATTRIBUTION.md` are of 22 December 2026.
+
+**What it weighs.** By the weight of the strips, each is about 40 KB and all 16 about 650 KB. `tests/test_art.py` allows
+6 KB a picture and 400 KB in all, and every file is fetched when the app is installed. So the test gets a limit of its own
+for this set, 48 KB each and 700 KB in all. If that is too much for a phone on slow wifi, cut the colours to 16 first.
+
+**When putting it in:** the DM picks the place where the fight is set up, and it starts with the land of the region. A name
+the phone does not know falls back to the strip. The name of the place goes to phones only with the fight itself: before
+initiative it could say where the party is about to be led.
 
 ## Sources
 

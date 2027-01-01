@@ -325,6 +325,7 @@ const SHELL = [
   './modes/dm/row-menu.js',
   './modes/dm/picked.js',
   './modes/dm/fighter.js',
+  './modes/dm/dm-dice.js',
   './modes/dm/fight-bar.js',
   './modes/dm/talk-web.js',
   './modes/dm/screen-parts.js',

@@ -46,7 +46,7 @@ FULL = lined(
     call={"id": "s-1", "ability": "dex", "dc": 13, "label": "Zorg breath", "showDc": False, "targets": ["c1", "c3", "c6"],
           "answers": {"c1": {"total": 9}, "c6": {"total": 12, "nat": 10, "by": "player", "pass": False}}},
     effects={"c1": [{"id": "e1", "name": "Zorgmark", "from": {"hero": "ann", "name": "Ann"}, "time": {}, "rules": []}]},
-    casts={"e": 1}, asked=["e"], heard=["h"], struck=["s"], early=["y"], mystery="zorg")
+    casts={"e": 1}, asked=["e"], heard=["h"], struck=["s"], blows={"s": "f1"}, early=["y"], mystery="zorg")
 TELLS = re.compile(r"zorg|secret|monster|enemy|\bc\d\b|desk|updatedAt|edit|showMonsterHp", re.I)
 
 

@@ -19,6 +19,7 @@ import { at, handIn, inSight, mark, pick } from './picked.js';
 import { setNote, state } from './runner.js';
 import { openMonster } from './shared.js';
 import { NAMES, about } from './pointing.js';
+import * as lanes from './lanes.js';
 
 const REST_MS = 350;
 const press = (n) => { if (!n || n.disabled) return false; n.click(); return true; };
@@ -28,7 +29,7 @@ export const ACTS = [
   { id: 'heal', key: 'H', label: 'Heal', says: 'Heal: type how much, then Enter', run: (box, id) => handIn(box, id, true) },
   { id: 'condition', key: 'C', label: 'Condition', says: 'Conditions and more', run: conditions },
   { id: 'reaction', key: 'R', label: 'Reaction', says: 'Reaction: used, or back again', run: (box, id) => press(at(box, 'reacted', id)) },
-  { id: 'move', key: 'M', label: 'Move', says: 'Move: earlier or later in the order', run: (box, id, where) => moveMenu(box, id, where) },
+  { id: 'move', key: 'M', label: 'Move', says: 'Move: to a place on the stage, or earlier and later in the order', run: (box, id, where) => moveMenu(box, id, where) },
   { id: 'notes', key: 'O', label: 'Notes', says: 'Notes: your own note, and what is written of them', run: (box, id) => notes(id) },
 ];
 
@@ -56,6 +57,7 @@ function conditions(box, id) {
 
 let menu = null;             // { node, back, about }: about() writes it again, as the fight stands now
 let desk = () => null;
+let repaint = () => {};
 
 function shut(back = true) {
   if (!menu) return;
@@ -137,11 +139,15 @@ function open(id, where) {
 
 const nth = (n) => `${n}${n % 100 > 10 && n % 100 < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th'}`;
 
-/** Where they stand: a place earlier or later in the order, for as long as it is open, and the map when there is one. */
+/** Key P: the same menu, with 1 to 4 for the places. Nothing off the stage. */
+export const toPlace = (box, id) => Boolean(lanes.placesFor(id)) && act(box, 'move', id);
+
+/** Where they stand: one of the four places when the stage is on, a place earlier or later in the order, for as long as it is open, and the map when there is one. */
 function moveMenu(box, id, where = null) {
   const c = fighter(id);
   const map = box.querySelector('[data-keep="scr:fold:board"]');
-  if (!state.started && !map) { toast('There is an order once initiative is rolled', 'warn'); return true; }
+  const spots = () => lanes.placesFor(id) || [];
+  if (!state.started && !map && !spots().length) { toast('There is an order once initiative is rolled', 'warn'); return true; }
   const back = menu?.back || wayBack();
   const place = where || under(at(box, 'who', id) || at(box, 'more', id));
   const now = () => desk() || box;
@@ -153,7 +159,8 @@ function moveMenu(box, id, where = null) {
   } });
   const head = () => [el('strong', {}, `Move ${c.name}`), state.started ? el('span', { role: 'status' }, `${nth(state.combatants.findIndex((x) => x.id === id) + 1)} of ${state.combatants.length} in the order`) : null].filter(Boolean);
   show(c, `Move ${c.name}`, head,
-    () => [step('earlier', 'Earlier'), step('later', 'Later'), ...(map ? [{ label: 'On the map', run: () => {
+    () => [...spots().map((p, i) => ({ label: p.name, key: String(i + 1), note: p.here ? 'here' : null, off: p.here, run: () => { lanes.put(id, p.id); shut(); repaint(); } })),
+      step('earlier', 'Earlier'), step('later', 'Later'), ...(map ? [{ label: 'On the map', run: () => {
       shut();
       const on = now().querySelector('[data-keep="scr:fold:board"]');
       if (!on) return;
@@ -230,8 +237,9 @@ function whose(box, target) {
 export function heard() { menu?.about(); quiet(); }
 
 /** `box()` is the desk while it is on the screen, or null. */
-export function listen(box) {
+export function listen(box, redraw = () => {}) {
   desk = box;
+  repaint = redraw;
   let byKey = 0;             // when the menu key was pressed: some browsers send a right click after it
   document.addEventListener('contextmenu', (e) => {
     if (e.target.closest?.('.row-menu') || Date.now() - byKey < 400) { e.preventDefault(); return; }
