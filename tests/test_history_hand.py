@@ -116,6 +116,21 @@ class WhatIsRuled(unittest.TestCase):
         war = next(e for e in self.make()["events"] if e["kind"] == "war")
         self.assertIn("Take that back first", self.make(strike(war), state(900 - war["at"], war["subject"], war["other"]))["ruled"][1]["why"])
         self.assertEqual(self.make(state(200, "f-0", "f-1"), state(200, "f-1", "f-0", "w2"))["ruled"][1]["why"], "You have said that already.")
+        said = state(200, "f-0", "f-1")
+        got = self.make(said, strike({"at": 700, "kind": "war", "subject": next(e["subject"] for e in self.make(said)["events"] if e.get("stated")),
+                                      "other": next(e["other"] for e in self.make(said)["events"] if e.get("stated"))}))
+        self.assertEqual(self.fits(got), [True, False])
+        self.assertIn("Take that back instead", got["ruled"][1]["why"])
+
+    def test_a_war_that_begins_as_the_last_one_ends_does_not_hide_its_battles(self):
+        land = {"places": [{"id": f"r{i}", "name": f"R{i}", "size": "large", "terrain": "forest", "coast": True, "power": f"f{i}"} for i in range(3)],
+                "powers": [{"id": f"f{i}", "name": f"F{i}"} for i in range(3)], "touch": [["r0", "r1", "land"], ["r1", "r2", "land"]]}
+        rows = world_bridge.checked_rulings([state(59, "f0", "f1", "a"), state(58, "f1", "f2", "b"), state(57, "f0", "f1", "c")])
+        got = world_bridge.work(1, 60, world_bridge.checked(land), rows)
+        self.assertEqual(([r["fits"] for r in got["ruled"]], got["faults"]), ([True] * 3, 0))
+        self.assertIn((2, "battle", "r1", "f0"), [(e["year"], e["kind"], e["subject"], e["other"]) for e in got["told"]])
+        (peace,) = [e for e in got["told"] if e["kind"] == "peace" and e["year"] == 3]
+        self.assertNotIn("never came to a battle", peace["line"])
 
     def test_what_is_refused(self):
         ok = strike({"at": 700, "kind": "war", "subject": "a", "other": "b"})

@@ -563,9 +563,10 @@ class Teller:
         return out
 
     def unfought(self, peace: dict) -> bool:
-        """Did this war end before the two had met at all? Not of a war whose beginning is not known."""
+        """Did this war end before the two had met at all? Not of a war whose beginning is not known. No war
+        ends in the year it began, so one of that year is the next one."""
         both = frozenset((peace["subject"], peace["other"]))
-        began = max((y for y in self.war.get(both, ()) if y <= peace["year"]), default=None)
+        began = max((y for y in self.war.get(both, ()) if y < peace["year"]), default=None)
         return began is not None and not any(began <= y <= peace["year"] for y in self.fight.get(both, ()))
 
     def id(self, word: str) -> str:
@@ -801,6 +802,8 @@ def _ruled(run, rulings, teller, land: dict, rows: list, last: int) -> tuple[lis
         if pair in today and kind in ("war", *FIGHTS, "retreat") and year >= now_at_war:
             return its
         if kind == "war":
+            if (year, *sorted(pair, key=marks.index)) in said:
+                return "You said yourself that this war happened. Take that back instead."
             struck.add((year, pair))
         rulings.add("drop", year, "it never happened", "always", event=kind, subject=e["subject"], other=e["other"],
                     until=min(last, year + stays))
