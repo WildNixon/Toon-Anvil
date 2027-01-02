@@ -96,7 +96,7 @@ function blockOf(p, items, page) {
   if (p.kind === 'map') return { kind: 'text', title: '', text: `The map is on page ${Number(p.page) || page} of the book.` };
   const item = p.kind === 'item' ? items.find((x) => x?.id === p.id) : null;
   const made = item?.record || {};
-  const text = item ? [[made.category, made.rarity].filter(Boolean).join(', '), str(made.text) || str(item.text)].filter(Boolean).join('\n\n') : str(p.text).trim();
+  const text = item ? [[made.category, made.rarity].filter(Boolean).join(', '), str(made.text) || str(item.text)].filter(Boolean).join('\n\n') : str(p.text).replace(/(?<=\p{L})_{4,}/gu, ' ').trim();
   if (!text || p.kind === 'monster') return null;
   return { kind: item ? 'side' : KIND[p.kind] || 'text', title: str(item ? made.name || item.title : p.title).trim(), text };
 }
@@ -117,13 +117,14 @@ export async function reviewOf(read, { book, name }) {
   for (const s of list(read.sections)) {
     if (!s || typeof s !== 'object') continue;
     const above = seen.get(s.parent) || null;
-    const title = str(s.title).trim() || 'No title';
+    const title = str(s.title).replace(/_{2,}/g, ' ').trim() || 'No title';     // a rule under a title is read as its letters
     const path = str(s.id) || plain(title);
     const n = (times.get(path) || 0) + 1;
     times.set(path, n);
     const parts = list(s.parts).filter((p) => p && typeof p === 'object');
     const row = { key: n > 1 ? `${path} #${n}` : path, title, depth: above ? above.depth + 1 : 0, page: Number(s.page) || null,
-      front: Boolean(s.front || above?.front), foes: [],
+      // The reader says it of each. A title page that holds the whole book does not make the book front matter.
+      front: typeof s.front === 'boolean' ? s.front : Boolean(above?.front), foes: [],
       blocks: parts.map((p) => blockOf(p, list(read.items), Number(s.page))).filter(Boolean) };
     row.holds = [row.key];
     row.on = !row.front;
@@ -134,6 +135,12 @@ export async function reviewOf(read, { book, name }) {
     }
     if (s.id) seen.set(s.id, row);
     rows.push(row);
+  }
+  // A heading with nothing under it, and nothing inside it either, is no page to open.
+  for (let i = 0; i < rows.length; i += 1) {
+    if (rows.slice(i, i + span(rows, i)).some((r) => r.blocks.length || r.foes.length) || [...stands.values()].includes(rows[i])) continue;
+    rows[i].on = false;
+    rows[i].bare = true;
   }
   const kinds = new Set([...srd.map((m) => m.name), ...list(read.monsters).map((m) => m?.record?.name || m?.title)].map(plain));
   const taken = new Map();
@@ -377,8 +384,9 @@ const CAME = new Set(['id', 'campaignId', 'kind', 'name', 'parts', 'source', 'wi
   'drafts', 'draftOpens', 'ideas', 'noticed',
   // Which names were put right, and which are two (core/spellings.js).
   'spellings', 'twoNames',
-  // What stands in for a creature without a stat block (core/lacking.js), and the region the book put it in.
-  'stands', 'regionCame']);
+  // What stands in for a creature without a stat block (core/lacking.js), the region the book put it in, and
+  // where its rooms are, when the DM had said so before: that is kept with the book (core/book-answers.js).
+  'stands', 'regionCame', 'runCame', 'found']);
 const holdsSomething = (v) => (Array.isArray(v) ? v.length > 0 : v !== undefined && v !== null && v !== '' && v !== false);
 /**
  * Has the DM done anything to it since it came? On a page that is its name and
@@ -387,7 +395,7 @@ const holdsSomething = (v) => (Array.isArray(v) ? v.length > 0 : v !== undefined
  * stands is not work that would be lost with it.
  */
 export const wasChanged = (rec) => (Array.isArray(rec.parts)
-  ? rec.kind === 'quest' ? rec.made !== pageStamp(rec) || hasPicture(rec) : rec.made !== words(rec) || rec.kind !== (rec.boxOf ? 'handout' : 'lore') || Object.keys(rec).some((k) => !CAME.has(k) && !(k === 'regionId' && rec[k] === rec.regionCame) && holdsSomething(rec[k])) || list(rec.noticed).some((x) => x?.kept)
+  ? rec.kind === 'quest' ? rec.made !== pageStamp(rec) || hasPicture(rec) : rec.made !== words(rec) || rec.kind !== (rec.boxOf ? 'handout' : 'lore') || Object.keys(rec).some((k) => !CAME.has(k) && !(k === 'regionId' && rec[k] === rec.regionCame) && !(k === 'run' && rec.runCame === longHash(JSON.stringify(rec.run))) && holdsSomething(rec[k])) || list(rec.noticed).some((x) => x?.kept)
   : rec.made !== stamp(rec) || Boolean(rec.portrait));
 /** A quest is its state, its steps and its sides as well as its words. */
 const pageStamp = (page) => (page.kind === 'quest' ? longHash(questWords(page)) : words(page));
@@ -413,6 +421,40 @@ export async function heldOf(campaign, book) {
   const adv = importOf(campaign, book);
   const pages = (await db.list('pages')).filter((p) => p.adventure === adv);
   return { root: pages.find((p) => p.id === rootId(adv)) || null, keys: new Set(pages.flatMap((p) => list(p.holds))), pages };
+}
+
+/** Every five words of a text that stand together. Two readings of a book cut its sentences at other places, and its words are the same. */
+const fivesIn = (text) => {
+  const all = str(text).replace(/\[([^[\]\n]*)\]\([^()\n]*\)/g, '$1').toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
+  return all.length < 5 ? [] : Array.from({ length: all.length - 4 }, (_, i) => all.slice(i, i + 5).join(' '));
+};
+/**
+ * A better reader makes ten parts of what was one. What came in before holds their words all the same, so they are
+ * there already, each inside a page with another key. Adds them to `held` and says where: held.inside, key -> page.
+ */
+export function settle(rows, held) {
+  held.inside = new Map();
+  if (!held.pages.length) return held;
+  const at = new Map();
+  for (const p of held.pages.filter((x) => !x.boxOf)) for (const part of partsOf(p)) for (const s of fivesIn(part.text)) if (!at.has(s)) at.set(s, p);
+  const keys = new Set(held.keys);
+  const open_ = [];
+  for (const row of rows.filter((r) => !r.holds.every((k) => keys.has(k)))) {
+    const all = row.blocks.flatMap((b) => fivesIn(b.text));
+    const met = new Map();
+    for (const s of all) if (at.has(s)) met.set(at.get(s), (met.get(at.get(s)) || 0) + 1);
+    const [page, n] = [...met].sort((a, b) => b[1] - a[1])[0] || [];
+    if (all.length && n * 2 >= all.length) row.holds.forEach((k) => held.inside.set(k, page)); else if (!all.length) open_.push(row);
+  }
+  // A heading alone is there when all that stands under it is.
+  for (const row of open_.reverse()) {
+    const i = rows.indexOf(row);
+    const under = rows.slice(i + 1, i + span(rows, i)).filter((r) => !open_.includes(r) || held.inside.has(r.key));
+    const first = under[0] && (held.inside.get(under[0].holds[0]) || held.pages.find((p) => list(p.holds).includes(under[0].holds[0])));
+    if (first && under.every((r) => r.holds.every((k) => keys.has(k) || held.inside.has(k)))) row.holds.forEach((k) => held.inside.set(k, first));
+  }
+  for (const k of held.inside.keys()) held.keys.add(k);
+  return held;
 }
 
 /** All of them, a few at a time: one computer is answering. */
@@ -471,6 +513,11 @@ async function bringWorld(world, campaign, mark) {
 /** What of the factions and regions the DM has in this campaign, by name. */
 export const hasOf = (campaign, kind, name) => list(campaign?.[kind]).some((x) => plain(x?.name) === plain(name));
 
+/** How much of each the book has, to be told beside what is in the campaign. */
+const foundIn = (review) => ({ parts: review.rows.filter((r) => !r.front && r.blocks.length).length, monsters: review.monsters.length, maps: list(review.maps).length,
+  people: new Set([...review.monsters.map((m) => m.person), ...list(review.people).filter((p) => p.sure || p.on).map((p) => p.name)].filter(Boolean).map(plain)).size,
+  quests: list(review.world?.quests).length, regions: list(review.world?.regions).length });
+
 /**
  * Save what is ticked. `step(done, of)` as it goes. Resolves { root, pages,
  * monsters, items, people, factions, regions, quests, before, campaign }: how many are new, and how many there were
@@ -478,7 +525,7 @@ export const hasOf = (campaign, kind, name) => list(campaign?.[kind]).some((x) =
  */
 export async function bringIn(review, campaign, step = () => {}) {
   const adv = importOf(campaign, review.book);
-  const [held, beasts, everybody] = await Promise.all([heldOf(campaign, review.book), beastsFor(campaign, review.book), db.list('npcs')]);
+  const [held, beasts, everybody] = await Promise.all([heldOf(campaign, review.book).then((h) => settle(review.rows, h)), beastsFor(campaign, review.book), db.list('npcs')]);
   const mark = { adventure: adv, book: review.book };
   const foes = review.monsters.filter((m) => m.on);
   const own = new Set(review.monsters.map((m) => m.record.id));
@@ -521,7 +568,7 @@ export async function bringIn(review, campaign, step = () => {}) {
   const names = { spellings: tidyFixes(review.spellings), twoNames: list(review.twoNames) };
   const stands = tidyStands(review.stands);
   const first = await db.add('pages', page({ id, name: review.title, order: 0, depth: 0, holds: [],
-    parts: [{ id: `pt-${longHash(id)}`, text: about, who: 'dm' }], ...names, ...(stands.length ? { stands } : {}) }));
+    parts: [{ id: `pt-${longHash(id)}`, text: about, who: 'dm' }], ...names, ...(stands.length ? { stands } : {}), found: foundIn(review) }));
   if (!first.made) { await noteNames(first.record, names); await noteStands(first.record, stands); }
   got.root = first.record;
   tick(first.made, 'pages');
@@ -532,7 +579,7 @@ export async function bringIn(review, campaign, step = () => {}) {
     const mine = pageId(adv, row.holds.find((k) => !held.keys.has(k)));
     const region = world.ids.regions.get(row.region);
     tick((await db.add('pages', page({ id: mine, name: row.title, within: id, order, depth, holds: row.holds,
-      ...(row.page ? { bookPage: row.page } : {}), ...(region ? { regionId: region, regionCame: region } : {}), foes: row.foes.filter((f) => foes.some((m) => m.record.id === f)),
+      ...(row.page ? { bookPage: row.page } : {}), ...(region ? { regionId: region, regionCame: region } : {}), ...(row.lay ? { run: { lay: row.lay }, runCame: longHash(JSON.stringify({ lay: row.lay })) } : {}), foes: row.foes.filter((f) => foes.some((m) => m.record.id === f)),
       parts: partsFrom(row.blocks, mine, link) }))).made, 'pages');
   });
 
@@ -540,7 +587,7 @@ export async function bringIn(review, campaign, step = () => {}) {
   got.before += world.before;
   // Where in the World book the section stands that a quest was found in.
   const pageOf = (key) => {
-    const old = held.pages.find((p) => list(p.holds).includes(key));
+    const old = held.inside.get(key) || held.pages.find((p) => list(p.holds).includes(key));
     const it = rows.find(({ row }) => row.holds.includes(key));
     return { id: old?.id || (it && pageId(adv, it.row.holds.find((k) => !held.keys.has(k)))) || null, name: old?.name || it?.row.title, order: old?.order ?? it?.order, depth: old?.depth ?? it?.depth };
   };

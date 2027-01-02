@@ -38,7 +38,7 @@ class Line:
 
     __slots__ = ("cells", "runs", "text", "size", "bold", "italic", "caps", "x0", "x1", "y", "page", "col",
                  "left", "right", "gap", "margin", "box", "grid", "row", "head",
-                 "parts", "cut", "drawn", "note")
+                 "parts", "cut", "drawn", "note", "tints", "frame")
 
     def __init__(self, cells, page, col):
         self.cells = [c["text"] for c in cells]
@@ -59,6 +59,7 @@ class Line:
         self.parts = cells
         self.cut = False           # it runs off the paper
         self.drawn = None          # a title that is a drawing of its letters: (how it looks, the line under it, that line's gap before)
+        self.tints, self.frame = (), None      # how light each fill under it is, and the frame it stands in: _ground() asks
         self.note = False          # it is of a note set askew beside the text
         # Where each cell begins, for a table's columns.
         self.cells = [(c["text"], c["x0"], c["x1"]) for c in cells]
@@ -1423,7 +1424,7 @@ def _boxes(page, lines, body):
     """Mark the lines that stand in a tinted box, a frame, or between two dark rules."""
     drawn = [d for d in [*page.rects, *page.lines, *page.curves] if d["x1"] - d["x0"] > 100]
     height = float(page.bbox[3] - page.bbox[1])
-    found, rules = [], []
+    found, rules, fills = [], [], []
     for d in sorted(drawn, key=lambda d: (round(d["x0"]), -d["y1"])):
         x0, x1, top, foot = d["x0"], d["x1"], -d["y1"], -d["y0"]
         light, tint = _shade(d.get("non_stroking_color") if d.get("fill") else d.get("stroking_color"))
@@ -1433,6 +1434,7 @@ def _boxes(page, lines, body):
         elif foot - top > 0.8 * height or (d.get("fill") and _shadow(d, page)):
             continue                       # the paper itself
         elif d.get("fill") and 0.5 < light < 0.985:
+            fills.append((x0, x1, top, foot, round(light, 2)))
             last = found[-1] if found else None
             if last and last[4] == "fill" and abs(last[0] - x0) < 3 and abs(last[1] - x1) < 3 and top - last[3] < 2:
                 last[3] = max(last[3], foot)       # one band for each line
@@ -1450,11 +1452,17 @@ def _boxes(page, lines, body):
             found.append([a[0], a[1], a[2], b[3], "rules"])
             i += 1
         i += 1
+    within = lambda x0, x1, top, foot: [ln for ln in lines if x0 - 3 <= ln.x0 and ln.x1 <= x1 + 3 and top - 1 < ln.y - 0.3 * ln.size < foot + 1]   # noqa: E731
     for n, (x0, x1, top, foot, how) in enumerate(found):
-        inside = [ln for ln in lines if x0 - 3 <= ln.x0 and ln.x1 <= x1 + 3 and top - 1 < ln.y - 0.3 * ln.size < foot + 1]
+        inside = within(x0, x1, top, foot)
         if len(inside) > 1 or (inside and how == "rules"):
             for ln in inside:
                 ln.box = ln.box or (page.page_number, n, how)
+                if how != "fill":
+                    ln.frame = ln.frame or (page.page_number, n, how)
+    for *at, light in fills:
+        for ln in within(*at):
+            ln.tints = (*ln.tints, light)
 
 
 # --------------------------------------------------------------------------
@@ -1707,9 +1715,29 @@ OF_A_THING = re.compile(r"(?:Tiny|Small|Medium|Large|Huge|Gargantuan)(?: or (?:T
                         r"|(?:Legendary |Bonus )?Actions$|Reactions$|Traits$|(?:MOD\s+SAVE\s*)+$|(?:CR|Challenge(?: Rating)?) [\d/]+ \(|Legendary Action Uses:", re.I)
 
 
+def _ground(pages):
+    """Paper that is painted patch by patch behind the words, as some scans have it, is no box.
+
+    One page cannot say it, for a box may fill a page. One tint under most lines of most pages can, and what stands in
+    another tint or in a frame on that paper is still in its box."""
+    full = [p for p in pages if len(p["lines"]) >= 12]
+    most = Counter()
+    for p in full:
+        for light, n in Counter(x for ln in p["lines"] for x in set(ln.tints)).items():
+            most[light] += n > 0.5 * len(p["lines"])
+    light, n = most.most_common(1)[0] if most else (None, 0)
+    if n < 4 or n < 0.5 * len(full):
+        return
+    for p in pages:
+        for ln in p["lines"]:
+            if ln.box and ln.box[2] == "fill" and ln.tints and not any(abs(x - light) > 0.015 for x in ln.tints):
+                ln.box = ln.frame
+
+
 class Document:
     def __init__(self, pages: list[dict], name: str = "", title: str = "", made_by: str = ""):
         self.name, self.meta = name, title
+        _ground(pages)
         _no_ornaments(pages)
         # A scan whose letters a program has read has a picture under its words.
         self._joined(pages)

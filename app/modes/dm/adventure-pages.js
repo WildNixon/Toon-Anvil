@@ -10,12 +10,15 @@ import { compendiumWithCustom, db } from '../../core/db.js';
 import { changeCampaign } from '../../core/campaign.js';
 import { booksShared, boxShown, canMove, correctCampaign, foesOn, joinPages, joinSays, linkAgain, movePage, noteNames, showBox, textsForLacking, textsOfCampaign, tidyStands } from '../../core/adventure.js';
 import { hideAgain } from '../../core/reveal.js';
-import { changePage, isShownPage } from '../../core/pages.js';
-import { takeItBack } from './adventure.js';
+import { changePage, isShownPage, longHash } from '../../core/pages.js';
+import { seeOpen, takeItBack } from './adventure.js';
+import { framedParts } from '../../core/read-aloud.js';
+import { standsFold } from './adventure-stands.js';
+import { keepWith } from '../../core/book-answers.js';
 import { lackingBox, lackingOf } from './lacking-box.js';
 import { checked, namesBlock, rightWords } from './names-check.js';
 import { bookProse, turnTo, wayBack } from './crossrefs.js';
-import { openMonster } from './shared.js';
+import { openAt, openMonster } from './shared.js';
 import { go } from '../../app.js';
 
 /** The words of a page of the book, where what they say of other parts can be pressed. */
@@ -38,7 +41,7 @@ export function adventureTop(page, all, host) {
 
 export function adventureEnd(page, all, host) {
   if (!all.length) return null;
-  return page.id === all[0].id ? contents(page, all, host) : el('div', {}, fight(page, host), place(page, all, host));
+  return page.id === all[0].id ? contents(page, all, host) : el('div', {}, aloudOffer(page, host), fight(page, host), place(page, all, host));
 }
 
 function contents(root, all, host) {
@@ -49,7 +52,24 @@ function contents(root, all, host) {
       isShownPage(p) ? el('span', { class: 'muted fine' }, ' Players can see this page') : null))) : el('p', { class: 'muted fine' }, 'None are left.'),
     el('div', { class: 'btnrow' }, button('Take it all back', () => host.press(async () => {
       if (await takeItBack(root, host.campaign) !== null) await host.again();
-    }, 'take-back'))), lackingFold(root, host), namesIn(root, host));
+    }, 'take-back'))), standsFold(root, host.campaign, (way) => wayTo(way, root, host)), lackingFold(root, host), namesIn(root, host));
+}
+
+function wayTo(way, root, host) {
+  if (way === 'gaps') { seeOpen({ root, campaign: host.campaign }, (c) => host.fresh(c)); return; }
+  if (way === 'maps') { go('dm-screen/out'); return; }
+  if (way === 'again') { openAt('dm-deck', { adventure: { book: root.book, name: root.source || root.name } }); return; }
+  const fold = document.querySelector(`[data-keep='adv-lacks:${root.id}']`);
+  if (fold) { fold.open = true; fold.scrollIntoView({ block: 'start' }); fold.querySelector('summary').focus(); }
+}
+
+/* What is said here is kept with the book too, for the next time it comes in, here or in another campaign. */
+const asItWas = new Map();      // the adventure's page -> its answers, as they were last read here
+function withTheBook(page) {
+  const was = asItWas.get(page.id);
+  const now = { book: page.book, name: page.name, spellings: page.spellings || [], twoNames: page.twoNames || [], stands: page.stands || [] };
+  asItWas.set(page.id, now);
+  if (was && page.book && JSON.stringify(was) !== JSON.stringify(now)) keepWith(was, now).catch(() => {});
 }
 
 /** Creatures without a stat block, and "Link again": looked for when the fold is opened. */
@@ -70,6 +90,7 @@ function lackingFold(root, host) {
   const look = async (more = {}) => {
     try {
       const page = await db.get('pages', root.id) || root;
+      withTheBook(page);
       const { texts, beasts } = await textsForLacking(host.campaign, page);
       lacks = { root: root.id, page, rows: lackingOf(texts, beasts), beasts, all: mine()?.all, ...more };
     } catch (err) { lacks = { root: root.id, failed: err.message || String(err) }; }
@@ -119,6 +140,7 @@ function namesIn(root, host) {
   const look = async (more = kept()) => {
     try {
       const [texts, right, fresh, shared] = await Promise.all([textsOfCampaign(host.campaign), rightWords(), db.get('pages', root.id), booksShared(host.campaign)]);
+      if (fresh) withTheBook(fresh);
       looked = { root: root.id, at: Date.now(), names: { ...checked(texts, right, fresh?.twoNames), shared }, ...more };
     } catch (err) { looked = { root: root.id, failed: err.message || String(err), ...more }; }
     draw();
@@ -145,6 +167,15 @@ function namesIn(root, host) {
     if (fold.open && !(mine() && Date.now() - mine().at < 60000)) { if (!mine()) draw(); look(); }
   });
   return fold;
+}
+
+/** Its first words speak to the players, and no frame was found round them: one press makes them a box to read aloud. */
+function aloudOffer(page, host) {
+  const id = `pt-aloud-${longHash(page.id)}`;
+  const got = page.kind === 'quest' ? null : framedParts(page.parts, id);
+  if (!got) return null;
+  return el('div', { class: 'strip', 'data-aloud': page.id }, el('span', { class: 'grow fine' }, `\u201c${got.aloud.slice(0, 90)}${got.aloud.length > 90 ? '\u2026' : ''}\u201d speaks to the players.`),
+    button('Make it read aloud', () => host.press(async () => { host.put(await changePage(page, (now) => ({ ...now, parts: framedParts(now.parts, id)?.parts || now.parts }))); }, 'adv-aloud')));
 }
 
 /** The stat blocks of a scene: read one, or send them all into the fight. */

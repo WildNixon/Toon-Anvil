@@ -28,7 +28,7 @@ const UNDER = {
   quests: /\b(quests|adventure hooks?|story hooks?|plot hooks?|hooks|missions|jobs|contracts)$/i,
 };
 const ROOM = /^(?:area |room )?[A-Z]?\d+[a-z]?\s*[.:)]/i;
-const NOT_A_GROUP = /\b(chamber|room|hall|headquarters|hideout|lair|house rules|order of|in order|quarters|camp|tower|gate|yard|treasure|encounter|(?:legendary|magic) resistance)\b/i;
+const NOT_A_GROUP = /\b(chamber|room|hall|headquarters|hideout|lair|house rules|order of|in order|quarters|camp|tower|gate|yard|treasure|encounter|(?:legendary|magic|fire|cold) resistance|(?:marching|law and|initiative|turn|pecking) order|forging an alliance)\b/i;
 const NOT_A_PLACE = /\b(map|encounter|features|events?|random|history|table)\b/i;
 
 const FOLK = [['undead', /\b(undead|vampires?|lich(?:es)?|skeletons?|zombies|ghouls?|wights?|necromancers?)\b/gi], ['fiend', /\b(devils?|demons?|fiends?|infernal|abyssal)\b/gi],

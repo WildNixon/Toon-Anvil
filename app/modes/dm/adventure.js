@@ -12,7 +12,7 @@ import { el, inWords, keepsPlace, toast } from '../../core/store.js';
 import { getAdventure } from '../../core/shelf.js';
 import { AIMS, FOLK } from '../../core/moves.js';
 import { correctRead, correctReview, speller, textsOfReview } from '../../core/spellings.js';
-import { beastsFor, bringIn, canStand, linkAgain, tidyStands, hasOf, heldOf, joined, mapPages, moved, reviewOf, span, takeBack } from '../../core/adventure.js';
+import { beastsFor, bringIn, canStand, linkAgain, tidyStands, hasOf, heldOf, joined, mapPages, moved, reviewOf, settle, span, takeBack } from '../../core/adventure.js';
 import { sheetPrompt, showSheet } from '../../ui/kit.js';
 import { prose } from '../../ui/prose.js';
 import { cleanTitle, foundCampaign } from './founding.js';
@@ -29,6 +29,8 @@ import { keepVoice } from './voice.js';
 import { checked, namesBlock, rightWords } from './names-check.js';
 import { lackingBox, lackingOf } from './lacking-box.js';
 import { asOne } from '../../core/people-found.js';
+import { frameIt, offerIn, unframe } from '../../core/read-aloud.js';
+import { answersIn, answersOf, asFound, inWordsOf, keepOf, layAnswers } from '../../core/book-answers.js';
 
 let open = null;     // { book, name, review, held, error, into, title, row, busy, done }
 let draws = () => {};
@@ -56,12 +58,14 @@ export async function openReview({ book, name, campaign, redraw }) {
     mine.title = mine.review.title;
     mine.held = await heldOf(campaign, book);
     const { root } = mine.held;
-    if (root) {
-      // What was put right when it came the first time is right the second time.
-      if (root.spellings?.length) correctReview(mine.review, root.spellings);
-      mine.review.twoNames = [...(root.twoNames || [])];
-      mine.review.stands = tidyStands(root.stands);
-    }
+    // What was said of this book before holds again: with the book, and on the page of it in this campaign.
+    mine.found = asFound(mine.review);
+    const kept = await answersOf(book).catch(() => null);
+    const both = (k) => [...(kept?.[k] || []), ...(root?.[k] || [])];
+    Object.assign(mine, layAnswers(mine.review, { ...kept, spellings: [...new Map(both('spellings').map((f) => [`${f.from}\n${f.to}`, f])).values()], twoNames: both('twoNames'), stands: both('stands') }));
+    mine.kept = JSON.stringify(toKeep(mine));
+    // After the corrections: the pages have them too.
+    settle(mine.review.rows, mine.held);
     mine.met = new Set(castOf(await db.list('npcs'), campaign).map((p) => String(p.name || '').toLowerCase()));
     mine.beasts = await beastsFor(campaign, book);
     mine.right = await rightWords();
@@ -71,7 +75,37 @@ export async function openReview({ book, name, campaign, redraw }) {
   if (open === mine) draws();
 }
 
-function shut() { open = null; draws(); }
+/* ---- what the DM says of it is kept with the book ---- */
+
+const toKeep = ({ review, found, lost }) => ({ answers: [...answersIn(review, found), ...(lost || [])], spellings: review.spellings || [], twoNames: review.twoNames || [], stands: review.stands || [] });
+/** Keep it, if anything is new. It is a help for the next time, so nothing waits for it. */
+function remember(mine) {
+  clearTimeout(mine?.soon);
+  if (!mine?.review || !mine.found || mine.busy) return Promise.resolve();
+  const now = toKeep(mine);
+  const text = JSON.stringify(now);
+  if (text === mine.kept) return Promise.resolve();
+  mine.kept = text;
+  return keepOf(mine.book, mine.name, () => now).catch(() => { mine.kept = ''; });
+}
+function rememberSoon() {
+  const mine = open;
+  if (!mine?.found || mine.done) return;
+  clearTimeout(mine.soon);
+  mine.soon = setTimeout(() => remember(mine), 700);
+}
+
+function answersPart({ fits, lost, book, name, busy }) {
+  if (!fits && !lost?.length) return [];
+  const again = async () => { await keepOf(book, name, () => ({ answers: [], spellings: [], twoNames: [], stands: [] })); const was = open; clearTimeout(was.soon); open = null; openReview({ ...was, redraw: draws }); };
+  return [fits ? el('div', { class: 'strip', 'data-answers': String(fits) }, el('span', { class: 'grow' }, `${n(fits, 'answer')} you gave about this book before ${fits === 1 ? 'is' : 'are'} on it already.`),
+    el('button', { type: 'button', class: 'act ghost small', disabled: Boolean(busy), 'data-keep': 'adv-forget', onClick: () => { if (window.confirm('Forget all you said about this book? The review begins anew. What is in your campaigns stays.')) again().catch((err) => toast(err.message || String(err), 'bad')); } }, 'Forget them')) : null,
+  lost?.length ? el('details', { class: 'desk-fold', 'data-keep': 'adv-lost', 'data-opened': 'false' }, el('summary', {}, `No longer fits (${lost.length})`),
+    el('p', { class: 'muted fine' }, 'The book was read anew, and these are not in it as they were.'), el('ul', {}, lost.map((a) => el('li', { class: 'fine' }, inWordsOf(a)))),
+    el('button', { type: 'button', class: 'act ghost small', disabled: Boolean(busy), onClick: () => { open.lost = []; draws(); } }, 'Let go of these')) : null].filter(Boolean);
+}
+
+function shut() { remember(open); open = null; draws(); }
 
 /* ---- creatures without a stat block ---- */
 
@@ -159,7 +193,7 @@ function rowOf(row, i, rows) {
     el('div', { class: 'adv-head' },
       el('label', { class: 'adv-tick' }, el('input', { type: 'checkbox', checked: row.on, disabled: open.busy, 'data-keep': `${id}-on`,
         onChange: (e) => { const { checked } = e.target; e.target.defaultChecked = checked; tick(i, checked); } }), el('span', {}, row.title)),
-      el('span', { class: 'muted fine' }, [here && 'In the World book already', row.page && `page ${row.page}`, boxes && `${n(boxes, 'box', 'boxes')} to read aloud`].filter(Boolean).join(', ')),
+      el('span', { class: 'muted fine' }, [here && `In the World book already${open.held.inside?.has(row.holds[0]) ? `, on ${open.held.inside.get(row.holds[0]).name}` : ''}`, row.page && `page ${row.page}`, boxes && `${n(boxes, 'box', 'boxes')} to read aloud`].filter(Boolean).join(', ')),
       el('button', { type: 'button', class: 'act ghost small', 'aria-expanded': String(isOpen), 'aria-label': `${isOpen ? 'Close' : 'Look at'} ${row.title}`,
         disabled: open.busy, onClick: () => { open.row = isOpen ? null : row.key; draws(); } }, isOpen ? 'Close' : 'Look')));
   if (!isOpen) return box;
@@ -167,7 +201,8 @@ function rowOf(row, i, rows) {
   const stand = (way) => { for (let j = i + span(rows, i) - 1; j >= i; j -= 1) rows[j].depth += way; draws(); };
   // Main is drawn again with every page of another book that is read: whoever reads here stays at their line.
   const text = row.blocks.length ? keepsPlace(`adv-read:${open.book}:${row.key}`, el('div', { class: 'adv-read', tabindex: '0', role: 'region', 'aria-label': `The text of ${row.title}`, 'data-keep': `adv-read:${row.key}` }, row.blocks.map(block)))
-    : el('p', { class: 'muted fine' }, 'A title with no text of its own.');
+    : el('p', { class: 'muted fine' }, row.bare ? 'A heading with nothing under it, so it is not ticked.' : 'A title with no text of its own.');
+  const offer = row.aloud ? null : offerIn(row);
   box.append(el('div', { class: 'adv-more' },
     el('label', { class: 'field', for: `${id}-name` }, 'Name'),
     el('input', { id: `${id}-name`, type: 'text', maxlength: '200', value: row.title, 'data-keep': `adv-name:${row.key}`, disabled: open.busy,
@@ -176,6 +211,8 @@ function rowOf(row, i, rows) {
       act('Move up', moved(rows, i, -1), () => put(moved(rows, i, -1), row.key)), act('Move down', moved(rows, i, 1), () => put(moved(rows, i, 1), row.key)),
       act('Put inside the one above', canStand(rows, i, 1), () => stand(1)), act('Take out one step', canStand(rows, i, -1), () => stand(-1)),
       act('Join with the one above', i > 0, () => put(joined(rows, i), rows[i - 1].key))),
+    offer ? el('div', { class: 'strip' }, el('span', { class: 'grow fine' }, 'The first words speak to the players. Was there a frame round them in the book?'), act('Read aloud', true, () => { frameIt(row); draws(); })) : null,
+    row.aloud ? el('div', { class: 'btnrow' }, act('Not to read aloud', true, () => { unframe(row); draws(); })) : null,
     text));
   return box;
 }
@@ -211,6 +248,15 @@ function frontLine(rows) {
   return el('div', { class: 'strip' }, el('span', { class: 'grow' }, `${n(front.length, 'part is', 'parts are')} about running the book and not the story: ${
     on ? 'some are ticked.' : 'left out.'}`), el('button', { type: 'button', class: 'act ghost small', disabled: open.busy,
     onClick: () => { for (const r of front) r.on = !on; draws(); } }, on ? 'Leave them out' : 'Bring them in too'));
+}
+
+/** Parts that begin with words to the players and have no frame: each has its own press, and here is one for all. */
+function aloudLine(rows) {
+  const some = rows.filter((r) => r.on && !r.aloud && offerIn(r));
+  if (!some.length) return null;
+  return el('div', { class: 'strip', 'data-aloud': String(some.length) }, el('span', { class: 'grow' }, `${n(some.length, 'part begins', 'parts begin')} with words that speak to the players, and the frame round them was not found: ${
+    inWords(some.slice(0, 3).map((r) => r.title))}${some.length > 3 ? ' and more' : ''}.`),
+  el('button', { type: 'button', class: 'act ghost small', disabled: Boolean(open.busy), 'data-keep': 'adv-aloud', onClick: () => { some.forEach(frameIt); draws(); } }, some.length > 1 ? 'Make them read aloud' : 'Make it read aloud'));
 }
 
 /* ---- the people ---- */
@@ -308,10 +354,12 @@ function worldBlock({ factions, regions, quests }, any, review) {
 async function bring(campaign, after) {
   if (open.busy) return;
   const mine = open;
+  const kept = remember(mine);
   mine.busy = 'Beginning...';
   mine.failed = null;
   draws();
   try {
+    await kept;
     let into = mine.made || campaign;
     if (mine.into === 'new' && !mine.made) {
       const name = mine.title.trim();
@@ -366,7 +414,7 @@ async function back(root, campaign) {
 export { back as takeItBack };
 
 /** To the Screen, at the first scene of this adventure that wants something, with what the book leaves open. Set up shows that, and Run does not. */
-async function seeOpen({ root, campaign }, after) {
+export async function seeOpen({ root, campaign }, after) {
   try {
     const scene = scenesIn(await allPages(), root.id).scenes.find((p) => openGaps(p).length)?.id || null;
     const at = screenOf(campaign);
@@ -385,6 +433,7 @@ export function reviewPanel({ campaign, after, redraw = draws, home = 'Back to t
   if (!open) return null;
   draws = redraw;
   open.campaign = campaign;
+  rememberSoon();
   const panel = el('div', { class: 'panel rivets accent adv' }, el('span', { class: 'lvl accent' }, open.review?.places ? 'Places out of a book' : 'An adventure'),
     el('h3', {}, open.review?.title || open.name));
   const leave = (words = 'Leave it') => el('button', { type: 'button', class: 'act ghost', disabled: Boolean(open.busy), onClick: shut }, words);
@@ -432,14 +481,15 @@ export function reviewPanel({ campaign, after, redraw = draws, home = 'Back to t
     'data-keep': 'adv-campaign', disabled: Boolean(open.busy || open.made), onInput: (e) => { open.title = e.target.value; } }) : null));
   if (open.into === 'new') panel.append(el('p', { class: 'fine' }, 'Players see the name of the campaign.'));
   if (already) panel.append(el('p', { class: 'fine' }, `${n(already, 'part is', 'parts are')} in ${campaign.name} already. They stay as they are, with what you wrote in them.`));
+  if (open.into === 'here' && open.held?.inside?.size) panel.append(el('p', { class: 'fine', 'data-inside': String(open.held.inside.size) }, 'The book is read in smaller parts now than when it came in, so some of them stand together on one page. To have each on its own page, bring it into a new campaign.'));
   if (open.failed) panel.append(el('p', { role: 'alert', class: 'adv-lacks' }, `Not all of it was saved. ${open.failed} Press again and it goes on where it stopped.`));
   panel.append(el('div', { class: 'btnrow' }, go(), leave()), el('p', { class: 'fine adv-busy', role: 'status' }, open.busy || ''));
 
-  panel.append(namesBlock({ ...open.names, busy: Boolean(open.busy), id: 'adv', onFix: putRight, undo: open.before ? undoNames : null,
+  panel.append(...answersPart(open), namesBlock({ ...open.names, busy: Boolean(open.busy), id: 'adv', onFix: putRight, undo: open.before ? undoNames : null,
     onRight: (words) => { review.twoNames = [...(review.twoNames || []), ...words]; lookAtNames(open); draws(); },
     onApart: (keys) => { review.twoNames = [...(review.twoNames || []), ...keys]; lookAtNames(open); draws(); } }));
   panel.append(...peoplePart(review, rows.length > 0), ...worldBlock(review.world, rows.length > 0, review));
-  if (rows.length) panel.append(el('h4', {}, 'The parts'), ...[frontLine(rows)].filter(Boolean), el('ul', { class: 'adv-rows' }, rows.map(rowOf)));
+  if (rows.length) panel.append(el('h4', {}, 'The parts'), ...[frontLine(rows), aloudLine(rows)].filter(Boolean), el('ul', { class: 'adv-rows' }, rows.map(rowOf)));
   if (review.maps.length) {
     panel.append(el('p', { class: 'fine' }, `Maps are on ${mapPages(review.maps)} of the book. Add them as pictures under Maps, on Campaign.`));
   }

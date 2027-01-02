@@ -20,6 +20,7 @@ import { placeAbove, placeOf, placesIn } from '../../core/place-map.js';
 import { FOOT } from '../../core/map-shape.js';
 import { EFFECTS, asItStands, begin, cuesOf, doCue, nextCue, readState, withOwn } from '../../core/map-play.js';
 import { regionOf, regionPins } from '../../core/heights.js';
+import { keepLayOf } from '../../core/book-answers.js';
 import { sceneWith } from '../../core/screen.js';
 import { weatherFor } from '../../core/weather.js';
 import { spoken } from '../../core/studio.js';
@@ -544,6 +545,8 @@ export async function putAgain({ at: spots, edge, more, scan }) {
     ? await keep((p) => changeWhole(p, { at: Object.fromEntries(was.map.lands.flatMap((l, i) => (spots[i + 1] ? [[l.region || l.id, spots[i + 1]]] : []))), scan }))
     : await keepLay((lay) => ({ ...lay, v: 1, no: lay?.no || [], at: spots, edge, more, scan }));
   if (!ok) return false;
+  // With the book too, so that they are there when it comes in again. The map is saved already, whatever becomes of this.
+  if (at !== 'world') keepLayOf(page, page?.run?.lay).catch(() => {});
   const now = base();
   const [from, to] = [old, now].map((m) => new Map([...m.rooms, ...m.lands].map((r) => [r.id, r])));
   const along = (t, room) => { const [a, b] = [from.get(room), to.get(room)]; return !a || !b ? t : { ...t, x: Math.round(b.x + ((t.x - a.x) / a.w) * b.w * 0.9), y: Math.round(b.y + ((t.y - a.y) / a.h) * b.h * 0.9) }; };

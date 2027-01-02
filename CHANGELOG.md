@@ -27,6 +27,14 @@ and are left as they are.
   the DM presses one of the three nearest stat blocks, makes one in a short form, or says that it is no creature. Said once, it links everywhere in the book. The
   challenge of one you made is counted from its numbers.
 - **Link the creatures again**, on the adventure's page: for a stat block that was added later. Not a word changes, and it can be undone. Your own monsters are linked in a book that comes in.
+- **Scans with painted paper are read right.** Some scans have pale paper painted again behind every line, and the reader took each patch for a box, with the headings inside. A tint that lies under most
+  of a book is paper now, and a real box on it is still a box. Books on your shelf are read again by themselves when you open them.
+- **Lost frames.** Words that speak to the players right under a heading are offered as a box to read aloud: one press for all in the review, or on the page. "ld4" and "2dlO" are offered as dice,
+  put right in every place at once. A heading with nothing under it is not ticked, and a title page no longer takes the whole book out with it.
+- **What you say about a book stays with the book.** Who is ticked, names you put right, stand-ins, and where the rooms of a map are: bring the book into another campaign, or read it again with a better
+  reader, and your answers are on it already. What no longer fits is listed. "Forget them" begins anew. What you put into a campaign by hand is left alone when the book comes in again,
+  and a part that is there already is known by its words, also where the book is read in smaller parts than before.
+- **"How this adventure stands"** on the adventure's page: parts, creatures, people, maps, quests and regions, as the book has them and as they are here, with the way to what is open.
 - **The people of a book.** The review lists who is in it, found by how the book speaks of them: their trade, where they are, a sentence or two with the page, and the stat block the text names. The surest
   are ticked and the rest stand under "Not sure". Where two names may be one person, it asks. Each is linked in every scene that names them, and nobody is shown to a player. What the book says of them
   is in your notes alone. In an adventure you brought in before, "Bring in" again adds them, and "Link them" joins them to its pages.

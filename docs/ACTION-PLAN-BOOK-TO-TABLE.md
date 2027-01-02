@@ -1,6 +1,6 @@
 # Action plan: an adventure book that can be played the evening it came in
 
-**Status: a plan. Nothing of it is built.** Written 2027-01-02, against Toon Anvil 3.34.1 and the main version of that day.
+**Status: built, A to H.** Written 2027-01-02, against Toon Anvil 3.34.1 and the main version of that day. Section 1 says what came of it.
 
 A table brought a large published adventure in, played one evening, and then had the campaign repaired by hand, with
 scripts. The handoff of that repair stays with the person who wrote it, because it names somebody else's book. This plan
@@ -22,15 +22,18 @@ Sizes: S is under about 50 lines, M a few hundred, L more.
 
 ## 1. What came of the import, today
 
-| | Today | How known |
-|---|---|---|
-| People | 0 | Counted |
-| Quests | 0 | Counted |
-| Maps | a line: "The map is on page 18 of the book" | Counted |
-| Groups | 12, and never more than 12 | Counted, shown |
-| Regions | 7, of which 2 are only the end of a name: "the City of Bells" becomes "Bells" | Counted, shown |
-| Scenes that start a fight | 28 of 98. In 3 of them every foe comes from a table of chances | Counted |
-| Creatures | 21 stat blocks. The commonest people of the book have none, and nobody is told | Counted |
+| | Before | After, the same scan | How known |
+|---|---|---|---|
+| Scenes | 98, with 673 boxes that were none | 879, with 18 boxes | Counted |
+| People | 0 | 78 ticked, 42 more "Not sure" | Counted |
+| Quests | 0 | 10, out of sentences, not ticked | Counted |
+| Maps | a line: "The map is on page 18 of the book" | 11 whole places drawn from the words, and the guide for the true places | Counted |
+| Groups | 12, and never more than 12 | up to 40, the less sure ones apart | Counted, shown |
+| Regions | 7, of which 2 are only the end of a name: "the City of Bells" becomes "Bells" | 6, with their whole names | Counted, shown |
+| Scenes that start a fight | 28 of 98. In 3 of them every foe comes from a table of chances | 135 of 879, and none by a table | Counted |
+| Creatures | 21 stat blocks. The commonest people of the book have none, and nobody is told | 28 stat blocks, and a list of who has none with three stand-ins each | Counted |
+
+What is found by its words is a guess: nobody has held the 78 people or the 10 quests against the book one by one.
 
 ## 2. The order, in one table
 

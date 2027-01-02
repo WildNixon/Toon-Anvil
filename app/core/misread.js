@@ -27,6 +27,14 @@ const NO_NAME = /^(?:tb|tli|tii|wb|wli|wii|vv)|[\d|]/;
 const LETTERS = 'abcdefghijklmnopqrstuvwxyz';
 const WORD = /[\p{L}\p{N}|]+(?:['\u2019]\p{L}+)?/gu;
 
+const DICE = new Set([2, 3, 4, 6, 8, 10, 12, 20, 100]);
+/** What "ld4", "Id6" or "2dlO" is, or null. A letter that stands for a one or a nought is misread so all through a book. */
+function diceOf(w) {
+  const to = w.replace(/[lI|i]/g, '1').replace(/[oO]/g, '0');
+  const m = to !== w && (/\d/.test(w) || w.length > 3) && /^([1-9]\d?)?d(\d+)$/.exec(to);
+  return m && DICE.has(Number(m[2])) ? to : null;
+}
+
 /** The words `w` may have been, each with how far it is: 0 a known misreading, 1 a slip of the pen, 2 any other letter. */
 function nearTo(w, there) {
   const found = new Map();
@@ -94,6 +102,11 @@ export function misread(texts, right, { not = [], known = [] } = {}) {
   const there = (w) => right.has(w) && (count(w) > 0 || SMALL.has(w));
   const out = [];
   for (const [low, it] of met) {
+    const dice = !mine.has(low) && !right.has(low) && diceOf(low);
+    if (dice) {
+      for (const [from, f] of it.forms) out.push({ from, to: dice, n: f.n, pages: [...f.pages].sort((a, b) => a - b), says: f.says, sure: true, word: true });
+      continue;
+    }
     if (right.has(low) || mine.has(low) || /['\u2019]/.test(low) || low.length < 2 || /[^a-z\d|]/.test(low)) continue;
     if (/[\d|]/.test(low) && (!/[a-z].*[a-z]|[a-z][01|]$|^[01|][a-z]$/.test(low) || /^\d*d\d+$|^\d+(?:st|nd|rd|th|d|ft|gp|sp|cp|ep|pp|lb|lbs|am|pm|[a-c]|x|s|h|k)$|^[a-z]\d+[a-z]?$/.test(low))) continue;
     const name = !it.small;

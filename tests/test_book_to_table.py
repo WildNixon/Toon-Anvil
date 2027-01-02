@@ -474,6 +474,115 @@ class AtTheDesk(adventure.Mill):
         self.assertIn(f"[Tilda Marsh](people/{got['Tilda Marsh']['id']})", json.dumps(self.one("Chapter 1: The City of Bells")["parts"]))
         self.assertEqual(page.crashed, [])
 
+    def test_what_the_dm_put_in_by_hand_is_left_alone(self):
+        page = self.glass()
+        camp = self.all("campaigns")[0]
+        put = lambda kind, rec: (self.sandbox.data / kind / f"{rec['id']}.json").write_text(json.dumps(rec), encoding="utf-8")
+        cellar = self.one("3. Cellar")
+        cellar["parts"][0]["text"] = "My own words. An ogre sleeps here."
+        cellar["run"] = {"lay": {"v": 1, "no": [], "rooms": {"1": [6, 6]}}}
+        put("pages", cellar)
+        tilda = next(p for p in self.all("npcs") if p["name"] == "Tilda Marsh")
+        (self.sandbox.data / "npcs" / f"{tilda['id']}.json").unlink()
+        put("npcs", {"id": "npc-mine", "name": "Tilda Marsh", "notes": ["Mine."], "shown": True, "campaignId": camp["id"]})
+        put("custom-monsters", {"id": "own-warden", "name": "Ember Warden", "custom": True, "hp": 20, "ac": 14})
+        before = {k: {r["id"]: r for r in self.all(k)} for k in ("pages", "npcs", "custom-monsters", "maps")}
+        page.goto(f"{self.base}/?again=1#dm-deck")
+        self.assertEqual(page.evaluate("document.readyState") and page.crashed, [])
+        page = self.review()
+        self.assertIn("You have one of this name", page.locator("[data-person='Tilda Marsh']").inner_text())
+        self.bring(page)
+        after = {k: {r["id"]: r for r in self.all(k)} for k in before}
+        for kind, rows in before.items():
+            self.assertEqual(after[kind], rows, kind)
+        self.assertEqual(page.crashed, [])
+
+    def test_the_answers_stay_with_the_book(self):
+        self.shelve(GLASS)
+        page = self.review()
+        page.locator("[data-person='Tilda Marsh'] input").uncheck()
+        page.click("[data-keep='adv-unsure'] summary")
+        page.locator("[data-person='Brask'] input").check()
+        page.locator("[data-row] input").nth(2).uncheck()
+        row = page.locator("[data-row]", has_text="Chapter 1")
+        row.get_by_role("button", name="Look at").click()
+        page.get_by_label("Name", exact=True).fill("The Town")
+        page.locator(".adv").get_by_role("button", name="Leave it").first.click()
+        self.came(lambda: sorted((a["k"], a["f"], a["v"]) for a in self.all("realms")[0]["answers"] if a["k"] != "row"), [("person", "on", False), ("person", "on", True)])
+        # The book is read again by a better reader: a heading is another one, a monster is gone, a room is new.
+        later = json.loads(json.dumps(GLASS))
+        rows = later["sections.json"]
+        rows[1].update(id="first", title="1: City")
+        rows.pop(2)
+        self.shelve(later)
+        page = self.review()
+        self.assertIn("The Town", page.locator("[data-row='first']").inner_text())
+        self.assertFalse(page.locator("[data-person='Tilda Marsh'] input").is_checked())
+        page.click("[data-keep='adv-unsure'] summary")
+        self.assertTrue(page.locator("[data-person='Brask'] input").is_checked())
+        self.assertIn("answers you gave about this book before", page.locator("[data-answers]").inner_text())
+        page.click("[data-keep='adv-lost'] summary")
+        self.assertIn("The part The Glasshouse: not ticked", page.locator("[data-keep='adv-lost']").inner_text())
+        page.click("[data-keep='adv-forget']")
+        page.locator("[data-answers]").wait_for(state="detached")
+        page.locator("[data-person='Tilda Marsh']").wait_for()
+        self.assertTrue(page.locator("[data-person='Tilda Marsh'] input").is_checked())
+        self.assertEqual(page.crashed, [])
+
+    def test_how_this_adventure_stands(self):
+        page = self.glass()
+        page.click("[data-keep^='adv-stands:'] summary")
+        line = lambda what: page.locator(f".adv-stands [data-row='{what}']").inner_text().replace("\n", " ")
+        page.locator(".adv-stands").wait_for()
+        self.assertIn("1 whole place", line("Maps"))
+        self.assertIn("2 people, 0 shown", line("People"))
+        self.assertIn("1 without a stat block", line("Creatures"))
+        page.click("[data-keep='stands:lacks']")
+        page.locator("[data-lacks] .lacking, [data-lacks] li").first.wait_for()
+        self.assertEqual(page.crashed, [])
+
+    def test_words_to_the_players_get_their_frame_and_dice_their_number(self):
+        book = json.loads(json.dumps(GLASS))
+        rows = book["sections.json"]
+        rows[-1]["parts"] = [{"kind": "text", "text": "You see a lamp that burns green, and your breath hangs white before you.\n\nThe lamp deals ld4 cold damage, and ldlO to whoever lifts it."}]
+        rows.append({**rows[-1], "id": "bare", "title": "Errata", "parts": [], "text": ""})
+        self.shelve(book)
+        page = self.review()
+        self.assertFalse(page.locator("[data-row='bare'] input").is_checked())
+        self.assertEqual(page.locator("[data-aloud]").get_attribute("data-aloud"), "1")
+        page.locator(".names-check .btnrow button", has_text="Correct the").click()
+        page.click("[data-keep='adv-aloud']")
+        self.assertEqual(page.locator("[data-aloud]").count(), 0)
+        self.bring(page)
+        last = self.one(rows[-2]["title"])
+        self.assertEqual([p.get("as") for p in last["parts"]], ["read", None])
+        self.assertIn("1d4 cold damage, and 1d10", last["parts"][1]["text"])
+        self.assertNotIn("Errata", [p["name"] for p in self.all("pages")])
+        self.assertEqual(page.crashed, [])
+
+    def test_a_better_reading_brings_nothing_in_twice(self):
+        page = self.glass()
+        before = {p["id"]: p for p in self.all("pages")}
+        book = json.loads(json.dumps(GLASS))
+        rows = book["sections.json"]
+        at = next(i for i, s in enumerate(rows) if s["title"] == "3. Cellar")
+        # What was one page is three now, under other keys, and one of them was never read before.
+        text = next(p["text"] for p in rows[at]["parts"] if p["kind"] == "text")
+        rows[at:at + 1] = [{**rows[at], "id": "below", "title": "Below", "parts": []},
+                           {**rows[at], "id": "below/cellar", "parent": "below", "title": "The Cellar", "parts": [{"kind": "text", "text": text}]},
+                           {**rows[at], "id": "below/well", "parent": "below", "title": "The Well", "parts": [{"kind": "text", "text": "A rope hangs into black water, and something pulls at it from below."}]}]
+        self.shelve(book)
+        page.goto(f"{self.base}/?again=1#dm-deck")
+        page = self.review()
+        self.assertIn("on 3. Cellar", page.locator("[data-row='below/cellar']").inner_text())
+        self.assertNotIn("already", page.locator("[data-row='below/well']").inner_text())
+        self.assertIn("smaller parts", page.locator("[data-inside]").inner_text())
+        self.bring(page)
+        after = {p["id"]: p for p in self.all("pages")}
+        self.assertEqual({k: after[k] for k in before}, before)
+        self.assertEqual(sorted(p["name"] for k, p in after.items() if k not in before), ["Below", "The Well"])
+        self.assertEqual(page.crashed, [])
+
     def test_the_lands_lie_as_on_the_map_and_the_roads_have_miles(self):
         page = self.glass()
         camp = self.all("campaigns")[0]

@@ -86,6 +86,37 @@ def rules(p):
     monster(p, "Weir Warden")
 
 
+def hall(p, painted):
+    """Ten rooms. `painted`: a scan that has its paper painted again, line by line, under the words."""
+    p.band = painted
+    p.title("The Salt Cellars", 30)
+    p.text("An adventure for characters of 2nd level. " + p.w.prose(3))
+    p.title("Adventure Background", 20)
+    p.text(p.w.prose(4))
+    for i, name in enumerate(("Brine Gate", "Drip Hall", "Rope Well", "Pale Kitchen", "Crab Pens", "Tide Stair", "Lamp Room", "Oar Store", "Shell Chapel", "Low Door")):
+        room(p, f"{i + 1}. {name}")
+        p.text(p.w.prose(6), p.w.prose(6))
+        if i % 4 == 1:
+            p.room(70)
+            p.y -= 8
+            p.strip(p.y - 36, 40, 0.75)
+            p.text("You see a lamp that burns green. Your breath hangs white before you, and salt creaks under your boots. Somebody hums in the dark, and stops when you come near.")
+            p.y -= 14
+
+
+@unittest.skipUnless(READY, "the PDF packages are not installed")
+class PaintedPaper(Case):
+    def test_paper_that_is_painted_behind_the_words_is_no_box(self):
+        plain, painted = (sheet(317) for _ in range(2))
+        hall(plain, False)
+        hall(painted, True)
+        want, got = (read(p.key())["files"]["sections"] for p in (plain, painted))
+        kinds = lambda rows: [(s["title"], [x["kind"] for x in s["parts"]]) for s in rows]   # noqa: E731
+        self.assertEqual(kinds(got), kinds(want))
+        self.assertEqual(sum(x["kind"] == "read" for s in got for x in s["parts"]), 3)
+        self.assertEqual(len([s for s in got if s["title"][0].isdigit()]), 10)
+
+
 @unittest.skipUnless(READY, "the PDF packages are not installed")
 class WhatABookIs(Case):
     def test_a_rules_book_in_parts_with_hooks_keeps_its_finds(self):

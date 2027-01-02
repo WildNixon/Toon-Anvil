@@ -1846,6 +1846,51 @@
      "by": "test_book_to_table.py:test_the_people_of_the_book"
     },
     {
+     "id": "book-answers",
+     "who": "dm",
+     "name": "Your answers stay with the book",
+     "what": "Ticks, names, stand-ins and the places of rooms are kept with the book and laid on again the next time it comes in.",
+     "at": [
+      "dm-deck"
+     ],
+     "from": [
+      "core/book-answers.js",
+      "modes/dm/adventure.js"
+     ],
+     "needs": "An adventure out of a book.",
+     "by": "test_book_to_table.py:test_the_answers_stay_with_the_book"
+    },
+    {
+     "id": "adventure-stands",
+     "who": "dm",
+     "name": "How this adventure stands",
+     "what": "What the book has and what of it works here, with the way to what is open.",
+     "at": [
+      "dm-book"
+     ],
+     "from": [
+      "modes/dm/adventure-stands.js"
+     ],
+     "needs": "An adventure out of a book.",
+     "by": "test_book_to_table.py:test_how_this_adventure_stands"
+    },
+    {
+     "id": "book-aloud",
+     "who": "dm",
+     "name": "Words to read aloud without a frame",
+     "what": "Words of a book that speak to the players are offered as a box to read aloud, in the review and on the page.",
+     "at": [
+      "dm-deck",
+      "dm-book"
+     ],
+     "from": [
+      "core/read-aloud.js",
+      "modes/dm/adventure.js"
+     ],
+     "needs": "An adventure out of a book.",
+     "by": "test_book_to_table.py:test_words_to_the_players_get_their_frame_and_dice_their_number"
+    },
+    {
      "id": "get-ready",
      "who": "dm",
      "name": "Get ready",

@@ -816,6 +816,9 @@
 :where([data-seat='dm']) .adv-fight { margin-top: 20px; }
 :where([data-seat='dm']) :is(.adv-fight, .adv-more) .btnrow { margin: 10px 0; }
 :where([data-seat='dm']) .adv-contents { margin-top: 20px; }
+.adv-stands { width: 100%; border-collapse: collapse; }
+.adv-stands th, .adv-stands td { padding: 6px 12px 6px 0; border-bottom: 1px solid var(--etch); text-align: left; vertical-align: top; }
+.adv-stands .act { margin: 4px 0 0; }
 :where([data-seat='dm']) .names-forms { list-style: none; margin: 0; padding: 0; }
 :where([data-seat='dm']) .names-check q { display: block; font-family: var(--serif); overflow-wrap: anywhere; }
 :where([data-seat='dm']) .names-row .btnrow { margin: 6px 0; }

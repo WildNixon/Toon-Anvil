@@ -29,7 +29,7 @@ export async function readPacks(again = false) {
   if (reading && !again) { await reading; return; }
   const mine = db.list('realms').then((rows) => {
     if (reading !== mine) return;
-    packs = new Map(rows.filter((r) => r?.id && !r._error).map((r) => [r.id, tidyPack(r)]));
+    packs = new Map(rows.filter((r) => r?.id && !r._error && !r.answers).map((r) => [r.id, tidyPack(r)]));
     ready = true;
     repaintDays();
   }).catch(() => { /* the last ones stand */ }).finally(() => { if (reading === mine) reading = null; });
