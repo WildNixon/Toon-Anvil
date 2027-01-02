@@ -31,8 +31,9 @@ and are left as they are.
   - **Nothing is used until you say so.** What came in waits for "Use it", and any fact can be left out. When two sources know one thing, your own word goes first, then the official book, then other books, then the free sources.
   - **The history of your regions** takes its borders from the pack where your map and its file say nothing.
   - **The helper** is told the world, its year, its mood and what is not in it, and a few facts about the names that stand in what it is asked. Lines out of your books go to a service outside only when your switch for books lets them. An answer that names what you said is not in your world is thrown away.
+  - A pack holds up to 3,000 facts. What a book says is found by its headings, so look a few up before you press "Use it". Facts you write about one thing stand together.
   - A place or a faction comes into the campaign with one press, and a dated event onto the timeline. All of it is hidden from players, and no player is sent a pack or told which one you use.
-  - A backup with a pack in it is refused by versions before this one, because they would show a phone which pack a campaign uses.
+  - The file of one campaign takes its pack along. A backup or a campaign file with a pack in it is refused by versions before this one, because they know no packs.
 - **A map maker's file brings more with it:** which states touch, how many people live there and which have a harbour. Only you can see these. For a campaign you have already, drop the same file again.
 - **Backdrops made for a fight.** Swamp, town and dungeon hall have a large picture of their own behind the fighters, never stretched, with
   empty ground where they stand. "Where it is", over the list before initiative and in "Add to the fight" after it, picks the place;

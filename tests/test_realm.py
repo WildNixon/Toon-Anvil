@@ -170,6 +170,15 @@ class ThePack(unittest.TestCase):
         self.assertEqual(said["god", "Mirel"]["page"], 9)
         self.assertEqual(self.run_("return r.bordersOf(p);"), [["holm forest", "salt marsh"]])
 
+    def test_a_gazetteer_names_places_that_do_not_say_what_they_are(self):
+        book = {"sections": [section("1", "Chapter 2: The Sword Shore"), section("2", "The North Reach", "Cold lands. They border Ember Vale.", "1"), section("3", "Ember Vale", "A valley.", "1"),
+                             section("4", "Anselm", "A city of ships.", "2"), section("5", "Climate", "A cold land.", "2"), section("6", "Old Tam", "He sells fish.", "2"), section("7", "Table 3: Towns", "A town each.", "2"),
+                             section("10", "Treasure", "In the castle lies gold.", "2"), section("11", "Plot Hooks", "A castle falls.", "2"), section("12", "Running the Game", "The city is large.", "1"),
+                             section("13", "Lord Harn", "He rules the city.", "2"), section("14", "Duskhollow", "Duskhollow is an old mining town.", "2"), section("15", "Recent Days", "The city fell.", "2"),
+                             section("8", "Chapter 9: Classes"), section("9", "Warden", "Defends a city.", "8")]}
+        got = node("const r = await import(app + '/core/realm.js'); return r.factsIn(g.book).map((f) => [f.kind, f.name, f.near ?? []]);", book=book)
+        self.assertEqual(sorted(got), [["place", "Anselm", []], ["place", "Duskhollow", []], ["place", "Ember Vale", []], ["place", "The North Reach", ["Ember Vale"]]])
+
     def test_two_sources_of_one_thing_are_one_fact_and_the_book_comes_first(self):
         got = self.run_("""const f = () => r.factsOf(p).find((x) => x.kind === 'place' && x.name.endsWith('Marsh')); const a = f();
           p = { ...p, sources: p.sources.map((s) => ({ ...s, on: s.id === 'free' })) }; const b = f();
@@ -219,6 +228,29 @@ class ThePack(unittest.TestCase):
         self.assertEqual(self.run_("return r.withSource(p, { id: 'n' }, [null, 7, {}, { kind: 'place' }, { kind: 'toString', name: 'X' }]).facts.length === p.facts.length;"), True)
         self.assertEqual(self.run_("return r.factsIn(null).concat(r.factsIn({ sections: [null, 7, { title: 9, parts: [null] }] }));"), [])
 
+    def test_the_year_is_read_as_people_write_it(self):
+        said = {"1492 DR": 1492, "1,492 DR": 1492, "the 5th of Rainmonth, 1492": 1492, "Year 2 of the Third Age, 998": 998, "12": 12, "1372-1385 DR": 1385, "-300": -300, "long ago": None, "": None, "3rd age": None}
+        got = self.run_("return g.said.map(r.yearIn);", said=list(said))
+        self.assertEqual(dict(zip(said, got)), said)
+        self.assertEqual(self.run_("return r.factsIn({ sections: [{ id: 'a', title: 'History', parts: [{ kind: 'text', text: '1,385 DR: The great well of Oum ran dry.' }] }] })[0].year;"), 1385)
+
+    def test_what_is_not_here_is_heard_in_any_number_and_what_was_asked_about_may_come_back(self):
+        got = self.run_("""const w = (without, text, allow) => Boolean(r.notHere({ without }, text, allow));
+          return [w('gnomes and dwarves', 'A dwarf waits.'), w('gnomes and dwarves', 'Two gnomes.'), w('elves', 'The elf bows.'), w('elf', 'The elves bow.'), w('no glass', 'A glass eye.'), w('gas', 'A gasp.'), w('orcs', 'The orc falls.', ['', 'Scene: three orcs at a fire.']), w('fairy', 'Fairies dance.')];""")
+        self.assertEqual(got, [True, True, True, True, True, False, False, True])
+
+    def test_the_dms_own_facts_of_one_thing_stand_together_and_none_is_lost(self):
+        got = self.run_("""const own = (q, name, text) => r.addOwn(q, { kind: 'place', name, text }, { name: 'You' }); const of = (q, n) => q.facts.find((f) => f.name === n).says.find((s) => s.from === 'own').text;
+          let q = own(own(p, 'Oum', 'The mayor is a vampire.'), 'Oum', 'The well is dry.'); const both = of(q, 'Oum');
+          q = own(q, 'Salt Marsh', 'Mine.'); const marsh = r.factsOf(q).find((f) => f.name === 'Salt Marsh').says.map((s) => s.from);
+          const rows = Array.from({ length: r.MOST_FACTS + 5 }, (_, i) => ({ kind: 'god', name: `God ${i}x` })); q = r.withSource(q, { id: 'big', kind: 'book', name: 'Big' }, rows);
+          let said = ''; try { own(q, 'New', 'x'); } catch (err) { said = err.message; } let long = ''; try { own(q, 'Oum', 'y'.repeat(400)); q = own(q, 'Oum', 'y'.repeat(400)); q = own(q, 'Oum', 'y'.repeat(400)); q = own(q, 'Oum', 'y'.repeat(400)); } catch (err) { long = err.message; }
+          return [both, marsh, q.facts.length === r.MOST_FACTS, r.leftOut(q, rows) > 5, said, long, of(q, 'Oum').startsWith(both)];""")
+        self.assertEqual(got[:4], ["The mayor is a vampire. The well is dry.", ["own", "book-v", "free"], True, True])
+        self.assertIn("is full", got[4])
+        self.assertIn("Nothing was added", got[5])
+        self.assertTrue(got[6])
+
     def test_into_the_campaign_hidden_and_once(self):
         got = self.run_("""const c = { regions: [], factions: [{ id: 'f1', name: 'The Ash Court' }] }; const marsh = r.factsOf(p).find((f) => f.name.endsWith('Marsh'));
           r.bring(c, marsh); r.bring(c, marsh); r.bring(c, { kind: 'faction', name: 'Grey Hand', is: '', says: [{ text: 'They spy.' }], ties: [{ to: 'Ash Court', words: 'at war with', feeling: -1 }, { to: 'Nobody', words: 'x', feeling: 0 }] }); return c;""")
@@ -232,6 +264,15 @@ class ThePack(unittest.TestCase):
         self.assertEqual(got[0], "realm")
         self.assertEqual(got[1], got[2], "without a pack it is as it was")
         self.assertEqual(got[1], got[3])
+
+    def test_the_file_of_a_campaign_takes_its_pack_along(self):
+        got = self.run_("""const f = await import(app + '/core/campaign-file.js'); const all = { campaigns: [{ id: 'c', name: 'C', realm: { id: p.id } }, { id: 'd', name: 'D' }], realms: [p, { ...p, id: 'realm-other' }] };
+          const db = { list: async (k) => all[k] || [], queryEvents: async () => [] };
+          const file = await f.makeCampaignFile(db, 'c'), bare = await f.makeCampaignFile(db, 'd'); const back = f.readCampaignFile(JSON.stringify(file));
+          return [file.version, bare.version, bare.records.realms ?? null, back.error ?? null, back.records.realms.map((x) => x.id === p.id), back.web, r.factsOf(back.records.realms[0]).length === r.factsOf(p).length,
+            back.records.realms[0].facts.flatMap((x) => x.says).filter((x) => x.link).length];""")
+        self.assertEqual(got[:7], [2, 1, None, None, [True], 0, True])
+        self.assertEqual(got[7], 1, "the address of a source is no picture")
 
     def test_a_backup_with_one_is_refused_by_an_app_that_would_show_it(self):
         got = self.run_("""const t = await import(app + '/core/transfer.js'); const file = (records) => t.sandboxFile({ records, events: [] }).version ?? 0;
@@ -316,7 +357,62 @@ class ThePanel(Screens):
         self.key(page, "free").click()
         self.shows(page, "Ask again later for the rest.", self.HERE)
         said = [s for f in self.pack()["facts"] if f["name"] == "Mirel" for s in f["says"]]
-        self.assertEqual([(s["text"], s["url"]) for s in said], [("Mirel is a god of rain.", "https://en.wikipedia.org/wiki/Mirel")])
+        self.assertEqual([(s["text"], s["link"]) for s in said], [("Mirel is a god of rain.", "https://en.wikipedia.org/wiki/Mirel")])
+
+    def test_a_damaged_pack_does_not_shut_the_story(self):
+        for i, more in enumerate(({"facts": None}, {"facts": 7, "sources": {"length": 2}}, {"sources": [None, 7, {"id": 3}, {"id": "a"}], "facts": [None, {"id": "f", "name": "<img src=x onerror=alert(1)>", "kind": "toString", "says": [None]}]},
+                                  {"name": {}, "year": 7, "tone": [], "off": 3, "setting": {}})):
+            self.keep("realms", {"id": "realm-odd", "name": "Odd", **more})
+            self.keep("campaigns", {**CAMPAIGN, "realm": {"id": "realm-odd"}})
+            page = self.panel()
+            self.assertEqual(self.key(page, "drop").count(), 1, i)
+            self.key(page, "year").fill(f"{500 + i}")
+            self.key(page, "year").blur()
+            self.came(lambda: self.disk("realms", "realm-odd")["year"], f"{500 + i}")
+            self.assertEqual(page.crashed, [])
+            page.close()
+
+    def test_two_quick_ones_are_both_saved(self):
+        self.keep("realms", node(PACK + "return { ...p, id: 'realm-q' };", book=BOOK))
+        self.keep("campaigns", {**CAMPAIGN, "realm": {"id": "realm-q"}})
+        page = self.panel()
+
+        def slow(route):
+            if route.request.method == "PUT":
+                page.wait_for_timeout(700)
+            route.fallback()
+        page.route("**/api/realms/**", slow)
+        for year in ("600", "700"):
+            self.key(page, "year").fill(year)
+            self.key(page, "year").blur()
+        self.came(lambda: self.disk("realms", "realm-q")["year"], "700")
+        self.key(page, "own").click()
+        for name in ("One", "Two"):
+            self.key(page, "own:name").fill(name)
+            self.key(page, "own:text").fill(f"It is {name}.")
+            self.key(page, "own:add").click()
+        self.came(lambda: {"One", "Two"} <= {f["name"] for f in self.disk("realms", "realm-q")["facts"]}, True)
+        self.assertEqual([self.key(page, k).input_value() for k in ("own:name", "own:text")], ["", ""])
+        self.key(page, "own:text").fill("Half typed")
+        self.key(page, "own").click()
+        self.key(page, "own").click()
+        self.assertEqual(self.key(page, "own:text").input_value(), "Half typed")
+        self.assertEqual(page.crashed, [])
+
+    def test_the_largest_pack_can_be_saved(self):
+        rows = "Array.from({ length: 9000 }, (_, i) => ({ kind: 'place', name: `Place number ${i}`, text: 'A long line. '.repeat(40) }))"
+        size = node("const r = await import(app + '/core/realm.js'); let p = { ...r.newPack('Big'), id: 'realm-big' }; for (const id of ['a', 'b', 'c', 'd']) p = r.withSource(p, { id, kind: 'book', name: id }, " + rows + "); return [JSON.stringify(p).length, r.MOST_LETTERS];")
+        self.assertLess(size[0], size[1], "four full books fit")
+        self.assertLess(size[1] * 2, 32 * 1024 * 1024, "as it was and as it is")
+
+    def test_somebody_improvised_is_of_that_world_when_this_screen_is_the_first(self):
+        self.keep("realms", {**node(PACK + "return p;", book=BOOK), "id": "realm-w"})
+        self.keep("campaigns", {**CAMPAIGN, "realm": {"id": "realm-w"}})
+        page = self.page(role="dm", last="kim", token=self.dm)
+        with page.expect_response(lambda r: r.url.endswith("/api/realms")):
+            page.goto(f"{self.base}/#dm-world")
+            page.get_by_role("button", name="Improvise").or_(page.get_by_role("tab", name="Improvise")).first.click()
+            page.get_by_role("button", name="Roll everything").first.click()
 
     def test_it_fits_a_phone_and_says_why_nothing_came(self):
         page = self.panel(390)

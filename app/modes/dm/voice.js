@@ -125,13 +125,14 @@ export function along(campaign, job, more = {}, out = booksOut()) {
   const world = realmLeaves(pack, job, { samples: out });
   if (!said && !world) return NONE;
   let lines = [];             // what the books say of the world, as it went
+  let asked = '';             // and the words of the question: what the DM's own scene names may be named back
   const both = (prompt) => {
     const known = realmFor(pack, job, prompt);
     const all = [said?.samples, known?.samples].filter(Boolean).join('\n\n');
     const fits = bytes(all) <= MOST;
     return { system: [said?.system, known?.system].filter(Boolean).join('\n\n'), samples: fits ? all : said?.samples || '', lines: fits && known?.samples ? known.lines : [] };
   };
-  return { said, system: (own, prompt = '') => joinSystem(own, both(prompt)),
+  return { said, system: (own, prompt = '') => { asked = prompt; return joinSystem(own, both(prompt)); },
     samples: (deal, prompt = '') => {
       const it = both(prompt);
       if (!it.samples || !(out || isHere(deal))) return undefined;
@@ -140,7 +141,7 @@ export function along(campaign, job, more = {}, out = booksOut()) {
     },
     letters: (system, prompt) => (caps) => lettersIn(joinSystem(system, both(prompt), { samples: out && caps?.booksAway === true }) + prompt),
     leaves: leavesWords(said, { samples: out }) + world,
-    wrong: (text, allow = '') => copiedWrong(text, { passages: [...(said?.passages || []), ...lines.map((t) => ({ text: t }))] }, { allow }) || (world ? notHere(pack, text, allow) : '') };
+    wrong: (text, allow = '') => copiedWrong(text, { passages: [...(said?.passages || []), ...lines.map((t) => ({ text: t }))] }, { allow }) || (world ? notHere(pack, text, [allow, asked]) : '') };
 }
 
 // Every text of the book, for the lines of one person. The same pages are read once.

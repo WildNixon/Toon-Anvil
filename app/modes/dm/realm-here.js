@@ -5,6 +5,7 @@
 
 import { db } from '../../core/db.js';
 import * as live from '../../core/live.js';
+import { tidyPack } from '../../core/realm.js';
 import * as session from '../../core/session.js';
 import { repaintDays } from './days.js';
 
@@ -28,7 +29,7 @@ export async function readPacks(again = false) {
   if (reading && !again) { await reading; return; }
   const mine = db.list('realms').then((rows) => {
     if (reading !== mine) return;
-    packs = new Map(rows.filter((r) => r?.id && !r._error).map((r) => [r.id, r]));
+    packs = new Map(rows.filter((r) => r?.id && !r._error).map((r) => [r.id, tidyPack(r)]));
     ready = true;
     repaintDays();
   }).catch(() => { /* the last ones stand */ }).finally(() => { if (reading === mine) reading = null; });
@@ -37,7 +38,7 @@ export async function readPacks(again = false) {
 }
 
 export const allPacks = () => [...packs.values()].sort((a, b) => String(a.name).localeCompare(String(b.name)) || (a.id < b.id ? -1 : 1));
-export const keepPack = (pack) => { packs = new Map(packs).set(pack.id, pack); };
+export const keepPack = (pack) => { packs = new Map(packs).set(pack.id, tidyPack(pack)); };
 export const dropPack = (id) => { const now = new Map(packs); now.delete(id); packs = now; };
 /** The pack this campaign is set in, in use or not, or null. */
 export const chosenOf = (campaign) => packs.get(campaign?.realm?.id) || null;

@@ -18,7 +18,7 @@ import { authHeaders, changeRecord, db, serverBase } from '../../core/db.js';
 import { changeCampaign } from '../../core/campaign.js';
 import { addEvent, lineOf } from '../../core/timeline.js';
 import { getAdventure, listShelf } from '../../core/shelf.js';
-import { bordersOf, bring, canBring, countsOf, factsIn, factsOf, found, inCampaign, KINDS, newPack, saysOf, SETTINGS, withoutSource, withSource } from '../../core/realm.js';
+import { addOwn, bordersOf, bring, canBring, countsOf, factsIn, factsOf, found, inCampaign, KINDS, leftOut, MOST_FACTS, MOST_LETTERS, newPack, plain, saysOf, SETTINGS, tidyPack, withoutSource, withSource, yearIn } from '../../core/realm.js';
 import { dayPanel, eventsOf, keepEvent, once, repaintDays } from './days.js';
 import { onShelf } from './founding.js';
 import { allPacks, chosenOf, dropPack, keepPack } from './realm-here.js';
@@ -35,7 +35,18 @@ const button = (name, label, press, { off = false, ...more } = {}) => el('button
 const fine = (...kids) => el('p', { class: 'fine' }, ...kids);
 const newest = (campaign) => { const now = desk().campaign; return now?.id === campaign.id ? now : campaign; };
 
-const savePack = async (pack, change) => keepPack(await changeRecord('realms', pack, change));
+async function savePack(pack, change) {
+  const saved = await changeRecord('realms', pack, (p) => {
+    const now = change(tidyPack(p));
+    if (JSON.stringify(now).length > MOST_LETTERS) throw new Error('The pack is too large to be saved. Remove a source first. Nothing was changed.');
+    return now;
+  });
+  keepPack(saved);
+  return saved;
+}
+/** For what was typed: each is saved after the one before, and none is passed over as a second press of the same. */
+let typing = 0;
+const eachOnce = (work, said) => once(key(`typed:${typing += 1}`), work, said);
 /** Say which world the campaign is set in. The record in hand is told too: its news comes later. */
 async function setRealm(campaign, realm) {
   const saved = await changeCampaign(newest(campaign), (c) => { if (realm) c.realm = realm; else delete c.realm; });
@@ -44,7 +55,8 @@ async function setRealm(campaign, realm) {
 }
 
 const field = (name, label, attrs, is, typed) => el('label', { class: 'realm-field' }, el('span', { class: 'fine' }, label),
-  el(attrs.rows ? 'textarea' : 'input', { maxlength: 300, ...attrs, value: is, 'data-keep': key(name), 'aria-label': label, ...typed }));
+  attrs.rows ? el('textarea', { maxlength: 300, ...attrs, 'data-keep': key(name), 'aria-label': label, ...typed }, is)
+    : el('input', { maxlength: 300, ...attrs, value: is, 'data-keep': key(name), 'aria-label': label, ...typed }));
 const select = (name, label, rows, is, pick) => el('label', { class: 'realm-field' }, el('span', { class: 'fine' }, label),
   el('select', { 'data-keep': key(name), 'aria-label': label, onChange: (e) => pick(e.target.value) }, rows.map(([value, words]) => el('option', { value, selected: value === is }, words))));
 
@@ -106,10 +118,12 @@ function packPart(campaign, pack) {
 function ownWords(pack) {
   const say = (name, label, placeholder) => field(name, label, { placeholder }, pack[name] || '', { onChange: (e) => {
     const text = e.target.value.trim();
-    once(key(name), () => savePack(pack, (p) => ({ ...p, [name]: text })), 'Saved');
+    eachOnce(() => savePack(pack, (p) => ({ ...p, [name]: text })), 'Saved');
   } });
+  const now = yearIn(pack.year);
   return el('div', { class: 'realm-ask' }, say('year', 'The year it is', 'for example 1492'), say('tone', 'Its mood, in a few words', 'for example grim, and magic is feared'),
-    say('without', 'What is not in this world, with commas between', 'for example guns, orcs'));
+    say('without', 'What is not in this world, with commas between', 'for example guns, orcs'),
+    pack.year && el('p', { class: 'muted fine realm-year' }, now === null ? 'There is no number in that year, so the helper may be told of events that are still to come.' : `The helper is told of no event after the year ${now}.`));
 }
 
 const WHAT = (s) => (s.kind === 'free' ? 'free source' : s.kind === 'own' ? 'your own words' : s.official === true ? 'official' : 'unofficial');
@@ -141,8 +155,8 @@ async function gather(pack, name, work) {
     const { source, rows, said } = await work();
     if (!rows.length) mine.said = said || 'Nothing was found in it that looks like a place, a faction, a person, a god or a date.';
     else {
-      await savePack(pack, (p) => withSource(p, source, rows));
-      mine.said = said;
+      const out = leftOut(await savePack(pack, (p) => withSource(p, source, rows)), rows);
+      mine.said = `${said}${out ? ` ${out.toLocaleString('en')} did not fit: a pack holds ${MOST_FACTS.toLocaleString('en')}.` : ''}`;
     }
   } catch (err) { mine.said = err.message || String(err); }
   mine.busy = '';
@@ -162,8 +176,8 @@ async function askFree(setting) {
 const free = (pack) => gather(pack, 'free', async () => {
   const got = await askFree(pack.setting);
   // Lines that came the last time and not now stay.
-  const had = new Map(((await db.get('realms', pack.id)) || pack).facts.flatMap((f) => saysOf(f).filter((s) => s.from === 'free' && s.text).map((s) => [`${f.kind}\n${f.name}`, s])));
-  return { source: { id: 'free', kind: 'free', name: 'Wikidata and Wikipedia', at: new Date().toISOString() }, rows: got.facts.map((f) => { const was = f.text ? null : had.get(`${f.kind}\n${f.name}`); return { ...f, text: f.text || was?.text || '', url: f.textUrl || was?.url || f.url }; }),
+  const had = new Map(((await db.get('realms', pack.id)) || pack).facts.flatMap((f) => saysOf(f).filter((s) => s.from === 'free' && s.text).map((s) => [`${f.kind}\n${plain(f.name)}`, s])));
+  return { source: { id: 'free', kind: 'free', name: 'Wikidata and Wikipedia', at: new Date().toISOString() }, rows: got.facts.map((f) => { const was = f.text ? null : had.get(`${f.kind}\n${plain(f.name)}`); return { ...f, text: f.text || was?.text || '', url: f.textUrl || was?.link || f.url }; }),
     said: `${got.facts.length.toLocaleString('en')} facts came. ${got.whole ? '' : 'Wikipedia asked to be left alone for a while, so some have only a name. Ask again later for the rest. '}Look at a few below, then press "Use it".` };
 });
 
@@ -207,14 +221,14 @@ function ownPart(pack) {
     button('own:add', 'Add it', () => {
       if (!own.name.trim()) { toast('Give it a name first', 'warn'); return; }
       const row = { kind: own.kind, name: own.name, text: [own.text.trim(), own.from.trim() ? `(${own.from.trim()})` : ''].filter(Boolean).join(' ') };
-      const year = own.kind === 'event' ? /-?\d{1,6}/.exec(own.name) : null;
-      if (year) row.year = Number(year[0]);
-      once(key('own:add'), async () => {
-        // The facts of the DM's that are there stay: withSource() takes all that one source says.
-        await savePack(pack, (p) => withSource(p, { id: 'own', kind: 'own', name: 'You', on: true, at: new Date().toISOString() },
-          [row, ...p.facts.flatMap((f) => saysOf(f).filter((s) => s.from === 'own').map((s) => ({ ...s, kind: f.kind, name: f.name })))]));
-        Object.assign(own, { name: '', text: '' });
-      }, 'Added to the pack');
+      const year = own.kind === 'event' ? yearIn(own.name) : null;
+      if (year !== null) row.year = year;
+      // Taken out of the boxes at once: the next one can be typed while this is saved, and a redraw puts back what stands in them.
+      const typedNow = { name: own.name, text: own.text };
+      const boxes = (to) => { Object.assign(own, to); for (const k of ['name', 'text']) { const box = document.querySelector(`.realm-panel [data-keep='${key(`own:${k}`)}']`); if (box) box.value = own[k]; } };
+      boxes({ name: '', text: '' });
+      eachOnce(() => savePack(pack, (p) => addOwn(p, row, { name: 'You', at: new Date().toISOString() })), 'Added to the pack')
+        .then((did) => { if (!did && view.own === own && !own.name && !own.text) boxes(typedNow); });
     }));
 }
 
@@ -237,7 +251,7 @@ function factRow(campaign, pack, f, used) {
     const from = source(s.from);
     const where = [from?.name, s.page ? `page ${s.page}` : ''].filter(Boolean).join(', ');
     return el('p', {}, [s.is, s.in?.length ? `in ${s.in.join(', ')}` : '', s.near?.length ? `next to ${s.near.join(', ')}` : ''].filter(Boolean).join(', '), s.is || s.in || s.near ? '. ' : '', s.text || '', ' ',
-      el('span', { class: 'muted fine' }, s.url ? el('a', { href: s.url, target: '_blank', rel: 'noopener noreferrer' }, s.url.includes('wikipedia.org') ? 'Wikipedia, CC BY-SA 4.0' : 'Wikidata') : where));
+      el('span', { class: 'muted fine' }, s.link ? el('a', { href: s.link, target: '_blank', rel: 'noopener noreferrer' }, s.link.includes('wikipedia.org') ? 'Wikipedia, CC BY-SA 4.0' : 'Wikidata') : where));
   };
   const there = used && canBring(used) && inCampaign(campaign, used);
   const told = used && f.kind === 'event' && Number.isInteger(used.year) ? used.says.map((s) => s.text).find(Boolean) || f.name : '';
