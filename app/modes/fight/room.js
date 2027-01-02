@@ -37,7 +37,8 @@ import { betweenTurns, leftPanel } from '../../ui/components/fightside.js';
 import { rollModeBar } from '../sheet/rollmode.js';
 import { grownLines } from '../sheet/marks.js';
 import { useRow } from '../sheet/use.js';
-import { betweenWords, closeWords, feetWords, onStage, setAim, strip } from './stage.js';
+import { arenaBox, arenaNow } from './arena.js';
+import { betweenWords, closeWords, feetWords, onSquares, onStage, setAim, strip } from './stage.js';
 
 let show = 'act';         // which of the hero's four panels a phone shows
 let aimAt = { fight: null, id: null };   // the foe a blow is meant for, on the stage
@@ -57,6 +58,13 @@ export function shape(c) {
   const { word, status } = hurt(c.hp, c.hpMax);
   return { word: `${c.hp}/${c.hpMax}`, said: word, part: Math.max(0, Math.min(1, c.hp / (c.hpMax || 1))), status };
 }
+
+/** One of them on the list over the arena: a name, and how they are. */
+export const chipOf = (c, { up, open, aimed, onClick }) => {
+  const is = shape(c);
+  return el('button', { type: 'button', class: `arena-chip${c.side === 'enemy' ? ' is-foe' : ''}${up ? ' is-up' : ''}${aimed ? ' is-aim' : ''}${is.part <= 0 ? ' is-down' : ''}`, 'data-keep': `arena:${c.id}`, 'aria-pressed': String(Boolean(c.side === 'enemy' ? aimed : open)),
+    'aria-label': [c.name, c.side === 'enemy' ? 'foe' : '', up ? 'is up' : '', is.said || '', is.word, ...(c.conditions || [])].filter(Boolean).join(', '), onClick }, el('span', {}, c.name), el('i', { class: `is-${is.status}`, style: `width:${Math.round(is.part * 100)}%` }));
+};
 
 export function face(c) {
   if (c.kind === 'pc') {
@@ -125,7 +133,9 @@ function stage(fight, redraw) {
     const foes = list.filter((c) => c.side === 'enemy' && shape(c).part > 0);
     if (aimAt.fight !== fight.fightId || !foes.some((c) => c.id === aimAt.id)) aimAt = { fight: fight.fightId, id: foes.length === 1 ? foes[0].id : null };
     setAim(list.some((c) => isMine(c) && c.characterId === getState().characterId) ? fight : null, aimAt.id, foes, (id) => { aimAt = { fight: fight.fightId, id }; picked = id; redraw(); });
-    box.append(strip(fight, { isMine, aim: aimAt.id, onPick: (c) => { if (c.side === 'enemy' && shape(c).part > 0) aimAt = { fight: fight.fightId, id: c.id }; picked = c.id; redraw(); } }));
+    const take = (c) => { if (c.side === 'enemy' && shape(c).part > 0) aimAt = { fight: fight.fightId, id: c.id }; picked = c.id; redraw(); };
+    arenaNow(fight);
+    box.append((onSquares(fight) ? arenaBox(fight, { aim: aimAt.id, redraw, onPick: take, chip: (c) => chipOf(c, { up: c === list[fight.turn], open: picked === c.id, aimed: aimAt.id === c.id, onClick: () => take(c) }) }) : strip(fight, { isMine, aim: aimAt.id, onPick: take })) || '');
     if (foes.length > 1 && !aimAt.id) box.append(el('p', { class: 'room-tell room-whom' }, el('strong', {}, 'At whom? '), 'Tap a foe before you attack, and the DM sees who it is for.'));
   } else {
     // Off the stage whoever they looked at last is whom the next roll is for.

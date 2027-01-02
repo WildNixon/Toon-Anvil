@@ -143,13 +143,15 @@ export function roomsIn(text) {
 export const roomLines = (rooms) => rooms.map((r) => `${r.n}. ${r.name} | ${r.text} | ${r.to.join(', ')}`).join('\n');
 
 const AROUND = [[1, 0], [0, 1], [-1, 0], [0, -1]];
+const SIDES = { north: [0, -1], east: [1, 0], south: [0, 1], west: [-1, 0] };
 
 /**
  * Where each room stands: { cells: [{ n, x, y }], ways: [[n, n]], w, h }, on a
  * grid with a room in each cell. Rooms that lead to each other stand side by
- * side where there is room. The same list gives the same map.
+ * side where there is room. The same list gives the same map. `joins`, [{ a, b, wall }], are ways
+ * whose side is known: through the east wall of a, b stands east of it.
  */
-export function layOut(rooms) {
+export function layOut(rooms, joins = []) {
   const at = new Map();
   const taken = new Set();
   const put = (n, x, y) => { at.set(n, { n, x, y }); taken.add(`${x},${y}`); };
@@ -159,6 +161,16 @@ export function layOut(rooms) {
     for (let r = 1; ; r += 1) for (let dy = -r; dy <= r; dy += 1) for (let dx = -r; dx <= r; dx += 1) if (free(x + dx, y + dy)) return [x + dx, y + dy];
   };
   const by = new Map(rooms.map((r) => [r.n, r]));
+  const wall = new Map(joins.flatMap((j) => (SIDES[j.wall] ? [[`${j.a}-${j.b}`, SIDES[j.wall]], [`${j.b}-${j.a}`, SIDES[j.wall].map((v) => 0 - v)]] : [])));
+  /** On the side that is said, as near as there is a free cell, or else wherever there is room. */
+  const beside = (from, to) => {
+    const [dx, dy] = wall.get(`${from}-${to}`) || [0, 0];
+    const c = at.get(from);
+    for (let k = 1; (dx || dy) && k <= rooms.length; k += 1) if (free(c.x + dx * k, c.y + dy * k)) return [c.x + dx * k, c.y + dy * k];
+    return near(c);
+  };
+  // Those whose side is known go first, before another has their place.
+  const inTurn = (n) => (wall.size ? by.get(n).to.slice().sort((a, b) => wall.has(`${n}-${b}`) - wall.has(`${n}-${a}`)) : by.get(n).to);
   for (const start of rooms) {
     if (at.has(start.n)) continue;
     // One that nothing leads to stands below the others.
@@ -166,7 +178,7 @@ export function layOut(rooms) {
     const next = [start.n];
     while (next.length) {
       const n = next.shift();
-      for (const to of by.get(n).to) if (!at.has(to)) { put(to, ...near(at.get(n))); next.push(to); }
+      for (const to of inTurn(n)) if (!at.has(to)) { put(to, ...beside(n, to)); next.push(to); }
     }
   }
   const cells = [...at.values()];

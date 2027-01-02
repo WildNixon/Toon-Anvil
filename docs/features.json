@@ -807,7 +807,7 @@
        "state": "fight",
        "at": "dm-screen/combat",
        "press": [
-        "Stage: off"
+        "Stage"
        ],
        "see": "Stage: on"
       },
@@ -816,6 +816,33 @@
        "at": "fight",
        "press": [],
        "see": "Movement"
+      }
+     ]
+    },
+    {
+     "id": "arena",
+     "who": "both",
+     "name": "The arena",
+     "what": "The fight on the squares of the living map, with heights, cover, ground and weather.",
+     "at": [
+      "dm-screen/combat",
+      "fight"
+     ],
+     "from": [
+      "modes/dm/grid-desk.js",
+      "core/grid.js",
+      "core/arena-map.js",
+      "core/arena-view.js",
+      "modes/fight/arena.js"
+     ],
+     "ways": [
+      {
+       "state": "fight",
+       "at": "dm-screen/combat",
+       "press": [
+        "Grid"
+       ],
+       "see": "Grid: on"
       }
      ]
     },
@@ -1257,6 +1284,31 @@
         "Map"
        ],
        "see": "=The map"
+      }
+     ]
+    },
+    {
+     "id": "room-sizes",
+     "who": "dm",
+     "name": "Sizes and places",
+     "what": "Room sizes and where things stand, read from the book and kept by the DM one by one. Squares and a ruler go by them.",
+     "at": [
+      "dm-screen/out"
+     ],
+     "from": [
+      "modes/dm/lay-tab.js",
+      "modes/dm/lay-ask.js",
+      "core/lay.js"
+     ],
+     "ways": [
+      {
+       "state": "run",
+       "at": "dm-screen/out",
+       "press": [
+        "Map of this scene",
+        "Sizes and places"
+       ],
+       "see": "=Nothing changes before you keep it"
       }
      ]
     },

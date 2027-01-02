@@ -84,7 +84,8 @@ def _by(pattern):
 _word, _id, _flag = _by(_WORD), _by(_ID), lambda x: x is True
 _text = lambda most: (lambda x: _said(x, most))                          # noqa: E731
 _BOX = {"x": (_num, True), "y": (_num, True), "w": (_num, True), "h": (_num, True)}
-_ROOM = {"id": (_id, True), "label": (_text(60), False), **_BOX, "seed": (_num, True), "square": (_flag, False)}
+_ROOM = {"id": (_id, True), "label": (_text(60), False), **_BOX, "seed": (_num, True), "square": (_flag, False),
+         "shape": (lambda x: x if x in ("square", "round") else None, False), "grid": (lambda x: x if x == 5 else None, False)}
 _LAND = {"id": (_id, True), "label": (_text(60), False), **_BOX, "seed": (_num, True), "terrain": (_word, False),
          "sky": (_word, False), "here": (_flag, False), "colour": (_by(_COLOUR), False)}
 _WAY = {"id": (_id, True), "x1": (_num, True), "y1": (_num, True), "x2": (_num, True), "y2": (_num, True), "door": (_flag, False)}
@@ -92,6 +93,7 @@ _ROAD = {"id": (_id, True), "a": (_id, True), "b": (_id, True)}
 _DECOR = {"draw": (_word, True), "x": (_num, True), "y": (_num, True), "s": (_num, True)}
 _THING = {"id": (_id, True), "kind": (lambda x: x if x in KINDS else None, True), "draw": (_word, True), "label": (_text(60), False),
           "x": (_num, True), "y": (_num, True), "big": (_num, False), "does": (_word, False), "lit": (_flag, False),
+          "up": (lambda x: _num(x, 0, 500), False), "now": (_flag, False),
           "hero": (_by(_HERO), False), "cls": (_word, False), "fallen": (_flag, False), "pic": (_by(_PIC), False)}
 _FX = {"n": (_num, True), "kind": (lambda x: x if x in FX else None, True), "x": (_num, True), "y": (_num, True)}
 _SAY = {"n": (lambda x: _num(x, 0, 10 ** 9), True), "text": (_text(1200), True), "name": (_text(60), False), "who": (_id, False)}
@@ -106,6 +108,19 @@ def _safe(how):
 _ROOM, _LAND, _WAY, _ROAD, _DECOR, _THING, _FX, _SAY, _LOOK = map(_safe, (_ROOM, _LAND, _WAY, _ROAD, _DECOR, _THING, _FX, _SAY, _LOOK))
 
 
+def _grid(raw):
+    """The squares of a fight on the map (app/core/grid.js): letters, so many across and so many down."""
+    if not isinstance(raw, dict):
+        return None
+    w, h, cells, high = (raw.get(k) for k in ("w", "h", "cells", "high"))
+    if not all(isinstance(n, int) and not isinstance(n, bool) and 5 <= n <= 60 for n in (w, h)):
+        return None
+    if not (isinstance(cells, str) and re.match(r"[ .#To,~^fliws]+\Z", cells) and isinstance(high, str) and re.match(r"[a-z]+\Z", high)
+            and len(cells) == len(high) == w * h):
+        return None
+    return {"w": w, "h": h, "cells": cells, "high": high}
+
+
 def picture_of(raw) -> dict | None:
     """What may be shown, out of what came. None when it is no picture."""
     if not isinstance(raw, dict) or raw.get("kind") not in ("scene", "world"):
@@ -114,7 +129,9 @@ def picture_of(raw) -> dict | None:
     box = [_num(x) for x in box] if isinstance(box, list) and len(box) == 4 else []
     if len(box) != 4 or None in box or box[2] - box[0] < 50 or box[3] - box[1] < 50:
         return None
+    grid = _grid(raw.get("grid"))
     return {
+        **({"grid": grid} if grid else {}),
         "kind": raw["kind"], "title": _said(raw.get("title"), 80), "box": box, "playing": raw.get("playing") is True,
         **{k: _word(raw.get(k)) or "" for k in ("ground", "light", "sky")},
         "rooms": _rows(raw.get("rooms"), _ROOM, 60), "ways": _rows(raw.get("ways"), _WAY, 200),

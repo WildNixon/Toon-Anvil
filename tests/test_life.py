@@ -304,6 +304,34 @@ class Row(Bell):
         self.assertEqual(page.evaluate("location.hash"), "#dm-stage", "it stays where the DM is")
         self.assertEqual(page.crashed, [])
 
+    def test_a_press_before_the_stage_is_ready_is_not_sent_to_another_screen(self):
+        """The row had the words of the screen before, and the press went to Combat."""
+        self.keep("campaigns", {**CAMPAIGN, "screen": {"scene": "cellar"}})
+        self.host()
+        page = self.desk("Main", token=self.dm)
+        self.says(page, "the scene is a fight", "Bring the foes in")
+        page.click(GO)
+        self.says(page, "in the fight", "Start the fight")
+        late, held = [], [True]
+        page.route("**/api/pages*", lambda r: late.append(r) if held[0] else r.continue_())
+        page.evaluate("() => { location.hash = '#dm-stage'; }")
+        self.until(page, "() => document.querySelector('#view').dataset.rendered === 'dm-stage'")
+        self.until(page, "() => document.querySelector('#life').hasAttribute('data-waits')")
+        page.keyboard.press("Space")
+        for _ in range(100):
+            if late:
+                break
+            page.wait_for_timeout(50)
+        self.assertTrue(late)
+        held[0] = False
+        for r in late:
+            r.continue_()
+        page.wait_for_selector("#life:not([data-waits]) .life-go")
+        self.assertEqual(page.evaluate("location.hash"), "#dm-stage")
+        page.click(GO)
+        self.says(page, "'s turn", "Next turn")
+        self.assertEqual(page.crashed, [])
+
     def test_on_the_stage_the_row_follows_the_buttons_of_the_stage(self):
         """It said "Close the table" all through a fight that was begun there, and Space would have closed it."""
         self.keep("characters", hero("ann", "Ann Ashdown"))

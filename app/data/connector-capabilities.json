@@ -863,6 +863,29 @@
       "insteadOf": "Without it a picture is asked for by name alone, and only what the book reads aloud is said."
     },
     {
+      "id": "dm_scene_lay",
+      "title": "Read where things stand in a scene",
+      "forSeat": "dm",
+      "kind": "llm",
+      "status": "built",
+      "contentClass": "user",
+      "book": true,
+      "rung": "steady",
+      "effort": "low",
+      "providers": [
+        "ollama",
+        "openai",
+        "anthropic",
+        "openrouter"
+      ],
+      "est": {
+        "inTokens": 1800,
+        "outTokens": 250
+      },
+      "what": "For \"Sizes and places\" in the map room, and the maps in \"Art, voices and sounds\": reads one scene and says by which wall or in which corner things stand, and how rooms join. It picks from lists the app gives it and points at the sentence, and it is not asked for sizes. You keep or refuse each one. It reads your book, so it stays on this computer until you let a service read parts of your books, in Settings under Helpers.",
+      "insteadOf": "The app reads sizes and plainly stated places by itself, and you can set the rest by hand."
+    },
+    {
       "id": "homebrew_effects",
       "title": "Ask about homebrew powers",
       "forSeat": "dm",

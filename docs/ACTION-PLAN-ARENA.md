@@ -81,6 +81,16 @@ them and the DM unticks), abilities that lengthen a range, and the aim of a feat
   server would let through the same aims.
 - **"Behind you", a fifth place,** waits for the setups: nothing walks past a back line yet.
 
+### Built after 3.32.0: the real board
+
+The board is not copied by hand. It is made from the living map of the scene (`core/arena-map.js`), and its rules are `core/grid.js`.
+`rulesOf(fight)` gives the rules of the four places or those of the squares under the same names, so that the desk and the phones ask one thing.
+Left out: a fall is not rolled by itself, no spell leaves ground behind by itself (the DM paints it), and a shape is not turned by hand.
+
+**The world engine and the map.** In a fight it has nothing to say: it counts in years and provinces. What a fight can use of the
+world is the land of the region and the weather of the campaign's day, and those reach the arena through the living map. Out of a fight the engine
+belongs on the world map, as what is true of a land today: a war, a ruin, a hard winter. That is for the work on the world engine, and is not built here.
+
 ### Next
 
 The order is in section 0a. It was changed on 1 January 2027, after the stage was played on both sides.
@@ -149,7 +159,7 @@ as today. S, M and L are the sizes used in `docs/PROPOSAL-UNFINISHED.md`.
 | **6. Better backdrops** | The order in `docs/ART-HANDOFF.md`, part 7: one picture for each of the ten lands and six for fights indoors, made for this screen. **Built, with the first three pictures: swamp, town and hall. 13 to go.** The DM picks the place of a fight, and it starts with the land of the region. Waits only for the pictures, and can go beside any step | B1, B3 | M, and the order | No picture is shown at a broken scale. The names of fighters can be read on all 16 |
 | **7. Distance counts. Built, 3.32.0** | As planned before: speed, range, Disadvantage, half cover, strikes in passing. Now also Flanking, auras and Prone from the places. Each is a tick already set, which the DM can take off | H5 | L | The simulator shows fights within 5 points of today. Every ability is tested with a hero who has it and one who does not |
 | **8. Blasts and groups. Blasts built, 3.32.0** | A blast ticks whom it likely catches, friends too, and the DM corrects it. Foes of one kind may take their turn together: one target, one roll each, one button for all that hit | H4, H5 | L | Six goblins take one turn with no more presses than two do. Each has its own d20 |
-| **9. Setups, goals and roles. Then the talk screen. Then a real board by hand** | As in sections 4 and 6 | | L | As in section 6 |
+| **9. Setups, goals and roles. Then the talk screen.** (The real board is built, from the living map) | As in sections 4 and 6 | | L | As in section 6 |
 
 **H7** goes with step 1: Undo is offered until the next turn begins. Older moves stay in a short list, each
 with "Put back", which moves only that one. **Built.**

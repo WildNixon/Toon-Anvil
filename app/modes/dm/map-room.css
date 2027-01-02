@@ -23,6 +23,9 @@ button.mr-name { cursor: pointer; text-decoration: underline; text-decoration-th
 .mr-thing.is-picked { background: var(--paper); box-shadow: inset 4px 0 0 var(--gold); }
 .mr-form { flex: 1 0 100%; display: grid; gap: 8px; padding: 4px 10px 10px; }
 .mr-form label, .mr-write label { display: grid; gap: 3px; }
+.mr-lay { padding: 7px 8px 9px; border-bottom: 1px solid var(--line); } .mr-lay p { margin: 0 0 4px; } .mr-lay .btnrow { margin: 4px 0 0; flex-wrap: wrap; }
+.mr-lay.is-waiting { box-shadow: inset 4px 0 0 var(--gold); background: var(--paper); }
+.mr-lay-form { grid-template-columns: 1fr 1fr; padding: 8px 0 0; } .mr-lay-form input[type="number"] { width: 100%; } .mr-lay-form .btnrow { grid-column: 1 / -1; } .mr-lay-form .mr-check { display: flex; gap: 6px; align-items: center; }
 .mr-write { display: grid; gap: 10px; } .mr-write .mr-check { display: flex; gap: 8px; align-items: center; } .mr-write .mr-check input { width: auto; }
 .mr-acts li { display: grid; gap: 5px; padding: 8px 0; border-top: 1px solid var(--line); }
 .mr-list .line-row { align-items: flex-start; } .mr-list .mr-check { display: flex; gap: 6px; align-items: center; font-size: 13px; } .mr-list .mr-check input { width: auto; }

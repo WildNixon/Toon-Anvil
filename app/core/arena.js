@@ -160,7 +160,7 @@ export function sparedBy(texts, what = null) {
     if (/\bspells?\b/i.test(line) !== (what === null) && /\bspells?\b|\bweapons?\b/i.test(line)) continue;
     if (/within 5 feet of an enemy doesn['\u2019]t impose Disadvantage/i.test(line)) out.close = true;
     if (/long range doesn['\u2019]t impose Disadvantage/i.test(line)) out.long = true;
-    if (/\bignores? Half Cover/i.test(line)) out.cover = true;
+    if (/\bignores? Half Cover/i.test(line)) { out.cover = true; if (/Three-Quarters Cover/i.test(line)) out.most = true; }
   }
   return out;
 }

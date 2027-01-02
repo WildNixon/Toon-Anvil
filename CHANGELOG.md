@@ -16,6 +16,26 @@ and are left as they are.
 ## [Unreleased]
 
 ### Added
+- **The arena: a fight on the squares of the living map.** Roll initiative with a scene open, and its map gets a grid of 5-foot squares, with
+  everybody on it where the map had them. It can be small (20 by 20), standard (30 by 30), large (40 by 40) or large and wide (40 by 30), and the
+  whole place or one room of it. The app suggests a size, and the DM picks. Walls, trees, tables, rivers and bridges on the map are walls,
+  cover and ground in the fight. Hills, ledges, galleries and pits have heights, and a climb costs its feet. Distance, cover (half,
+  three-quarters and total), blasts, flanking and strikes in passing are counted from the squares. Fire, lava, ice and webs ask the DM
+  when somebody steps in them: nothing lands by itself. Darkness, fog, wind and rain come from the map and the day's weather. The DM
+  drags people, or presses them and then a square, paints the ground while it is played, shows rooms one at a time, and is told alone when somebody steps
+  on what is hidden. Players see the map on their own screen, tap a foe to aim, and on their turn tap a square to walk there. The big screen shows it too.
+  A part nobody has seen is never sent to a player. The "Grid" button turns it off and gives back the list, or the four places.
+- **Rooms in their true size.** The app reads room sizes out of a scene by itself ("20 feet by 30 feet", "a 30-foot-square chamber"), and where things
+  stand when the book says it plainly ("against the north wall"). It costs nothing and works offline. The map room has a tab for it, "Sizes and places": each row
+  has the book's own sentence, and the DM keeps it, changes it, or types a size where the book gives none. Nothing on the map moves before that, and every row can go back.
+  A room that was kept is drawn in its true feet, and a fight in it is laid on just those squares. "The look" puts squares of 5 feet over such rooms, on the
+  other screens too, and measures between two. A room whose size nobody gave has a broken edge for the DM, and no squares.
+- **A model may say where the rest stands.** Only by a press, with the price first. It picks a wall or a corner from a list and points at the sentence, and the DM
+  keeps or refuses each one. It is not asked for sizes, and a number it writes is not read. Who may read the book is decided by the same switch as before.
+- **Set up the campaign.** A campaign begun from a book opens the list of all that can be made for it, once its scenes are there: maps, pictures, voices and sounds, each
+  with its count and its price. The maps are new in that list, and waiting ones open from it. Nothing is sent before the press. "Not now" puts it away.
+- **The row at the top waits for the Stage.** Pressed in the moment the Stage was still opening, "Start the fight" went to Combat and began nothing.
+- **Surprise out of the book.** When the DM kept that a scene has somebody surprised, one press marks them before initiative.
 - **A way back to your seat.** On the computer the app runs on: "I am the DM: take my seat back". A player with a new phone is told who
   holds their hero and can ask the DM for it with one press. The DM can free any seat; the hero stays.
 - **A copy of everything.** Settings, Copies: what the backup leaves out is said, and the recordings, the spoken lines and the fights that
@@ -26,7 +46,7 @@ and are left as they are.
 - **Try a fight out.** Under the foes of a scene: that fight is played 60 times with heroes of your classes, and the Screen says how it went.
 - **A house rule leads to its rule.** Beside each line you can choose the rule of the app it is about, and open it.
 - The Stage, the fight on one long page, has a button in the Workshop.
-- **A map of every feature**, in `docs/FEATURES.html`: 166 of them, for the DM and for a player, with how you get to each and what is
+- **A map of every feature**, in `docs/FEATURES.html`: 168 of them, for the DM and for a player, with how you get to each and what is
   behind it, from the screen through the server to where it is kept. It says what was found broken, missing or there twice. A browser
   walks to each feature in `tests/test_features_use.py`, and `tools/features.py` joins them all to the wiring.
 - **A history of your own regions.** The panel "A history for this world" on Story now works the regions of your campaign and who holds them, year by year: harvests, sickness, towns and wars, in your own names. Land that nobody holds stands for itself, as "the people of" that place. The made-up realms are still there, one press away, with the same histories as before.
@@ -220,7 +240,7 @@ and are left as they are.
 - **The hand work around a book becomes part of the app.** Spells that get their numbers at import, a copy before
   "Add all", a report that is kept, a read-back that says whole, partly or lost, and one page for each book that says
   how it stands. See `docs/ACTION-PLAN-PDF-PREP.md`.
-- **The rest of the arena.** The stage is built (3.30.0), and distance counts on it (3.32.0). Still a plan: setups, goals and roles for fights, a real board copied
+- **The rest of the arena.** The stage is built (3.30.0), and distance counts on it (3.32.0). Still a plan: setups, goals and roles for fights, a board of the table's own copied
   by hand, and what is left of the talk screen. See `docs/ACTION-PLAN-ARENA.md`, `docs/ARENA-DRAWINGS.html`,
   `docs/ARENA-WIRING.html`, part 6 of `docs/ART-HANDOFF.md` and set E of `docs/SFX-HANDOFF.md`.
 - **A shopping list for sounds.** `docs/SFX-SHOPPING-LIST.md`: 130 sounds with the words to paste, what

@@ -69,3 +69,57 @@
 @container (max-width: 560px) { .lm-key[data-layer] { display: none; } .lm-title { max-width: 92%; } }
 /* A phone on its side: little height, so the words are small and the map keeps some of it. */
 @container (max-height: 260px) { .lm-key[data-layer] { display: none; } .lm-say { bottom: 4px; max-height: 42%; padding: 4px 10px; font-size: 14px; line-height: 1.25; } .has-keys .lm-title, .lm-title { top: 4px; font-size: 14px; } }
+
+/* The squares of a fight (core/grid.js). */
+.lm-lines { fill: none; stroke: rgba(20, 14, 8, .42); stroke-width: 1; }
+.lm-rough, .lm-rungs { fill: none; stroke: rgba(24, 15, 8, .62); stroke-width: 2; stroke-linecap: round; }
+.lm-low { fill: none; stroke: rgba(24, 15, 8, .6); stroke-width: 2; stroke-dasharray: 5 4; }
+.lm-thick { fill: none; stroke: rgba(24, 15, 8, .75); stroke-width: 3; }
+.lm-cliff { fill: none; stroke: #20130a; stroke-linecap: square; opacity: .8; }
+.lm-hid { fill: #0b0d13; opacity: .58; }
+.lm-high { font: 700 13px 'Alegreya Sans', system-ui, sans-serif; fill: #fff; paint-order: stroke; stroke: rgba(20, 13, 8, .85); stroke-width: 3px; }
+.lm-mark { stroke: none; stroke-width: 1.5; }
+.lm-mark.is-reach { fill: rgba(70, 150, 255, .26); }
+.lm-mark.is-blast { fill: rgba(240, 90, 30, .4); stroke: rgba(255, 190, 120, .6); }
+.lm-mark.is-to { fill: rgba(255, 211, 77, .6); stroke: #fff3c4; }
+.lm-mark.is-way { fill: rgba(255, 211, 77, .32); stroke: rgba(255, 243, 196, .5); }
+.lm-thing.is-now .lm-rim { stroke: #fff; stroke-width: 7; }
+.lm-thing.is-now .lm-coin { filter: drop-shadow(0 0 9px #ffe27a); }
+.lm-thing.is-up .lm-rim { stroke-dasharray: 14 7; }
+
+/* The arena on a player's screen (modes/fight/arena.js). */
+.arena-box { position: relative; height: min(58vh, 620px); margin-bottom: 10px; border-radius: 8px; overflow: hidden; }
+.arena-box > .lm { position: absolute; inset: 0; }
+.scene.is-arena > .arena-box { position: absolute; inset: 0; height: auto; margin: 0; border-radius: 0; z-index: 1; }
+.arena-box > :not(.lm) { position: absolute; z-index: 2; }
+.arena-who { top: 4px; left: 4px; right: 4px; display: flex; gap: 4px; margin: 0; padding: 0; list-style: none; overflow-x: auto; scrollbar-width: none; }
+.arena-who li { flex: none; margin: 0; }
+.arena-chip { position: relative; display: block; min-height: 32px; max-width: 128px; padding: 3px 9px 7px; border: 1px solid rgba(255, 255, 255, .4); border-radius: 7px; background: rgba(18, 22, 34, .86); color: #fff; font: 600 13px/1.3 'Alegreya Sans', system-ui, sans-serif; cursor: pointer; overflow: hidden; }
+.arena-chip > span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.arena-chip > i { position: absolute; left: 0; bottom: 0; height: 4px; background: #57a86b; }
+.arena-chip > i.is-warn { background: #e5a13a; }
+.arena-chip > i.is-bad { background: #e0533d; }
+.arena-chip.is-foe { border-color: #e88a78; }
+.arena-chip.is-up { background: rgba(104, 72, 22, .95); }
+.arena-chip.is-aim { outline: 3px solid #fff; outline-offset: -3px; }
+.arena-chip.is-down { opacity: .6; text-decoration: line-through; }
+.arena-chip:focus-visible, .arena-large:focus-visible { outline: 3px solid #ffd34d; outline-offset: -3px; }
+.arena-air { left: 4px; bottom: 4px; max-width: calc(100% - 96px); margin: 0; padding: 3px 9px; border-radius: 6px; background: rgba(18, 22, 34, .8); color: #fff; font: 600 13px/1.3 'Alegreya Sans', system-ui, sans-serif; }
+.arena-large { right: 4px; bottom: 4px; min-height: 36px; padding: 4px 12px; border: 1px solid rgba(255, 255, 255, .5); border-radius: 7px; background: rgba(18, 22, 34, .86); color: #fff; font: 600 14px/1 'Alegreya Sans', system-ui, sans-serif; cursor: pointer; }
+.arena-go { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 6px 10px; border-radius: 8px; background: rgba(14, 16, 24, .93); color: #fff; font: 15px/1.3 'Alegreya Sans', system-ui, sans-serif; }
+.arena-go > span { flex: 1 1 9em; }
+.arena-go .act { min-height: 40px; }
+.arena-go .act.ghost { color: #fff; border-color: rgba(255, 255, 255, .5); }
+.arena-box > .arena-go { left: 4px; right: 4px; bottom: 44px; }
+.arena-sheet { position: relative; height: min(66vh, 90vw); min-height: 260px; margin-bottom: 8px; }
+.arena-sheet > .lm { position: absolute; inset: 0; }
+
+/* And on the DM's desk (modes/dm/grid-desk.js). */
+.arena-desk { min-width: 0; }
+.grid-map { position: relative; height: clamp(320px, 62vh, 760px); margin: 4px 0; }
+.grid-map > .lm { position: absolute; inset: 0; }
+.grid-map.is-painting .lm-stage { cursor: crosshair; }
+.grid-row, .grid-hand { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 2px 0; }
+.grid-hand { min-height: 32px; }
+.grid-pick { display: inline-flex; align-items: center; gap: 6px; }
+.grid-pick select { min-height: 32px; max-width: 100%; }
