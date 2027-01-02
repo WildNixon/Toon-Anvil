@@ -2060,6 +2060,9 @@ def redact_campaign(record: dict, profile: dict | None) -> dict:
     out.pop("heard", None)
     # What the factions do off the screen: their strength, plans and offers.
     out.pop("moves", None)
+    # What the DM asked the world engine for: the seed gives the whole history,
+    # kept lines, hidden bloodlines and all. app/core/world-history.js.
+    out.pop("worldHistory", None)
     # Saved voices are DM prep - which monster sounds like what - and live
     # here for the same reason prepared encounters do: the campaign is
     # read-open to seated players, so a field that stays must be stripped.

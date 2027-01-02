@@ -112,7 +112,7 @@ class RelationsTies(TmpCase):
         self.assertEqual(sorted(got), sorted(relations.LISTS))
         self.assertTrue(all(name.startswith(("tie_", "war_")) for name in got))
         self.assertEqual({name: len(got[name]) for name in sorted(got)},
-                         {"tie_cause": 192, "tie_closed": 16, "tie_truce": 16, "war_now": 64, "war_toll": 4})
+                         {"tie_cause": 192, "tie_closed": 16, "tie_truce": 16, "tie_won": 16, "war_now": 64, "war_toll": 4})
         at = (3 * 4 + 0) * relations.SLOTS * 4                                       # what Dune holds against Amber
         self.assertEqual(got["tie_cause"][at:at + 4], [3, -40, -60, 100])
         self.assertEqual(got["tie_cause"][36:40], [4, -5, 20, 50])                   # and Amber against Dune
@@ -373,6 +373,154 @@ class RelationsWar(unittest.TestCase):
         self.assertEqual(turn.judge(was, State(1, was.lists), [], bounds=relations.bounds(world)), [])
 
 
+def fought(world, years, points, over=None, seed=7, people=None, book=None, late=0):
+    """A run in which every war has gone so in the field each year it is on: (battles won by the lower realm of the
+    pair, by the higher, places won by the lower, by the higher). battles neither had may come fifth.
+    `late` puts the count down to another war."""
+    given = {"war_field": [0] * (6 * 16), **({"people": people} if people else {})}
+    world = {**world, "reads": tuple(sorted(given))}
+
+    def campaigns(hand):
+        war, field = hand.last("war_now"), hand.write("war_field")
+        for at in range(16):
+            field[6 * at:6 * at + 6] = [war[4 * at + 1] - late, *points, 0][:6] if war[4 * at] else [0] * 6
+    run = turn.Run(State(0, {**relations.lists(world), **given}),
+                   [turn.Step("campaign", campaigns, last=("war_now",), writes=("war_field",)), *relations.steps(world)],
+                   seed, relations.numbers(over=over))
+    run.to(years, book)
+    return run
+
+
+class RelationsField(unittest.TestCase):
+    """What was won in the field and the peace that follows it."""
+    HATE = land(tie("rival", "Amber", "Birch"))
+    BEATEN, AHEAD, NOTHING = ("held off", "Amber humbled its rival", "nothing won")      # Amber always begins it
+
+    def peaces(self, *args, **more):
+        """A lost war leaves nothing to avenge here (op_war), so each war is over the rivalry and Amber begins it."""
+        over = {**OFTEN, "op_war": 0, **more.pop("over", {})}
+        return [(e["line"], tuple(e["causes"])) for e in told(fought(self.HATE, 3000, *args, over, **more), "peace")]
+
+    def share(self, rows, word):
+        return 100 * sum(word in line for line, _ in rows) // len(rows)
+
+    def test_the_side_that_wins_every_battle_nearly_always_prevails_even_when_it_is_small(self):
+        for people in (None, [100, 900, 5, 5], [900, 100, 5, 5]):
+            up, down = (self.peaces(points, people=people) for points in ((3, 0, 0, 0), (0, 3, 0, 0)))
+            self.assertGreater(len(up), 150)
+            self.assertGreater(self.share(up, self.AHEAD), 80, people)
+            self.assertGreater(self.share(down, self.BEATEN), 80, people)
+        luck = [line for line, _ in self.peaces((3, 0, 0, 0), people=[100, 900, 5, 5]) if self.BEATEN in line]
+        self.assertTrue(luck)                                                        # and now and then it does not
+
+    def test_one_battle_or_one_place_tells_less_than_many(self):
+        one, place, many = (self.share(self.peaces(p), self.AHEAD) for p in ((1, 0, 0, 0), (0, 0, 1, 0), (4, 1, 1, 0)))
+        even = self.share(self.peaces((2, 1, 0, 1)), self.AHEAD)
+        self.assertTrue(even < 50 < one < many, (even, one, many))
+        self.assertEqual(one, place)
+
+    def test_a_war_without_a_battle_ends_as_it_did_before(self):
+        plain = play(self.HATE, 1000, OFTEN)
+        for run in (fought(self.HATE, 1000, (0, 0, 0, 0), OFTEN),
+                    fought(self.HATE, 1000, (9, 0, 9, 0), OFTEN, late=1)):           # nor does another war's count tell
+            self.assertEqual(run.told(), plain.told())
+            self.assertEqual({n: run.state.lists[n] for n in relations.LISTS}, plain.state.lists)
+
+    def test_the_causes_say_why_and_are_true(self):
+        for points, won, other, none in (
+                ((2, 0, 1, 0), ("Amber won the field", "Birch opened gates to Amber"), "Birch was lucky in the peace", 1),
+                ((0, 1, 0, 0), ("Birch won the field",), "Amber was lucky in the peace", 2),
+                ((0, 1, 2, 0), ("Birch opened gates to Amber",), "Birch was lucky in the peace", 1),
+                ((1, 1, 0, 0), ("the field was even",), None, 0),
+                ((0, 0, 0, 0, 1), ("the field was even",), None, 0)):                # a battle that neither had
+            seen = {self.AHEAD: won, self.BEATEN: won, self.NOTHING: (*won, "neither could go on")}
+            if other:
+                against = self.BEATEN if none == 1 else self.AHEAD
+                seen[against] = (*won, other)
+            rows = self.peaces(points, over={"peace_field_most": 40})
+            for word, causes in seen.items():
+                self.assertEqual({why for line, why in rows if word in line}, {(*causes, RIVALRY)}, (points, word))
+        small = self.peaces((1, 0, 0, 0), people=[100, 900, 5, 5], over={"peace_field_most": 40})
+        self.assertIn(("Amber won the field", "Birch was the greater realm", RIVALRY), {why for _, why in small})
+        near = self.peaces((1, 0, 0, 0), people=[80, 100, 5, 5], over={"peace_field_most": 40})      # and a war between
+        self.assertEqual({why[1] for line, why in near if self.BEATEN in line}, {"Birch was lucky in the peace"})   # equals
+
+    def test_a_drawn_battle_changes_the_words_of_a_peace_and_not_who_has_it(self):
+        drawn, none = (self.peaces(p) for p in ((0, 0, 0, 0, 2), (0, 0, 0, 0)))
+        self.assertEqual([line for line, _ in drawn], [line for line, _ in none])
+
+    def test_a_pinned_war_and_a_dropped_peace_read_the_field_too(self):
+        got = []
+        for seed in range(30):
+            b = book(seed)
+            b.add("pin", 10, "The DM says so.", "2027-01-01", event="war", subject="Cedar", other="Amber",
+                  line="Cedar marched on Amber.")
+            b.add("drop", 11, "No peace yet.", "2027-01-01", event="peace", subject="Amber", other="Cedar", until=15)
+            got += told(fought(land(), 40, (0, 2, 0, 0), NEVER, seed=seed, book=b), "peace")
+        self.assertEqual({e["year"] for e in got}, {16})
+        ours = [e for e in got if "Cedar prevailed over Amber" in e["line"]]
+        self.assertGreater(len(ours), 22)
+        self.assertEqual({tuple(e["causes"]) for e in ours}, {("Cedar won the field", relations.PIN)})
+
+
+class RelationsDrawn(unittest.TestCase):
+    RING = [(i, (i + 1) % 8) if i < 7 else (0, 7) for i in range(8)]
+    REALMS = ["Amber", "Birch", "Cedar", "Dune", "Elm", "Flint", "Gorse", "Heath"]
+
+    def drawn(self, seed, touch=RING):
+        return relations.drawn(self.REALMS, sorted(touch), seed, 500, 1600)
+
+    def test_the_same_seed_the_same_ties_and_another_seed_others(self):
+        self.assertEqual(self.drawn(3), self.drawn(3))
+        sets = [self.drawn(seed) for seed in range(1, 41)]
+        self.assertTrue(all(a != b for i, a in enumerate(sets) for b in sets[:i]))
+        self.assertEqual(len({pair({"subject": s["ties"][0]["a"], "other": s["ties"][0]["b"]}) for s in sets}), 8)
+
+    def test_every_draw_is_sound_and_no_year_is_without_a_quarrel(self):
+        near = {tuple(sorted((self.REALMS[a], self.REALMS[b]))) for a, b in self.RING}
+        for seed in range(60):
+            got = self.drawn(seed)
+            relations.lists({"realms": self.REALMS, "opening": 500, **got})          # refused here if unsound
+            of = lambda *kinds: {tuple(sorted((t["a"], t["b"]))) for t in got["ties"] + got["facts"]
+                                 if t["kind"] in kinds}
+            foes, friends = of("rival", "claim", "embargo", "old wrong"), of("alliance", "bloc", "guarantee", "trade",
+                                                                             "old kindness")
+            self.assertFalse(foes & friends, seed)
+            self.assertTrue(friends and len(foes) > 3, seed)
+            self.assertLessEqual(foes, near, seed)                                   # an army can reach every foe
+            first = got["ties"][0]
+            self.assertEqual((first["kind"], first["since"], first["until"]), ("rival", 0, None))
+            self.assertIn(tuple(sorted((first["a"], first["b"]))), near)
+
+    def test_few_realms_or_none_that_touch(self):
+        for touch in ([], [(0, 1)], [(0, 1), (1, 2)], [(0, 1), (1, 2), (0, 2)]):
+            got = self.drawn(5, touch)
+            relations.lists({"realms": self.REALMS, "opening": 500, **got})
+            self.assertEqual(bool(got["ties"]), bool(touch))
+
+
+class RelationsDue(unittest.TestCase):
+    """How often war comes: once in every span of years, and nobody can tell in which of them."""
+    def years(self, seed, over, last=1200):
+        return [e["year"] for e in told(play(land(tie("rival", "Amber", "Birch")), last, over, seed=seed), "war")]
+
+    def test_wars_neither_bunch_nor_stay_away(self):
+        gaps, firsts = set(), set()
+        for seed in range(12):
+            got = self.years(seed, {"war_out_of": 100})
+            self.assertTrue(11 <= len(got) <= 13, got)
+            for start in range(1, 900, 50):              # wherever a window of three hundred years begins
+                self.assertTrue(2 <= sum(start <= y < start + 300 for y in got) <= 4, (seed, start, got))
+            gaps.update(b - a for a, b in zip(got, got[1:]))
+            firsts.add(got[0])
+        self.assertTrue(min(gaps) < 40 and max(gaps) > 160 and len(gaps) > 60, sorted(gaps))
+        self.assertGreater(len(firsts), 8)
+
+    def test_odds_over_one_give_a_span_so_many_wars_and_nought_gives_none(self):
+        self.assertTrue(35 <= len(self.years(3, {"war_odds": 3, "war_out_of": 100})) <= 37)
+        self.assertEqual(self.years(3, {"war_odds": 0, "war_out_of": 100}), [])
+
+
 class RelationsPeace(unittest.TestCase):
     CLAIMS = (tie("claim", "Amber", "Birch"), tie("embargo", "Cedar", "Dune"))
 
@@ -424,6 +572,9 @@ class RelationsPeace(unittest.TestCase):
         self.assertFalse(any(v & 1 for v in run.state.lists["tie_closed"]))          # no claim was settled by the run
         after = [w for w in told(run, "war") if w["year"] > offers[0]["year"] and w["causes"][0] == CLAIM]
         self.assertTrue(after)                                                       # the claim weighs as before
+        again = relations.AGAIN.format(a="Amber", d="Birch")                         # and a war over it says so
+        self.assertEqual({w["line"] for w in after}, {again})
+        self.assertNotIn(again, [w["line"] for w in told(run, "war") if w["year"] <= offers[0]["year"]])
         self.assertEqual({e["kind"] for e in run.told()}, {"war", "peace", "claim pressed"})
 
     def test_the_dm_s_pin_moves_the_holding_and_the_claim_is_settled(self):
@@ -515,7 +666,7 @@ class RelationsPeace(unittest.TestCase):
         run.to(600)
         self.assertEqual(run.faults, [])
         self.assertGreater(len(run.told()), 100)
-        self.assertEqual(min(e["year"] for e in run.told()), 100)
+        self.assertEqual(min(e["year"] for e in run.told()), 103)                    # the first war due after the opening
         for e in run.told():
             self.assertFalse(any(ch.isdigit() for ch in e["line"]), e["line"])
             self.assertTrue(e["causes"] and e["causes"] != [events.BY_CHANCE] and e["fit"])
