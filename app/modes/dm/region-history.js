@@ -10,7 +10,7 @@
 
 import { el, plainLinks, toast } from '../../core/store.js';
 import { logAfter } from '../../core/events.js';
-import { didOf, doOffer, offersIn, offerWords, pastOf, questIdOf, questOf, undoOffer, yearWords } from '../../core/history-use.js';
+import { didOf, doOffer, offersIn, offerWords, pastOf, questIdOf, questOf, toldOf, undoOffer, yearWords } from '../../core/history-use.js';
 import { changePage, longHash } from '../../core/pages.js';
 import { lineOf } from '../../core/timeline.js';
 import { dayPanel, eventsOf, keepEvent, once, sureToShow } from './days.js';
@@ -22,7 +22,7 @@ const MOST = 4;
 
 /** Say it to every player. The line of the Story has one id, so two screens say it once. */
 async function tell(campaign, page) {
-  const what = plainLinks(lineOf(page));
+  const what = toldOf(page);
   const heard = await logAfter('rumour_heard', { what, threadKey: `rumour:${page.id}` },
     { id: `hl-${longHash([campaign.id, page.id].join('\n'))}`, campaignId: campaign.id, characterId: null });
   if (!heard) return;
@@ -34,7 +34,7 @@ async function tell(campaign, page) {
 export const didRow = (campaign, d, keep) => el('div', { class: 'btnrow', 'data-did': d.id }, el('span', { class: 'fine', role: 'status' }, `${offerWords(campaign, d.e, true)}.`),
   btn('Undo', () => once(`history:${d.id}`, async () => keep(await undoOffer(campaign, d.id)), 'It is as it was'), { keep: `history:undo:${d.id}`, name: `Undo: ${offerWords(campaign, d.e, true)}` }));
 
-function row(campaign, page, keep) {
+function row(campaign, page, keep, regionId) {
   const text = plainLinks(lineOf(page));
   const why = (Array.isArray(page.fromHistory.why) ? page.fromHistory.why : []).filter((w) => w !== 'by chance' && !text.includes(w));
   const quest = questsOf(campaign).find((q) => q.id === questIdOf(campaign, page));
@@ -43,12 +43,13 @@ function row(campaign, page, keep) {
     why.length ? el('p', { class: 'muted fine' }, `Because: ${why.join(', ')}.`) : null,
     el('div', { class: 'btnrow' },
       quest ? bookLink('pages', quest.id, 'Its quest') : btn('Make a quest of it', () => once(`history:quest:${page.id}`, async () => {
-        const made = await questOf(campaign, page);
+        const made = await questOf(campaign, page, regionId);
         await readQuests(true);
         repaintQuests();
         toast(`"${made.name}" is a quest now, hidden from players`, 'ok');
       }), { keep: `history:quest:${page.id}`, name: `Make a quest of it: ${text.slice(0, 60)}` }),
       page.fromHistory.told ? el('span', { class: 'muted fine' }, 'The players heard it')
+        : !toldOf(page) ? el('span', { class: 'muted fine' }, 'All of it is only for you')
         : btn('Tell it as a rumour', () => sureToShow(page, campaign, 'Tell this to the players?') && once(`history:tell:${page.id}`, () => tell(campaign, page)),
           { keep: `history:tell:${page.id}`, name: `Tell it as a rumour: ${text.slice(0, 60)}` }),
       offersIn(page, campaign).map((o) => btn(`${offerWords(campaign, o.e, false)}?`, () => once(`history:${o.id}`, async () => keep(await doOffer(campaign, page, o))), { keep: `history:do:${o.id}` }))),
@@ -61,7 +62,7 @@ export function pastBox(desk, regionId) {
   if (!linesNow().length) return null;
   return el('section', { class: 'panel rivets scr-box', 'aria-label': 'From its history' }, el('span', { class: 'lvl' }, 'From its history'), dayPanel(() => {
     const { campaign, keep } = desk();
-    const rows = linesNow().map((p) => row(campaign, p, keep));
+    const rows = linesNow().map((p) => row(campaign, p, keep, regionId));
     return rows.length ? [fine('What you kept of it on the Story. Only you see this.'), ...rows.slice(0, MOST),
       rows.length > MOST ? fold(`past:${regionId}`, `And ${rows.length - MOST} more`, rows.slice(MOST)) : null] : [fine('Nothing is kept of it now.')];
   }));

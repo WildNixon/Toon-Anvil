@@ -23,7 +23,7 @@ import { changeCampaign } from './campaign.js';
 import { db } from './db.js';
 import { calendarOf, dateOf } from './calendar.js';
 import { doOne, undoOne } from './moves.js';
-import { longHash, newPage, newPart } from './pages.js';
+import { longHash, newPage, newPart, partsOf } from './pages.js';
 import { questStart } from './quests.js';
 import { isObject, plainLinks } from './store.js';
 import { lineOf } from './timeline.js';
@@ -51,17 +51,21 @@ export function regionsIn(page, campaign) {
 export const pastOf = (campaign, pages, regionId) => pages.filter((p) => !p._error && lineOf(p) && regionsIn(p, campaign).includes(regionId))
   .sort((a, b) => (Number(b.year) || 0) - (Number(a.year) || 0) || String(a.id).localeCompare(String(b.id)));
 
+/** What of a line may be said to players: nothing that stands in a part which is only for the DM. */
+export const toldOf = (page) => plainLinks(lineOf({ ...page, parts: partsOf(page).filter((p) => p.who === 'party') }));
+
 /** "Year 641", or nothing where the page has only loose words. */
 export const yearWords = (page) => (Number.isInteger(page.year) ? `Year ${page.year}` : '');
 
 const pageId = (campaign, page, what) => `pg-${longHash([campaign.id, page.id, what].join('\n'))}`;
 export const questIdOf = (campaign, page) => pageId(campaign, page, 'quest');
 
-/** Write it down as a quest: a rumour, hidden, all of it for the DM. Under an id that is always the same, so it is written once and never over the DM's words. */
-export async function questOf(campaign, page) {
+/** Write it down as a quest of the region `at`: a rumour, hidden, all of it for the DM. Under an id that is always the same, so it is written once and never over the DM's words. */
+export async function questOf(campaign, page, at = null) {
   const line = plainLinks(lineOf(page));
   const why = list(page.fromHistory?.why).filter((w) => typeof w === 'string' && w !== 'by chance');
-  const [regionId = null] = regionsIn(page, campaign);
+  const stands = regionsIn(page, campaign);
+  const regionId = [at, page.fromHistory?.subject].find((id) => stands.includes(id)) || stands[0] || null;
   const { record } = await db.add('pages', { ...newPage({ campaignId: campaign.id, kind: 'quest', name: line.length > 80 ? `${line.slice(0, 77).trimEnd()}...` : line.replace(/\.$/, ''),
     ...questStart(), state: 'rumour', ...(regionId ? { regionId } : {}) }), id: questIdOf(campaign, page),
   parts: [newPart([`${[yearWords(page), line].filter(Boolean).join(': ')}`, ...(why.length ? [`Because: ${why.join(', ')}.`] : []), 'What is left of it today, and who still cares?'].join('\n\n'))] });
@@ -83,6 +87,8 @@ function yearNow(campaign) {
   return asked ? asked.ends + 1 : null;
 }
 
+const areTied = (a, b) => [[a, b], [b, a]].some(([x, y]) => list(x?.ties).some((t) => t?.to?.kind === 'factions' && t.to.id === y?.id));
+
 /** What a kept line could change and has not: [{ id, e }]. */
 export function offersIn(page, campaign) {
   const h = page?.fromHistory;
@@ -92,11 +98,10 @@ export function offersIn(page, campaign) {
   const lately = Number.isInteger(page.year) && now !== null && page.year <= now && now - page.year <= LATELY;
   const out = [];
   const region = list(campaign?.regions).find((r) => r?.id === h.subject);
-  if (region && Object.hasOwn(DEAR, h.kind) && lately && (Number(region.priceMod) || 1) < 2) out.push({ id: `${page.id}:price`, e: { k: 'price', id: region.id, by: DEAR[h.kind] } });
+  if (region && Object.hasOwn(DEAR, h.kind) && lately && (Number(region.priceMod) || 1) < 2) out.push({ id: `price:${page.id}`, e: { k: 'price', id: region.id, by: DEAR[h.kind] } });
   const [a, b] = [h.subject, h.other].map((id) => list(campaign?.factions).find((f) => f?.id === id));
   if (FOES.has(h.kind) && a && b && a !== b) {
-    const tied = (x, y) => list(x.ties).some((t) => t?.to?.kind === 'factions' && t.to.id === y.id);
-    if (!tied(a, b) && !tied(b, a)) out.push({ id: `${page.id}:tie`, e: { k: 'tie', id: a.id, to: b.id, words: 'once fought a war with', feeling: -1, past: true } });
+    if (!areTied(a, b)) out.push({ id: `tie:${page.id}`, e: { k: 'tie', id: a.id, to: b.id, words: 'once fought a war with', feeling: -1, past: true } });
   }
   return out.filter((o) => !done.has(o.id));
 }
@@ -104,6 +109,9 @@ export function offersIn(page, campaign) {
 /** Do one of them, in one save with the note of it. Resolves the campaign as saved. */
 export const doOffer = (campaign, page, offer) => changeCampaign(campaign, (c) => {
   if (didOf(c).some((d) => d.id === offer.id)) return;
+  // The war and its peace both offer the tie, and another screen may have been first.
+  const faction = (id) => list(c.factions).find((f) => f?.id === id);
+  if (offer.e.k === 'tie' && areTied(faction(offer.e.id), faction(offer.e.to))) return;
   const e = doOne(c, offer.e, `tie-${longHash(`${c.id}\n${offer.id}`)}`);
   if (!e || (e.k === 'price' && !e.by)) return;
   c.worldHistory = { ...(isObject(c.worldHistory) ? c.worldHistory : {}),

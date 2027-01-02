@@ -386,9 +386,22 @@ async function make(campaign) {
  */
 async function rule(campaign, change, fresh = null, done = () => {}) {
   if (view.busy || !view.made) return;
+  const now = askedOf(newest(campaign));
+  if (now && ['seed', 'years', 'ends', 'mine'].some((k) => (now[k] ?? false) !== (view.made[k] ?? false))) {
+    // To rule on the one that is open would put it back in place of the newer one.
+    toast('Another screen has made another history since. Here it is: rule on that one', 'warn');
+    Object.assign(view, { busy: true, was: now, made: null, at: null, open: new Map(), mine: now.mine === true, seed: String(now.seed), years: String(now.years), ends: String(now.ends), said: '' });
+    repaintDays();
+    await work('back', campaign, now);
+    return;
+  }
   Object.assign(view, { busy: true, said: 'Working the years again.' });
   repaintDays();
-  if (await work('ruled', campaign, view.made, view.small, { change, fresh })) done();
+  if (!await work('ruled', campaign, view.made, view.small, { change, fresh })) return;
+  done();
+  toast('The years after are worked again', 'ok');
+  // What was pressed is gone with its line.
+  if (!document.activeElement || document.activeElement === document.body) (fieldOf('state') || fieldOf('make'))?.focus({ preventScroll: true });
 }
 
 /** Ask for one and show it. Only one that is 'made' or 'ruled' is remembered: what comes 'back', or with the 'small' things, is on the campaign already. Resolves if it was done. */

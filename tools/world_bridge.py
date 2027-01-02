@@ -778,7 +778,9 @@ def _ruled(run, rulings, teller, land: dict, rows: list, last: int) -> tuple[lis
     own = {r["id"]: r["token"] for r in sorted(realms, key=lambda r: not r["free"])}     # a power before a place of its id
     today = {frozenset((a, b)) for a, b, how, _since in _stood(land, run.seed, last) if how == "war"}
     over = {_token("p", land["places"][i]["id"]): r["token"] for r in realms for i in r["places"]}
-    longest, found, said = relations.numbers()["war_longest"], {}, {}
+    longest, found, said, struck = relations.numbers()["war_longest"], {}, {}, set()
+    now_at_war = last - 3 * WAR_AGE[1]                  # from here on _today drops the wars of those who are at war today
+    its = "It belongs to a war that is on today. Say under \"How your factions stand\" that the two are not at war."
     year_of = lambda row: row["at"] if row["do"] == "strike" else last - row["ago"]
 
     def strike(row: dict, year: int) -> str:
@@ -790,10 +792,16 @@ def _ruled(run, rulings, teller, land: dict, rows: list, last: int) -> tuple[lis
         e = next((e for e in run.events.get(year, ()) if e["kind"] == kind and teller.id(e["subject"]) == row["subject"]
                   and teller.id(e["other"]) == row["other"]), None)
         if e is None:
+            # What a war of today brings comes into the years after all this, so it cannot be found here.
+            here = {own.get(row["subject"]), over.get(_token("p", row["subject"]))}
+            if year > last - WAR_AGE[1] and any(here & pair and (kind.endswith(" ruined") or kind in (*FIGHTS, "retreat")) for pair in today):
+                return its
             return "It is not in the history of your regions as they are now."
         pair = frozenset((e["subject"], e["other"]) if kind == "war" else (over.get(e["subject"]), e["other"]))
-        if pair in today and kind in ("war", *FIGHTS, "retreat") and year > last - 3 * WAR_AGE[1]:
-            return "It belongs to a war that is on today. Say under \"How your factions stand\" that the two are not at war."
+        if pair in today and kind in ("war", *FIGHTS, "retreat") and year >= now_at_war:
+            return its
+        if kind == "war":
+            struck.add((year, pair))
         rulings.add("drop", year, "it never happened", "always", event=kind, subject=e["subject"], other=e["other"],
                     until=min(last, year + stays))
         return ""
@@ -803,7 +811,11 @@ def _ruled(run, rulings, teller, land: dict, rows: list, last: int) -> tuple[lis
         if not a or not b or a == b:
             return "One of the two holds no region now."
         a, b = sorted((a, b), key=marks.index)
-        if frozenset((a, b)) in today and year > last - 3 * WAR_AGE[1]:
+        if (year, a, b) in said:
+            return "You have said that already."
+        if (year, frozenset((a, b))) in struck:
+            return "You said that this war never happened. Take that back first."
+        if frozenset((a, b)) in today and year >= now_at_war:
             return "The two are at war today, and this is too close to the beginning of that war."
         if year > last - longest:
             return f"A war can last {longest} years, and would still be on today. Choose an earlier year."

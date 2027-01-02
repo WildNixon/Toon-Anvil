@@ -850,6 +850,10 @@ const SLOW = 20000;
 const LOST = 40000;
 async function fromServer(request) {
   const asked = fetch(request);
+  // A module of this version is never answered with that of another: the two would not fit together.
+  const markOf = (at) => /\/~([0-9a-f]{12})\//.exec(at || '')?.[1];
+  const mark = markOf(request.url);
+  if (mark && markOf((await caches.match(plain(new URL(request.url))))?.url) !== mark) return asked;
   const after = (ms) => new Promise((done) => { setTimeout(done, ms, null); });
   const soon = await Promise.race([asked, after(SLOW)]);
   if (soon) return soon;

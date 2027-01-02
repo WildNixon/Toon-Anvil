@@ -107,12 +107,17 @@ class WhatIsTold(unittest.TestCase):
         new = {x["id"]: x["name"] for x in other["places"] + other["powers"]}
         old = {x["id"]: x["name"] for x in land["places"] + land["powers"]}
         first = {name: new[key] for key, name in old.items()}
-        for a, b in zip(one["events"], two["events"]):
-            self.assertEqual({**a, "line": "", "causes": ""}, {**b, "line": "", "causes": ""})
-            line = a["line"]
+        def renamed(line):
             for name in sorted(first, key=len, reverse=True):
                 line = line.replace(name, first[name]).replace(name[0].upper() + name[1:], first[name])
-            self.assertEqual(line, b["line"])
+            return line
+
+        for a, b in zip(one["events"], two["events"]):
+            self.assertEqual({**a, "line": "", "causes": "", "told": ""}, {**b, "line": "", "causes": "", "told": ""})
+            self.assertEqual(renamed(a["line"]), b["line"])
+            self.assertEqual([renamed(s) for s in a.get("told", [])], b.get("told", []))
+        self.assertTrue(any(e.get("told") for e in one["events"]))
+        self.assertEqual(one["towns"], two["towns"])
 
     def test_every_sentence_of_the_engine_has_one_of_ours(self):
         from worldengine import campaign, choices, relations, towns, trade, weather
@@ -493,7 +498,7 @@ class TheAnswer(unittest.TestCase):
 
     def test_it_says_whose_it_is_and_the_made_up_one_is_as_it_was(self):
         mine, plain = world_history.make(7, 60, ["Left out"], land=land_of(8)), world_history.make(7, 60)
-        self.assertEqual(set(mine) - set(plain), {"mine", "land", "stands"})
+        self.assertEqual(set(mine) - set(plain), {"mine", "land", "stands", "ruled", "towns", "quiet"})
         self.assertEqual((mine["mine"], mine["names"]), (True, []))
         self.assertEqual(sorted(mine["realms"]), sorted(POWERS + [p["name"] for p in land_of(8)["places"] if p["power"] is None]))
         self.assertEqual(plain["rules"], "world-history-2")

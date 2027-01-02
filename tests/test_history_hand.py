@@ -106,7 +106,16 @@ class WhatIsRuled(unittest.TestCase):
         war = next(e for e in got["events"] if e.get("today"))
         new = self.make(strike(war), state(8, "f-0", "f-1"), land=land)
         self.assertEqual(self.fits(new), [False, False])
+        for seed in (1, 3):                                # nor what it brought, and it says why
+            e = next(e for e in self.make(land=land, seed=seed)["events"] if e["at"] >= 895 and (e["kind"].endswith(" ruined") or e["kind"] in world_bridge.FIGHTS))
+            self.assertIn("a war that is on today", self.make(strike(e), land=land, seed=seed)["ruled"][0]["why"])
+        self.assertEqual([self.fits(self.make(state(ago, "f-0", "f-1"), land=land, seed=1)) for ago in (18, 19)], [[False], [True]])
         self.assertEqual(new["events"], got["events"])
+
+    def test_one_that_goes_against_another_says_so(self):
+        war = next(e for e in self.make()["events"] if e["kind"] == "war")
+        self.assertIn("Take that back first", self.make(strike(war), state(900 - war["at"], war["subject"], war["other"]))["ruled"][1]["why"])
+        self.assertEqual(self.make(state(200, "f-0", "f-1"), state(200, "f-1", "f-0", "w2"))["ruled"][1]["why"], "You have said that already.")
 
     def test_what_is_refused(self):
         ok = strike({"at": 700, "kind": "war", "subject": "a", "other": "b"})
@@ -221,6 +230,34 @@ class WhatItIsGoodFor(unittest.TestCase):
         self.assertEqual((got["stands"], got["tied"], got["done"]), (0, 0, []), "a tie out of the history does not go back into it")
         self.assertEqual(got["back"], self.CAMP)
 
+    def test_a_tie_the_dm_writes_in_counts_again_and_is_made_once(self):
+        got = use("""
+          const { landOf } = await import(app + '/core/world-land.js');
+          const { db, initDb, MemoryAdapter } = await import(app + '/core/db.js');
+          const tie = (words) => landOf({ ...g.c, factions: [{ ...g.c.factions[0], ties: [{ id: 't', to: { kind: 'factions', id: 'f2' }, words, feeling: -1, past: true }] }, g.c.factions[1]] }).stands.map((s) => s.how);
+          await initDb({ inject: new MemoryAdapter() });
+          await db.put('campaigns', structuredClone(g.c));
+          for (const p of g.pages) await u.doOffer(await db.get('campaigns', 'c'), p, u.offersIn(p, g.c)[0]);
+          const c = await db.get('campaigns', 'c');
+          return [tie('once fought a war with'), tie('at war with'), c.factions.flatMap((f) => f.ties || []).length, u.didOf(c).length];""",
+                  pages=[line("a", "war", "f1", "f2"), line("b", "peace", "f1", "f2")], c=self.CAMP)
+        self.assertEqual(got, [[], ["war"], 1, 1])
+
+    def test_a_copy_of_the_campaign_offers_nothing_twice(self):
+        got = use("""
+          const f = await import(app + '/core/campaign-file.js');
+          const { db, initDb, MemoryAdapter } = await import(app + '/core/db.js');
+          await initDb({ inject: new MemoryAdapter() });
+          await db.put('campaigns', g.c);
+          await db.put('pages', g.page);
+          await u.doOffer(g.c, g.page, u.offersIn(g.page, g.c)[0]);
+          const file = f.readCampaignFile(JSON.stringify(await f.makeCampaignFile(db, 'c', '1')));
+          await f.openCampaignFile(db, await f.planOpen(db, file, { copy: true }));
+          const c = (await db.list('campaigns')).find((x) => x.id !== 'c');
+          const page = (await db.list('pages')).find((p) => p.campaignId === c.id);
+          return [page.id !== 'pg-a', u.didOf(c).length, u.offersIn(page, c).length];""", page=line("pg-a", "siege", "r1", "f2"), c={**self.CAMP, "name": "One"})
+        self.assertEqual(got, [True, 1, 0])
+
     def test_what_is_kept_beside_what_was_asked(self):
         rows = [{"id": "ru-1", "do": "strike", "at": 700, "kind": "war", "subject": "f1", "other": "f2", "line": "x"}, {"id": "ru-2", "do": "state", "ago": 9, "subject": "f1", "other": "f2"}]
         bad = [None, {}, {**rows[0], "at": "7"}, {**rows[1], "other": ""}, {**rows[0], "do": "lift"}]
@@ -305,6 +342,10 @@ class InTheBrowser(Screens):
         (quest,) = self.pages("quest")
         self.assertEqual((quest["state"], quest["regionId"], quest["shown"], {p["who"] for p in quest["parts"]}), ("rumour", "r1", False, {"dm"}))
         self.assertIn("Because: a claim on land.", quest["parts"][0]["text"])
+        # What the DM adds for themself is not told with it.
+        self.keep("pages", {**kept, "parts": [*kept["parts"], {"id": "own", "text": "Vex opened the gate.", "who": "dm"}]})
+        page.reload()
+        self.shows(page, "Vex opened the gate.", box)
         # A rumour: The Ropewalk is not known to the players, so it asks.
         page.evaluate("() => { window.asked = []; window.yes = false; window.confirm = (said) => { window.asked.push(said); return window.yes; }; }")
         page.get_by_role("button", name="Tell it as a rumour").click()
@@ -329,7 +370,7 @@ class InTheBrowser(Screens):
     def test_a_player_has_no_cause_seed_or_subject_of_it(self):
         self.keep("pages", {**line("pg-1", "siege", "r1", "f2"), "shown": True})
         self.keep("campaigns", {**self.disk("campaigns", "c"), "worldHistory": {**ASKED, "rulings": [{"id": "ru-1", "do": "state", "ago": 9, "subject": "f1", "other": "f2"}],
-                                                                              "did": [{"id": "pg-1:price", "page": "pg-1", "line": "secret line", "day": 1, "e": {"k": "price", "id": "r1", "by": .2}}]}})
+                                                                              "did": [{"id": "price:pg-1", "page": "pg-1", "line": "secret line", "day": 1, "e": {"k": "price", "id": "r1", "by": .2}}]}})
         kim = self.seat("Kim", claim="kim")
         raw = json.dumps([self.get(path, token=kim).body for path in ("/api/pages", "/api/pages/pg-1", "/api/pages?kind=event", "/api/campaigns", "/api/campaigns/c")])
         self.assertIn("Hale laid siege to Salt March.", raw)
@@ -363,6 +404,8 @@ class InTheBrowser(Screens):
         self.shows(page, "A war of your own began.", self.HERE)
         self.assertIn("Year 500", page.inner_text(f"{self.HERE} [data-ruling]:last-child"))
         self.assertEqual(self.history()["rulings"][1]["ago"], 199)
+        self.assertEqual([self.key(page, f"state:{k}").input_value() for k in ("one", "two", "year")], ["", "", ""])
+        self.assertEqual(page.locator(f"{self.HERE} [data-ruling]").count(), 2)
         # It is there after a reload. When the map has changed since, what no longer fits says so, and stays.
         page.close()
         self.unfit = {"strike"}
@@ -384,6 +427,13 @@ class InTheBrowser(Screens):
             page.wait_for_function("(s) => !document.querySelector(s).innerText.includes('Working')", arg=self.HERE)
         self.came(lambda: "rulings" in self.history(), False)
         self.assertEqual(self.key(page, f"keep:{war}").inner_text(), "Kept")
+        # Another screen made another one since: nothing is ruled on the old, and the new one comes.
+        self.assertEqual(self.put("/api/campaigns/c", {**self.disk("campaigns", "c"), "worldHistory": {**ASKED, "seed": 8, "ends": 650}}, token=self.dm).status, 200)
+        page.wait_for_timeout(600)
+        self.key(page, f"open:{war}").click()
+        self.key(page, f"strike:{war}").click()
+        page.wait_for_function("(s) => document.querySelector(s).innerText.includes('to 650')", arg=self.HERE)
+        self.assertEqual((self.history()["seed"], "rulings" in self.history(), self.asked[-1]["seed"]), (8, False, 8))
         self.assertEqual(page.crashed, [])
 
     def test_a_battle_and_a_ruin_are_saved_and_never_written_over(self):

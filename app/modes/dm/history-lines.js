@@ -38,8 +38,9 @@ const yearAt = (made) => (at) => made.ends - Math.max(WORKED, made.years) + at;
 
 /* ---- a line, opened ---- */
 
-const saved = new Map();     // a line -> the page it became, in this window
-const led = new Map();       // a line and a side -> who led it, as the DM typed it
+const saved = new Map();     // a line of one history -> the page it became, in this window
+const led = new Map();       // the same with a side -> who led it, as the DM typed it
+const mark = (hand, id) => [hand.campaign.id, hand.made.seed, id].join('|');
 
 const opens = (e, made) => Boolean(e.told?.length || (buildingIn(e) && made.towns?.[e.subject]) || canStrike(e, made));
 
@@ -52,21 +53,21 @@ export function openButton(hand, e, id) {
     { 'aria-expanded': String(open), 'aria-label': `${open ? 'Close' : 'Open'}: year ${yearOf(e, made)}, ${e.line.slice(0, 60)}` });
 }
 
-/** Save what is open as a page, once. */
-const saveButton = (hand, id, words, work) => (saved.has(id) ? bookLink('pages', saved.get(id), 'Open it in the World book')
-  : hand.button(`save:${id}`, words, () => once(`worldhistory:save:${id}`, async () => {
+/** Save what is open as a page, once. The button stays, for a page can be taken away again, and it writes over nothing. */
+const saveButton = (hand, id, words, work) => el('div', { class: 'world-land-line' }, hand.button(`save:${id}`, words, () => once(`worldhistory:save:${id}`, async () => {
     const { page, was } = await work();
-    saved.set(id, page.id);
+    saved.set(mark(hand, id), page.id);
     toast(was ? `"${page.name}" was there already. Nothing was written over it` : `"${page.name}" is in your World book, hidden from players`, was ? 'warn' : 'ok');
-  })));
+  })), saved.has(mark(hand, id)) ? bookLink('pages', saved.get(mark(hand, id)), 'Open it in the World book') : null);
 
 function battle(hand, e, id) {
   const { campaign, made } = hand;
   const region = regionOf(campaign, e.subject);
-  const sides = [e.other, factionOf(campaign, region?.heldBy) ? region.heldBy : e.subject];
+  // Who held it in the land this was worked from, whoever holds it by now.
+  const sides = [e.other, list(made.sent?.places).find((p) => p.id === e.subject)?.power || e.subject];
   const field = (who, i) => el('label', { class: 'world-history-field' }, el('span', { class: 'fine' }, `Who led ${whoIs(campaign, who)}?`),
-    el('input', { type: 'text', maxlength: '80', value: led.get(`${id}:${i}`) || '', 'data-keep': `worldhistory:led:${id}:${i}`, placeholder: 'Left empty: nobody is named', onInput: (ev) => led.set(`${id}:${i}`, ev.target.value) }));
-  const words = () => [`Year ${yearOf(e, made)}. ${e.line}`, sides.map((who, i) => [led.get(`${id}:${i}`)?.trim(), who]).filter(([name]) => name)
+    el('input', { type: 'text', maxlength: '80', value: led.get(mark(hand, `${id}:${i}`)) || '', 'data-keep': `worldhistory:led:${id}:${i}`, placeholder: 'Left empty: nobody is named', onInput: (ev) => led.set(mark(hand, `${id}:${i}`), ev.target.value) }));
+  const words = () => [`Year ${yearOf(e, made)}. ${e.line}`, sides.map((who, i) => [led.get(mark(hand, `${id}:${i}`))?.trim(), who]).filter(([name]) => name)
     .map(([name, who]) => `${name} led ${whoIs(campaign, who)}.`).join(' '), e.told.join(' ')].filter(Boolean);
   return [el('p', { class: 'world-history-told' }, e.told.join(' ')), el('div', { class: 'world-history-ask' }, sides.map(field)),
     saveButton(hand, id, 'Save the battle as a page', () => saveBattle(campaign, made, e, { name: `The battle of ${region?.name || 'No name'}, year ${yearOf(e, made)}`, regionId: region?.id, words: words() }))];
@@ -101,9 +102,10 @@ export function opened(hand, e, id) {
 function ruledRow(hand, r) {
   const { campaign, made, button, busy } = hand;
   const got = list(made.ruled).find((x) => x.id === r.id);
-  const year = r.do === 'strike' ? yearAt(made)(r.at) : made.ends - r.ago;
+  // The same year of the engine is another one in a shorter history, and may lie after its end.
+  const year = r.do === 'state' ? made.ends - r.ago : r.at <= Math.max(WORKED, made.years) ? yearAt(made)(r.at) : null;
   const words = r.do === 'strike' ? `It never happened: ${r.line || r.kind}` : `It happened: war between ${whoIs(campaign, r.subject)} and ${whoIs(campaign, r.other)}.`;
-  return el('li', { 'data-ruling': r.id }, el('span', { class: 'timeline-when' }, `Year ${year}`),
+  return el('li', { 'data-ruling': r.id }, el('span', { class: 'timeline-when' }, year === null ? '' : `Year ${year}`),
     el('span', { class: 'grow' }, words, got && !got.fits ? el('span', { class: 'warn fine' }, ` It no longer fits, so it does nothing now. ${got.why}`) : null),
     button(`lift:${r.id}`, 'Take back', () => hand.rule((all) => all.filter((x) => x.id !== r.id)), { off: busy, 'aria-label': `Take back: ${words.slice(0, 80)}` }));
 }
@@ -120,7 +122,10 @@ function stateForm(hand, sides) {
       if (!one.value || !two.value || one.value === two.value) { toast('Choose two who were at war', 'warn'); return; }
       if (!Number.isInteger(at) || at < least || at > most) { toast(`Write the year the war began, from ${least} to ${most}`, 'warn'); return; }
       const ruling = { id: newId('ru'), do: 'state', ago: most - at, subject: one.value, other: two.value };
-      hand.rule((all) => [...all, ruling], ruling.id, () => { one.value = ''; two.value = ''; year.value = ''; });
+      hand.rule((all) => [...all, ruling], ruling.id, () => {
+        // The fields on the screen by then are others, drawn while it was worked.
+        for (const key of ['one', 'two', 'year']) document.querySelectorAll(`[data-keep='worldhistory:state:${key}']`).forEach((f) => { f.value = ''; });
+      });
     }, { off: busy }));
 }
 
@@ -130,7 +135,9 @@ export function ruledPart(hand, sides) {
   if (!made.mine) return null;
   const all = ruledOf(campaign);
   const unfit = all.filter((r) => list(made.ruled).some((x) => x.id === r.id && !x.fits)).length;
+  const same = (a, b) => a.length === b.length && a.every((r) => b.some((x) => x.id === r.id));
   return el('section', { class: 'world-history-ruled', 'aria-label': 'What you ruled' },
+    hand.busy || same(all, list(made.ruled)) ? null : el('p', { class: 'warn fine', role: 'status' }, 'This list was changed on another screen. Make the history again, and the lines follow it.'),
     all.length ? [el('h3', { class: 'world-history-part' }, 'What you ruled'),
       unfit ? el('p', { class: 'warn fine', role: 'status' }, `${unfit === 1 ? 'One of these no longer fits' : `${unfit} of these no longer fit`} the history of your regions as they are now.`) : null,
       el('ol', { class: 'timeline-rows world-history-rows' }, all.map((r) => ruledRow(hand, r)))] : null,
