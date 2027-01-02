@@ -34,11 +34,11 @@ import { regionPins } from './heights.js';
 export const SIZES = ['tiny', 'small', 'middling', 'large'];
 export const MOST_PLACES = 40;          // as in tools/world_bridge.py
 const LONGEST_NAME = 200;               // and this
-/** How two may stand, the strongest first: of several ties between two it is the one that is taken. */
+/** How two may stand, the strongest first: of several ties between two it is the one that is taken, and words that are known go before a guess. */
 export const STANDS = ['war', 'rival', 'ally', 'none'];
 /** The words of a tie, and what they are for the engine. */
 const STANDING = new Map([
-  ...['at war with', 'at war', 'in a war with', 'fighting a war with', 'fights a war with', 'in open war with', 'at open war with'].map((w) => [w, 'war']),
+  ...['at war with', 'at war', 'in a war with', 'fighting a war with', 'fights a war with', 'in open war with', 'at open war with', 'war with', 'at war against', 'wages war on', 'wages war against', 'has declared war on', 'declared war on'].map((w) => [w, 'war']),
   ...['rival of', 'rivals of', 'rivals', 'a rival of', 'enemy of', 'enemies of', 'an enemy of', 'hates', 'claims land of'].map((w) => [w, 'rival']),
   ...['allied with', 'allied to', 'ally of', 'allies of', 'an ally of', 'friendly with', 'friend of', 'friends with', 'vassal of', 'protects', 'serves', 'member of'].map((w) => [w, 'ally']),
 ]);
@@ -235,7 +235,8 @@ function standing(campaign, holders, stand) {
       if (!got) continue;
       const key = touchKey(f.id, to);
       const had = out.get(key);
-      if (had && STANDS.indexOf(had.how) <= STANDS.indexOf(got.how)) continue;
+      const sure = had?.from === 'tie';
+      if (had && (sure !== got.sure ? sure : STANDS.indexOf(had.how) <= STANDS.indexOf(got.how))) continue;
       const [a, b] = [f.id, to].sort(inOrder);
       out.set(key, { a, b, how: got.how, from: got.sure ? 'tie' : 'guess', words: String(t.words ?? '').trim() });
     }

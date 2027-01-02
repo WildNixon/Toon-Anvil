@@ -677,35 +677,36 @@ def _today(run, rulings, land: dict, last: int) -> dict:
     marks = [r["token"] for r in realms]
     wars = sorted(tuple(sorted(pair, key=marks.index)) for pair in wars)
     least, most = WAR_AGE
-    for a, b in wars:                                    # no other war of these two runs into it
-        rulings.add("drop", max(1, last - 3 * most), "their war of today comes", "always", event="war", subject=a, other=b,
-                    until=max(1, last - most - 1))
     over = {_token("p", p["id"]): realms[r]["token"] for r, realm in enumerate(realms) for p in (land["places"][i] for i in realm["places"])}
     at = {p["id"]: _token("p", p["id"]) for p in land["places"]}
     touch = [(at[a], at[b]) for a, b, _how in land["touch"]]
+    edges = {pair: next(((p, q) for p, q in touch if {over[p], over[q]} == set(pair)), None) for pair in wars}
     first = {pair: chance.pick(run.seed, "war of today", *pair, of=most - least + 1) for pair in wars}
-    made, todo = {}, list(wars)
-    for turn in range(TRIES + 1):
+    made, todo, given = {}, list(wars), set()
+    while todo:
         for pair in todo:
-            a, b = pair
-            for n in made.get(pair, ()):
-                rulings.add("lift", 1, "it came to no blows", "always", ruling=n)
-            out[pair] = last - least - (first[pair] + turn) % (most - least + 1)
-            line = f"{a} went to war with {b}."
-            made[pair] = [rulings.add("pin", out[pair], "they are at war today", "always", event="war", subject=a, other=b, line=line)["n"],
-                          rulings.add("drop", out[pair], "they are at war today", "always", event="peace", subject=a, other=b, until=last)["n"]]
-            edge = next(((p, q) for p, q in touch if (over[p], over[q]) in ((a, b), (b, a))), None)
-            if turn == TRIES and edge:
-                p = edge[chance.pick(run.seed, "where", a, b, of=2)]
+            (a, b), tried = pair, len(made.get(pair, ())) // 3
+            if tried > TRIES:                            # in vain so often: now it is given its battle
+                given.add(pair)
+                p = edges[pair][chance.pick(run.seed, "where", a, b, of=2)]
                 foe, own = (b, a) if over[p] == a else (a, b)
                 rulings.add("pin", out[pair] + 1, "they are at war today", "always", event="battle", subject=p, other=foe,
                             line=campaign.FOUGHT[2].format(a=foe, d=own, p=p))
+                continue
+            for n in made.setdefault(pair, [])[-3:]:
+                rulings.add("lift", 1, "it came to no blows", "always", ruling=n)
+            out[pair] = last - least - (first[pair] + tried) % (most - least + 1)
+            line = f"{a} went to war with {b}."
+            # No other war of these two runs into it: the last one before it is long over by then.
+            made[pair] += [rulings.add(kind, year, "they are at war today", "always", event=event, subject=a, other=b, **more)["n"]
+                           for kind, year, event, more in (("drop", max(1, last - 3 * most), "war", {"until": max(1, out[pair] - 1)}),
+                                                           ("pin", out[pair], "war", {"line": line}), ("drop", out[pair], "peace", {"until": last}))]
         run.to(last, rulings)
         met = {(frozenset((e["other"], over[e["subject"]])), e["year"]) for e in run.told()
                if e["year"] > last - most - 1 and e["kind"] in FIGHTS}
-        todo = [pair for pair in todo if not any((frozenset(pair), y) in met for y in range(out[pair] + 1, last + 1))]
-        if not todo:
-            break
+        # All of them are looked at each time: where one begins moves the armies of the others.
+        todo = [pair for pair in wars if edges[pair] and pair not in given
+                and not any((frozenset(pair), y) in met for y in range(out[pair] + 1, last + 1))]
     return out
 
 
@@ -761,7 +762,10 @@ def _stands(run, land: dict, teller: Teller, wars: dict, last: int) -> list[dict
         say("war", "{a} and {b} are at war.", {"a": a, "b": b}, year)
     if len(on) > 3:
         rows.append({"kind": "war", "line": f"{len(on) - 2} more wars are on.", "who": [], "at": None})
-    shut = [(places[p], realms[a]) for p, a in enumerate(lists["siege_by"]) if a >= 0]
+    holds = {place: r for r, realm in enumerate(_realms(land)) for place in realm["places"]}
+    # A siege of this year is over when the peace was made in it.
+    shut = [(places[p], realms[a]) for p, a in enumerate(lists["siege_by"])
+            if a >= 0 and lists["war_now"][4 * (min(a, holds[p]) * count + max(a, holds[p]))]]
     if len(shut) == 1:
         say("siege", "{p} lies under siege by {a}.", {"p": shut[0][0], "a": shut[0][1]})
     else:

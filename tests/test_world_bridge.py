@@ -244,6 +244,18 @@ class ItEndsInToday(unittest.TestCase):
             self.assertTrue(self.fights(got, land, next(e for e in got["events"] if e.get("today"))))
             self.assertEqual(got["faults"], 0)
 
+    def test_it_does_not_begin_twice(self):
+        """In these seeds the engine's own war of the same two fell into the years before it."""
+        self.check((231, 385, 390, 402, 450), at_war((0, 1, "war"), n=3), [("f-0", "f-1")])
+
+    def test_every_one_of_many_wars_was_fought(self):
+        land = at_war((0, 1, "war"), (0, 2, "war"), (1, 2, "war"), n=12, held=(0, None, 1, None, 2))
+        self.check(range(1, 7), land, [("f-0", "f-1"), ("f-0", "f-2"), ("f-1", "f-2")])
+
+    def test_no_siege_is_on_when_the_peace_was_made_this_year(self):
+        stands = world_history.make(5, 1198, land=land_of(8))["stands"]
+        self.assertEqual([s["kind"] for s in stands if s["kind"] in ("siege", "truce")], ["truce"])
+
     def test_two_that_do_not_touch_are_at_war_all_the_same(self):
         land = {**at_war((0, 1, "war"), n=3, held=(0, None, 1)), "touch": [["r-00", "r-01", "land"], ["r-01", "r-02", "land"]]}
         got = world_history.make(1, 300, land=land)

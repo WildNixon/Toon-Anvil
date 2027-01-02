@@ -207,7 +207,7 @@ function warsOf(got) {
   const far = wars.filter((s) => !s.touch);
   const both = (s) => s.names.join(' and ');
   const some = (all) => `${all.slice(0, 3).map(both).join('; ')}${all.length > 3 ? `; and ${all.length - 3} more` : ''}`;
-  return [wars.length ? el('p', { class: 'fine' }, `At war today: ${some(wars)}. The history tells how it began, and it is still on in the last year.`) : null,
+  return [wars.length ? el('p', { class: 'fine' }, `At war today: ${some(wars)}. The history ends with it still on.`) : null,
     far.length ? el('p', { class: 'fine' }, `The regions of ${some(far)} do not touch, so there may be no battle to tell. Their neighbours can be put right.`) : null];
 }
 
@@ -481,7 +481,7 @@ function landMoved(campaign, { mine, land, sent }, was) {
 function standing({ stands = [], ends, years }) {
   return stands.length ? el('section', { class: 'world-history-stands', 'aria-label': 'How things stand' }, el('h3', { class: 'world-history-part' }, `How things stand in year ${ends}`),
     el('ul', {}, stands.slice(0, 6).map((s) => el('li', {}, s.line,
-      Number.isInteger(s.year) ? el('span', { class: 'muted fine' }, ` Since year ${ends - years + s.year}.`) : null)))) : null;
+      s.year >= 1 ? el('span', { class: 'muted fine' }, ` Since year ${ends - years + s.year}.`) : null)))) : null;
 }
 
 function answer(campaign, mine) {

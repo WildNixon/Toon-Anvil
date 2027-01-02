@@ -154,6 +154,7 @@ class TheLand(unittest.TestCase):
         self.assertIsNone(ties(who()), "nothing said, nothing sent")
         self.assertEqual(ties(who([tie("f2", " At war  with. ", -2), tie("f3", "allied with", 2), tie("f4", "rival of", -1)])), [["f1", "f2", "war"], ["f1", "f3", "ally"], ["f1", "f4", "rival"]])
         self.assertEqual(ties(who([tie("f2", "allied with", 2)], [tie("f1", "at war with", -2)])), [["f1", "f2", "war"]], "the strongest of several")
+        self.assertEqual(ties(who([tie("f2", "allied with", 2)], [tie("f1", "owes", -1)])), [["f1", "f2", "ally"]], "what is known goes before a guess")
         got = self.land(who([tie("f2", "was once at war with", -1), tie("f3", "owes", 0), tie("f4", "adores", 2)]))["stands"]
         self.assertEqual([(s["b"], s["how"], s["from"]) for s in got], [("f2", "rival", "guess"), ("f4", "ally", "guess")], "no war is made out of words nobody knows")
         # Not of one that holds nothing, a person, itself, or what nobody can read.
