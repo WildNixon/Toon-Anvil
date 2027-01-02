@@ -145,6 +145,8 @@ and are left as they are.
 - The note in Settings that no service reads your own text aloud is gone: with the switch for books, one may now.
 
 ### Fixed
+- **A scene's map goes to the screens once.** When you went from the map of the world to a scene before the world was saved,
+  the scene went out a second time, also when the server had just refused it.
 - **The phones no longer wait while a long history is worked.** It has a process of its own. During 1,600 years a phone's
   request took about 4 thousandths of a second, and not 750.
 - **The seed of a history is drawn by chance.** It was the campaign's own, which every phone is sent for the weather, and
