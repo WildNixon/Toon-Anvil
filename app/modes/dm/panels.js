@@ -24,6 +24,7 @@ import { getContext, logAfter } from '../../core/events.js';
 import { activeCampaign, stampDay, writePerson } from '../../core/campaign.js';
 import { lookWords } from '../../core/book-voice.js';
 import { along, lookLine } from './voice.js';
+import { readPacks } from './realm-here.js';
 import { toCopper } from '../../core/rules2024.js';
 import { CHEST, trade } from '../../core/trade.js';
 import { homeOf } from './trades.js';
@@ -379,9 +380,10 @@ let campAsked = null;
 function askCampaign(redraw) {
   const { campaignId } = getContext();
   if (campAsked || (Date.now() - campRead < 20000 && (campaignId || null) === (camp?.id || null))) return;
-  campAsked = activeCampaign().then((c) => {
+  // The pack of its world too: this screen may be the first that was opened.
+  campAsked = Promise.all([activeCampaign(), readPacks().catch(() => {})]).then(([c]) => {
     campRead = Date.now();
-    const other = JSON.stringify([camp?.id, camp?.voice]) !== JSON.stringify([c?.id, c?.voice]);
+    const other = JSON.stringify([camp?.id, camp?.voice, camp?.realm]) !== JSON.stringify([c?.id, c?.voice, c?.realm]);
     camp = c;
     if (other) redraw();
   }, () => { campRead = Date.now(); }).finally(() => { campAsked = null; });
@@ -455,11 +457,11 @@ function npcVoice(npc, redraw) {
         capability: 'npc_voice',
         maxTokens: 220,
         system: goes.system('You write short, concrete NPC descriptions for a tabletop '
-          + 'game master. No rules, no dice, no stat blocks.'),
-        samples: goes.samples(deal),
+          + 'game master. No rules, no dice, no stat blocks.', prompt),
+        samples: goes.samples(deal, prompt),
         prompt,
       }), { shown: who, words: `${prompt}${goes.leaves ? `\n\n(With them goes ${goes.leaves.replace(/^, and /, '')}.)` : ''}` });
-      const copied = r.ok ? goes.wrong(r.text) : '';
+      const copied = r.ok ? goes.wrong(r.text, prompt) : '';
       npc._voiceBusy = false;
       if (copied) toast(copied, 'bad');
       else if (r.ok) {

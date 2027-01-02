@@ -115,7 +115,7 @@ class Beside(Two):
 
     def test_every_kind_there_is_was_thought_of(self):
         """A new kind of record has to be put on one side or the other here."""
-        of_no_campaign = {"characters", "homebrew", "custom-monsters", "custom-items", "custom-spells", "profiles"}
+        of_no_campaign = {"characters", "homebrew", "custom-monsters", "custom-items", "custom-spells", "realms", "profiles"}
         self.assertEqual(set(serve.KINDS), {*ending.OWNED, *of_no_campaign})
 
     # ---- put away -----------------------------------------------------------

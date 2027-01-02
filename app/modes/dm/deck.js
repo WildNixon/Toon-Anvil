@@ -49,7 +49,7 @@ import { broughtIn } from '../../core/life.js';
 import { heightPath, regionPins, regionsOf } from '../../core/heights.js';
 import { worldButton } from './world-bring.js';
 import { fits, listed, sideBySide, tuck, work } from './desk-fit.js';
-import { studioBox } from './studio.js';
+import { setUpDone, studioBox, toSetUp } from './studio.js';
 import { mapStrip } from './map-room.js';
 import { allOpen, goHeight, heightNow, heightsBar, isOpen, setOpen, settle, allTogether, roomOpen, unfold, wayButton } from './heights.js';
 import { pactLines, regionTab, regionsView } from './region.js';
@@ -72,6 +72,7 @@ import { calendarPanel } from './calendar.js';
 import { movesPanel } from './moves.js';
 import { isOn as worldMoves, waitsOf } from '../../core/moves.js';
 import { deckDay, once, readEvents, repaintDays } from './days.js';
+import { readPacks } from './realm-here.js';
 import { dayNow, heldTo, landMade, makers } from './landing.js';
 import { clockSet, dayTurned, finishThem, strikePart } from './strikes.js';
 import { lookAtReady, readyList } from './reveal.js';
@@ -144,7 +145,7 @@ export async function render(root, desk, read = null) {
   if (landOn) setOpen('books', true);
   // All of it at once, and the pages one time for everybody on this screen.
   const pages = read || allPages();
-  [tables, pagesHere] = await Promise.all([dmTables(), pages.catch(() => pagesHere), refresh(), readQuests(true, pages), readEvents(true, pages), lookAtReady(pages)]);
+  [tables, pagesHere] = await Promise.all([dmTables(), pages.catch(() => pagesHere), refresh(), readQuests(true, pages), readEvents(true, pages), readPacks(), lookAtReady(pages)]);
   if (root !== container || !here()) return;
   ready = true;
   if (want?.pin) openPin(`deck:${want.map}`, want.pin);
@@ -317,13 +318,17 @@ function world(S) {
     ['books', 'Books and campaigns', () => [bench() ? null : ingestPanel(), isOpen('campaigns') ? null : el('div', { class: 'btnrow' }, unfold('campaigns', 'Campaigns', draw))].filter(Boolean)],
     ['campaigns', 'Campaigns', () => [campaignPanel()]],
   ];
+  // A campaign that came out of a book: what can be made of it stands open once, as soon as there are scenes to make it of.
+  if (toSetUp(campaign) && S.scenes.length && !bench() && setUp !== campaign.id) { setUp = campaign.id; setOpen('studio', true); requestAnimationFrame(() => document.querySelector('[data-room="studio"]')?.scrollIntoView({ block: 'start' })); }
+  const waiting = toSetUp(campaign) && S.scenes.length && !isOpen('studio') ? el('div', { class: 'strip', 'data-setup': '' }, el('span', { class: 'grow' }, 'Set up the campaign: its maps, pictures, voices and sounds, with what each costs.'),
+    unfold('studio', 'Set it up', draw, { small: true }), el('button', { type: 'button', class: 'act ghost small', 'data-keep': 'setup:later', onClick: () => setUpDone(S).then(draw) }, 'Not now')) : null;
   // A part that is open, or a book that is filed, is the work then, and takes the length it needs.
   if (fits(S) && !bench() && !rooms.some(([key]) => isOpen(key))) {
-    return [work('world', { top: [fresh, lostWords({ campaign, map: mapRecord, maps, redraw: draw }), campaign.sourceSlug && !broughtIn(campaign, pagesOf(pagesHere, campaign)) ? bookNudge() : null, dialsPanel()],
+    return [work('world', { top: [fresh, waiting, lostWords({ campaign, map: mapRecord, maps, redraw: draw }), campaign.sourceSlug && !broughtIn(campaign, pagesOf(pagesHere, campaign)) ? bookNudge() : null, dialsPanel()],
       left: regionsPanel(), right: [sideBySide(clocksPanel(), comingBox(S)), countsBox(S), readyList(campaign, { always: true })],
       folds: [tuck('factions', 'Who holds power', listed((campaign.factions || []).map((f) => f.name || 'No name')) || 'Nobody yet', factionsPanel()), roomKeys(rooms)] })];
   }
-  return [fresh, lostWords({ campaign, map: mapRecord, maps, redraw: draw }),
+  return [fresh, waiting, lostWords({ campaign, map: mapRecord, maps, redraw: draw }),
     // Filing a book is the current work too. A campaign founded on one that was not looked through yet has a line instead.
     bench() ? ingestPanel() : campaign.sourceSlug && !broughtIn(campaign, pagesOf(pagesHere, campaign)) ? bookNudge() : null,
     dialsPanel(),
@@ -333,6 +338,7 @@ function world(S) {
       pair([clocksPanel(), countsBox(S)], [comingBox(S), readyList(campaign, { always: true })]), factionsPanel()])];
 }
 
+let setUp = null;              // the campaign whose setup was opened by itself. Once is enough
 const movesKey = () => unfold('moves', `The world moves${movesWait()}`, draw, { small: true });
 
 /** What a region is changed with: the ways this file has already. */

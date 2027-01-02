@@ -51,7 +51,7 @@ ABOUT = {
 # What the DM alone should know of: it is kept with a mark, and showing it asks first. Nothing else is secret: the
 # engine's own `fit` says which lines name a family, and that is no secret.
 SECRET = ("old blood returns",)
-ANSWER = {"told", "faults", "check", "realms", "rules"}      # what _work() gives
+ANSWER = {"told", "faults", "check", "realms", "rules"}      # what _work() gives; of the DM's land "stands" too
 _one_at_a_time = threading.Lock()     # a history is all CPU: two at once would only be two slow ones
 _last: dict = {}                      # the last history made, so a second look at it costs nothing
 
@@ -145,7 +145,9 @@ def make(seed=1, years=300, realms=None, small=False, apart=False, land=None) ->
     `land` is the DM's own regions and factions (world_bridge.py), in place of the made-up realms and of `realms`. The
     answer then has "mine": True, "land": a mark of what was sent without its names, and no "names"; the subject and
     the other side of an event are ids of the DM's places and powers, where they are one. Each event has two more: "who",
-    the ids of everybody its line names, and "says", a mark of what it says whatever they are called."""
+    the ids of everybody its line names, and "says", a mark of what it says whatever they are called; a war that is on
+    in the last year has "today": True. "stands" is how things are in that year, in six lines at most: {"kind", "line",
+    "who", "at", "year"}, the last two since when, or None."""
     if isinstance(seed, bool) or not isinstance(seed, int) or not 0 <= seed <= MOST_SEED:
         raise Refused(f"The seed is a whole number from 0 to {MOST_SEED:,}.")
     if isinstance(years, bool) or not isinstance(years, int) or not 1 <= years <= MOST_YEARS:
@@ -168,7 +170,8 @@ def make(seed=1, years=300, realms=None, small=False, apart=False, land=None) ->
         last = dict(_last)
     told = [{"year": e["at"] - before, **e} for e in last["told"] if e["at"] > before]
     events = [e for e in told if small or e["rank"] <= 2]
-    mine = {} if land is None else {"mine": True, "land": world_bridge.mark_of(land)}
+    mine = {} if land is None else {"mine": True, "land": world_bridge.mark_of(land),
+                                    "stands": [{**s, "year": None if s["at"] is None else s["at"] - before} for s in last["stands"]]}
     return {"seed": seed, "years": years, "names": names, "realms": last["realms"], "rules": last["rules"],
             "events": events, "left_out": len(told) - len(events), "faults": last["faults"], "check": last["check"],
             **mine}
@@ -200,7 +203,7 @@ def _work(seed: int, years: int, names: list[str], land: dict | None = None) -> 
 def _told(events: list[dict]) -> list[dict]:
     return [{"at": e["year"], "rank": e["rank"], "kind": e["kind"], "about": ABOUT.get(e["kind"], "realm"),
              "subject": e["subject"], "other": e["other"], "secret": e["kind"] in SECRET,
-             "line": e["line"], "causes": list(e["causes"]), **{k: e[k] for k in ("who", "says") if k in e}} for e in events]
+             "line": e["line"], "causes": list(e["causes"]), **{k: e[k] for k in ("who", "says", "today") if k in e}} for e in events]
 
 
 # --------------------------------------------------------------------------

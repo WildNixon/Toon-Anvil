@@ -13,6 +13,10 @@
  * shows it and the DM puts it right. That is kept beside what was asked for.
  * Nothing here changes a region, a faction or anything else of the campaign.
  *
+ * IT ENDS IN TODAY. Who is at war, a rival or an ally is read from the factions'
+ * ties and shown there too, to be put right. A war of today has a beginning in
+ * the history and is still on in its last year, and "How things stand" says so.
+ *
  * WHAT IS REMEMBERED is what was asked for, on the campaign
  * (core/world-history.js). The same asking gives the same history on any
  * computer, so the list comes back by itself when the Story is opened.
@@ -36,20 +40,23 @@ import { changeCampaign, listMaps } from '../../core/campaign.js';
 import { calendarOf, dateOf } from '../../core/calendar.js';
 import { addEvent, lineOf } from '../../core/timeline.js';
 import { askedOf, folded, keptAs, keptOtherwise, markOf, MOST_DATE, MOST_SEED, MOST_YEARS, remember, toKeep, yearOf } from '../../core/world-history.js';
-import { forgetPlace, isRighted, landOf, mapOfRegions, MOST_PLACES, onMap, sameLand, setPlace, setTouch, SIZES } from '../../core/world-land.js';
+import { forgetPlace, forgetStand, isRighted, landOf, mapOfRegions, MOST_PLACES, onMap, sameLand, setPlace, setStand, setTouch, SIZES } from '../../core/world-land.js';
+import { bordersOf } from '../../core/realm.js';
+import { packOf, readPacks } from './realm-here.js';
 import { eventsOf, keepEvent, once, repaintDays, dayPanel } from './days.js';
 
 const OLD = 900;             // the years that are always worked: LEAST_WORKED in tools/world_history.py
 const STEP = 30;             // lines of an open row, before "Later"
 const THIN = 4;              // fewer places than this have little to do with each other
 const MANY = 40;             // regions on the list, before "Show all"
-const FROM = { you: 'yours', file: 'from the map file', pins: 'from your pins', guess: 'a guess' };
+const FROM = { you: 'yours', file: 'from the map file', pins: 'from your pins', realm: 'from your world pack', guess: 'a guess' };
+const STAND = [['war', 'At war'], ['rival', 'Rivals'], ['ally', 'Allies'], ['none', 'Nothing of note']];
 const ABOUT = { all: 'Everything', war: 'Wars', land: 'Harvests and sickness', realm: 'Realms and towns', house: 'Houses' };
 
 /** What the DM has asked for, what came back, and how it is looked at. It outlives a repaint. `was` is what the campaign remembers. */
 const view = { campaignId: null, years: '300', seed: '', ends: '', realms: '', small: false, about: 'all',
   mine: false, open: new Map(), made: null, was: null, busy: false, said: '',
-  land: { open: false, at: null, all: false } };      // what the history goes by: one region is open at a time
+  land: { open: false, at: null, all: false, stands: false } };      // what the history goes by: one region is open at a time
 /** What the panel stands on, for what is not pressed on it. */
 let desk = () => ({});
 /** What is being worked, by campaign: { said, asked }. The DM may look at another campaign and come back before it is done. */
@@ -104,7 +111,7 @@ function readMaps(campaign, again = false) {
   return mine.read;
 }
 const unread = (campaign) => sheet.of === campaign.id && sheet.failed;
-const landNow = (campaign) => landOf(campaign, onMap(sheet.of === campaign.id ? mapOfRegions([...sheet.maps.values()], campaign) : null, campaign));
+const landNow = (campaign) => landOf(campaign, { ...onMap(sheet.of === campaign.id ? mapOfRegions([...sheet.maps.values()], campaign) : null, campaign), borders: bordersOf(packOf(campaign)) });
 
 /** What the campaign says by now: a record that was read again is another object. */
 const newest = (campaign) => { const now = desk().campaign; return now?.id === campaign.id ? now : campaign; };
@@ -134,7 +141,7 @@ export function worldHistoryPanel(story) {
       const job = doing.get(campaign.id);
       const from = job?.asked ?? was;
       Object.assign(view, { campaignId: campaign.id, made: null, was, busy: Boolean(job), said: job?.said ?? '', small: false, about: 'all', open: new Map(),
-        mine: from ? from.mine === true : true, land: { open: false, at: null, all: false },
+        mine: from ? from.mine === true : true, land: { open: false, at: null, all: false, stands: false },
         years: String(from?.years ?? 300), ends: String(from?.ends ?? ''), realms: [from?.names ?? []].flat().join(', '), seed: String(from?.seed ?? anySeed()) });
       // Once: after that it is asked for again only by the DM.
       if (was?.mine && !job && !landNow(campaign).land.places.length) view.said = 'The history you made was of your regions, and there are none that somebody lives in now.';
@@ -189,11 +196,65 @@ function landPart(campaign) {
       + 'They are read again when you make the history.') : null,
     got.left ? el('p', { class: 'fine' }, `The history takes ${MOST_PLACES} regions at most. ${count(got.left, 'region is', 'regions are')} left out, the smallest.`) : null,
     el('div', {}, button('land', ['What the history goes by', mark(land.open)], () => { land.open = !land.open; if (unread(campaign)) readMaps(campaign, true); repaintDays(); }, { 'aria-expanded': String(land.open) })),
-    land.open ? el('div', { class: 'world-land' }, el('p', { class: 'fine' }, 'How large a region is, whether it lies on the coast and who its neighbours are decide who trades with whom and who fights whom. '
+    ...warsOf(got),
+    land.open ? el('div', { class: 'world-land' }, standPart(campaign, got), el('p', { class: 'fine' }, 'How large a region is, whether it lies on the coast and who its neighbours are decide who trades with whom and who fights whom. '
       + 'Much of it may be a guess. Open a region and put it right. The region itself is not changed.'), regionList(campaign, got)) : null,
   ].filter(Boolean);
 }
 const mark = (open) => el('span', { 'aria-hidden': 'true' }, open ? '\u00a0\u25b4' : '\u00a0\u25be');
+
+/** The wars of today at first sight: the history ends in them. */
+function warsOf(got) {
+  const wars = got.stands.filter((s) => s.how === 'war');
+  const far = wars.filter((s) => !s.touch);
+  const both = (s) => s.names.join(' and ');
+  const some = (all) => `${all.slice(0, 3).map(both).join('; ')}${all.length > 3 ? `; and ${all.length - 3} more` : ''}`;
+  return [wars.length ? el('p', { class: 'fine' }, `At war today: ${some(wars)}. The history ends with it still on.`) : null,
+    far.length ? el('p', { class: 'fine' }, `The regions of ${some(far)} do not touch, so there may be no battle to tell. Their neighbours can be put right.`) : null];
+}
+
+/** How the factions stand today, and each can be put right. */
+function standPart(campaign, got) {
+  const { land } = view;
+  const { stands, holders } = got;
+  if (holders.length < 2) return null;
+  const key = (s, name = '') => `stand:${s.a}|${s.b}${name}`;
+  const some = land.stands || stands.length <= MANY ? stands : stands.slice(0, MANY);
+  const options = (is) => STAND.map(([value, words]) => el('option', { value, selected: value === is }, words));
+  const row = (s) => el('li', { class: 'world-land-line' }, el('span', { class: 'grow' }, s.names.join(' and ')),
+    el('select', { 'data-keep': `worldhistory:${key(s)}`, 'aria-label': `How ${s.names.join(' and ')} stand today`,
+      onChange: async (e) => {
+        const chosen = e.target.value;
+        if (await right(campaign, (c) => setStand(c, s.a, s.b, chosen))) return;
+        const field = fieldOf(key(s));
+        if (field) field.value = s.how;
+      } }, options(s.how)),
+    s.from === 'you' ? [from('you'), button(key(s, ':back'), 'Take back', async () => {
+      await right(campaign, (c) => forgetStand(c, s.a, s.b), 'They stand as their ties say');
+      fieldOf(key(s))?.focus({ preventScroll: true });
+    }, { 'aria-label': `Take back how ${s.names.join(' and ')} stand` })]
+      : el('span', { class: 'muted fine' }, s.from === 'tie' ? `you wrote "${s.words}"` : s.words ? `a guess from "${s.words}"` : 'a guess'));
+  const who = (name, label) => el('select', { 'data-keep': `worldhistory:stand:${name}`, 'aria-label': label },
+    el('option', { value: '' }, 'Choose a faction'), [...holders].sort((a, b) => byName(a.name, b.name)).map((f) => el('option', { value: f.id }, f.name)));
+  const [one, two] = [who('one', 'A faction'), who('two', 'Another faction')];
+  const how = el('select', { 'data-keep': 'worldhistory:stand:how', 'aria-label': 'How the two stand today' }, options('war'));
+  return el('div', { role: 'group', 'aria-label': 'How your factions stand today' },
+    el('p', { class: 'fine' }, 'How your factions stand today. ', stands.length ? 'It is read from their ties. Put right what is wrong: the ties themselves are not changed.'
+      : 'No tie says that two of them are at war, rivals or allies. You can say so here.'),
+    some.length ? el('ul', { class: 'world-land-stands' }, some.map(row)) : null,
+    some.length < stands.length ? button('stand:all', `Show all ${stands.length}`, () => {
+      land.stands = true;
+      repaintDays();
+      fieldOf(key(stands[some.length]))?.focus({ preventScroll: true });
+    }) : null,
+    el('div', { class: 'world-land-line' }, one, two, how, button('stand:add', 'Say how they stand', async () => {
+      const [a, b, chosen] = [one.value, two.value, how.value];
+      if (!a || !b || a === b) { toast('Choose two factions first', 'warn'); return; }
+      one.value = '';                                    // used up, or the redraw would put them back
+      two.value = '';
+      await right(campaign, (c) => setStand(c, a, b, chosen), 'The history goes by it when you make it again');
+    })));
+}
 
 function regionList(campaign, got) {
   const { land } = view;
@@ -320,7 +381,7 @@ async function work(why, campaign, { years, ends, seed, names, mine = false, sen
     Object.assign(view, { made, small, said: '', ends: why === 'made' ? String(ends) : view.ends });
   };
   try {
-    if (mine) await readMaps(newest(campaign), unread(campaign));
+    if (mine) await Promise.all([readMaps(newest(campaign), unread(campaign)), readPacks()]);
     // The small things are those of the history that is here, whatever was put right since.
     const land = mine ? sent || landNow(newest(campaign)).land : null;
     made = { ...await ask({ seed, years, small, ...(mine ? { land } : { realms: names }) }), ends, ...(mine ? { sent: land } : {}) };
@@ -369,7 +430,7 @@ function lineRow(campaign, kept, e) {
   const id = idOf(e);
   return el('li', {},
     el('span', { class: 'timeline-when' }, `Year ${year}`),
-    el('span', { class: 'grow' }, e.secret ? [onlyYou(), ' '] : null, e.line, why(e),
+    el('span', { class: 'grow' }, e.secret ? [onlyYou(), ' '] : null, e.today ? [el('span', { class: 'chip' }, 'Still on'), ' '] : null, e.line, why(e),
       done && Number.isInteger(page.year) && page.year !== year ? el('span', { class: 'muted fine' }, ` On the timeline it is in year ${page.year}.`) : null,
       before ? el('span', { class: 'muted fine' }, ` The line you kept of this says something else: "${plainLinks(lineOf(before))}"`) : null),
     button(`keep:${id}`, done ? 'Kept' : 'Keep', () => once(`worldhistory:${id}`, async () => {
@@ -418,6 +479,13 @@ function landMoved(campaign, { mine, land, sent }, was) {
   return words ? el('p', { class: 'fine' }, words) : null;
 }
 
+/** How things are in the last year, in six lines at most. What is so for nobody is not there, and with no line there is no card. */
+function standing({ stands = [], ends, years }) {
+  return stands.length ? el('section', { class: 'world-history-stands', 'aria-label': 'How things stand' }, el('h3', { class: 'world-history-part' }, `How things stand in year ${ends}`),
+    el('ul', {}, stands.slice(0, 6).map((s) => el('li', {}, s.line,
+      s.year >= 1 ? el('span', { class: 'muted fine' }, ` Since year ${ends - years + s.year}.`) : null)))) : null;
+}
+
 function answer(campaign, mine) {
   const { made, was } = view;
   if (!isHere(mine)) return [];
@@ -446,7 +514,7 @@ function answer(campaign, mine) {
     landMoved(campaign, made, was),
     made.faults ? el('p', { class: 'warn fine', role: 'alert' },
       `The engine's own checker found ${count(made.faults, 'fault', 'faults')} in this history. Its lines can still be kept, but try another seed.`) : null,
-    chips, ...part('The great events', great), ...part('What else happened', rest),
+    standing(made), chips, ...part('The great events', great), ...part('What else happened', rest),
     great.length || rest.length ? null : el('p', { class: 'muted fine' }, view.about === 'war'
       ? 'No war in these years. Another seed, or more years, may have one.'
       : 'No line of that kind in these years.'),

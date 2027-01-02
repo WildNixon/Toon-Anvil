@@ -16,6 +16,26 @@ and are left as they are.
 ## [Unreleased]
 
 ### Added
+- **The arena: a fight on the squares of the living map.** Roll initiative with a scene open, and its map gets a grid of 5-foot squares, with
+  everybody on it where the map had them. It can be small (20 by 20), standard (30 by 30), large (40 by 40) or large and wide (40 by 30), and the
+  whole place or one room of it. The app suggests a size, and the DM picks. Walls, trees, tables, rivers and bridges on the map are walls,
+  cover and ground in the fight. Hills, ledges, galleries and pits have heights, and a climb costs its feet. Distance, cover (half,
+  three-quarters and total), blasts, flanking and strikes in passing are counted from the squares. Fire, lava, ice and webs ask the DM
+  when somebody steps in them: nothing lands by itself. Darkness, fog, wind and rain come from the map and the day's weather. The DM
+  drags people, or presses them and then a square, paints the ground while it is played, shows rooms one at a time, and is told alone when somebody steps
+  on what is hidden. Players see the map on their own screen, tap a foe to aim, and on their turn tap a square to walk there. The big screen shows it too.
+  A part nobody has seen is never sent to a player. The "Grid" button turns it off and gives back the list, or the four places.
+- **Rooms in their true size.** The app reads room sizes out of a scene by itself ("20 feet by 30 feet", "a 30-foot-square chamber"), and where things
+  stand when the book says it plainly ("against the north wall"). It costs nothing and works offline. The map room has a tab for it, "Sizes and places": each row
+  has the book's own sentence, and the DM keeps it, changes it, or types a size where the book gives none. Nothing on the map moves before that, and every row can go back.
+  A room that was kept is drawn in its true feet, and a fight in it is laid on just those squares. "The look" puts squares of 5 feet over such rooms, on the
+  other screens too, and measures between two. A room whose size nobody gave has a broken edge for the DM, and no squares.
+- **A model may say where the rest stands.** Only by a press, with the price first. It picks a wall or a corner from a list and points at the sentence, and the DM
+  keeps or refuses each one. It is not asked for sizes, and a number it writes is not read. Who may read the book is decided by the same switch as before.
+- **Set up the campaign.** A campaign begun from a book opens the list of all that can be made for it, once its scenes are there: maps, pictures, voices and sounds, each
+  with its count and its price. The maps are new in that list, and waiting ones open from it. Nothing is sent before the press. "Not now" puts it away.
+- **The row at the top waits for the Stage.** Pressed in the moment the Stage was still opening, "Start the fight" went to Combat and began nothing.
+- **Surprise out of the book.** When the DM kept that a scene has somebody surprised, one press marks them before initiative.
 - **A way back to your seat.** On the computer the app runs on: "I am the DM: take my seat back". A player with a new phone is told who
   holds their hero and can ask the DM for it with one press. The DM can free any seat; the hero stays.
 - **A copy of everything.** Settings, Copies: what the backup leaves out is said, and the recordings, the spoken lines and the fights that
@@ -26,15 +46,27 @@ and are left as they are.
 - **Try a fight out.** Under the foes of a scene: that fight is played 60 times with heroes of your classes, and the Screen says how it went.
 - **A house rule leads to its rule.** Beside each line you can choose the rule of the app it is about, and open it.
 - The Stage, the fight on one long page, has a button in the Workshop.
-- **A map of every feature**, in `docs/FEATURES.html`: 166 of them, for the DM and for a player, with how you get to each and what is
+- **A map of every feature**, in `docs/FEATURES.html`: 168 of them, for the DM and for a player, with how you get to each and what is
   behind it, from the screen through the server to where it is kept. It says what was found broken, missing or there twice. A browser
   walks to each feature in `tests/test_features_use.py`, and `tools/features.py` joins them all to the wiring.
 - **A history of your own regions.** The panel "A history for this world" on Story now works the regions of your campaign and who holds them, year by year: harvests, sickness, towns and wars, in your own names. Land that nobody holds stands for itself, as "the people of" that place. The made-up realms are still there, one press away, with the same histories as before.
   - **You see what it goes by.** How large each region is, whether it lies on the coast and who its neighbours are decide who fights whom. This is read from a map maker's file or from the pins on your map, or it is a guess, and the panel says which. Open a region and put it right, or say that nobody lives there. The pins are those of the map that shows the most of your regions, whatever map is on the table.
-  - **Nothing in your campaign is changed by it.** Regions, factions, ties and notes stay as they are, and no war is still on in the last year: who is at war today is for you to say. A region you rename keeps its history and its kept lines. When your regions have changed since, the panel says so.
+  - **Nothing in your campaign is changed by it.** Regions, factions, ties and notes stay as they are. A region you rename keeps its history and its kept lines. When your regions have changed since, the panel says so.
   - **A kept line stays what it was.** When you put something right and the same war now ends otherwise, the new line stands beside what you kept, and you can keep it too.
   - It takes up to 40 regions. With fewer than four it says that the history will be thin. 32 regions take about four to seven seconds. It is free and asks no service. Also `python tools/world_history.py --land my-land.json`.
   - How big a place is, how far apart two places lie and how the weather is shared out are first guesses that nobody has played yet. Two or three wars come in 300 years, sometimes four, however many regions you have.
+- **A history of your regions ends in today.** When a tie says that two factions are at war, the history tells when that war began, why, and its battles and sieges, and it is still on in the last year. No other war is. Who holds what stays as your campaign has it: a town that fell in such a war was won back.
+  - **How your factions stand** is the first thing in "What the history goes by": at war, rivals, allies or nothing of note, read from their ties. Words the app does not know go by how the tie feels, and it says that this is a guess. Put it right there, or say it of two that have no tie. The ties themselves are not changed, and no player is sent any of it.
+  - **"How things stand"** is a card of six lines at most above the list: the wars first and since when, then sieges, a truce, hunger, sickness, walls in ruin and who lives on food from abroad. What is so for nobody is not there.
+  - Only factions that hold a region are in it. Two whose regions do not touch are at war without a battle, and the panel says so.
+- **Realm packs: the world your campaign is set in.** "The world it is set in", on Story under the Timeline, makes a pack of facts about a published setting or your own: places and who borders whom, factions, people, gods and dated events. The app ships with no facts of any setting. You make the pack, and it stays on your computer.
+  - **Three sources.** A book on your shelf, read by its headings. Wikidata and Wikipedia, for the Forgotten Realms, Greyhawk and Dragonlance: the others have next to nothing there. And facts you write or paste yourself. Every fact says where it is from, with the page or a link, and whether the book is official.
+  - **Nothing is used until you say so.** What came in waits for "Use it", and any fact can be left out. When two sources know one thing, your own word goes first, then the official book, then other books, then the free sources.
+  - **The history of your regions** takes its borders from the pack where your map and its file say nothing.
+  - **The helper** is told the world, its year, its mood and what is not in it, and a few facts about the names that stand in what it is asked. Lines out of your books go to a service outside only when your switch for books lets them. An answer that names what you said is not in your world is thrown away.
+  - A pack holds up to 3,000 facts. What a book says is found by its headings, so look a few up before you press "Use it". Facts you write about one thing stand together.
+  - A place or a faction comes into the campaign with one press, and a dated event onto the timeline. All of it is hidden from players, and no player is sent a pack or told which one you use.
+  - The file of one campaign takes its pack along. A backup or a campaign file with a pack in it is refused by versions before this one, because they know no packs.
 - **A map maker's file brings more with it:** which states touch, how many people live there and which have a harbour. Only you can see these. For a campaign you have already, drop the same file again.
 - **Backdrops made for a fight.** Swamp, town and dungeon hall have a large picture of their own behind the fighters, never stretched, with
   empty ground where they stand. "Where it is", over the list before initiative and in "Add to the fight" after it, picks the place;
@@ -208,7 +240,7 @@ and are left as they are.
 - **The hand work around a book becomes part of the app.** Spells that get their numbers at import, a copy before
   "Add all", a report that is kept, a read-back that says whole, partly or lost, and one page for each book that says
   how it stands. See `docs/ACTION-PLAN-PDF-PREP.md`.
-- **The rest of the arena.** The stage is built (3.30.0), and distance counts on it (3.32.0). Still a plan: setups, goals and roles for fights, a real board copied
+- **The rest of the arena.** The stage is built (3.30.0), and distance counts on it (3.32.0). Still a plan: setups, goals and roles for fights, a board of the table's own copied
   by hand, and what is left of the talk screen. See `docs/ACTION-PLAN-ARENA.md`, `docs/ARENA-DRAWINGS.html`,
   `docs/ARENA-WIRING.html`, part 6 of `docs/ART-HANDOFF.md` and set E of `docs/SFX-HANDOFF.md`.
 - **A shopping list for sounds.** `docs/SFX-SHOPPING-LIST.md`: 130 sounds with the words to paste, what

@@ -17,7 +17,9 @@ import { db } from '../../core/db.js';
 import { allPages, pagesOf, partsOf } from '../../core/pages.js';
 import { getAdventure } from '../../core/shelf.js';
 import { lettersIn } from '../../core/providers.js';
+import { notHere, realmFor, realmLeaves } from '../../core/realm.js';
 import { showSheet } from '../../ui/kit.js';
+import { packOf } from './realm-here.js';
 import { booksOut, isHere } from './screen-model.js';
 import { btn, fine, pick as choose } from './screen-parts.js';
 
@@ -101,12 +103,17 @@ export async function keepVoice(campaign, { pages = null, people = null, read = 
 /* ------------------------------------------------------------------ */
 
 const NONE = { system: (own) => own, samples: () => undefined, letters: (system, prompt) => lettersIn(system + prompt), leaves: '', wrong: () => '', said: null };
+const MOST = 7900;          // bytes of passages: MOST_SAMPLES in tools/connectors.py, and a little room
+const bytes = (text) => new TextEncoder().encode(text).length;
 
 /**
  * What goes with a request of `job` in this campaign, or NONE. `more` is that of voiceFor().
  *
- *   system(own)      the system words of the work, with the manner behind them
- *   samples(deal)    the passages, or nothing. The server decides whether they go, and here they are held back too
+ * With it goes what is known of the world the campaign is set in (core/realm.js), about the names that stand in `prompt`:
+ * leave it out and only the world itself is named.
+ *
+ *   system(own, prompt)      the system words of the work, with the manner and the world behind them
+ *   samples(deal, prompt)    the passages and what the books say of the world, or nothing. The server decides whether they go, and here they are held back too
  *                    when the DM was not told of them: the switch may have been turned on elsewhere since
  *   letters(system, prompt)   for onTerms(): how long all of it is, as the switch stands then
  *   leaves           what to add to "Sends only ..."
@@ -114,10 +121,27 @@ const NONE = { system: (own) => own, samples: () => undefined, letters: (system,
  */
 export function along(campaign, job, more = {}, out = booksOut()) {
   const said = voiceFor(voiceOf(campaign), job, more);
-  if (!said) return NONE;
-  return { said, system: (own) => joinSystem(own, said), samples: (deal) => (said.samples && (out || isHere(deal)) ? said.samples : undefined),
-    letters: (system, prompt) => (caps) => lettersIn(joinSystem(system, said, { samples: out && caps?.booksAway === true }) + prompt),
-    leaves: leavesWords(said, { samples: out }), wrong: (text, allow = '') => copiedWrong(text, said, { allow }) };
+  const pack = packOf(campaign);
+  const world = realmLeaves(pack, job, { samples: out });
+  if (!said && !world) return NONE;
+  let lines = [];             // what the books say of the world, as it went
+  let asked = '';             // and the words of the question: what the DM's own scene names may be named back
+  const both = (prompt) => {
+    const known = realmFor(pack, job, prompt);
+    const all = [said?.samples, known?.samples].filter(Boolean).join('\n\n');
+    const fits = bytes(all) <= MOST;
+    return { system: [said?.system, known?.system].filter(Boolean).join('\n\n'), samples: fits ? all : said?.samples || '', lines: fits && known?.samples ? known.lines : [] };
+  };
+  return { said, system: (own, prompt = '') => { asked = prompt; return joinSystem(own, both(prompt)); },
+    samples: (deal, prompt = '') => {
+      const it = both(prompt);
+      if (!it.samples || !(out || isHere(deal))) return undefined;
+      lines = it.lines;
+      return it.samples;
+    },
+    letters: (system, prompt) => (caps) => lettersIn(joinSystem(system, both(prompt), { samples: out && caps?.booksAway === true }) + prompt),
+    leaves: leavesWords(said, { samples: out }) + world,
+    wrong: (text, allow = '') => copiedWrong(text, { passages: [...(said?.passages || []), ...lines.map((t) => ({ text: t }))] }, { allow }) || (world ? notHere(pack, text, [allow, asked]) : '') };
 }
 
 // Every text of the book, for the lines of one person. The same pages are read once.
@@ -134,12 +158,13 @@ export const textsOfBook = async (campaign) => (voiceOf(campaign) ? cameFrom(cam
 const words = new WeakMap();
 export function leavesToo(campaign, job, key, more) {
   const voice = voiceOf(campaign);
-  if (!voice) return '';
+  const world = realmLeaves(packOf(campaign), job, { samples: booksOut() });
+  if (!voice) return world;
   if (!words.has(voice)) words.set(voice, new Map());
   const at = `${job} ${key} ${booksOut()}`;
   const mine = words.get(voice);
-  if (!mine.has(at)) mine.set(at, along(campaign, job, more()).leaves);
-  return mine.get(at);
+  if (!mine.has(at)) mine.set(at, leavesWords(voiceFor(voice, job, more()), { samples: booksOut() }));
+  return mine.get(at) + world;
 }
 
 /** Beside a button that draws: the words of ours that go into the picture, or null. */

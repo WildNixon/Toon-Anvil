@@ -97,7 +97,8 @@ export function tell(facts) {
 let telling = false;
 /** The open screen is drawing already: it is not told to. */
 function quietly() { telling = true; draw(); telling = false; }
-const unknown = () => !told || nights.of !== idNow();
+/** On the Stage also until it gave its own hands: with those of the screen before, a press would leave the Stage. */
+const unknown = () => !told || nights.of !== idNow() || (getState().mode === 'dm-stage' && !told.stage);
 const idNow = () => told?.campaign?.id || '';
 
 /* ------------------------------------------------------------------ */
@@ -275,7 +276,7 @@ function showCode() {
 
 /** One press, once: a second one that comes while the first is at work is no second press. */
 async function act() {
-  if (busy || !now) return;
+  if (busy || !now || unknown()) return;
   busy = true;
   seen = null;
   try { await DOES[now.next.does](now.next, told?.campaign || null); } catch (err) { toast(err.message || String(err), 'bad'); } finally { busy = false; }

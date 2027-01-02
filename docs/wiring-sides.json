@@ -54,7 +54,8 @@
   "/api/copies/story",
   "/api/table/answer",
   "/api/recordings/file",
-  "/api/recordings"
+  "/api/recordings",
+  "/api/realm/facts"
  ],
  "links": [
   {
@@ -171,6 +172,19 @@
    "reads": "characters",
    "wakes": "characters",
    "shows": "The hero's numbers change on the phone."
+  },
+  {
+   "topic": "The fight",
+   "side": "player",
+   "what": "Walks to a square of the arena",
+   "from": "modes/fight/arena.js:goLine",
+   "says": "stepped",
+   "via": "/api/events",
+   "guard": "tools/table.py:_refuse_fight_word",
+   "to": "modes/dm/lanes.js:heard",
+   "reads": "stepped",
+   "wakes": "events",
+   "shows": "The DM's page moves them and counts their feet. Undo puts them back."
   },
   {
    "topic": "Checks and talks",

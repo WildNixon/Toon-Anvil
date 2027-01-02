@@ -4,7 +4,7 @@
  *
  *   the row at the top   which map, Play, and where it is shown
  *   the map              drag somebody, press somebody
- *   the side             What happens, What is here, Sound, The look
+ *   the side             What happens, What is here, Sizes and places, Sound, The look
  *
  * It lies over the DM's screen and is its own small page: it redraws only itself.
  * What it does is map-desk.js. What the players see is the map that the button
@@ -24,6 +24,8 @@ import { livingMap } from '../../ui/living-map.js';
 import { state as fight } from './runner.js';
 import { btn, fine, pick } from './screen-parts.js';
 import * as desk from './map-desk.js';
+import { layTab } from './lay-tab.js';
+import { FOOT } from '../../core/map-shape.js';
 
 let room = null;           // { node, map, side, top, foot, back }
 let S = null;
@@ -31,18 +33,20 @@ let tab = 'cues';
 let picked = null;
 let asPlayers = false;
 let adding = null;         // what the next press on the map puts there
+let measuring = null;      // what was pressed to measure from: [] when nothing yet
 let writing = null;        // the cue that is being written
 
 const makeId = (kind) => `${kind}-${Math.random().toString(36).slice(2, 12)}`;
 
-const TABS = [{ id: 'cues', label: 'What happens' }, { id: 'things', label: 'What is here' }, { id: 'sound', label: 'Sound' }, { id: 'look', label: 'The look' }];
+const TABS = [{ id: 'cues', label: 'What happens' }, { id: 'things', label: 'What is here' }, { id: 'lay', label: 'Sizes and places' }, { id: 'sound', label: 'Sound' }, { id: 'look', label: 'The look' }];
 const KINDS = { hero: 'The party', party: 'The party', person: 'People', foe: 'Foes', trap: 'Traps', item: 'To find', check: 'Checks', exit: 'Ways on', place: 'Places', sound: 'Sounds', prop: 'Things' };
 const styles = () => Promise.all([loadSheet(new URL('../../ui/living-map.css', import.meta.url).href), loadSheet(new URL('./map-room.css', import.meta.url).href)]);
 
 /* ---------- the way in ---------- */
 
-export async function openMapRoom(from, which = null) {
+export async function openMapRoom(from, which = null, on = null) {
   S = from;
+  if (on) tab = on;
   desk.stand(S);
   if (!S.campaign) { toast('There is no campaign yet. One begins on Main.', 'warn'); return; }
   await styles().catch(() => {});
@@ -95,7 +99,7 @@ function build() {
     if (e.key === 'Tab') tabRound(e, node, 'button, input, select, textarea, [tabindex="0"]');
     if (e.key !== 'Escape' || document.querySelector('.sheet-backdrop')) return;
     e.stopPropagation();
-    if (adding || writing) { adding = writing = null; room.side.replaceChildren(); draw(); } else shut();
+    if (measuring) { measuring = null; draw(); } else if (adding || writing) { adding = writing = null; room.side.replaceChildren(); draw(); } else shut();
   };
   node.addEventListener('keydown', keys);
   // While somebody types, the side is not drawn again. Once they are done it is, but not under the button they pressed.
@@ -114,7 +118,7 @@ export function shut() {
   if (!room) return;
   const { node, map, theirs, back } = room;
   room = null;
-  adding = writing = picked = null;
+  adding = writing = picked = measuring = null;
   asPlayers = false;
   stopHearing();
   desk.onDesk(() => {});
@@ -148,17 +152,21 @@ function draw() {
   else {
     const t = picked && d.now.things.find((x) => x.id === picked);
     if (!t) picked = null;
-    room.map.draw({ ...dmSees(d.now, { fx: d.st.fx, say: d.st.say }), playing: d.playing });
+    const sees = dmSees(d.now, { fx: d.st.fx, say: d.st.say });
+    // Where nobody gave a size the edge is broken, for the DM alone.
+    if (d.at !== 'world' && (tab === 'lay' || d.now.squares)) sees.rooms = sees.rooms.map((r) => (r.sized ? r : { ...r, guess: true }));
+    room.map.draw({ ...sees, playing: d.playing });
     room.map.pick(picked);
   }
   room.node.classList.toggle('is-adding', Boolean(adding));
-  room.foot.textContent = adding ? `Press the map where ${adding.name.toLowerCase()} stands, or Enter for the middle of it. Escape stops it.` : asPlayers ? 'This is what the players see. Nothing else is sent.'
+  room.foot.textContent = measuring ? measured(d) : adding ? `Press the map where ${adding.name.toLowerCase()} stands, or Enter for the middle of it. Escape stops it.` : asPlayers ? 'This is what the players see. Nothing else is sent.'
     : d.begun ? 'It has begun. What you move or show now is for this time, and Stop puts it back.' : 'Drag anything to its place. Faint is what the players do not see.';
   // Not under the hand that types in it.
   const form = writing && room.side.querySelector('.mr-write');
   if (!form && !(room.side.contains(at) && isTyping(at))) {
-    const row = tabs({ items: TABS, active: tab, onSelect: (id) => { tab = id; writing = null; draw(); } });
-    room.side.replaceChildren(row, el('div', { class: 'mr-list' }, ...{ cues: cuesTab, things: thingsTab, sound: soundTab, look: lookTab }[tab](d).filter(Boolean)));
+    if (d.at === 'world' && tab === 'lay') tab = 'cues';
+    const row = tabs({ items: TABS.filter((t) => t.id !== 'lay' || d.at !== 'world'), active: tab, onSelect: (id) => { tab = id; writing = null; draw(); } });
+    room.side.replaceChildren(row, el('div', { class: 'mr-list' }, ...{ cues: cuesTab, things: thingsTab, lay: (x) => layTab({ page: x.page, map: x.map, keep: desk.keepLay, write: desk.writePage, redraw: draw }), sound: soundTab, look: lookTab }[tab](d).filter(Boolean)));
     room.side.querySelector('.mr-list').scrollTop = scroll;
     for (const n of room.side.querySelectorAll('details')) if (opened.has(n.dataset.more)) n.open = true;
     if (writing) room.side.querySelector('.mr-write input')?.focus();
@@ -338,14 +346,30 @@ function lookTab(d) {
   });
   return [el('label', { class: 'scr-line' }, el('span', { class: 'eyebrow' }, 'Title the players see'), el('input', { type: 'text', maxlength: '80', value: d.map.label || '', placeholder: 'None', 'data-keep': 'mr:title', onChange: (e) => desk.keep((p) => changeWhole(p, { label: e.target.value.trim() })) })),
     d.at === 'world' ? null : whole('ground', 'The ground', GROUNDS, d.now.ground), whole('light', 'The light', LIGHTS, d.now.light), whole('sky', 'The weather', SKIES, d.now.sky),
+    d.at === 'world' ? null : el('div', {}, el('div', { class: 'btnrow' },
+      btn('Squares', () => desk.keep((p) => changeWhole(p, { squares: !p.squares })), { pressed: d.now.squares === true, keep: 'mr:squares', name: 'Squares of 5 feet' }),
+      btn('Measure', () => { measuring = measuring ? null : []; asPlayers = false; draw(); }, { pressed: Boolean(measuring), keep: 'mr:measure', name: 'Measure between two' })),
+    fine(d.now.rooms.some((r) => r.sized) ? 'Squares of 5 feet lie over every room whose size you kept. The other screens show them too.' : 'Squares need a room whose size you kept: see Sizes and places.')),
     Object.keys(d.patch).some((k) => !['salt', 'seed'].includes(k)) ? btn('Put the map back as it came', () => desk.keep((p) => (p.salt ? { salt: p.salt } : {})), { keep: 'mr:reset' }) : null,
     fine(d.at === 'world' ? 'The lands are the regions of your campaign, where your own map has them pinned. Their weather is today\u2019s.' : 'The map is made from the words of the scene. Change the page and the map follows.')];
 }
 
 /* ---------- hands on the map ---------- */
 
+/** The feet between two that were pressed, counted in squares as a fight counts them: a step to the side of a corner is 5 too. */
+function measured(d) {
+  const two = measuring.map((id) => d.now.things.find((t) => t.id === id)).filter(Boolean);
+  if (two.length < 2) return two.length ? `From ${two[0].name}. Press the other one.` : 'Press one, and then another. Escape stops it.';
+  const [a, b] = two;
+  const rooms = new Map(d.now.rooms.map((r) => [r.id, r]));
+  if (a.room !== b.room || !rooms.get(a.room)?.sized) return `${a.name} to ${b.name}: nobody knows. Both have to be in one room whose size you kept.`;
+  const steps = (x, y) => Math.round(Math.abs(x - y) / (5 * FOOT));
+  return `${a.name} to ${b.name}: ${5 * Math.max(1, steps(a.x, b.x), steps(a.y, b.y))} feet.`;
+}
+
 function press(id, at, fromList = false) {
   const d = desk.desk();
+  if (measuring && id) { measuring = measuring.length > 1 ? [id] : [...measuring.filter((x) => x !== id), id]; draw(); return; }
   if (adding && at) {
     const a = adding;
     adding = null;

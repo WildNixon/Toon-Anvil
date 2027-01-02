@@ -104,17 +104,35 @@ const skyOf = (region) => { try { return region ? weatherFor(S.ctx.tables, { see
 const regions = () => list(S.campaign?.regions);
 const keptPatch = () => (at === 'world' ? S.campaign?.screen?.living : page?.run?.living) || {};
 
-function base() {
+function base(which = at, of = page) {
   const heroes = party();
-  if (at === 'world') {
+  if (which === 'world') {
     return worldMap({ salt: keptPatch().salt || '', seed: keptPatch().seed || '', campaign: S.campaign, pages: S.pages, scenes: S.scenes, heroes, at: Object.fromEntries(regionPins(mapImage, S.campaign).map((p) => [p.id, [p.x, p.y]])), skies: Object.fromEntries(regions().map((r) => [r.id, skyOf(r)])) });
   }
-  const i = S.scenes.findIndex((p) => p.id === at);
-  const region = regions().find((r) => r.id === (page.regionId || S.campaign.currentRegionId)) || null;
-  const map = sceneMap({ page, monsters: new Map((S.ctx.monsters || []).map((m) => [m.id, m])), people: S.people, heroes, next: i >= 0 && S.scenes[i + 1] ? [S.scenes[i + 1]] : [], sounds: soundsOf(page), region, sky: skyOf(region) });
+  const i = S.scenes.findIndex((p) => p.id === which);
+  const region = regions().find((r) => r.id === (of.regionId || S.campaign.currentRegionId)) || null;
+  const map = sceneMap({ page: of, monsters: new Map((S.ctx.monsters || []).map((m) => [m.id, m])), people: S.people, heroes, next: i >= 0 && S.scenes[i + 1] ? [S.scenes[i + 1]] : [], sounds: soundsOf(of), region, sky: skyOf(region) });
   const down = new Set(heroes.filter((h) => h.down).map((h) => `hero:${h.id}`));
   return { ...map, things: map.things.map((t) => (down.has(t.id) ? { ...t, fallen: true } : t)) };
 }
+
+/**
+ * The map a fight is laid on: the scene that is open in the map room as it stands now, and otherwise the scene of the
+ * DM's screen. { id, map, wind }, or null when there is no scene.
+ */
+export function mapForFight() {
+  if (!S?.campaign) return null;
+  const here = at && at !== 'world' && page && (!S.scene || at === S.scene.id || casting()) ? page : S.scene ? pageOf(S.scene.id) || S.scene : null;
+  if (!here) return null;
+  const map = patched(base(here.id, here), here.run?.living || {});
+  const region = regions().find((r) => r.id === (here.regionId || S.campaign.currentRegionId)) || null;
+  let wind = null;
+  try { wind = region ? weatherFor(S.ctx.tables, { seed: S.campaign.seed, day: S.campaign.day, region })?.wind || null : null; } catch { /* then there is none to speak of */ }
+  return { id: here.id, surprised: here.run?.lay?.fight?.surprised || null, map: here.id === at ? asItStands(map, st) : map, wind };
+}
+
+/** The region the campaign is in now, for a fight that is in no scene. */
+export const regionNow = () => regions().find((r) => r.id === S?.campaign?.currentRegionId) || null;
 
 /** Everything the room draws. `map` is as the DM set it up, `now` as it stands. */
 export function desk() {
@@ -125,7 +143,11 @@ export function desk() {
   const cues = withOwn(cuesOf(map, page, { lines }), patch.cues);
   return { at, page, patch, map, cues, st, now: asItStands(map, st), playing: playing || watching, on, begun: playing || watching || st.done.length > 0, casting: on.tv || on.phones };
 }
-const picture = (d) => playersSee(d.now, { look: st.look, say: st.say, fx: st.fx, playing: d.playing, salt: st.salt });
+/** A fight on the squares of the scene that is shown: what the screens get then (lanes.js says it here). */
+let arena = () => null;
+export const overIt = (fn) => { arena = fn; };
+export const fightMoved = () => { if (casting()) soon(); };
+const picture = (d) => arena(d.at) || playersSee(d.now, { look: st.look, say: st.say, fx: st.fx, playing: d.playing, salt: st.salt });
 export const seenByPlayers = () => { const d = desk(); return d && picture(d); };
 
 /* ---- what goes out ---- */
@@ -443,6 +465,20 @@ export const silence = () => quiet();
 /* ---- what the DM changes ---- */
 
 /** For good: it is saved with the scene. `change` gets what is kept and gives it back changed. */
+/** What the DM kept of the sizes and places of the scene that is open (core/lay.js), or what a model found of them. */
+export async function keepLay(change) {
+  try {
+    await writePage(page, (p) => { const { lay, ...run } = p.run || {}; const next = change(lay || null); return { ...p, run: next ? { ...run, lay: next } : run }; });
+    send();
+    return true;
+  } catch (err) { toast(err.message || String(err), 'bad'); tell(); return false; }
+}
+/** Change a page through the DM's screen. The one that is open here goes on as it was saved. */
+export async function writePage(which, change) {
+  const saved = await S.write(which, change);
+  if (saved?.id === at) page = page.joined ? { ...saved, parts: page.parts, foes: page.foes, joined: page.joined } : saved;
+  return saved;
+}
 export async function keep(change) {
   // A save takes a while, and another map may be open when it is done: it is this one's all the same.
   const [where, under] = [at, at === 'world' ? S.campaign.id : page?.id];

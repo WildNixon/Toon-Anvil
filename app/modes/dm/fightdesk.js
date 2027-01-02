@@ -41,7 +41,7 @@ import { castsOf, damageOf, dayUses, resists, spellNamed, spellPuts, sureOf, use
 import * as runner from './runner.js';
 import * as lanes from './lanes.js';
 import { openDice, rollHidden, rolledList, writeAttack } from './dm-dice.js';
-import { marksOf, wardAgainst } from './marks.js';
+import { marksOf, surpriseLines, wardAgainst } from './marks.js';
 import { momentLines } from './ruletables.js';
 
 const fight = runner.state;
@@ -441,11 +441,11 @@ function openSave(spec, monsters) {
 }
 
 /** Who of those ticked has Half Cover from what asks for this save: ids. Only a Dexterity save has any use of it. */
-function coveredNow() {
+function coveredNow(least = 2) {
   const { burst, burstAt, targets } = draft;
   if (!burst || draft.ability !== 'dex') return [];
   const it = lanes.blast(burst, burstAt || null);
-  return it ? [...targets].filter((id) => find(id) && it.coverFor(id)) : lanes.covered(burst.by, burst.text, [...targets]);
+  return it ? [...targets].filter((id) => find(id) && it.coverFor(id) >= least) : lanes.covered(burst.by, burst.text, [...targets], least);
 }
 const listed = (ids) => inWords(ids.map((id) => find(id)?.name).filter(Boolean));
 /** On the stage: where it bursts, who stands in it, and who of them is a friend of whoever makes it. */
@@ -469,7 +469,7 @@ function burstLines(redraw) {
   }
   if (cover.length) {
     box.append(el('label', { class: 'check' }, el('input', { type: 'checkbox', checked: draft.cover || null, 'data-keep': `call:cover:${draft.n}`, onChange: (e) => { draft.cover = e.target.checked; } }),
-      `Half Cover, +2 on the save: ${listed(cover)}`));
+      coveredNow(5).length ? `Cover, +2 on the save and +5 for ${listed(coveredNow(5))}: ${listed(cover)}` : `Half Cover, +2 on the save: ${listed(cover)}`));
   }
   return box;
 }
@@ -592,7 +592,7 @@ function callForm({ characters, monsters, redraw }) {
           lays: draft.lay ? laysOf(draft, redraw) : null,
           ...(draft.again ? { again: draft.again } : {}),
           ...(draft.parts ? { parts } : { damage: parts[0].amount || null, type: parts[0].type }) };
-        if (draft.cover) spec.cover = coveredNow();
+        if (draft.cover) { spec.cover = coveredNow(); spec.deep = coveredNow(5); }
         openSave(spec, monsters);
         if (draft.spends) spend(draft.spends);
         draft = null;
@@ -801,6 +801,7 @@ export function phoneLines({ characters }) {
 /** What stands above the order: calls from players, and the save. */
 export function top(ctx) {
   lanes.know({ ...ctx, statOf });
+  lanes.clearBlast();
   // Another window may have asked for it, or the fight has ended.
   if (draft?.open && !runner.castsWaiting().some((x) => x.id === draft.open.id)) draft = null;
   // Who left the fight is not asked, and a form does not outlive its fight.
@@ -808,7 +809,7 @@ export function top(ctx) {
     draft.targets = new Set([...draft.targets].filter(find));
     if (draft.fight && draft.fight !== fight.fightId) draft = null;
   }
-  const out = [...passingLines(ctx), ...phoneLines(ctx), ...shockLines(ctx.redraw), ...momentLines(ctx.redraw), ...reactionLines(ctx.redraw), ...readyLines(ctx), ...hitLines(ctx), ...againLines(ctx), ...castLines(ctx), ...owedLines(ctx)];
+  const out = [...surpriseLines(ctx), ...passingLines(ctx), ...groundLines(ctx), ...phoneLines(ctx), ...shockLines(ctx.redraw), ...momentLines(ctx.redraw), ...reactionLines(ctx.redraw), ...readyLines(ctx), ...hitLines(ctx), ...againLines(ctx), ...castLines(ctx), ...owedLines(ctx)];
   if (runner.callShown()) out.push(callPanel(ctx));
   else if (draft) out.push(callForm(ctx));
   else {
@@ -890,7 +891,7 @@ function swing(c, act, monsters, passing = null) {
   const target = passing ? passing.on : targetOf(c);
   // As it stands before the roll. A strike in passing is made as they go by: nobody walks, and nobody is in the way.
   const at = passing ? null : lanes.look(c, target, act);
-  const cover = at?.half ? 2 : 0;
+  const cover = Math.min(5, at?.cover || 0);
   const stood = at ? lanes.tilt(c, target, act) : null;
   const mode = modeOf(c, monsters, passing ? null : act);
   const rng = cryptoRng('monster');
@@ -931,6 +932,30 @@ function passingLines({ monsters, redraw, notSaved = (err) => toast(String(err?.
         } }, hero ? 'They strike' : 'Strike'),
         el('button', { class: 'act ghost small', type: 'button', 'aria-label': `No strike by ${o.by.name}`, onClick: () => { lanes.answerOffer(o, false); redraw(); } }, 'Not this time')));
   }), rolled.length ? el('ul', { class: 'swings', 'aria-label': 'Strikes in passing' }, rolled.map((s) => swingLine(s, redraw, notSaved))) : null].filter(Boolean);
+}
+
+/** The ground bit somebody: fire, lava, ice, webs. The DM rolls it or asks the save, and nothing lands by itself. */
+function groundLines({ redraw, notSaved = (err) => toast(String(err?.message || err), 'bad') }) {
+  return lanes.burns().map((b) => {
+    const { on, bites } = b;
+    const said = `${on.name} is in ${bites.name}.`;
+    return el('div', { class: 'react-call passing-call ground-call', role: 'group', 'aria-label': said, 'data-press': `ground|${b.id}` },
+      el('span', {}, el('strong', {}, said), bites.save ? ` DC ${bites.dc} ${ABILITY_NAMES[bites.save]} save, or ${bites.puts}.` : ` ${bites.dice} ${bites.type} damage. ${bites.says}`),
+      el('span', { class: 'btnrow' },
+        el('button', { class: 'act small', type: 'button', 'aria-label': bites.save ? `Ask ${on.name} for the save` : `Roll ${bites.dice} for ${on.name}`, onClick: () => {
+          if (bites.save) {
+            if (fight.call) { ask({}, redraw); return; }
+            lanes.answerBurn(b);
+            ask({ ability: bites.save, dc: String(bites.dc), label: bites.name, targets: new Set([on.id]), half: false, puts: [bites.puts] }, redraw);
+            return;
+          }
+          lanes.answerBurn(b);
+          const amount = roll(bites.dice, { rng: cryptoRng('ground') }).total;
+          runner.hurt({ row: on.id }, [{ amount, type: bites.type }]).then((n) => { toast(`${on.name} takes ${n} ${bites.type}`, 'ok'); redraw(); }, notSaved);
+          redraw();
+        } }, bites.save ? 'Ask the save' : `Roll ${bites.dice}`),
+        el('button', { class: 'act ghost small', type: 'button', 'aria-label': `Nothing happens to ${on.name}`, onClick: () => { lanes.answerBurn(b); redraw(); } }, 'Not this time')));
+  });
 }
 
 /** The switch of the stage, for the fight's own row of buttons: lanes.js. */

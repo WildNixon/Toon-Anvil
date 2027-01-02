@@ -729,7 +729,7 @@ function anotherWay(scene, t, npc, mine) {
       paintTalks();
       const { maxTokens, system, prompt } = cueAsk(scene, npc, mine.cue, rules);
       const goes = along(camp, 'social_cue', { person: nameOf(scene, npc), texts: await textsOfBook(camp).catch(() => []) }, false);
-      const r = await onTerms('social_cue', (agreed, deal) => generateText({ agreed, capability: 'social_cue', maxTokens, system: goes.system(system), samples: goes.samples(deal), prompt }))
+      const r = await onTerms('social_cue', (agreed, deal) => generateText({ agreed, capability: 'social_cue', maxTokens, system: goes.system(system, prompt), samples: goes.samples(deal, prompt), prompt }))
         .catch(() => ({ ok: false }));
       if (view.other?.key !== key) return;
       const copied = r.ok ? goes.wrong(r.text, mine.cue) : '';

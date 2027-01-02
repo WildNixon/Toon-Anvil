@@ -26,12 +26,16 @@ import { putPicture, thingsOf } from '../../core/scene-things.js';
 import { squared } from '../../core/portraits.js';
 import { lookWords } from '../../core/book-voice.js';
 import { capabilities, dealFor, dealName, generateImage, generateSound, generateText, goesOut, inCents, lettersIn, onTerms, spendSummary } from '../../core/providers.js';
+import { sceneMap } from '../../core/living-map.js';
+import { isWhole, layAsk, lookAt, markOfPage, rowsOf } from '../../core/lay.js';
 import { GROUPS, LOOK, PICTURES, SPOKEN, aloudId, batches, creditsFor, entriesOf, isOld, jobsOf, lineIdOf, pictureAsk, planned, soundIdOf, studioAsk, studioFrom, sumOf, unwritten } from '../../core/studio.js';
 import { measure } from '../settings/sounds.js';
 import { linesAre, playLine, playingNow, readLines, soundsLike } from './lines.js';
 import { asPlayed, madeAre, openMade, readMade } from './made-here.js';
 import { nameOf as likeOf } from './screen-things.js';
 import { goTo } from './shared.js';
+import { JOB as LAYER, TOKENS as LAY_TOKENS, ideaFrom, putIdea } from './lay-ask.js';
+import { openMapRoom } from './map-room.js';
 import { area, box, btn, fine, fold, line, pick } from './screen-parts.js';
 
 const WRITER = 'campaign_studio';
@@ -96,6 +100,7 @@ async function credits(mine) {
 const jobOf = (job) => (job.entry?.kind === 'person' ? 'npc_portrait' : job.entry?.kind === 'map' ? 'dm_scene_map' : 'dm_scene_picture');
 /** Who does this one, or null. Without a choice it is the program on this computer, and that one may not be running. */
 function dealOf(mine, job) {
+  if (job.what === 'lay') return dealFor(mine.caps, LAYER);
   if (job.what === 'picture') {
     const d = dealFor(mine.caps, jobOf(job));
     return d && mine.caps?.providers?.[d.service]?.configured !== false ? d : null;
@@ -109,11 +114,13 @@ const booksOut = (mine) => mine.caps?.booksAway === true;
 function priceOf(mine, job) {
   const d = dealOf(mine, job);
   if (!d) return 0;
+  if (job.what === 'lay') return typeof d.cents === 'number' ? d.cents * Math.max(1, job.letters / 3 / (mine.caps.capabilities?.find((c) => c.id === LAYER)?.est?.inTokens || 1800)) : d.cents;
   return job.what === 'picture' ? d.cents : d.cents === null ? null : (d.cents / 4) * job.seconds;
 }
 
 /** Why none of this kind can be made now, or ''. */
 function whyNot(mine, group, jobs) {
+  if (group === 'lay') return dealOf(mine, { what: 'lay' }) ? '' : mine.caps?.willDo?.[LAYER]?.refusal || 'Nobody is set up who may read your book. The app has read what it can by itself.';
   if (PICTURES.includes(group)) {
     return jobs.some((j) => dealOf(mine, j)) ? '' : 'Nobody draws yet. Start Stable Diffusion on this computer, or choose a service for pictures in Settings.';
   }
@@ -130,15 +137,36 @@ function wordsFor(mine, S, job, mood = '') {
 }
 const mayTell = (mine, job) => booksOut(mine) || !goesOut(dealOf(mine, job));
 
+const scopePages = (scope, S) => (scope === 'all' ? null : S.scenes.filter((p) => chapterOf(S.scenes, p.id)?.id === scope));
 function scenesOf(scope, S) {
   if (scope === 'all') return null;
   const inside = S.scenes.filter((p) => chapterOf(S.scenes, p.id)?.id === scope);
   return inside.length ? inside.flatMap((p) => [p, ...(p.joined || [])]) : null;
 }
+/** Each scene with its map: what the app read of it, what waits for the DM, and the question for a model when something is open. */
+const mapsRead = new Map();
+function mapsOf(S, scope) {
+  return (scopePages(scope, S) || S.scenes).map((page) => {
+    const key = `${S.campaign.id}/${page.id}`;
+    const was = mapsRead.get(key);
+    const stamp = `${page.updatedAt || ''}|${page.parts?.length}|${S.people.length}`;
+    if (was?.stamp === stamp) return was;
+    const map = sceneMap({ page, monsters: new Map((S.ctx?.monsters || []).map((m) => [m.id, m])), people: S.people });
+    const ask = layAsk(page, map);
+    const rows = rowsOf(page, map);
+    const now = { stamp, page, sized: Object.values(lookAt(page, map).rooms).some((r) => r.w !== null && r.h !== null), waits: rows.filter((r) => r.said && (r.kind !== 'room' || isWhole(r))).length,
+      fights: map.things.some((t) => t.kind === 'foe'), ask: ask && page.layIdea?.of !== markOfPage(page) ? ask : null };
+    mapsRead.set(key, now);
+    return now;
+  });
+}
+const layJobs = (S, scope) => mapsOf(S, scope).filter((m) => m.ask).map(({ page, ask: q }) => ({ id: `lay:${page.id}`, group: 'lay', what: 'lay', name: page.name || 'No name', page, letters: lettersIn(q.system + q.prompt), ask: q }));
+
 function listOf(mine, S, scope = mine.scope) {
   const entries = entriesOf({ people: S.people, pages: S.pages, scenes: scenesOf(scope, S) });
-  const jobs = jobsOf({ entries, plan: mine.plan, made: mine.made, maps: mine.maps, writes: Boolean(writerOf(mine)), desk: mine.desk, lines: mine.lacking, sounds: mine.sounds,
-    soundsLike: (p) => soundsLike({ name: p.name, role: p.role, about: (p.notes || []).slice(0, 4).join(' ') }) }).filter((j) => !mine.done.has(j.id) && (j.what !== 'picture' || wordsFor(mine, S, j)));
+  // The maps are first: they cost least, and a press that ends at a limit has done them.
+  const jobs = [...layJobs(S, scope), ...jobsOf({ entries, plan: mine.plan, made: mine.made, maps: mine.maps, writes: Boolean(writerOf(mine)), desk: mine.desk, lines: mine.lacking, sounds: mine.sounds,
+    soundsLike: (p) => soundsLike({ name: p.name, role: p.role, about: (p.notes || []).slice(0, 4).join(' ') }) })].filter((j) => !mine.done.has(j.id) && (j.what !== 'picture' || wordsFor(mine, S, j)));
   return { entries, jobs, groups: Object.keys(GROUPS).map((id) => ({ id, jobs: jobs.filter((j) => j.group === id) })) };
 }
 /** What one press would do: what is ticked and can be made. */
@@ -250,6 +278,16 @@ async function draw(run, job) {
   }
 }
 
+/** Where the things of one scene stand. It waits there for the DM: nothing on the map moves. */
+async function lay(run, job) {
+  const { system, prompt, asked } = job.ask;
+  const since = Date.now();
+  const got = await buy(run, LAYER, dealOf(run.mine, job), (agreed) => generateText({ capability: LAYER, system, prompt, agreed, form: 'lay', maxTokens: LAY_TOKENS, temperature: 0 }), { letters: job.letters });
+  const idea = ideaFrom(got, asked, Date.now() - since);
+  if (!idea) throw new Error('What was written could not be used.');
+  await run.write(job.page, putIdea(idea));
+}
+
 const heard = (mine, said) => { mine.made = said.made; madeAre(mine.id, said.made); };
 /** A voice out of the DM's ElevenLabs plan. The server reads what is left before each one. */
 async function speak(run, job) {
@@ -288,7 +326,7 @@ async function sound(run, job) {
   } else heard(mine, await ask('/api/studio/keep', { campaign: mine.id, id: job.id, row: job.row, audio: got.audio }));
 }
 
-const DOES = { picture: draw, say: speak, line: speak, sound, own: sound };
+const DOES = { lay, picture: draw, say: speak, line: speak, sound, own: sound };
 const MOST_BAD = 3;               // so many one after the other are no accident
 
 /** What is asked before the first request. True when the DM says yes. */
@@ -296,6 +334,7 @@ function agreedTo(mine, { jobs, sum, writes, only }) {
   const to = new Map();
   const goes = (deal, what) => { if (goesOut(deal)) to.set(dealName(deal), [...(to.get(dealName(deal)) || []), what]); };
   if (writes) goes(writerOf(mine), 'the words of your people, scenes and things');
+  if (jobs.some((j) => j.what === 'lay')) goes(dealOf(mine, { what: 'lay' }), 'the words of your scenes, to say where things stand');
   if (jobs.some((j) => j.what === 'picture')) for (const d of new Set(jobs.filter((j) => j.what === 'picture').map((j) => dealOf(mine, j)))) goes(d, booksOut(mine) ? 'what each picture shows' : 'the names for the pictures');
   if (jobs.some((j) => j.credits)) to.set('ElevenLabs', ['what is to be said']);
   if (jobs.some((j) => ['sound', 'own'].includes(j.what))) to.set('ElevenLabs', [...(to.get('ElevenLabs') || []), 'what each sound is']);
@@ -332,6 +371,7 @@ async function make(S, mine, ctx, { only, these }) {
   const sum = only ? { n: 0, credits: 0, ...writeSum(mine, writes) } : sumFor(mine, entries, jobs);
   if (these ? !these.length : !(only ? writes.length : all.length && jobs.length)) return;
   if (!agreedTo(mine, { jobs: only ? [] : jobs, sum, writes: writes.length, only })) return;
+  if (toSetUp(S.campaign) && !these) setUpDone(S).catch(() => {});
   const run = { mine, ctx, spent: 0, used: 0, ...ceiling(sum), S, campaign: S.campaign, name: nameOf(S), voice: S.campaign.voice, write: (page, fn) => changePage(page, fn) };
   const parts = batches(writes);
   const picked = new Set(jobs.map((j) => j.group));
@@ -364,7 +404,7 @@ async function make(S, mine, ctx, { only, these }) {
     for (const job of todo) {
       if (going.stop) break;
       // eslint-disable-next-line no-await-in-loop
-      await step(`${{ picture: 'Drawing', say: 'Recording', line: 'Recording' }[job.what] || 'Making the sound'} ${job.name}`, async () => { await DOES[job.what](run, job); mine.done.add(job.id); });
+      await step(`${{ lay: 'Reading', picture: 'Drawing', say: 'Recording', line: 'Recording' }[job.what] || 'Making the sound'} ${job.name}`, async () => { await DOES[job.what](run, job); mine.done.add(job.id); });
     }
   } catch (err) { mine.trouble = err.message || String(err); }
   const left = going.stop ? ' You stopped it.' : '';
@@ -401,7 +441,21 @@ function groupRow(mine, g) {
   const guess = g.jobs.some((j) => j.guess && j.what !== 'picture');
   return el('li', { 'data-group': g.id }, el('label', { class: 'talk-tick grow' },
     el('input', { type: 'checkbox', checked: !why && !mine.off.has(g.id), disabled: Boolean(why || going) || null, 'data-keep': `studio:group:${g.id}`, onChange: (e) => { if (e.target.checked) mine.off.delete(g.id); else mine.off.add(g.id); paint(); } }),
-    el('span', {}, el('strong', {}, GROUPS[g.id]), ` ${guess ? 'about ' : ''}${count(g.jobs.length)} to make`, why ? el('span', { class: 'muted fine studio-why' }, why) : `, ${costs(sum)}`)));
+    el('span', {}, el('strong', {}, GROUPS[g.id]), g.id === 'lay' ? ` ${many(g.jobs.length, 'scene')} to ask a model about` : ` ${guess ? 'about ' : ''}${count(g.jobs.length)} to make`, why ? el('span', { class: 'muted fine studio-why' }, why) : `, ${costs(sum)}`)));
+}
+
+/** What the app read of the maps by itself, and the maps that wait for the DM to sign off, by chapter. */
+function mapsPart(mine, S) {
+  const all = mapsOf(S, mine.scope);
+  if (!all.length) return null;
+  const wait = all.filter((m) => m.waits);
+  const [sized, fights] = [all.filter((m) => m.sized).length, all.filter((m) => m.fights).length];
+  const by = new Map();
+  for (const m of wait) { const c = chapterOf(S.scenes, m.page.id); by.set(c?.id || '', [...(by.get(c?.id || '') || []), m]); }
+  const open = (m) => el('li', {}, btn(`${m.page.name || 'No name'} (${m.waits})`, () => openMapRoom(latest, m.page.id, 'lay'), { keep: `studio:map:${m.page.id}`, name: `Look over the map of ${m.page.name || 'a scene'}` }));
+  return [fine(`The app reads room sizes by itself, free: it found some in ${count(sized)} of ${many(all.length, 'scene')}.${fights ? ` In ${many(fights, 'scene')} there is a fight, and it starts where the map has each side.` : ''}`),
+    wait.length ? fold('studio-maps', `${many(wait.length, 'map waits', 'maps wait')} for you to look over`, [fine('Nothing on a map changes before you keep it there.'),
+      ...[...by].map(([id, list]) => el('div', {}, id && by.size > 1 ? el('strong', {}, S.scenes.find((p) => p.id === id)?.name || '') : null, el('ul', { class: 'studio-maps' }, list.map(open))))]) : null];
 }
 
 /** The words of one entry, to change, and what was made of them. */
@@ -460,13 +514,17 @@ function editor(mine, S, entries) {
     pick('studio:entry', 'Whose words', [['', 'Pick one'], ...have.map((x) => [x.key, `${x.name}${mark(x)}`])], e?.key || '', (v) => { mine.open = v; paint(); }), ...rows], Boolean(mine.open));
 }
 
+/** Was it begun from a book, and the DM has neither had it made nor put it away? */
+export const toSetUp = (campaign) => campaign?.screen?.setup === true;
+export const setUpDone = (S) => S.save((c) => { const { setup, ...rest } = c.screen || {}; c.screen = rest; });
+
 /** The part of Campaign. `S` is the screen as it stands. */
 export function studioBox(S, into = null) {
   latest = S;
   const { campaign } = S;
   if (at?.id !== campaign.id) { at = going?.at.id === campaign.id ? going.at : fresh(campaign.id); openMade(campaign.id); if (!at.read) look(at, campaign); }
   const mine = at;
-  const made = box('Art, voices and sounds', ...inside(mine, S));
+  const made = box(toSetUp(campaign) ? 'Set up the campaign' : 'Art, voices and sounds', ...inside(mine, S));
   host = into || made;
   made.setAttribute('data-studio', '');
   // Play becomes Stop here as well, when a line begins or ends.
@@ -488,7 +546,7 @@ function inside(mine, S) {
   const run = going;
   const all = `(${many(jobs.length, 'thing')}, ${costs(sum)})`;
   const words = `(${inCents(writeSum(mine, writes).cents)})`;
-  return [intro,
+  return [intro, ...(mapsPart(mine, S) || []),
     writerLine(mine),
     tops.length > 1 ? pick('studio:scope', 'For', [['all', 'The whole campaign'], ...tops.map((p) => [p.id, p.name || 'No name'])], mine.scope, (v) => { mine.scope = v; paint(); }) : null,
     list.jobs.length ? el('ul', { class: 'studio-groups', 'aria-label': 'What can be made' }, list.groups.filter((g) => g.jobs.length).map((g) => groupRow(mine, g))) : fine('Nothing is missing.'),
@@ -500,6 +558,7 @@ function inside(mine, S) {
         btn('Look again', () => look(mine, S.campaign), { keep: 'studio:look-again' })),
     mine.trouble ? el('div', { class: 'strip is-trouble', role: 'alert' }, mine.trouble) : null,
     mine.ended && !run ? el('p', { class: 'fine', role: 'status' }, mine.ended) : null,
+    toSetUp(S.campaign) && !run ? el('div', { class: 'btnrow' }, btn('Not now', () => setUpDone(latest).then(() => latest.redraw?.()), { keep: 'studio:later', name: 'Not now: leave the setup for later' })) : null,
     editor(mine, S, list.entries),
     fine('New pictures of places stay hidden from the players until you show them. A face is seen by whoever may see that person. The recordings lie in data/studio on the computer that runs the app. Do not share that folder: ElevenLabs may not let single files be passed on.')];
 }

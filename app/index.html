@@ -54,7 +54,7 @@ if(t.tagName==='SCRIPT'&&!up){say('Part of the page was lost on the way');if(n<3
 if(dm&&!/^(#|#dm|#dm-stage)?$/.test(location.hash))return;
 var list=dm?`modes/dm/screen-mode.js core/pages.js core/heights.js modes/dm/heights.js core/screen.js
 modes/dm/runner.js ui/map.js modes/dm/stage.js modes/dm/quests.js modes/dm/tonight.js
-modes/dm/days.js modes/dm/reveal.js modes/dm/social.js modes/dm/strikes.js modes/dm/shared.js
+modes/dm/realm-here.js core/realm.js modes/dm/days.js modes/dm/reveal.js modes/dm/social.js modes/dm/strikes.js modes/dm/shared.js
 modes/dm/screen-parts.js modes/dm/screen-main.js modes/dm/screen-scene.js
 modes/dm/screen-campaign.js modes/dm/screen-model.js modes/dm/helper.js modes/dm/screen-things.js
 core/scene-things.js modes/dm/side.js modes/dm/desk-keys.js modes/dm/row-menu.js modes/dm/columns.js
@@ -82,11 +82,12 @@ core/moves.js core/moves-words.js core/spoken.js modes/dm/adventure.js modes/dm/
 core/campaign-file.js version.js core/passing.js ui/qr.js modes/dm/bench.js core/misread.js
 ui/vendor/qrcodegen.js homebrew/adapters.js data/compendium/glossary.json
 core/cast.js core/living-map.js core/map-shape.js core/map-play.js modes/dm/map-desk.js modes/dm/map-room.js
+core/arena-map.js core/arena-view.js core/grid.js core/lay.js modes/dm/grid-desk.js modes/dm/lay-ask.js modes/dm/lay-tab.js
 ui/living-map.js ui/map-drawings.js data/compendium/magic-items.json data/compendium/monsters.json data/dm-tables.json`
 :`modes/now/now.js modes/sheet/sheet.js modes/fight/phone.js ui/counts.js modes/sheet/rollmode.js
 modes/sheet/agree.js modes/sheet/heal.js modes/sheet/cast.js modes/sheet/phone.js
 modes/sheet/extras.js ui/damage-step.js ui/dice-tray.js ui/readying.js ui/spell-links.js modes/sheet/use.js modes/sheet/marks.js modes/sheet/craft.js ui/checks.js
-ui/commands.js ui/frame.js modes/fight/room.js modes/fight/stage.js core/sorcery.js core/commands.js
+ui/commands.js ui/frame.js modes/fight/room.js modes/fight/stage.js modes/fight/arena.js core/arena-view.js core/grid.js core/sorcery.js core/commands.js
 ui/forecast.js core/charges.js ui/fight-begins.js ui/cast-live.js core/cast.js data/compendium/spells.json`;
 list.split(/\s+/).forEach(function(f){
 var l=document.createElement('link');l.href='./'+f;

@@ -29,6 +29,8 @@ import { allPages } from '../../core/pages.js';
 import { STATES } from '../../core/quests.js';
 import { readEvents } from './days.js';
 import { timelinePanel } from './timeline.js';
+import { realmPanel } from './realm.js';
+import { readPacks } from './realm-here.js';
 import { worldHistoryPanel } from './worldhistory.js';
 import { statTile } from '../../ui/kit.js';
 import { effectLine } from './strikes.js';
@@ -56,7 +58,7 @@ export async function render(root) {
     around = want;
   }
   const pages = allPages();
-  await Promise.all([readQuests(true, pages), readEvents(true, pages)]);
+  await Promise.all([readQuests(true, pages), readEvents(true, pages), readPacks()]);
   await read();
   paint();
   if (!want || box !== root) return;
@@ -115,6 +117,7 @@ function paint() {
     box.append(headlinePanel(events, part));
     if (campaign || events.length) box.append(tradesPanel({ campaign, redraw: () => {} }));
     if (campaign) box.append(timelinePanel(() => ({ campaign, log: all.filter((e) => !isAside(e)) })));
+    if (campaign) box.append(realmPanel(() => ({ campaign })));
     if (campaign) box.append(worldHistoryPanel(() => ({ campaign })));
     if (!events.length) return;   // nothing to chart, chase or search yet
     box.append(chartsRow(all));
