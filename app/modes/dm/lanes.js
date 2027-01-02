@@ -124,14 +124,15 @@ function settle() {
 
 /* ---------- the board ---------- */
 
-/** The map to lay it on: the scene of the DM's screen, or the kind of place the DM said the fight is in. */
+/** The map to lay it on: the scene of the DM's screen, or an open place. Its ground is the kind of place the DM said the fight is in, when they said one. */
 function mapHere() {
-  const here = mapForFight();
-  if (here) return here;
   // By the names of FIGHT_PLACES in ui/art.js. With none chosen it is the land of the region.
   const ground = { hall: 'stone', underground: 'cave', town: 'town', forest: 'forest', swamp: 'swamp', desert: 'desert', mountain: 'mountain', coast: 'coast', arctic: 'snow', graveyard: 'grave', planes: 'void' }[fight.where];
+  const look = (map) => (ground ? { ...map, ground, light: GROUNDS[ground].light } : map);
+  const here = mapForFight();
+  if (here) return { ...here, map: look(here.map) };
   const map = sceneMap({ page: { id: `fight-${fight.where || 'open'}`, name: '', parts: [] }, region: regionNow() });
-  return { id: 'none', map: ground ? { ...map, ground, light: GROUNDS[ground].light } : map, wind: null };
+  return { id: 'none', map: look(map), wind: null };
 }
 /** Who stands where on the map, for whoever has no square yet. True when somebody got one. */
 function seat() {
@@ -172,7 +173,7 @@ function layBoard({ size = null, room = undefined } = {}) {
   const got = arenaOf(map, { size: size || sizeFor(here.map, part, fight.combatants.length, huge), room: part, wind: here.wind });
   // Everybody is put down anew: the squares are others. What is undone from here on begins here.
   for (const c of fight.combatants) delete c.sq;
-  setBoard(got.board, got.map, { secrets: got.secrets, starts: got.starts, surprised: here.surprised || null, of: here.id, auto: size === null && room === undefined, parts: here.map.rooms.length > 1 ? here.map.rooms.map((r) => ({ id: r.id, name: r.name || `Room ${r.n}` })) : [], moves: [], offers: [], burns: [] });
+  setBoard(got.board, got.map, { secrets: got.secrets, starts: got.starts, painted: false, surprised: here.surprised || null, of: here.id, auto: size === null && room === undefined, parts: here.map.rooms.length > 1 ? here.map.rooms.map((r) => ({ id: r.id, name: r.name || `Room ${r.n}` })) : [], moves: [], offers: [], burns: [] });
   runner.forgetPlaces();
 }
 function turnGrid(on) {
@@ -189,7 +190,7 @@ function turnGrid(on) {
 /** Squares across and down, or another part of the place. */
 function relay(more) { const { board, auto } = { ...fight.arena, ...fight.arenaDm }; layBoard({ size: auto && !more.size ? null : board.size, room: board.room || '', ...more }); fight.arenaDm = { ...fight.arenaDm, auto: false }; seat(); save(); }
 /** The DM changed the ground, what fills the air, or what the players see of it. */
-function changeBoard(board, map) { setBoard(board, map || fight.arenaDm.map); runner.placeRows(grid.engage(board, fight.combatants)); save(); }
+function changeBoard(board, map) { setBoard(board, map || fight.arenaDm.map, { painted: true }); runner.placeRows(grid.engage(board, fight.combatants)); save(); }
 
 /** What somebody can do beside walking: the speeds they have, and whether it is rough all over. */
 function goOf(c) {
@@ -582,16 +583,26 @@ runner.stage.begun = () => { beginning = true; try { begin(); } finally { beginn
 function begin() {
   if (!isOn()) return;
   // The board the DM looked at before the roll is the one that is played on. What nobody chose grows with who came in.
-  const { map, secrets, starts, salt, of, auto, parts } = fight.arenaDm || {};
+  const { map, secrets, starts, salt, of, auto, parts, painted } = fight.arenaDm || {};
   const had = isGrid();
   fight.arena = had || fight.arena ? arenaNow(true) : null;
-  fight.arenaDm = { moves: [], heard: [], since: Date.now(), ...(had ? { map, secrets, starts, salt, of, auto, parts } : {}) };
-  if (had && auto && sizeFor(mapHere().map, fight.arena.board.room, fight.combatants.length, fight.combatants.some((c) => grid.wideOf(c) >= 3)) !== fight.arena.board.size) layBoard();
+  fight.arenaDm = { moves: [], heard: [], since: Date.now(), ...(had ? { map, secrets, starts, salt, of, auto, parts, painted } : {}) };
+  if (had && auto && !painted && sizeFor(mapHere().map, fight.arena.board.room, fight.combatants.length, fight.combatants.some((c) => grid.wideOf(c) >= 3)) !== fight.arena.board.size) layBoard();
   settle();
   for (const c of fight.combatants) if (isPlaced(c)) c.walked = 0;
 }
 runner.stage.heard = heard;
 runner.stage.goesOut = fightMoved;
+/**
+ * The DM picked another kind of place. Before the fight begins, and while they chose nothing else of it, it is
+ * laid out anew. After that only what the ground looks like is another: nobody is moved.
+ */
+runner.stage.elsewhere = () => {
+  const { map, auto, painted } = fight.arenaDm || {};
+  if (!isGrid() || !map) return;
+  const { map: to } = mapHere();
+  if (!fight.started && auto && !painted) { layBoard(); seat(); } else setBoard(fight.arena.board, { ...map, ground: to.ground, light: to.light, sky: to.sky });
+};
 runner.stage.cover = coverWas;
 
 /* ---------- drawing ---------- */

@@ -2991,7 +2991,7 @@ export function runnerPanel({ characters = [], sources, monsters = [], redraw,
 function whereRow(redraw) {
   const pick = el('select', { 'data-keep': 'fight:where' }, el('option', { value: '' }, 'The land you are in'),
     Object.entries(FIGHT_PLACES).map(([id, name]) => el('option', { value: id, selected: id === state.where || null }, name)));
-  pick.addEventListener('change', () => { state.where = pick.value || null; publish(); redraw(); });
+  pick.addEventListener('change', () => { state.where = pick.value || null; stage.elsewhere?.(); publish(); redraw(); });
   return el('div', { class: 'builder-line fight-where' }, el('label', { title: 'The picture behind the fight, on the players\u2019 screens' }, 'Where it is', pick));
 }
 

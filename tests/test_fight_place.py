@@ -1,4 +1,5 @@
 """Where a fight is: the DM picks it, and the picture behind the fight on the players' screens follows once initiative is rolled."""
+import json
 import os
 import unittest
 from pathlib import Path
@@ -31,6 +32,7 @@ class TheDmPicks(Fight):
         self.kim = self.seat("Kim", "kim")
         phone = self.open("now", token=self.kim)
         phone.set_viewport_size({"width": 390, "height": 844})
+        dm.click("[data-keep='stage:grid']")        # on the squares it is the ground of the map, below
         self.assertEqual(dm.input_value(PICK), "")
         dm.select_option(PICK, "hall")
         self.came(lambda: self.disk("encounters", "current").get("where"), "hall")
@@ -47,6 +49,29 @@ class TheDmPicks(Fight):
         behind(self, phone, "lands/desert.png")
         dm.select_option(PICK, "")
         behind(self, phone, "fights/swamp.png")
+        self.assertEqual(dm.crashed + phone.crashed, [])
+
+    def test_with_the_grid_on_the_ground_follows_what_is_picked(self):
+        dm = self.fight(started=False, round=0, turn=0)
+        self.kim = self.seat("Kim", "kim")
+        phone = self.open("now", token=self.kim)
+        phone.set_viewport_size({"width": 390, "height": 844})
+        ground = lambda: (self.sent()["arena"].get("map") or {}).get("ground")  # noqa: E731
+        squares = lambda: {c["id"]: c.get("sq") for c in self.disk("encounters", "current")["combatants"]}  # noqa: E731
+        dm.select_option(PICK, "hall")
+        self.came(lambda: self.disk("encounters", "current")["arenaDm"]["map"]["ground"], "stone")
+        self.assertNotIn("stone", json.dumps(self.sent()), "nor does the arena say it before they roll")
+        dm.click("button:has-text('Roll initiative & start')")
+        phone.wait_for_selector(".scene .lm", state="attached")
+        self.assertEqual(ground(), "stone")
+        self.assertEqual(phone.locator(".art-scene").count(), 0, "the arena is there in place of the picture")
+        was = squares()
+        self.assertTrue(all(was.values()))
+        dm.click("summary:has-text('Add to the fight')")
+        dm.locator(PICK).scroll_into_view_if_needed()
+        dm.select_option(PICK, "desert")
+        self.came(ground, "desert")
+        self.assertEqual(squares(), was, "nobody is moved once it has begun")
         self.assertEqual(dm.crashed + phone.crashed, [])
 
 
