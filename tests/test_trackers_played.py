@@ -163,6 +163,39 @@ class OnEveryScreen(Counts):
             self.until(kim, "() => !document.querySelector('.counts, .h-counts')")
             page.wait_for_selector(f"{SIDE} button:text-is('Show it to the players')")
 
+    def press_on_an_old_screen(self, words, kind, before, secret):
+        """One press on plus is saved, and the page still shows the number from before it when `words` is pressed."""
+        self.make("The marsh wakes", (2, "The lamps go blue", None, None), kind="The whole table has one", top="9", secret=secret)
+        page = self.mech()
+        n = lambda: [c["table"] for c in (self.disk(kind, "c").get("counts") or {}).values()] if (self.sandbox.data / kind / "c.json").exists() else []
+        for i in range(before):
+            self.more(page, "The marsh wakes")
+            self.shows(page, f"{i + 1} of 9", SIDE)
+        self.heard_all(page)
+        page.evaluate("""(kind) => { const real = window.fetch; window.fetch = async (u, o) => {
+          if ((o?.method || 'GET') === 'GET' && String(u).includes(`/${kind}`)) await new Promise((r) => setTimeout(r, 3000)); return real(u, o); }; }""", kind)
+        self.more(page, "The marsh wakes")
+        self.came(n, [before + 1])
+        self.assertIn(f"{before} of 9", page.inner_text(SIDE), "the page has not read it again")
+        self.tap(page, f"{SIDE} button:text-is({json.dumps(words)})")
+        return page
+
+    def test_showing_it_right_after_a_press_keeps_that_press(self):
+        page = self.press_on_an_old_screen("Show it to the players", "rules-dm", 2, secret=True)
+        page.wait_for_selector(f"{SIDE} button:text-is('Keep it to yourself')")
+        self.assertEqual((list(self.counts().values()), self.disk("rules-dm", "c")["counts"]), ([{"table": 3}], {}))
+
+    def test_hiding_it_right_after_a_press_keeps_that_press(self):
+        page = self.press_on_an_old_screen("Keep it to yourself", "rule-counts", 2, secret=False)
+        page.wait_for_selector(f"{SIDE} button:text-is('Show it to the players')")
+        self.assertEqual((list(self.disk("rules-dm", "c")["counts"].values()), self.counts()), ([{"table": 3}], {}))
+
+    def test_hiding_it_right_after_the_first_press_of_all(self):
+        """The page has read no count yet. Players must not keep what it came to."""
+        page = self.press_on_an_old_screen("Keep it to yourself", "rule-counts", 0, secret=False)
+        page.wait_for_selector(f"{SIDE} button:text-is('Show it to the players')")
+        self.assertEqual((list(self.disk("rules-dm", "c").get("counts", {}).values()), self.counts()), ([{"table": 1}], {}))
+
     def test_undo_of_made_asks_when_something_was_counted(self):
         self.make("Harbour Guild", top="20")
         page = self.mech()
