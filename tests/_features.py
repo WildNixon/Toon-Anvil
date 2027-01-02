@@ -15,6 +15,7 @@ import json
 import os
 import re
 import shutil
+import time
 
 from tests import test_words as words
 from tests.test_campaign_heights import BRIDGE, MAP, QUEST, WORLD
@@ -70,8 +71,17 @@ class Ways(words.Screens):
         shutil.copytree(self.sandbox.data, self.clean)
 
     def bare(self):
-        for p in list(self.sandbox.data.iterdir()):
-            shutil.rmtree(p) if p.is_dir() else p.unlink()
+        # The page that was just closed may have sent a last save, and the server writes it
+        # while this takes the folder away: a file goes or comes under our hands. So again.
+        for left in range(40, -1, -1):
+            try:
+                for p in list(self.sandbox.data.iterdir()):
+                    shutil.rmtree(p) if p.is_dir() else p.unlink()
+                return
+            except OSError:
+                if not left:
+                    raise
+                time.sleep(0.05)
 
     def afresh(self):
         """As it stood before the last way was gone."""
