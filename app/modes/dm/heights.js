@@ -16,7 +16,12 @@ const KEY = 'toonanvil.heights';
 const kept = (() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } })();
 const was = kept.at && typeof kept.at === 'object' ? kept.at : {};
 const open = new Set(Array.isArray(kept.open) ? kept.open : []);
-const remember = () => { try { localStorage.setItem(KEY, JSON.stringify({ at: was, open: [...open] })); } catch { /* it opens as if for the first time */ } };
+/** The parts of the world behind a button of their own. One at a time: all of them open were twelve windows long. */
+const ROOMS = ['quests', 'moves', 'calendar', 'maps', 'studio', 'charts', 'house', 'books', 'campaigns'];
+// More than one may be remembered from before that.
+let together = kept.all === true;      // the DM wants the whole world on one page
+if (!together) [...open].filter((k) => ROOMS.includes(k)).slice(0, -1).forEach((k) => open.delete(k));
+const remember = () => { try { localStorage.setItem(KEY, JSON.stringify({ at: was, open: [...open], all: together })); } catch { /* it opens as if for the first time */ } };
 
 // The address as this tab last wrote it, and for which campaign. When another
 // campaign is opened it still stands there, and says nothing about that one.
@@ -47,6 +52,13 @@ export function settle(at, { campaign, scene }) {
 
 export const goHeight = (h, id = null) => go(`${TAB}/${heightPath({ h, id })}`);
 
+/** To the world itself: its clocks and regions, and not the part of it that was left open. */
+export function toWorld() {
+  if (!together) { ROOMS.forEach((r) => open.delete(r)); remember(); }
+  wrote = { campaign: null, deep: null };      // the same address may have been said of another campaign
+  goHeight('world');
+}
+
 /** The three buttons, and the way down to here: The world > Salt March > The Bell Tower. */
 export function heightsBar(at, { campaign, pages, scenes }) {
   const page = at.h === 'place' ? pages.find((p) => p.id === at.id) : null;
@@ -63,10 +75,23 @@ export function heightsBar(at, { campaign, pages, scenes }) {
 /* ---- what is unfolded ---- */
 
 export const isOpen = (key) => open.has(key);
+/** What is open is the work, and the world itself is a press away. The list of campaigns belongs to the books. */
+export const roomOpen = () => !together && ROOMS.some((r) => open.has(r));
 export function setOpen(key, yes) {
+  if (yes && !together && ROOMS.includes(key)) ROOMS.forEach((r) => { if (!(key === 'campaigns' && r === 'books')) open.delete(r); });
   if (yes) open.add(key); else open.delete(key);
+  if (!yes && !together && key === 'books') open.delete('campaigns');
   remember();
 }
+export const allTogether = () => together;
+/** One part at a time, or all of them under each other. */
+export const wayButton = (redraw) => el('button', { type: 'button', class: 'act ghost small', 'aria-pressed': String(together), 'data-keep': 'open:all', onClick: () => {
+  together = !together;
+  if (!together) { const last = ROOMS.findLast((r) => open.has(r)); ROOMS.forEach((r) => { if (r !== last) open.delete(r); }); }
+  remember();
+  redraw();
+} }, 'All on one page');
+
 /** All that is unfolded, as one word: another word is another set of parts. */
 export const allOpen = () => [...open].sort().join(' ');
 

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import datetime
 import json
+import time
 import unittest
 from pathlib import Path
 
@@ -154,7 +155,7 @@ class Chronicle(Story):
         self.assertEqual(page.input_value("[data-keep^='chronicle:journal']"), "The bell is cracked")
         self.assertEqual(page.locator(".action-sheet [aria-pressed='true']").inner_text(), "Only me")
         # A save that fails keeps the words where they are.
-        self.cut(page)
+        self.refuse(page)
         self.press(page, "Add to tonight")
         self.until(page, "() => window.said.some((s) => /not saved/i.test(s))")
         self.assertEqual(page.input_value("[data-keep^='chronicle:journal']"), "The bell is cracked")
@@ -165,6 +166,22 @@ class Chronicle(Story):
         self.assertEqual([(e["payload"]["text"], e["for"], e["characterId"]) for e in self.story("journal")][-1], ("The bell is cracked", "me", "kim"))
         page.click(".s-write")
         self.assertEqual((page.input_value("[data-keep^='chronicle:journal']"), page.locator(".action-sheet [aria-pressed='true']").inner_text()), ("", "You and the DM"))
+
+    def test_a_line_written_with_no_line_waits_on_the_phone(self):
+        page = self.small("chronicle")
+        page.click(".s-write")
+        page.fill("[data-keep^='chronicle:journal']", "The wifi went")
+        self.cut(page)
+        self.press(page, "Add to tonight")
+        page.wait_for_selector(".action-sheet", state="detached")
+        self.told(page, "This is kept on this device")
+        self.assertNotIn("The wifi went", str(self.story("journal")))
+        self.mend(page)
+        page.reload()
+        end = time.monotonic() + 15
+        while "The wifi went" not in str(self.story("journal")) and time.monotonic() < end:
+            page.wait_for_timeout(100)
+        self.assertEqual([e["payload"]["text"] for e in self.story("journal")].count("The wifi went"), 1)
 
     def test_who_reads_a_line_already_written(self):
         page = self.small("chronicle")
@@ -506,7 +523,7 @@ class Roleplay(Story):
         page.click(".sheet-x")
         self.press(page, "Made a promise")
         self.assertEqual(page.input_value(".beat-form input >> nth=1"), "Half a w")
-        self.cut(page)
+        self.refuse(page)
         self.press(page, "Record the promise")
         self.shows(page, "ot saved", ".action-sheet .form-err")
         self.assertEqual(page.input_value(".beat-form input >> nth=1"), "Half a w")

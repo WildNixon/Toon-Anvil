@@ -272,7 +272,7 @@ function box(place) {
     now.trouble ? el('p', { class: 'fine is-warn', role: 'alert' }, now.trouble) : null,
     now.deal && other ? line(`Another long work is under way: ${lotWords(other)}. Wait for it, or stop it first.`) : null,
     el('div', { class: 'btnrow' }, sends,
-      now.setup || now.deal?.over ? button('Open Settings', () => go('settings'), { class: 'act small', 'data-keep': 'ask:settings' }) : null,
+      now.setup || now.deal?.over ? button('Open Settings', () => go('settings/keys'), { class: 'act small', 'data-keep': 'ask:settings' }) : null,
       now.trouble && !now.deal && now.work?.asks.length ? button('Check again', () => terms(now), { 'data-keep': 'ask:again' }) : null,
       button('Not now', () => { open = null; paintAsk(); document.querySelector(`[data-keep="${CSS.escape(`ask:open:${place}`)}"]`)?.focus(); }, { 'data-keep': 'ask:no' })));
 }

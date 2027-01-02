@@ -29,7 +29,7 @@ const DM = [
   P('party', 'Party', ['dm-screen/party', 'Party']),
 ];
 /** What is done between sessions, in one fold of the DM's rail. */
-const WORKSHOP = ['dm-prep', 'dm-world', 'dm-book', 'dm-story', 'dm-mechanics', 'dm-setup', 'lobby'];
+const WORKSHOP = ['dm-prep', 'dm-world', 'dm-book', 'dm-story', 'dm-mechanics', 'dm-setup', 'dm-stage', 'lobby'];
 /** Behind the hero's name. */
 const BEHIND = ['build', 'lobby', 'settings'];
 
@@ -55,7 +55,7 @@ export function menuOf(seat, ids) {
 /** The place an open screen is in, or null: Build and Settings are in none. */
 export function placeOf(places, mode, part = null) {
   const at = (p) => p.parts.some(({ address }) => screenIn(address) === mode && (!partIn(address) || partIn(address) === part));
-  // The Stage has no button of its own any more. Its fight is the one on Combat.
+  // The Stage is the fight of Combat with the party beside it, for a large screen. Its button is in the Workshop.
   if (mode === 'now' || mode === 'fight') return places.find((p) => p.id === 'now') || null;
   if (mode === 'dm-stage') return places.find((p) => p.id === 'combat') || null;
   if (mode === 'dm-deck') return places.find((p) => p.id === 'campaign') || null;

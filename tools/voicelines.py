@@ -120,7 +120,10 @@ def listing(folder: Path) -> dict:
         path = find(folder, lid, known)
         if path is None:
             continue
-        at, row = path.stat(), told.get(lid, {})
+        try:
+            at, row = path.stat(), told.get(lid, {})
+        except OSError:              # taken out between the look and this
+            continue
         out[lid] = {"v": f"{at.st_mtime_ns:x}-{at.st_size:x}", **{k: row[k] for k in ("text", "voice") if isinstance(row.get(k), str)}}
     return out
 

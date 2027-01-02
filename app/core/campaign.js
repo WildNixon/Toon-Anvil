@@ -40,6 +40,7 @@ export function readAway(id = null) {
 
 let lastList = [];
 let listIsNew = false;   // the last read landed
+const standsIn = new WeakSet();      // lists given out while a read had failed: no news of anything
 
 /* Which read a campaign came from: they may land in another order than they were asked in. */
 let reads = 0;
@@ -58,7 +59,9 @@ export async function listCampaigns() {
   // stands in, so one dropped request does not tell a DM mid-session that
   // they have no campaign and offer to found one.
   try { lastList = await readCampaigns(); listIsNew = true; } catch { listIsNew = false; /* the last list stands */ }
-  return [...lastList];
+  const list = [...lastList];
+  if (!listIsNew) standsIn.add(list);
+  return list;
 }
 
 /**
@@ -71,7 +74,7 @@ export async function activeCampaign(list = null) {
   // What is rolled while the DM reads an old one is no part of it.
   setContext({ campaignId: isAway(c) ? null : c?.id || null });
   // Nobody waits for them here: a screen that needs them hears of them from the store.
-  if (list || listIsNew) placeRules(c).catch(() => {});
+  if (list ? !standsIn.has(list) : listIsNew) placeRules(c).catch(() => {});
   return c;
 }
 

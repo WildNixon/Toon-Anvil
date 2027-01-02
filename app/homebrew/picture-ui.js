@@ -72,7 +72,7 @@ export function pictureBox(b, { redraw, keep }) {
   if (mine.got) box.append(el('figure', {}, ownPicture({ name: b.name, picture: mine.got }, 128), el('figcaption', {}, 'The new one. Only you see it yet.')));
   if (deal === null) {
     box.append(el('p', {}, 'Nobody can draw here yet. Stable Diffusion on this computer does it for free, once it is running. Or add a key for a service in Settings and choose it for this.'),
-      el('div', { class: 'btnrow' }, el('button', { class: 'act small', onClick: () => go('settings') }, 'Open Settings')));
+      el('div', { class: 'btnrow' }, el('button', { class: 'act small', onClick: () => go('settings/keys') }, 'Open Settings')));
   } else {
     box.append(el('label', { class: 'field' }, 'What should it show? You can leave this empty.',
       el('input', { type: 'text', maxlength: '300', value: mine.words, disabled: mine.busy, 'data-keep': `picture:${b.id}`, placeholder: 'e.g. a knight whose sword burns, in the snow', onInput: (e) => { mine.words = e.target.value; } })),

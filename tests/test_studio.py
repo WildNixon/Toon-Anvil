@@ -67,6 +67,19 @@ class TheFolder(Kept, Made, LiveServer):
                 self.assertEqual(self.get(path, token=token).status, no, path)
         self.assertIn(ALOUD, self.get("/api/studio/c", token=dm["token"]).body["made"])
 
+    def test_a_recording_taken_out_while_the_list_is_read_is_left_out_of_it(self):
+        """The list was no list then, and the DM got an error for it."""
+        import voicelines
+        with TemporaryDirectory() as tmp:
+            where = Path(tmp)
+            (where / "sounds.json").write_text(json.dumps({LINE: {"text": "Hello."}, SOUND: {"text": "a bell"}}), encoding="utf-8")
+            (where / f"{SOUND}.mp3").write_bytes(MP3)
+            look = studio.find
+            with mock.patch.object(studio, "find", lambda w, sid: w / "gone.mp3" if sid == LINE else look(w, sid)):
+                self.assertEqual(list(studio.listing(where)), [SOUND])
+            with mock.patch.object(voicelines, "find", lambda w, *_: w / "gone.mp3"):
+                self.assertEqual(voicelines.listing(where), {})
+
     def test_sounds_are_kept_and_put_away(self):
         row = {"name": "Bell", "text": "a bell", "page": "p1", "loop": True, "odd": 5}
         self.assertEqual(self.do("keep", id=SOUND, row=row, audio=url()).status, 200)

@@ -7,6 +7,7 @@ for the DC.
 """
 from __future__ import annotations
 
+import gzip
 import json
 import re
 import unittest
@@ -240,7 +241,7 @@ class AtTheTable(Table):
         dc = re.compile(r"(?<![\w.])87(?!\w)")
         reached = self.reached(phone) + self.reached(other)
         self.assertTrue(any('"roll"' in x for x in reached), "a phone reads the rolls")
-        kept = [p.read_text(encoding="utf-8") for p in self.sandbox.data.rglob("*.json*")]
+        kept = [(gzip.decompress(p.read_bytes()) if p.suffix == ".gz" else p.read_bytes()).decode("utf-8") for p in self.sandbox.data.rglob("*.json*")]
         stored = desk.evaluate("() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }, location.href])")
         for where, words in (("the phones", reached), ("the desk's requests", [x for x in desk.asked if "/api/" in x]),
                              ("the server's files", kept), ("this browser", [stored])):

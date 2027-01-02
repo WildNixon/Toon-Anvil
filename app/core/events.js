@@ -20,6 +20,7 @@ import { db, HAS_READERS, READERS_CHANGED, SUGGESTED } from './db.js';
 import { standingWords } from './regard.js';
 import { fromCopper } from './rules2024.js';
 import { classNamed, getState, inWords, toast } from './store.js';
+import { putBy } from './outbox.js';
 import { ruleLine } from './tablerules.js';
 
 /* ------------------------------------------------------------------ */
@@ -262,6 +263,10 @@ const RIDES_MS = 90 * 1000;
 /** Who says whom this player's next roll is for, in the fight with that id: modes/fight/stage.js. */
 export function aimsWith(fn) { aimFor = fn; }
 
+let seat = () => ({});
+/** Who says which seat this is, { dm, table }: app.js. A line with `now` in its opts does not wait for a connection. */
+export function seatWith(fn) { seat = fn; }
+
 export async function log(type, payload = {}, opts = {}) {
   if (!EVENT_TYPES[type]) {
     console.warn(`[events] unknown type "${type}" - add it to EVENT_TYPES`);
@@ -279,7 +284,11 @@ export async function log(type, payload = {}, opts = {}) {
   }
   // Before it is saved: on a slow line the extra dice may be pressed while the attack is still on its way.
   if (type === 'attack' && ev.fightId && ev.characterId) lastBlow = { id: ev.id, who: ev.characterId, fight: ev.fightId, at: Date.now() };
-  await db.appendEvents([ev]);
+  try { await db.appendEvents([ev]); } catch (err) {
+    // No answer at all, and a line that can wait: it is kept here and goes by itself (outbox.js).
+    if (db.mode !== 'server' || err.status || opts.now || !putBy(ev, seat())) throw err;
+    toast('The table cannot be reached. This is kept on this device, and goes into the Story when it can.', 'warn');
+  }
   for (const fn of subscribers) {
     try { fn(ev); } catch (err) { console.error('[events] subscriber threw', err); }
   }
@@ -506,6 +515,10 @@ export function describe(type, p = {}) {
  */
 export const wholeLog = ({ own = null } = {}) => readBook('', own);
 
+/** The newest lines of the same, for a screen that has nothing to show yet. Null when all of it was read before. */
+export const newestLines = async (n, { own = null } = {}) => (books.get(`|${own || ''}`)?.read ? null
+  : (await db.queryEvents({ limit: n, ...(own ? { own } : {}) })).map(worded));
+
 /**
  * How many lines the last whole read left out because only their writer may
  * read them. A campaign's, or everybody's when none is given.
@@ -533,13 +546,33 @@ const worded = (ev) => (OF_A_RULE.includes(ev.type) && !ev.summary ? { ...ev, su
 
 const books = new Map();   // '<types>|<own>'; no types is the whole log
 
+/**
+ * The first reading of a book goes through the whole log. A desk opens half a dozen of them
+ * in one moment, and each went through it again. So those that are asked for together are
+ * read together, and every book takes its own types out of it.
+ */
+let together = null;
+function firstRead(types, own) {
+  if (!together || together.own !== own) {
+    const mine = { own, types: new Set() };
+    mine.got = new Promise((done) => { setTimeout(done, 20); }).then(() => {
+      if (together === mine) together = null;
+      return db.eventsAfter('', { type: [...mine.types], own });
+    });
+    together = mine;
+  }
+  types.forEach((t) => together.types.add(t));
+  return together.got.then((got) => ({ ...got, events: got.events.filter((e) => types.includes(e.type)).map((e) => ({ ...e })) }));
+}
+
 function readBook(name, own) {
   const id = `${name}|${own || ''}`;
   if (!books.has(id)) books.set(id, { events: [], cursor: '', held: {}, reading: null, read: false });
   const book = books.get(id);
   // One read at a time: two in flight would both append the same lines.
   book.reading = (book.reading || Promise.resolve()).catch(() => {}).then(async () => {
-    const got = await db.eventsAfter(book.cursor, { ...(name ? { type: name.split(',') } : {}), own });
+    const got = name && !book.cursor ? await firstRead(name.split(','), own)
+      : await db.eventsAfter(book.cursor, { ...(name ? { type: name.split(',') } : {}), own });
     if (got.reset) { book.events = []; book.held = {}; }
     for (const ev of got.events) book.events.push(worded(ev));
     for (const [c, n] of Object.entries(got.held || {})) book.held[c] = (book.held[c] || 0) + n;

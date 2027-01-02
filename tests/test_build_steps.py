@@ -197,6 +197,35 @@ class Steps(Screens):
         page.wait_for_selector("[data-keep='build:undo']:disabled")
         self.assertEqual(page.crashed, [])
 
+    def test_undo_pressed_while_a_pick_is_saved_takes_back_that_pick(self):
+        """It took back the one before as well: the screen did not know yet of the pick that was on its way."""
+        page = self.fresh()
+        page.wait_for_selector(".build-by-steps")
+        page.click(".gallery-card:has-text('Rogue')")
+        self.came(lambda: self.kim()["classes"][0]["class"], "rogue")
+        page.wait_for_selector("[data-keep='build:undo']:enabled")
+        held, sent = [], []
+        page.route("**/api/characters/**", lambda r: r.fallback() if r.request.method == "GET" else (sent.append(r.request.post_data or ""), r.continue_() if len(sent) > 1 else held.append(r)))
+        page.click(".gallery-card:has-text('Bard')")
+        for _ in range(400):
+            if held:
+                break
+            page.wait_for_timeout(20)
+        self.assertTrue(held, "nothing was saved")
+        page.click("[data-keep='build:undo']:enabled")
+        page.wait_for_timeout(200)
+        held[0].continue_()
+        for _ in range(400):
+            if len(sent) > 1:
+                break
+            page.wait_for_timeout(20)
+        self.assertGreater(len(sent), 1, "nothing was taken back")
+        page.wait_for_timeout(500)
+        self.assertEqual(self.kim()["classes"][0]["class"], "rogue")
+        page.click("[data-keep='build:undo']:enabled")
+        self.came(lambda: self.kim()["classes"][0]["class"], "fighter")
+        self.assertEqual(page.crashed, [])
+
     def test_looking_ahead_saves_nothing(self):
         page = self.fresh()
         page.wait_for_selector(".build-by-steps")

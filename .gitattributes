@@ -40,6 +40,7 @@
 /tools/setup_app.py  -export-ignore
 /tools/shape.py      -export-ignore
 /tools/shelf.py      -export-ignore
+/tools/recordings.py -export-ignore
 /tools/soundpack.py  -export-ignore
 /tools/studio.py     -export-ignore
 /tools/voicelines.py -export-ignore

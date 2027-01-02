@@ -15,6 +15,7 @@ import { ABILITIES, ABILITY_NAMES, STANDARD_ARRAY, scoreOrder } from '../../core
 import { levelChanges, openQuestions } from '../../core/levelup.js';
 import { backgroundGifts } from '../../core/feats.js';
 import { PRIORITY } from '../../homebrew/sheet.js';
+import { isPhone } from '../../ui/layers.js';
 import { art, ownPicture } from '../../ui/art.js';
 
 const KEY = 'toonanvil.build.way';
@@ -41,7 +42,8 @@ const said = () => { try { return localStorage.getItem(KEY); } catch { return nu
 /** "steps" or "page" for this hero: what this device chose, or steps while something is open. */
 export function wayOf(ch, compendium) {
   if (at.id !== ch.id) {
-    const way = said() || (openQuestions(ch, getState().derived, compendium).length ? 'steps' : 'page');
+    // On a phone the one page is nine screens long.
+    const way = said() || (isPhone() || openQuestions(ch, getState().derived, compendium).length ? 'steps' : 'page');
     at = { id: ch.id, step: 'class', way, was: null, now: null };
     ahead = null;
   }

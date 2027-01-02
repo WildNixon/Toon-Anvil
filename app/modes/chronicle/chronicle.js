@@ -18,7 +18,7 @@ import { namesOf } from '../../core/words.js';
 import { classNamed, getState, el, keeping, md, toast } from '../../core/store.js';
 import { quote, saveRecord } from '../../core/export.js';
 import {
-  openThreads, summarise, bySession, wholeLog, isAside, EVENT_TYPES, CATEGORIES, log,
+  openThreads, summarise, bySession, newestLines, wholeLog, isAside, EVENT_TYPES, CATEGORIES, log,
 } from '../../core/events.js';
 import { fromCopper } from '../../core/rules2024.js';
 import { deedArt, deedBadge, scene } from '../../ui/art.js';
@@ -126,13 +126,31 @@ function readLine(left, n = 0) {
   again = mine;
 }
 
+/** The newest lines, drawn while the whole log is on its way, and said to be no more than that. */
+async function firstLook(own, late) {
+  await new Promise((go) => { setTimeout(go, 250); });
+  if (late()) return;
+  const root = container;
+  const [lines, camp] = await Promise.all([newestLines(300, { own }), activeCampaign().catch(() => null)]);
+  if (late() || root !== container || !lines) return;
+  const mine = lines.filter((e) => !isAside(e) && (!own || e.characterId === own) && EVENT_TYPES[e.type]?.notable).slice(-12).reverse();
+  if (!mine.length) return;
+  campaign = camp;
+  container.replaceChildren(el('div', { class: 'panel', role: 'status' }, el('h3', {}, 'What happened last'),
+    ...mine.map((e) => el('p', {}, say(e))), el('p', { class: 'hint' }, 'The older nights are being read...')));
+}
+
 async function reload() {
   const { characterId } = getState();
   stale = false;                 // from here on: what comes while this reads is news again
+  const own = session.isDm() ? null : characterId;
+  // A log of two years takes seconds on a phone. Until it is here, what happened last stands there.
+  let all = false;
+  if (!container.querySelector('*')) firstLook(own, () => all || container.querySelector('*')).catch(() => {});
   try {
     [whole, campaign] = await Promise.all([
-      wholeLog({ own: session.isDm() ? null : characterId }), activeCampaign().catch(() => null), readNotes({ first: true }), readKept()]);
-  } catch (err) { stale = true; throw err; }
+      wholeLog({ own }), activeCampaign().catch(() => null), readNotes({ first: true }), readKept()]);
+  } catch (err) { stale = true; throw err; } finally { all = true; }
   whole = whole.filter((e) => !isAside(e));
   quests = await shownQuests(campaign).catch(() => quests);
   events = characterId ? whole.filter((e) => e.characterId === characterId) : whole;

@@ -209,6 +209,7 @@ class Heights(Screens):
         page = self.at()
         page.click("[data-keep='open:calendar']")
         page.wait_for_selector(".calendar-panel")
+        self.whole(page)
         page.click("[data-region='r3']")
         self.stands(page, "A region", "region/r3")
         page.click("#modes [data-place='combat']")
@@ -268,6 +269,7 @@ class Heights(Screens):
         for key, sel in self.DECK.items():
             if key.startswith("open:"):
                 self.assertEqual(page.locator(".heights-host").locator(sel).count(), 0, f"{key} is folded at first")
+                self.whole(page)
                 page.click(f"[data-keep='{key}']")
             page.locator(".heights-host").locator(sel).first.wait_for()
         for words in ("The week ahead", "Go to that day", "Move party here", "Start a clock", "Add faction", "Agenda", "+ party", "Add another map", "Split the text", "On the shelf",
@@ -360,8 +362,16 @@ class Heights(Screens):
 
     # ---- what a review found ----
 
+    def whole(self, page):
+        """One part at a time is the rule (test_safer.py LongScreens); here more than one is looked at together."""
+        way = page.locator("[data-keep='open:all']")
+        if way.count() and way.get_attribute("aria-pressed") != "true":
+            way.click()
+            page.wait_for_selector("[data-keep='open:all'][aria-pressed='true']")
+
     def fold_out(self, page, *keys):
         for key in keys:
+            self.whole(page)
             if page.get_attribute(f"[data-keep='open:{key}']", "aria-expanded") != "true":
                 page.click(f"[data-keep='open:{key}']")
             page.wait_for_selector(f"[data-keep='open:{key}'][aria-expanded='true']")

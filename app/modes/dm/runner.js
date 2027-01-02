@@ -60,6 +60,7 @@ import * as sfx from '../../core/sfx.js';
 import { show as showMoment, roundMoment } from '../../ui/moments.js';
 import { FIGHT_PLACES } from '../../ui/art.js';
 import { classOf, crest } from '../../ui/classes.js';
+import { critTick } from '../../ui/crit-tick.js';
 import { gauge } from '../../ui/charts/index.js';
 import { editor } from '../../ui/charts/edit.js';
 import { s } from '../../ui/charts/frame.js';
@@ -901,8 +902,9 @@ export const isLinked = (c) => c.kind === 'pc' && saved.has(c.characterId);
  *
  * What the table's rules do to who is struck down is here too, so `sources` are
  * sources() of the store. `res.killed` says in a sentence that they died at once.
+ * `crit`: a critical hit on who is at 0 is two failed death saves (SRD 5.2.1, "Damage at 0 Hit Points").
  */
-export function strikeHero(hero, sources, delta, damageType = null, parts = null) {
+export function strikeHero(hero, sources, delta, damageType = null, parts = null, { crit = false } = {}) {
   const d = derive(hero, sources);
   const rule = settingsOf(sources.tableRules, 'dying');
   const res = applyDamage(
@@ -924,8 +926,10 @@ export function strikeHero(hero, sources, delta, damageType = null, parts = null
     // Hurt while down is a failed death save, and a stable hero is dying again.
     const ds = hero.deathSaves || {};
     const keep = keeps(rule) ? { keep: rule.keep } : {};
-    next.deathSaves = ds.successes >= 3 ? { successes: 0, failures: keep.keep && ds.keep ? Math.min(3, (ds.failures || 0) + 1) : 1, ...keep }
-      : { ...keep, successes: ds.successes || 0, failures: Math.min(3, (ds.failures || 0) + 1) };
+    res.failedSaves = crit ? 2 : 1;
+    const failures = Math.min(3, (ds.failures || 0) + res.failedSaves);
+    next.deathSaves = ds.successes >= 3 ? { successes: 0, failures: keep.keep && ds.keep ? failures : res.failedSaves, ...keep }
+      : { ...keep, successes: ds.successes || 0, failures };
   }
   // Failures kept from the last time count only while the table still keeps them.
   if (!keeps(rule) && next.deathSaves?.keep) {
@@ -953,6 +957,9 @@ export function strikeHero(hero, sources, delta, damageType = null, parts = null
   }
   return { hero: settleDeathSaves(next), res };
 }
+
+/** "one failed death save", or two after a critical hit. */
+export const failedWords = (res) => (res.failedSaves === 2 ? 'a critical hit, two failed death saves' : 'one failed death save');
 
 /**
  * Change a hero's record from the fight: the hero as they are when the turn
@@ -1552,6 +1559,7 @@ function outcome(res, delta) {
     mitigation: landed?.payload.mitigation || null,
     downed: res.downed,
     failedSave: Boolean(res.failedSave),
+    failedSaves: res.failedSaves || 0,
     killed: res.killed || null,
     toll: res.toll || [],
     shocks: !res.killed && res.hp > 0 && landed ? landed.payload.amount : 0,
@@ -1565,15 +1573,16 @@ function outcome(res, delta) {
  * the Story. Hit and Heal, the bar, a monster's attack and a save for many
  * all come through here. `quiet` leaves the saying to the caller, who has
  * several to say at once. `parts` is one blow of several kinds of damage. `from`
- * is the hero it counts for when that is known, and not whoever's turn it is.
+ * is the hero it counts for when that is known, and not whoever's turn it is. `crit`
+ * is a critical hit, whose dice are in the number already.
  */
-export async function blow(id, delta, type = null, { quiet = false, parts = null, from } = {}) {
+export async function blow(id, delta, type = null, { quiet = false, parts = null, from, crit = false } = {}) {
   const c = find(id);
   if (!c || !delta) return null;
   // Read before the save: by the time it lands the turn may have moved on.
   const by = from === undefined ? creditedHero() : from;
   const linked = isLinked(c);
-  const res = linked ? await applyToHero(id, delta, type, parts) : applyTo(id, delta, type, parts);
+  const res = linked ? await applyToHero(id, delta, type, parts, { crit }) : applyTo(id, delta, type, parts);
   if (!quiet) {
     if (res?.mitigation) {
       toast(`${c.name} is ${res.mitigation.replace('+', ' and ')} — took ${res.landed}`, 'ok');
@@ -1584,7 +1593,7 @@ export async function blow(id, delta, type = null, { quiet = false, parts = null
     }
     if (res?.killed) toast(res.killed, 'bad');
     else if (res?.downed) toast(`${c.name} is down`, 'bad');
-    else if (res?.failedSave) toast(`${c.name} was already down: one failed death save`, 'bad');
+    else if (res?.failedSave) toast(`${c.name} was already down: ${failedWords(res)}`, 'bad');
     sfx.play(delta < 0 ? sfx.hitOf(parts || type) : 'heal');
   }
   // Whose it was. A blow to the party is damage TAKEN, by that hero. One to
@@ -1607,12 +1616,12 @@ export async function blow(id, delta, type = null, { quiet = false, parts = null
 }
 
 /** applyTo() for a hero with a record: resolves once the record is saved. */
-export async function applyToHero(id, delta, damageType = null, parts = null) {
+export async function applyToHero(id, delta, damageType = null, parts = null, { crit = false } = {}) {
   const c = state.combatants.find((x) => x.id === id);
   if (!c) return null;
   let res = null;
   await changeHero(c, (hero) => {
-    const out = strikeHero(hero, rules, delta, damageType, parts);
+    const out = strikeHero(hero, rules, delta, damageType, parts, { crit });
     res = out.res;
     return out.hero;
   });
@@ -2486,7 +2495,7 @@ export async function landHit(hit, id) {
   const total = parts.reduce((n, p) => n + p.amount, 0);
   if (!total) return { landed: 0 };
   try {
-    return await blow(id, -total, null, { quiet: true, parts, from: hit.characterId });
+    return await blow(id, -total, null, { quiet: true, parts, from: hit.characterId, crit: hit.crit === true });
   } catch (err) {
     state.struck = state.struck.filter((x) => !ids.includes(x));
     state.blows = Object.fromEntries(Object.entries(state.blows).filter(([x]) => !ids.includes(x)));
@@ -3351,7 +3360,8 @@ function combatantRow(c, index, redraw, { readOnly = false, mine = null, charact
 
   const linked = isLinked(c);
   /** One blow or one healing, saved and then told. */
-  const change = (delta, type = null) => blow(c.id, delta, type).then(redraw);
+  const change = (delta, type = null, crit = false) => blow(c.id, delta, type, { crit }).then(redraw);
+  const crit = critTick(linked && hero ? derive(hero, sources) : null, c.name, `crit:${c.id}`);
   const notSaved = (err) => {
     toast(String(err.message || err), 'bad');
     redraw();
@@ -3363,7 +3373,7 @@ function combatantRow(c, index, redraw, { readOnly = false, mine = null, charact
     const type = mult < 0 ? (dmgType.value || null) : null;
     amount.value = '';
     dmgType.value = '';   // the type belonged to that hit, not to the next
-    change(mult * Math.abs(n), type).catch(notSaved);
+    change(mult * Math.abs(n), type, crit.take() && mult < 0).catch(notSaved);
   };
 
   // Setting the bar is a blow or a healing of the difference, so it is saved
@@ -3397,7 +3407,7 @@ function combatantRow(c, index, redraw, { readOnly = false, mine = null, charact
   row.append(el('div', { class: 'c-act', 'data-press': `blow|${state.fightId}|${c.id}` }, amount, dmgType,
     el('button', { class: 'act small', 'data-keep': `hit:${c.id}`, onClick: () => apply(-1) }, 'Hit'),
     el('button', { class: 'act ghost small', 'data-keep': `heal:${c.id}`, onClick: () => apply(+1) }, 'Heal'),
-    toggle));
+    toggle, crit.node));
   if (note && asks) row.append(note);
   // What this one can do, and what it has left: on the line while it is up,
   // under More for the rest of the round.
