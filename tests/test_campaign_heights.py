@@ -269,6 +269,7 @@ class Heights(Screens):
         for key, sel in self.DECK.items():
             if key.startswith("open:"):
                 self.assertEqual(page.locator(".heights-host").locator(sel).count(), 0, f"{key} is folded at first")
+                self.whole(page)
                 page.click(f"[data-keep='{key}']")
             page.locator(".heights-host").locator(sel).first.wait_for()
         for words in ("The week ahead", "Go to that day", "Move party here", "Start a clock", "Add faction", "Agenda", "+ party", "Add another map", "Split the text", "On the shelf",

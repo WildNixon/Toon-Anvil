@@ -10,6 +10,7 @@ docs/features.json holds the ways. One way is `{"state", "at", "press", "see"}`:
 - `see`: the name of a control that has to be there and can be used, or `=words` for words on the page.
 """
 
+import contextlib
 import json
 import os
 import re
@@ -151,6 +152,9 @@ class Ways(words.Screens):
         """None when the feature is there and can be used, and else what stood in the way."""
         page.goto(f"{self.base}/{'tv.html' if way['at'] == 'tv' else ''}#{'' if way['at'] == 'tv' else way['at']}")
         page.wait_for_selector("button:visible, a:visible, .tv-word", timeout=15000)
+        # On a slow computer the frame is there before the screen, and something in it has the word as well.
+        with contextlib.suppress(Exception):          # a gate or the television draws no screen
+            page.wait_for_selector("main [data-rendered] button:visible", timeout=4000 if way["at"] != "tv" else 1)
         want, steps = way["see"], way.get("press", [])
         there = lambda: page.evaluate(SEEN, want[1:]) if want.startswith("=") else page.evaluate(FIND, want)  # noqa: E731
         for n, step in enumerate(steps, 1):

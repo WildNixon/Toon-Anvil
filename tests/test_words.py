@@ -19,6 +19,7 @@ from tests.doors import cast, hero_page, spell_card
 from tests.test_link import Browser, hero
 
 SILENT = "Not saved: the server is not answering. Try again."
+REFUSED = "the disk is full"
 CAMPAIGN = {"id": "c", "name": "The Drowned Bell", "active": True, "day": 12, "seed": 7,
             "currentRegionId": "r1", "factions": [], "lore": [], "clocks": [],
             "regions": [{"id": "r1", "name": "Salt March", "terrain": "swamp", "priceMod": 1}]}
@@ -90,7 +91,7 @@ class Screens(Browser):
 
     def refuse(self, page):
         """The server answers, and it could not."""
-        page.route("**/api/**", lambda r: r.fulfill(status=500, content_type="application/json", body='{"error": "not saved"}')
+        page.route("**/api/**", lambda r: r.fulfill(status=500, content_type="application/json", body='{"error": "not saved: the disk is full"}')
                    if r.request.method != "GET" else r.fallback())
 
     def mend(self, page):
@@ -182,9 +183,9 @@ class Refused(Screens):
         self.press(page, "Made a promise")
         page.fill(".beat-form label:nth-of-type(1) input", "Ilse")
         page.fill(".beat-form label:nth-of-type(2) input", "Bring the ledger back")
-        self.cut(page)
+        self.refuse(page)
         self.press(page, "Record the promise")
-        self.shows(page, SILENT, ".beat-form")
+        self.shows(page, REFUSED, ".beat-form")
         # Off to another form and back: the words are still there. Each is a sheet on a phone.
         self.press(page, "Back", ".action-sheet")
         self.press(page, "Made a choice")
@@ -219,9 +220,9 @@ class Refused(Screens):
         page = self.open("chronicle")
         page.click(".s-write")                                   # on a phone the journal is a sheet
         page.fill(".action-sheet textarea", "We lost the mule")
-        self.cut(page)
+        self.refuse(page)                 # with no answer at all it would wait on the phone: tests/test_phone_story.py
         self.press(page, "Add to tonight")
-        self.told(page, SILENT)
+        self.told(page, REFUSED)
         self.assertEqual(page.input_value(".action-sheet textarea"), "We lost the mule")
         self.mend(page)
         self.press(page, "Add to tonight")
