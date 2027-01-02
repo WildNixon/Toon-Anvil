@@ -513,7 +513,10 @@ yours alone: no player is sent it, or told which one you use.
 **A history for this world**, on Story under the Timeline, works the regions of
 your campaign and who holds them, year by year: harvests, sickness, towns and
 wars, in your own names. It is free, asks no service and changes nothing in the
-campaign. "What the history goes by" shows how large each region is, whether it
+campaign. Open a line to hear a battle told, to see the town, or to say
+"It never happened"; state a war of your own, and the years after follow. What
+you keep stands on its region's page and becomes a quest or a rumour there.
+"What the history goes by" shows how large each region is, whether it
 lies on the coast and who its neighbours are, and where that comes from: a map
 maker's file, your pins, or a guess. It also shows how your factions stand today,
 read from their ties. Put right what is wrong. Two that are at war today get a

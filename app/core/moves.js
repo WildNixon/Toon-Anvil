@@ -430,7 +430,7 @@ const byId = (rows, id) => list(rows).find((x) => x?.id === id);
 const cents = (n) => Math.round(n * 100) / 100;
 
 /** Do one effect. Answers it as it was done, or null when it could not be. */
-function doOne(c, e, tieId) {
+export function doOne(c, e, tieId) {
   if (e.k === 'price') {
     const r = byId(c.regions, e.id);
     if (!r) return null;
@@ -456,7 +456,7 @@ function doOne(c, e, tieId) {
   }
   if (e.k === 'tie') {
     if (!byId(c.factions, e.to) || list(f.ties).some((t) => t?.id === tieId)) return null;
-    f.ties = [...list(f.ties), { id: tieId, to: { kind: 'factions', id: e.to }, words: e.words, way: 'both', feeling: e.feeling, shown: false }];
+    f.ties = [...list(f.ties), { id: tieId, to: { kind: 'factions', id: e.to }, words: e.words, way: 'both', feeling: e.feeling, shown: false, ...(e.past ? { past: true } : {}) }];
     return { ...e, tieId };
   }
   const p = powerOf(c, e.id);
@@ -478,25 +478,28 @@ export function keepIn(c, id) {
   return did;
 }
 
+/** Take one effect back, as it was done. Answers the number that moved, or null. */
+export function undoOne(c, e) {
+  if (e.k === 'hold') {
+    const r = byId(c.regions, e.id);
+    // Whoever took it since keeps it.
+    if (r?.heldBy !== e.to) return null;
+    if (has(e, 'was')) r.heldBy = e.was; else delete r.heldBy;
+    return null;
+  }
+  if (e.k !== 'tie') return doOne(c, { k: e.k, id: e.id, by: -e.by });
+  const f = byId(c.factions, e.id);
+  if (f) f.ties = list(f.ties).filter((t) => t?.id !== e.tieId);
+  // One that had none is as it was.
+  if (f && !f.ties.length) delete f.ties;
+  return null;
+}
+
 /** Take the numbers back, by as much as they moved. Answers what was undone. */
 export function undoIn(c, id) {
   const o = offersOf(c).find((x) => x.id === id);
   if (!o || o.state !== 'kept') return null;
-  const back = list(o.did).map((e) => {
-    if (e.k === 'hold') {
-      const r = byId(c.regions, e.id);
-      // Whoever took it since keeps it.
-      if (r?.heldBy !== e.to) return null;
-      if (has(e, 'was')) r.heldBy = e.was; else delete r.heldBy;
-      return null;
-    }
-    if (e.k !== 'tie') return doOne(c, { k: e.k, id: e.id, by: -e.by });
-    const f = byId(c.factions, e.id);
-    if (f) f.ties = list(f.ties).filter((t) => t?.id !== e.tieId);
-    // One that had none is as it was.
-    if (f && !f.ties.length) delete f.ties;
-    return null;
-  }).filter(Boolean);
+  const back = list(o.did).map((e) => undoOne(c, e)).filter(Boolean);
   o.state = 'open';
   delete o.did;
   c.moves.news = newsOf(c).filter((x) => x.id !== id);

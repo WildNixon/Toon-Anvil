@@ -101,25 +101,25 @@
       "name": "World W5: a kept line is of use tonight",
       "from": "Story: Keep",
       "to": "A region's page, quests and rumours",
-      "file": null,
+      "file": "app/core/history-use.js",
       "how": "The kept event names its region. A price or a tie changes only by an offer with Undo.",
-      "ready": "Events, quests and rumours are there. The line comes without its subject today. Needs W3. The plan: docs/ACTION-PLAN-WORLD.md."
+      "ready": "Built. The plan: docs/ACTION-PLAN-WORLD.md."
     },
     {
       "name": "World W6: it happened, it never happened",
       "from": "Story: a history for this world",
       "to": "worldengine/rulings.py",
-      "file": null,
+      "file": "app/modes/dm/history-lines.js",
       "how": "The DM strikes or states an event, and the years after are worked again.",
-      "ready": "The rulings are finished, and no door leads to them. Needs W3. The plan: docs/ACTION-PLAN-WORLD.md."
+      "ready": "Built. The plan: docs/ACTION-PLAN-WORLD.md."
     },
     {
       "name": "World W7: open a line",
       "from": "A line of the history",
       "to": "battle.py, towns.py and the living maps",
-      "file": null,
+      "file": "app/modes/dm/history-lines.js",
       "how": "A battle is told in words. A ruin becomes a hidden place, with a map like every scene.",
-      "ready": "The account and the town page are finished, and nothing asks for them. Comes last. The plan: docs/ACTION-PLAN-WORLD.md."
+      "ready": "Built. An account is taken down while the years are worked, so it is the battle of its line. The plan: docs/ACTION-PLAN-WORLD.md."
     }
   ],
   "mended": [

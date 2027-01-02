@@ -200,6 +200,7 @@ def steps(world: dict) -> list:
     now, last = [k for k in NOW if land.has(world, k)], [k for k in LAST if land.has(world, k)]
     strong = forts(world)
     r, system = battle.rules(), magic.load()
+    book = world.get("battle_book")                      # where each battle's account goes, for whoever asks for it
 
     def campaigns(hand):
         n = _sound({key: hand.number(key) for key in DEFAULTS}, "a ruling on the numbers of war")
@@ -278,6 +279,8 @@ def steps(world: dict) -> list:
                     pair[s], said = {**army, "leader": name}, (*said, f"{name} {why}")
             draw = hand.draws("battle", names[start], names[p], realms[a], realms[d])[0]
             got = battle.fight(*pair, r, system, commander.real(draw), **field)
+            if book is not None:
+                book[hand.year, names[p], realms[a]] = {"winner": got["winner"], "told": battle.account(got)}
             dead = [m * got["dead"][s] // got["start"][s] * n["campaign_slain"] // 1000
                     for s, m in enumerate((men, foe))]
             return got["winner"], dead, said

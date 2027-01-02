@@ -2557,12 +2557,15 @@
      "id": "world-history",
      "who": "dm",
      "name": "A history for the world",
-     "what": "Years of the campaign's own regions, or of eight made-up realms, of which the DM keeps lines. What it goes by can be put right.",
+     "what": "Years of the campaign's own regions, or of eight made-up realms, of which the DM keeps lines. What it goes by can be put right, a line struck or a war stated, a battle or a town opened. A kept line stands on its region and becomes a quest or a rumour.",
      "at": [
       "dm-story"
      ],
      "from": [
-      "modes/dm/worldhistory.js"
+      "modes/dm/worldhistory.js",
+      "modes/dm/history-lines.js",
+      "modes/dm/region-history.js",
+      "core/history-use.js"
      ],
      "ways": [
       {

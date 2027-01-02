@@ -177,9 +177,12 @@ function draw() {
 
 function topRow(d) {
   const { screens = 0 } = cast.castNow();
+  // With a book open the scenes are that book's. A place of the DM's own has its map all the same.
+  const own = S.pages.filter((p) => p.kind === 'place' && !p._error && !p.adventure && !p.within && !p.boxOf && p.id !== d.at && !S.scenes.some((s) => s.id === p.id));
   const choose = el('select', { 'aria-label': 'Which map', 'data-keep': 'mr:which', onChange: (e) => { picked = null; writing = null; desk.open(e.target.value); } },
     el('option', { value: 'world', selected: d.at === 'world' || null }, 'The world'),
-    el('optgroup', { label: 'Scenes' }, [...S.scenes, ...(d.page && !S.scenes.some((p) => p.id === d.at) ? [d.page] : [])].map((p) => el('option', { value: p.id, selected: p.id === d.at || null }, `${'\u2003'.repeat(Math.max(0, (p.depth ?? 1) - 1))}${p.name || 'No name'}`))));
+    el('optgroup', { label: 'Scenes' }, [...S.scenes, ...(d.page && !S.scenes.some((p) => p.id === d.at) ? [d.page] : [])].map((p) => el('option', { value: p.id, selected: p.id === d.at || null }, `${'\u2003'.repeat(Math.max(0, (p.depth ?? 1) - 1))}${p.name || 'No name'}`))),
+    own.length ? el('optgroup', { label: 'Your own places' }, own.map((p) => el('option', { value: p.id }, p.name || 'No name'))) : null);
   const waits = d.cues.some((c) => c.on === 'play' && !d.st.done.includes(c.id));
   const toggle = (what, words) => btn(words, () => desk.show(what, !d.on[what]), { kind: d.on[what] ? 'small' : 'ghost small', pressed: d.on[what], keep: `mr:${what}`, off: !cast.canCast() });
   return [el('h2', { class: 'vh' }, 'The map room'), choose,
