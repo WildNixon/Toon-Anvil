@@ -34,8 +34,10 @@ import secrets
 import shutil
 import socket
 import sys
+import tempfile
 import threading
 import time
+import zlib
 from collections import Counter, deque
 from datetime import datetime, timezone
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
@@ -127,6 +129,7 @@ import buying  # noqa: E402
 import castboard  # noqa: E402
 import ending  # noqa: E402
 import landing  # noqa: E402
+import recordings  # noqa: E402
 import giving  # noqa: E402
 import handin  # noqa: E402
 import shape  # noqa: E402
@@ -681,8 +684,8 @@ def read_events(want, limit: int, types: tuple = ()) -> list[dict]:
     return out[::-1]
 
 
-def restore_events(events: list[dict]) -> int:
-    """Put a backup's history back. Returns how many events were new.
+def restore_events(events: list[dict], *, look: bool = False) -> int:
+    """Put a backup's history back. Returns how many events were new, or would be with `look`.
 
     They go in a file of their own that sorts ahead of the live log, which is
     how the log already keeps its past: nothing that is there is rewritten.
@@ -703,8 +706,8 @@ def restore_events(events: list[dict]) -> int:
                 have[k] -= 1
             else:
                 new.append(ev)
-        if not new:
-            return 0
+        if look or not new:
+            return len(new)
         new.sort(key=lambda ev: str(ev.get("ts") or ""))
         digits = re.sub(r"[^0-9]", "", str(new[-1].get("ts") or ""))[:14].ljust(14, "0")
         n = len(list(DATA.glob("events-*-restored-*.jsonl")))
@@ -1256,8 +1259,9 @@ def _clamp(raw, low: float, high: float, default: float) -> float:
 # copy is never a hero and never part of a backup. A copy is a kindness: it
 # costs a save next to nothing, and one that fails is not a failed save.
 #
-# Seats are left out, as they are from a backup. So is the Story, which is only
-# ever added to: a damaged line there loses that line.
+# Seats are left out, as they are from a backup. The Story is only ever added to,
+# so it is kept whole: story.jsonl.gz beside the kinds, of the last STORY_DAYS
+# days it was written on.
 COPY_KINDS = KINDS - {"profiles"}
 COPY_DAYS = 14
 COPY_BYTES = 200 * 1024 * 1024
@@ -1265,6 +1269,8 @@ COPY_EVERY = 600                  # seconds between copies of a record in play
 DAY_RE = re.compile(r"\d{4}-\d\d-\d\d")
 _copied = 0                       # bytes copied since the last tidying
 _tidying = threading.Lock()
+_story_lock = threading.Lock()
+_story_day = ""                   # the day keep_story() last ran on
 
 
 def day_of(when: float) -> str:
@@ -1360,8 +1366,74 @@ def tidy_copies(data: Path) -> None:
         _tidying.release()
 
 
+STORY_DAYS = 7
+
+
+def story_copies() -> list[tuple[str, Path]]:
+    """(day, file), newest first."""
+    return [(p.parent.name, p) for p in sorted((DATA / "copies").glob("*/story.jsonl.gz"), reverse=True) if DAY_RE.fullmatch(p.parent.name)]
+
+
+def story_lines(path: Path) -> bytes:
+    try:
+        with gzip.open(path, "rb") as fh:
+            return fh.read()
+    except (EOFError, gzip.BadGzipFile, zlib.error) as why:
+        raise Damaged(f"{path.name} is damaged") from why
+
+
+def keep_story() -> None:
+    """The whole Story as today's copy. At start, when the table closes, and
+    with the first line of a day. A copy of today with more in it stays: then
+    lines went away since, and that copy is the one that has them."""
+    global _story_day                                          # noqa: PLW0603
+    _story_day = day_of(time.time())
+    try:
+        with _write_lock:
+            body = b"".join(raw if raw.endswith(b"\n") else raw + b"\n"
+                            for raw in (patiently(p.read_bytes) for p in event_files()) if raw)
+        path = DATA / "copies" / day_of(time.time()) / "story.jsonl.gz"
+        with _story_lock:
+            if not body or (path.exists() and _size_of(path) >= len(body)):
+                return
+            path.parent.mkdir(parents=True, exist_ok=True)
+            part = path.with_name(f".story.{os.getpid()}.part")
+            try:
+                part.write_bytes(gzip.compress(body, 6))
+                patiently(os.replace, part, path)
+            finally:
+                part.unlink(missing_ok=True)
+            for _, old in story_copies()[STORY_DAYS:]:
+                patiently(old.unlink)
+    except OSError:
+        pass                                   # a copy is a kindness
+
+
+def _size_of(path: Path) -> int:
+    try:
+        return len(story_lines(path))
+    except Damaged:
+        return 0
+
+
+def story_of(day: str) -> list[dict]:
+    path = dict(story_copies()).get(day)
+    if path is None:
+        raise FileNotFoundError(day)
+    out = []
+    for line in story_lines(path).splitlines():
+        try:
+            ev = json.loads(line)
+        except (ValueError, RecursionError):
+            continue
+        if isinstance(ev, dict):
+            out.append(ev)
+    return out
+
+
 def copy_all() -> None:
     """At start: a copy of everything that has changed since its last one."""
+    keep_story()
     for kind in sorted(COPY_KINDS):
         for path in sorted((DATA / kind).glob("*.json")):
             try:
@@ -3559,6 +3631,8 @@ class Handler(SimpleHTTPRequestHandler):
             return self._take_book(parsed)     # before anything reads the body
         if parsed.path == "/api/handin/pdf":
             return self._take_sheet()
+        if parsed.path == "/api/recordings":
+            return self._take_recordings()
         if parsed.path == "/api/handin":
             payload = self._read_json()
             return self._handin(payload) if payload is not None else self._send_json({"error": "bad json body"}, 400)
@@ -3604,6 +3678,28 @@ class Handler(SimpleHTTPRequestHandler):
             if payload is None:
                 return self._send_json({"error": "bad json body"}, 400)
             return self._campaign_act(payload)
+
+        if parsed.path == "/api/copies/story":
+            # Like a backup: before the table opens. `look` only counts.
+            payload = self._read_json() or {}    # drain before judging
+            allowed, err = self._dm_or_solo("only the DM can put back a daily copy")
+            if not allowed:
+                return self._send_json(*err)
+            day, look = payload.get("day"), payload.get("look") is True
+            mod = self._table()
+            if not look and mod is not None and mod.read().get("open"):
+                return self._send_json({"error": "close the table before restoring a backup"}, 403)
+            if not isinstance(day, str) or not DAY_RE.fullmatch(day):
+                return self._send_json({"error": "bad copy"}, 400)
+            try:
+                lines = story_of(day)
+            except FileNotFoundError:
+                return self._send_json({"error": "that copy is not kept any more"}, 404)
+            except Damaged:
+                return self._send_json({"error": "that copy is damaged too"}, 409)
+            added = restore_events(lines, look=look)
+            return self._send_json({"ok": True, "missing" if look else "added": added,
+                                    **({} if look else {"rev": bump("events", None, self._client())})})
 
         if parsed.path == "/api/copies/restore":
             payload = self._read_json()          # drain before judging
@@ -3936,6 +4032,7 @@ class Handler(SimpleHTTPRequestHandler):
                         patiently(fight.unlink)
                         bump("encounters", "current", self._client(), unseen=table.unsaid_fight("encounters", was, None))
                         settle_effects(mod, who, None, was)
+                threading.Thread(target=keep_story, daemon=True).start()
                 bump("table", None, self._client())
                 return self._send_json(out)
 
@@ -4610,6 +4707,8 @@ class Handler(SimpleHTTPRequestHandler):
             for ev in events:
                 ev.setdefault("ts", line_stamp())
             append_events(events)
+        if _story_day != day_of(time.time()):
+            threading.Thread(target=keep_story, daemon=True).start()
         # "Only me" is news to nobody: no other screen shows the line, so
         # nothing says that one was written. One for the DM is still said, as
         # "something in the log" like a die, or their Story would stand still.
@@ -4930,6 +5029,62 @@ class Handler(SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _give_recordings(self) -> None:
+        """The zip is made on the disk: it can be bigger than what fits in memory twice."""
+        try:
+            with tempfile.TemporaryFile(dir=DATA) as out:
+                recordings.pack(DATA, out)
+                size = out.tell()
+                out.seek(0)
+                self.send_response(200)
+                self.send_header("Content-Type", "application/zip")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.send_header("Content-Length", str(size))
+                self.end_headers()
+                shutil.copyfileobj(out, self.wfile, 1 << 20)
+        except (BrokenPipeError, ConnectionResetError):
+            self.close_connection = True
+        except OSError as exc:
+            return self._send_json({"error": f"The file could not be made: {exc.strerror or type(exc).__name__}."}, 507)
+
+    def _take_recordings(self) -> None:
+        """A zip that _give_recordings() made, as the body. Judged by its head first."""
+        self.close_connection = True
+        allowed, err = self._dm_or_solo("only the DM brings recordings in")
+        if not allowed:
+            return self._refuse(*err)
+        said = (self.headers.get("Content-Length") or "").strip()
+        n = int(said) if re.fullmatch(r"[0-9]{1,12}", said) else 0
+        if not n or self.headers.get("Transfer-Encoding"):
+            return self._refuse({"error": "That file is empty."}, 400)
+        if n > recordings.MOST_ALL:
+            return self._refuse({"error": "That file is too big. Nothing was added."}, 413)
+        if shutil.disk_usage(DATA).free < n + KEEP_FREE:
+            return self._refuse({"error": "There is not enough room on the disk. Nothing was added."}, 507)
+        put = DATA / f".recordings-{secrets.token_hex(8)}.part"
+        try:
+            self.connection.settimeout(BOOK_SILENCE)
+            left = n
+            with put.open("xb") as out:
+                while left:
+                    piece = self.rfile.read(min(left, 1 << 20))
+                    if not piece:
+                        return self._send_json({"error": "Only a part of the file arrived. Nothing was added."}, 400)
+                    out.write(piece)
+                    left -= len(piece)
+                    touch()
+            out = recordings.unpack(DATA, put)
+            bump("sounds")
+            return self._send_json({"ok": True, **out})
+        except recordings.Refused as why:
+            return self._send_json({"error": str(why)}, 400)
+        except (TimeoutError, socket.timeout, ConnectionError):
+            return None
+        except OSError as exc:
+            return self._send_json({"error": f"Not all of it was added: {exc.strerror or type(exc).__name__}. The same file again goes on from there."}, 507)
+        finally:
+            patiently(lambda: put.unlink(missing_ok=True))
+
     def _stream(self, query) -> None:
         global _streams
         with _stream_lock:
@@ -5118,7 +5273,19 @@ class Handler(SimpleHTTPRequestHandler):
             allowed, err = self._dm_or_solo("only the DM can see the daily copies")
             if not allowed:
                 return self._send_json(*err)
-            return self._send_json({"copies": copies_kept(), "days": COPY_DAYS})
+            return self._send_json({"copies": copies_kept(), "days": COPY_DAYS, "story": [day for day, _ in story_copies()]})
+
+        if parts == ["api", "recordings"]:
+            allowed, err = self._dm_or_solo("only the DM has the recordings")
+            if not allowed:
+                return self._send_json(*err)
+            return self._send_json(recordings.told(DATA))
+
+        if parts == ["api", "recordings", "file"]:
+            allowed, err = self._dm_or_solo("only the DM has the recordings")
+            if not allowed:
+                return self._send_json(*err)
+            return self._give_recordings()
 
         if parts == ["api", "campaign"]:
             # What belongs to it, in numbers, and how it is now: before a file of it is saved, and before it is deleted.

@@ -14,9 +14,8 @@ import { el, inWords, ownOf, toast, getState, refs } from '../../core/store.js';
 import {
   compendium, db, getDataSource, serverBase, setDataSource,
 } from '../../core/db.js';
-import { saveRecord } from '../../core/export.js';
 import {
-  copiesInOrder, countOf, makeBackup, nounOf, oddHeroes, planRestore, privateLines, readFile, restore, restoreQuestion,
+  calledIn, copiesInOrder, countOf, nounOf, planRestore, readFile, restore, restoreQuestion,
 } from '../../core/transfer.js';
 import {
   capabilities, forget, spendSummary,
@@ -38,6 +37,8 @@ import { soundButton } from '../../ui/soundtoggle.js';
 import * as audio from '../../core/audio.js';
 import * as sfx from '../../core/sfx.js';
 import { VERSION } from '../../version.js';
+import { backupState } from '../../core/backup-due.js';
+import { bringRecordings, recordingsHere, saveBackup, saveRecordings, tally } from '../../ui/backup.js';
 import { pageLogo } from '../../ui/logo.js';
 
 export const title = 'Settings';
@@ -49,6 +50,8 @@ let spendInfo = null;
 export async function render(root) {
   container = root;
   odd = [];
+  lacking = [];
+  recorded = null;
   copies = null;            // they were read for the last visit
   if (!fresh()) forgetList();
   forgetFree();
@@ -202,15 +205,6 @@ let busy = '';
  * saved, while the hero is here to be put right, and not on the day the copy is needed. */
 let odd = [];
 
-/** "2 heroes, 1 campaign and 340 Story entries" */
-function tally(rows, events = 0) {
-  const n = {};
-  for (const [kind] of rows) n[kind] = (n[kind] || 0) + 1;
-  const parts = Object.entries(n).map(([kind, k]) => countOf(kind, k));
-  if (events) parts.push(countOf('events', events));
-  return inWords(parts) || 'nothing';
-}
-
 /** Do one slow thing with the buttons off, and say so if it fails. */
 async function during(label, fn) {
   busy = label;
@@ -220,16 +214,11 @@ async function during(label, fn) {
   draw();
 }
 
-async function saveBackup(prefix = 'toon-anvil-backup') {
-  const data = await makeBackup(db, VERSION);
-  saveRecord('json', {
-    title: 'Backup', name: `${prefix}-${data.exportedAt.slice(0, 10)}`, data: () => data,
-  });
-  const rows = Object.entries(data.records).flatMap(([kind, r]) => r.map(() => [kind]));
-  const kept = privateLines(data.events);
-  toast(`Saved ${tally(rows, data.events.length)}.${kept
-    ? ` ${kept} of them ${kept === 1 ? 'is a line' : 'are lines'} only the writer reads in the app.` : ''}`, 'ok');
-  odd = oddHeroes(data.records.characters);
+/** Records that could not be read when a backup was asked for, as { kind, id }. */
+let lacking = [];
+async function save(prefix, without = false) {
+  lacking = [];
+  try { odd = await saveBackup(prefix, { without }); } catch (err) { lacking = err.missing || []; throw err; }
 }
 
 function chooseBackup() {
@@ -254,7 +243,7 @@ async function runRestore(replace) {
       + 'A backup of what you have now is saved first.')) return;
   }
   await during('Restoring...', async () => {
-    if (replace) await saveBackup('toon-anvil-before-restore');
+    if (replace) await save('toon-anvil-before-restore');
     let done;
     try { done = await restore(db, plan, { replace }); } catch (err) {
       staged = null;
@@ -280,15 +269,28 @@ function backupPanel() {
   }
   say('One file with your heroes, campaigns, homebrew, maps and Story. '
     + 'It includes the DM\'s secrets and what players marked "Only me", so do not hand it to anyone. '
-    + 'Books on the shelf, seats at the table and API keys are not in it.');
+    + 'Books on the shelf, seats at the table and API keys are not in it, and recordings have a file of their own below.');
+  const last = backupState();
+  if (last.at || last.evenings) {
+    say(`${last.at ? `Last saved here on ${new Date(last.at).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })}.` : 'None was saved on this device yet.'}${
+      last.evenings ? ` ${last.evenings} ${last.evenings === 1 ? 'evening was' : 'evenings were'} played since.` : ''}`);
+  }
   const row = el('div', { class: 'btnrow' });
   row.append(el('button', { class: 'act small', disabled: Boolean(busy),
-    onClick: () => during('Saving...', () => saveBackup()) }, 'Save a backup'));
+    onClick: () => during('Saving...', () => save()) }, 'Save a backup'));
   if (!session.isOpen()) {
     row.append(el('button', { class: 'act ghost small', disabled: Boolean(busy),
       onClick: chooseBackup }, 'Restore from a file'));
   }
   panel.append(row);
+  if (lacking.length) {
+    panel.append(el('div', { class: 'backup-odd', role: 'alert' },
+      el('p', {}, el('strong', {}, 'Nothing was saved: this cannot be read.')),
+      el('ul', {}, lacking.map((m) => el('li', {}, calledIn(m)))),
+      el('p', {}, 'Put back a daily copy below, or save everything else.'),
+      el('button', { class: 'act ghost small', disabled: Boolean(busy), onClick: () => during('Saving...', () => save(undefined, true)) },
+        lacking.length > 1 ? 'Save without them' : 'Save without it')));
+  }
   if (odd.length) {
     panel.append(el('div', { class: 'backup-odd', role: 'status' },
       el('p', {}, el('strong', {}, 'The copy is saved. Put this right now, and save it again:')),
@@ -304,12 +306,51 @@ function backupPanel() {
   }
   if (busy) say(busy);
   if (staged && !busy) panel.append(stagedBox());
-  if (db.mode === 'server') panel.append(copiesBox());
+  if (db.mode === 'server') panel.append(recordingsBox(), copiesBox());
   return panel;
+}
+
+/** What the second file would hold, once the server said. */
+let recorded = null;
+function recordingsBox() {
+  const box = el('div', { class: 'recordings', style: 'margin-top:14px' });
+  const say = (text) => box.append(el('p', { class: 'muted', style: 'font-size:14px' }, text));
+  box.append(el('h4', {}, 'Recordings'));
+  if (!recorded) {
+    recorded = {};
+    recordingsHere().then((got) => { recorded = got; if (container?.isConnected) draw(); }, () => {});
+  }
+  const { recordings = 0, fights = 0, bytes = 0 } = recorded;
+  const some = [recordings ? `${recordings} ${recordings === 1 ? 'recording' : 'recordings'}` : '', fights ? `${fights} ${fights === 1 ? 'fight' : 'fights'} stopped for the night` : ''].filter(Boolean);
+  say(some.length ? `${inWords(some)} on this computer, ${Math.max(1, Math.round(bytes / 1e6))} MB. They are in no backup: save them as a second file, and keep it for yourself.`
+    : 'Your own sounds and recorded lines are in no backup. There are none on this computer yet.');
+  const bring = () => {
+    const input = el('input', { type: 'file', accept: '.zip,application/zip' });
+    input.addEventListener('change', () => input.files?.[0] && during('Bringing the recordings in...', async () => {
+      const out = await bringRecordings(input.files[0]);
+      recorded = null;
+      toast(`${out.added} added.${out.kept ? ` ${out.kept} that are different here stayed as they are.` : ''}`, 'ok');
+    }));
+    input.click();
+  };
+  box.append(el('div', { class: 'btnrow' },
+    some.length ? el('button', { class: 'act ghost small', disabled: Boolean(busy), onClick: () => during('Packing the recordings...', saveRecordings) }, 'Save the recordings') : null,
+    el('button', { class: 'act ghost small', disabled: Boolean(busy), onClick: bring }, 'Bring recordings in')));
+  return box;
 }
 
 /** The daily copies the server keeps, once somebody has asked: its rows. */
 let copies = null;
+let storyDays = [];
+
+async function storyBack(day) {
+  const { missing } = await askCopies('/story', { day, look: true });
+  if (!missing) { toast(`Nothing is missing: every line of ${dayText(day)} is in the Story.`, 'ok'); return; }
+  if (!confirm(`${countOf('events', missing)} of ${dayText(day)} ${missing === 1 ? 'is' : 'are'} not in the Story now. Put ${missing === 1 ? 'it' : 'them'} back? Nothing that is there changes. Lines of a campaign you deleted since come back too.`)) return;
+  const { added } = await askCopies('/story', { day });
+  sessionStorage.setItem('toonanvil.restored', `${countOf('events', added)} back in the Story.`);
+  location.reload();
+}
 
 async function askCopies(path = '', body = null) {
   const res = await fetch(`${serverBase()}/api/copies${path}`, {
@@ -344,15 +385,23 @@ function copiesBox() {
   const say = (text) => box.append(el('p', { class: 'muted', style: 'font-size:14px' }, text));
   box.append(el('h4', {}, 'Daily copies'));
   say('The server keeps a copy of each hero, campaign and other record for each day it '
-    + 'changed, for about two weeks. The Story is not in them.');
+    + 'changed, for about two weeks, and of the whole Story for the last seven days it was open.');
   if (!copies) {
     box.append(el('button', { class: 'act ghost small', disabled: Boolean(busy),
       onClick: () => during('Looking...', async () => {
-        copies = copiesInOrder((await askCopies()).copies);
+        const got = await askCopies();
+        copies = copiesInOrder(got.copies);
+        storyDays = got.story || [];
       }) }, 'Show daily copies'));
     return box;
   }
-  if (!copies.length) say('Nothing here differs from its copies yet.');
+  if (storyDays.length) {
+    const pick = el('select', { 'aria-label': 'Which day of the Story', style: 'flex:0 1 210px;width:auto' }, storyDays.map((d) => el('option', { value: d }, dayText(d))));
+    box.append(el('div', { class: 'btnrow', style: 'align-items:center;margin-bottom:6px' }, el('span', { style: 'flex:1 1 160px;min-width:0' }, el('strong', {}, 'The Story')),
+      pick, el('button', { class: 'act ghost small', disabled: Boolean(busy) || session.isOpen(), title: session.isOpen() ? 'Close the table first' : null,
+        onClick: () => during('Looking...', () => storyBack(pick.value)) }, 'Look for lost lines')));
+  }
+  if (!copies.length) say('Nothing else here differs from its copies yet.');
   for (const row of copies) {
     const state = { damaged: 'Damaged', gone: 'Deleted' }[row.now];
     const line = el('div', { class: 'btnrow', style: 'align-items:center;margin-bottom:6px' },
