@@ -1,7 +1,8 @@
 """The DM's own regions and factions as a world of the world engine, and the history back in the DM's names.
 
     land = {"places": [{"id", "name", "power": a power's id or None, "size", "terrain", "coast"}],
-            "powers": [{"id", "name"}], "touch": [[a place's id, another's, "land" or "sea"]]}
+            "powers": [{"id", "name"}], "touch": [[a place's id, another's, "land" or "sea"]],
+            "ties": [[a power's id, another's, "war", "rival" or "ally"]]}         how they stand today; may be left out
 
 A place is a province of the engine and a power is a realm. Land that nobody holds is a realm of its own, told as "the
 people of" that place. Inside, each has a mark for a name: letters only, worked from its id alone. So a new name or
@@ -11,8 +12,10 @@ NOTHING OF THE ENGINE'S OWN SETTING IS TOLD. The engine's sentences are not pass
 (SAID) and said again here, in words that are true of any world of fantasy; one that has no pattern is not told at all.
 The houses, the bloodlines and the map of hexes are left out of the year, and nothing lies near a wasteland.
 
-What holds what is the DM's and never changes here: a town that was taken in a war goes back at its peace. And no war
-begins so late that it is still on in the last year: who is at war by now is for the DM to say.
+What holds what is the DM's and never changes here: a town that was taken in a war goes back at its peace, or before
+the last year where there is none yet. IT ENDS IN TODAY. Who is at war by now is for the DM to say: a war of theirs gets
+a beginning and a cause some years before the last, and is still on in it (_today); and no other war begins so late that
+it would be. Those who are rivals or allies today have been so for some time.
 
 How many people live in a place, how far apart two places lie and how the weather is shared out are first guesses from
 four sizes and ten kinds of land. Every such number is PROVISIONAL: nobody has played them. How often war comes is the
@@ -44,6 +47,11 @@ PLACES_A_ZONE, MOST_ZONES = 6, 4         # the engine's own made-up world has fo
 LEADERS = 3                              # one realm in so many, the largest, learns first
 OPENING = 500                            # the first year any two may meet, as in the made-up world
 DRAWN_TO = 1600                          # the last year that ties between realms are drawn for
+TIES = ("war", "rival", "ally")           # how two powers may be said to stand today
+TODAY = (40, 120)                        # they have stood so for 40 years at least, and up to 120 more
+WAR_AGE = (2, 6)                         # a war of today began so many years ago: room for an army to march, and fewer
+#                                          than the engine lets any war last (war_most)
+TRIES = 5                                # so often a war of today begins in another year, until it has a fight in it
 LEFT_OUT = ("sheet", "houses", "kin")
 RULES = "land-1"                         # changes when the numbers above or the way a land is made change
 
@@ -90,6 +98,7 @@ def checked(land) -> dict:
     places = _rows(land, "places", MOST_PLACES, too_many)
     powers = _rows(land, "powers", MOST_PLACES, f"A history can hold {MOST_PLACES} factions at most.")
     touch = _rows(land, "touch", 2 * MOST_PLACES * MOST_PLACES, "The list of regions that touch is too long.")
+    stand = _rows(land, "ties", MOST_PLACES * MOST_PLACES, "The list of how your factions stand is too long.")
     if not places:
         raise ValueError("A history of your regions needs one region at least.")
     held, lands, pairs = {}, {}, set()
@@ -129,9 +138,22 @@ def checked(land) -> dict:
             raise ValueError("Two regions touch by land or by sea.")
         # Nobody sails from a place that has no coast: there the way goes over land.
         pairs.add((min(a, b), max(a, b), how if lands[a]["coast"] and lands[b]["coast"] else "land"))
-    used = {p["power"] for p in lands.values()}
+    used, ties = {p["power"] for p in lands.values()}, {}
+    for row in stand:
+        if not isinstance(row, list) or len(row) != 3 or not all(isinstance(x, str) for x in row):
+            raise ValueError("How two factions stand must be given as two ids, and war, rival or ally.")
+        a, b, how = row
+        if a not in held or b not in held:
+            raise ValueError("It was said how a faction stands that was not sent.")
+        if a == b:
+            raise ValueError(f"It was said how \"{held[a]['name']}\" stands with itself.")
+        if how not in TIES:
+            raise ValueError("Two factions are at war, rivals or allies.")
+        if ties.setdefault((min(a, b), max(a, b)), how) != how:
+            raise ValueError(f"\"{held[a]['name']}\" and \"{held[b]['name']}\" were said to stand in two ways.")
     return {"places": [lands[k] for k in sorted(lands)], "powers": [held[k] for k in sorted(held) if k in used],
-            "touch": [list(p) for p in sorted(pairs)]}
+            "touch": [list(p) for p in sorted(pairs)],
+            "ties": [[*pair, ties[pair]] for pair in sorted(ties) if used.issuperset(pair)]}
 
 
 def _hashed(*parts: str) -> bytes:
@@ -143,6 +165,8 @@ def mark_of(land: dict) -> str:
     rows = [RULES, *(x for p in land["places"] for x in (p["id"], "-" if p["power"] is None else "+" + p["power"], p["size"],
                                                          p["terrain"], str(p["coast"]))),
             "touch", *(x for row in land["touch"] for x in row)]
+    if land["ties"]:                                     # with none it is the mark it was before there were any
+        rows += ["ties", *(x for row in land["ties"] for x in row)]
     return _hashed(*rows).hex()[:12]
 
 
@@ -236,9 +260,36 @@ def _zones(land: dict, days: list, far: int) -> list[dict]:
     return out
 
 
-def world_of(land: dict, seed: int) -> dict:
+def _stood(land: dict, seed: int, last: int) -> list[tuple]:
+    """How the DM's powers stand today: (the lower mark, the higher, war, rival or ally, since when)."""
+    from worldengine import chance
+    marks = {("" if r["free"] else r["id"]): r["token"] for r in _realms(land)}
+    return [(marks[a], marks[b], how, max(1, last - TODAY[0] - chance.pick(seed, "today", marks[a], marks[b], of=TODAY[1])))
+            for a, b, how in land["ties"]]
+
+
+def _led_up(drawn: dict, stood: list, seed: int) -> dict:
+    """The drawn ties with those of today among them. What was drawn for two of the DM's ends where it would deny how
+    they stand now. Two that are at war today are rivals, or one has a claim on land of the other: that is its cause."""
+    from worldengine import chance
+    hostile, ties = ("rival", "claim", "embargo"), list(drawn["ties"])
+    for a, b, how, since in stood:
+        kept = []
+        for t in ties:
+            if {t["a"], t["b"]} == {a, b} and (t["kind"] in hostile) == (how == "ally"):
+                if t["since"] >= since:
+                    continue
+                t = {**t, "until": since - 1 if t["until"] is None else min(t["until"], since - 1)}
+            kept.append(t)
+        kind = "alliance" if how == "ally" else "claim" if how == "war" and chance.pick(seed, "cause", a, b, of=2) else "rival"
+        one, two = (a, b) if chance.pick(seed, "whose", a, b, of=2) else (b, a)
+        ties = [*kept, {"kind": kind, "a": one, "b": two, "since": since, "until": None}]
+    return {**drawn, "ties": ties}
+
+
+def world_of(land: dict, seed: int, last: int = 900) -> dict:
     """The engine's world of a checked land. Who hates, claims and helps whom is drawn from the seed, among those that
-    touch."""
+    touch, and leads up to how the DM's powers stand in the `last` year."""
     from worldengine import land as ground
     from worldengine import relations
     places, realms = land["places"], _realms(land)
@@ -258,7 +309,7 @@ def world_of(land: dict, seed: int) -> dict:
             "provinces": [{"name": _token("p", p["id"]), "realm": of[i], "people": people[i], "room": room[i],
                            "kind": TERRAIN[p["terrain"]][0], "coast": p["coast"], "zone": zone[i]}
                           for i, p in enumerate(places)],
-            **relations.drawn(names, touch, seed, OPENING, DRAWN_TO)}
+            **_led_up(relations.drawn(names, touch, seed, OPENING, DRAWN_TO), _stood(land, seed, last), seed)}
 
 
 # --------------------------------------------------------------------------
@@ -336,6 +387,7 @@ SAID = (
 TAKEN = "{p} opened its gates to {a} when its food was gone; only the DM's word can make it {a}'s."
 FELL = "{p} opened the gates to {a} when the food was gone"
 BACK = (", and went back to {d} at the peace.", ", and was free again at the peace.")       # once the war is over
+STILL = (", but {d} won the town back.", ", but was soon free again.")     # where it is still on: today the place is its holder's, as the DM says
 # Words inside a sentence, where the engine's own would not do. What is not here and holds no mark is said as it is,
 # when it is in PLAIN: nothing of the engine's is passed on that nobody has read.
 WORDS = {
@@ -440,6 +492,7 @@ class Teller:
         self.peace = {}                                  # the years in which each two made peace
         self.war = {}                                    # and went to war
         self.fight = {}                                  # and met: a battle, a siege or a place that fell
+        self.today = set()                               # which two are still at war in the last year
         self.named = set()                               # the ids of everybody the last line was about
 
     def told(self, events: list[dict]) -> list[dict]:
@@ -562,12 +615,13 @@ class Teller:
         return ""
 
     def taken(self, e: dict, got: dict) -> str:
-        """A place that fell. Who holds what never changes here, so at the peace it went back. Each war is over in the
-        years that were worked (work): of one that was not, nothing is said of a peace."""
+        """A place that fell. Who holds what never changes here, so at the peace it went back, and before that in a war
+        of today, which has none yet."""
         holder = self.over[got["p"]]
         got["d"] = holder["token"]
-        over = any(year >= e["year"] for year in self.peace.get(frozenset((got["a"], got["d"])), ()))
-        return self.begun(self.put(FELL + (BACK[self.own(got["p"])] if over else "."), got))
+        both, free = frozenset((got["a"], got["d"])), self.own(got["p"])
+        over = any(year >= e["year"] for year in self.peace.get(both, ()))
+        return self.begun(self.put(FELL + (BACK[free] if over else STILL[free] if both in self.today else "."), got))
 
     def town(self, e: dict) -> str:
         """What was built or fell. The engine knows one town to a province, and the DM's region may be a kingdom: so
@@ -597,12 +651,12 @@ class Teller:
 # --------------------------------------------------------------------------
 
 
-def begin(land: dict, seed: int) -> tuple:
-    """(a run ready to work, its rulings, who tells it) for a checked land."""
+def begin(land: dict, seed: int, last: int = 900) -> tuple:
+    """(a run ready to work, its rulings, who tells it) for a checked land, whose `last` year is the campaign's own."""
     from worldengine import history
     from worldengine.rulings import Rulings
     parts = [name for name, _switch in history.PARTS if name not in LEFT_OUT]
-    run = history.begin(world_of(land, seed), parts, seed)
+    run = history.begin(world_of(land, seed, last), parts, seed)
     rulings = Rulings(run.seed, run.tied["rules"], run.tied["numbers"], run.tied["map"])
     # The great ships, and the craft that stands in for them, are the engine's own setting. With no route to what they
     # are built from nobody has the first, and with this nobody finds the second.
@@ -610,15 +664,140 @@ def begin(land: dict, seed: int) -> tuple:
     return run, rulings, Teller(land, _zones(land, _days(land, -1)[1], -1))
 
 
+def _today(run, rulings, land: dict, last: int) -> dict:
+    """Work to the last year with the DM's wars of today on in it: {(the lower mark, the higher): its first year}. Each
+    is stated to the engine some years before the last, and its peace is held back. A war need not come to blows by
+    itself. So one that has none is begun in another year, and only those last years are worked again; one that has
+    none in any of them, though the two touch, is given its battle."""
+    from worldengine import campaign, chance
+    wars, realms, out = {(a, b): _ for a, b, how, _ in _stood(land, run.seed, last) if how == "war"}, _realms(land), {}
+    if not wars:
+        run.to(last, rulings)
+        return {}
+    marks = [r["token"] for r in realms]
+    wars = sorted(tuple(sorted(pair, key=marks.index)) for pair in wars)
+    least, most = WAR_AGE
+    over = {_token("p", p["id"]): realms[r]["token"] for r, realm in enumerate(realms) for p in (land["places"][i] for i in realm["places"])}
+    at = {p["id"]: _token("p", p["id"]) for p in land["places"]}
+    touch = [(at[a], at[b]) for a, b, _how in land["touch"]]
+    edges = {pair: next(((p, q) for p, q in touch if {over[p], over[q]} == set(pair)), None) for pair in wars}
+    first = {pair: chance.pick(run.seed, "war of today", *pair, of=most - least + 1) for pair in wars}
+    made, todo, given = {}, list(wars), set()
+    while todo:
+        for pair in todo:
+            (a, b), tried = pair, len(made.get(pair, ())) // 3
+            if tried > TRIES:                            # in vain so often: now it is given its battle
+                given.add(pair)
+                p = edges[pair][chance.pick(run.seed, "where", a, b, of=2)]
+                foe, own = (b, a) if over[p] == a else (a, b)
+                rulings.add("pin", out[pair] + 1, "they are at war today", "always", event="battle", subject=p, other=foe,
+                            line=campaign.FOUGHT[2].format(a=foe, d=own, p=p))
+                continue
+            for n in made.setdefault(pair, [])[-3:]:
+                rulings.add("lift", 1, "it came to no blows", "always", ruling=n)
+            out[pair] = last - least - (first[pair] + tried) % (most - least + 1)
+            line = f"{a} went to war with {b}."
+            # No other war of these two runs into it: the last one before it is long over by then.
+            made[pair] += [rulings.add(kind, year, "they are at war today", "always", event=event, subject=a, other=b, **more)["n"]
+                           for kind, year, event, more in (("drop", max(1, last - 3 * most), "war", {"until": max(1, out[pair] - 1)}),
+                                                           ("pin", out[pair], "war", {"line": line}), ("drop", out[pair], "peace", {"until": last}))]
+        run.to(last, rulings)
+        met = {(frozenset((e["other"], over[e["subject"]])), e["year"]) for e in run.told()
+               if e["year"] > last - most - 1 and e["kind"] in FIGHTS}
+        # All of them are looked at each time: where one begins moves the armies of the others.
+        todo = [pair for pair in wars if edges[pair] and pair not in given
+                and not any((frozenset(pair), y) in met for y in range(out[pair] + 1, last + 1))]
+    return out
+
+
+FIGHTS = ("battle", "siege", "taking")
+
+
+def _as_said(events: list[dict], wars: dict, state, land: dict) -> list[dict]:
+    """The wars of today in the engine's own sentence, with who began it and why: a thing that is stated to the engine
+    is told in the words it was stated in. And what was fought in them is told, however small."""
+    from worldengine import relations
+    realms, out = _realms(land), []
+    marks = [r["token"] for r in realms]
+    over = {frozenset(pair): year for pair, year in wars.items()}
+    holder = {_token("p", land["places"][i]["id"]): r["token"] for r in realms for i in r["places"]}
+    for e in events:
+        pair = frozenset((e["subject"], e["other"]))
+        if e["kind"] == "war" and over.get(pair) == e["year"]:
+            i, j = sorted(marks.index(m) for m in pair)
+            count = len(marks)
+            _ends, _year, who, code = state.lists["war_now"][4 * (i * count + j):4 * (i * count + j) + 4]
+            a, d = (i, j) if who == 1 else (j, i)
+            again = code == 1 and state.lists["tie_won"][a * count + d]
+            words = relations.AGAIN if again else relations.TERMS[code - 1][1]
+            e = {**e, "line": words.format(a=marks[a], d=marks[d]), "today": True}
+        elif e["kind"] in FIGHTS and e["year"] > over.get(frozenset((e["other"], holder.get(e["subject"]))), e["year"]):
+            e = {**e, "rank": min(e["rank"], 2)}
+        out.append(e)
+    return out
+
+
+def _stands(run, land: dict, teller: Teller, wars: dict, last: int) -> list[dict]:
+    """How things stand in the last year, in six lines at most: [{"kind", "line", "who", "at"}]. `at` is the year since
+    when, or None. What is so for nobody has no line."""
+    from worldengine import towns
+    lists, realms = run.state.lists, [r["token"] for r in _realms(land)]
+    places, count, rows = [_token("p", p["id"]) for p in land["places"]], len(realms), []
+    told = run.told()
+
+    def say(kind: str, words: str, got: dict, at=None) -> None:
+        teller.named = set()
+        rows.append({"kind": kind, "line": teller.begun(teller.put(words, got)), "who": sorted(teller.named), "at": at})
+
+    def all_of(kind: str, before: str, marks: list, after: str = ".") -> None:
+        """One line for all the places it is so in: three by name, and how many more."""
+        if marks:
+            got = {"abc"[i]: m for i, m in enumerate(marks[:3])}
+            names, more = ["{" + k + "}" for k in got], len(marks) - 3
+            if more > 0:
+                names.append(f"{more} more")
+            say(kind, before + " and ".join([", ".join(names[:-1])] * (len(names) > 1) + names[-1:]) + after, got)
+    on = sorted(wars.items(), key=lambda w: (w[1], w[0]))
+    for (a, b), year in on[:3 if len(on) < 4 else 2]:
+        say("war", "{a} and {b} are at war.", {"a": a, "b": b}, year)
+    if len(on) > 3:
+        rows.append({"kind": "war", "line": f"{len(on) - 2} more wars are on.", "who": [], "at": None})
+    holds = {place: r for r, realm in enumerate(_realms(land)) for place in realm["places"]}
+    # A siege of this year is over when the peace was made in it.
+    shut = [(places[p], realms[a]) for p, a in enumerate(lists["siege_by"])
+            if a >= 0 and lists["war_now"][4 * (min(a, holds[p]) * count + max(a, holds[p]))]]
+    if len(shut) == 1:
+        say("siege", "{p} lies under siege by {a}.", {"p": shut[0][0], "a": shut[0][1]})
+    else:
+        all_of("siege", "Under siege: ", [p for p, _a in shut])
+    for e in reversed(told):
+        i, j = sorted(realms.index(x) for x in (e["subject"], e["other"])) if e["kind"] == "peace" else (0, 0)
+        if i != j and lists["tie_truce"][i * count + j] >= last and not lists["war_now"][4 * (i * count + j)]:
+            say("truce", "A truce holds between {a} and {b}.", {"a": realms[i], "b": realms[j]}, e["year"])
+            break
+    all_of("hunger", "Hunger in ", sorted({e["subject"] for e in told if e["kind"] == "hunger" and e["year"] >= last - 1}, key=places.index))
+    all_of("sickness", "Sickness in ", [places[p] for p, left in enumerate(lists["sick"]) if left > 0])
+    all_of("ruin", "Walls in ruin: ", [places[p] for p in range(len(places)) if lists["built"][p * len(towns.KINDS) + towns.WALLS] == towns.RUIN])
+    leans = [(p, q) for p, q in enumerate(lists["lean_on"]) if q >= 0]
+    if len(leans) == 1:
+        say("food", "{p} lives on food from {q}.", {"p": places[leans[0][0]], "q": places[leans[0][1]]})
+    else:
+        all_of("food", "Living on food from abroad: ", [places[p] for p, _q in leans])
+    return rows[:6]
+
+
 def work(seed: int, years: int, land: dict) -> dict:
-    """The history of a checked land: {"told": the engine's events with our words in them, "faults", "check", "realms",
-    "rules"}."""
+    """The history of a checked land: {"told": the engine's events with our words in them, "stands": how things are in
+    the last year, "faults", "check", "realms", "rules"}."""
     from worldengine import history, relations
-    run, rulings, teller = begin(land, seed)
-    # The last year is the campaign's own. A war still on in it would tell the DM that two of theirs are at war today,
-    # and leave a place they hold with its enemy.
+    run, rulings, teller = begin(land, seed, years)
+    # The last year is the campaign's own. Another war still on in it would tell the DM that two of theirs are at war
+    # today, and leave a place they hold with its enemy.
     late = max(1, years - relations.numbers()["war_longest"] + 1)
     rulings.add("number", late, "who is at war by the last year is the DM's to say", "always", name="war_odds", value=0)
-    run.to(years, rulings)
-    return {"told": teller.told(run.told()), "faults": len(run.faults), "check": run.chain[run.state.year][:16],
-            "realms": [r["name"] for r in teller.realm.values()], "rules": history.RULES + " " + RULES}
+    wars = _today(run, rulings, land, years)
+    teller.today = {frozenset(pair) for pair in wars}
+    told = teller.told(_as_said(run.told(), wars, run.state, land))
+    return {"told": told, "stands": _stands(run, land, teller, wars, years), "faults": len(run.faults),
+            "check": run.chain[run.state.year][:16], "realms": [r["name"] for r in teller.realm.values()],
+            "rules": history.RULES + " " + RULES}

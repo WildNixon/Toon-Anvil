@@ -41,6 +41,7 @@ import { hearElsewhere, sendNotice } from './stage.js';
 import { readQuests } from './quests.js';
 import { readPrep } from './tonight.js';
 import { dueStrip, readEvents } from './days.js';
+import { readPacks } from './realm-here.js';
 import { lookAtReady } from './reveal.js';
 import { onStage, readTalks } from './social.js';
 import { dayTurned } from './strikes.js';
@@ -118,7 +119,7 @@ export async function render(root) {
   const styles = Promise.all(['./screen.css', './desk-fit.css'].map((f) => loadSheet(new URL(f, import.meta.url).href).catch(() => {})));
   shown = null;
   const pages = allPages();
-  const around = Promise.all([readQuests(true, pages), readPrep(true), readEvents(true, pages)]).catch(() => {});
+  const around = Promise.all([readQuests(true, pages), readPrep(true), readEvents(true, pages), readPacks()]).catch(() => {});
   [campaign] = await Promise.all([oneThatIsOn(), dmData(), recover(() => { if (drawn && here()) draw(); }), kept.read(null, pages).catch(() => {}), styles, around]);
   await hearTable();
   everybody = await cast;

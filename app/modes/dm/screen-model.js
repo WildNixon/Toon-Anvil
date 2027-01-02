@@ -83,7 +83,7 @@ export async function writeAll(jobs, redraw, tokens = 700) {
     const { goes } = job;
     const letters = goes ? goes.letters(system, prompt) : lettersIn(system + prompt);
     // eslint-disable-next-line no-await-in-loop
-    const got = await onTerms(job.words ? IDEA : JOB, (agreed, deal) => { since = Date.now(); return generateText({ agreed, capability: job.words ? IDEA : JOB, maxTokens: tokens, temperature: 0.7, rung, ...job.ask, ...(goes ? { system: goes.system(system), samples: goes.samples(deal) } : {}) }); },
+    const got = await onTerms(job.words ? IDEA : JOB, (agreed, deal) => { since = Date.now(); return generateText({ agreed, capability: job.words ? IDEA : JOB, maxTokens: tokens, temperature: 0.7, rung, ...job.ask, ...(goes ? { system: goes.system(system, prompt), samples: goes.samples(deal, prompt) } : {}) }); },
       job.words ? { words: job.words, always: true, rung, letters } : { shown: whoDoes(JOB), rung, letters, words: job.sends || '', too: goes?.leaves || '' }).catch(() => ({ ok: false }));
     if (!got.ok) { trouble = got.reason || 'The model did not answer.'; break; }
     const copied = goes?.wrong(got.text, job.typed || '');

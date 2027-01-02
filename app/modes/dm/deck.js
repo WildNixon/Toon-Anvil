@@ -72,6 +72,7 @@ import { calendarPanel } from './calendar.js';
 import { movesPanel } from './moves.js';
 import { isOn as worldMoves, waitsOf } from '../../core/moves.js';
 import { deckDay, once, readEvents, repaintDays } from './days.js';
+import { readPacks } from './realm-here.js';
 import { dayNow, heldTo, landMade, makers } from './landing.js';
 import { clockSet, dayTurned, finishThem, strikePart } from './strikes.js';
 import { lookAtReady, readyList } from './reveal.js';
@@ -144,7 +145,7 @@ export async function render(root, desk, read = null) {
   if (landOn) setOpen('books', true);
   // All of it at once, and the pages one time for everybody on this screen.
   const pages = read || allPages();
-  [tables, pagesHere] = await Promise.all([dmTables(), pages.catch(() => pagesHere), refresh(), readQuests(true, pages), readEvents(true, pages), lookAtReady(pages)]);
+  [tables, pagesHere] = await Promise.all([dmTables(), pages.catch(() => pagesHere), refresh(), readQuests(true, pages), readEvents(true, pages), readPacks(), lookAtReady(pages)]);
   if (root !== container || !here()) return;
   ready = true;
   if (want?.pin) openPin(`deck:${want.map}`, want.pin);

@@ -85,9 +85,17 @@
       "name": "World W4: it ends in today",
       "from": "The last year of a history",
       "to": "Story, and the ties of the factions",
-      "file": null,
+      "file": "tools/world_bridge.py",
       "how": "A war of today gets a beginning and a cause. One card says how things stand.",
-      "ready": "The engine has it, and the door throws it away. Needs W3. The plan: docs/ACTION-PLAN-WORLD.md."
+      "ready": "Built. The plan: docs/ACTION-PLAN-WORLD.md."
+    },
+    {
+      "name": "Realm packs",
+      "from": "Story: The world it is set in",
+      "to": "The history of the DM's regions, what the helper is told, regions, factions and the timeline",
+      "file": "app/core/realm.js",
+      "how": "Facts out of the DM's books, Wikidata and Wikipedia, or typed. Each says its source and waits for the DM. Players are sent nothing.",
+      "ready": "Built. Not yet: known events that the history has to keep to, names and art in the manner of the world. The plan: docs/ACTION-PLAN-WORLD.md."
     },
     {
       "name": "World W5: a kept line is of use tonight",

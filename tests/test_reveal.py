@@ -217,6 +217,8 @@ class SeeItAs(Table):
                   {"id": "scn-2", "campaignId": "camp-x", "title": SECRET, "state": "ready", "cast": ["n1"]})
         self.fill("rules-dm", {"id": "camp-x", "hidden": {"set": {}, "own": [{"id": "own-aaaa", "name": SECRET}]}, "counts": {"own-aaaa": {"table": 2}}})
         self.fill("rule-counts", {"id": "camp-x", "counts": {"own-aaaa": {"table": 2}}})
+        self.fill("realms", {"id": "realm-1", "name": SECRET, "shown": True, "year": SECRET, "sources": [{"id": "own", "kind": "own", "name": SECRET, "on": True}],
+                             "facts": [{"id": "f1", "kind": "place", "name": SECRET, "says": [{"from": "own", "text": SECRET}]}]})
         for kind in ("shops", "homebrew", "custom-monsters", "custom-items", "custom-spells", "profiles"):
             self.fill(kind, {"id": f"{kind}-1", "name": f"A {kind}"})
         self.ids["characters"] = ["ann", "bo", "cy"]

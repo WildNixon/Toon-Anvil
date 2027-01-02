@@ -102,6 +102,20 @@ Those works come from [Open5e](https://open5e.com) under the terms at
 The corpus text itself is **not** redistributed here. `tools/fetch_open5e.py`
 downloads it if you want to rebuild the index yourself.
 
+## Facts about published settings
+
+None are in this repository. A DM can ask for some from inside the app ("Get the
+free facts", `tools/realm_facts.py`), and they are then kept in that DM's own
+`data/` folder:
+
+- names, kinds and places from [Wikidata](https://www.wikidata.org), public
+  domain under [CC0](https://creativecommons.org/publicdomain/zero/1.0/);
+- the first lines of articles from [Wikipedia](https://en.wikipedia.org), by
+  their authors, under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+  They are cut to a few sentences, and each stands with a link to its article.
+
+Nothing is fetched from fan wikis or from publishers' pages.
+
 ## Your homebrew
 
 Content you author or import stays yours. Toon Anvil stores it locally and never

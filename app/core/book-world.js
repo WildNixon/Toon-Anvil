@@ -157,9 +157,10 @@ export function sidesIn(title, text, groups) {
  * `to`, `region`, `helps` and `crosses` are names out of the same lists. `from`
  * is the key of the section it stands in.
  *
+ * `most` is how many of a kind: a whole setting has more than an adventure (core/realm.js).
  * `beasts` are the book's stat blocks, [{ name, type }]: who fights for whom.
  */
-export function worldOf(sections, beasts = []) {
+export function worldOf(sections, beasts = [], most = MOST) {
   const all = [];
   const up = [];
   for (const s of sections) {
@@ -202,8 +203,8 @@ export function worldOf(sections, beasts = []) {
     const said = about(name).join(' ');
     regions.set(k, { name, text: said, note: said, page: all.find((s) => names(name).test(s.text))?.page || null });
   }
-  const groups = [...factions.values()].slice(0, MOST);
-  const places = [...regions.values()].slice(0, MOST);
+  const groups = [...factions.values()].slice(0, most);
+  const places = [...regions.values()].slice(0, most);
 
   /* who stands with whom */
   const ties = new Map(groups.map((f) => [f.name, []]));
