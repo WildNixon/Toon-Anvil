@@ -81,7 +81,10 @@ def listing(where: Path) -> dict:
         path = find(where, sid)
         if path is None:
             continue
-        at = path.stat()
+        try:
+            at = path.stat()
+        except OSError:              # taken out between the look and this
+            continue
         out[sid] = {"v": f"{at.st_mtime_ns:x}-{at.st_size:x}", "kind": sid.split("-")[0], **_told(row),
                     **{k: row[k] for k in ("voice", "made") if isinstance(row.get(k), str)}}
     return out

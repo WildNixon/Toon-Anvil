@@ -165,6 +165,7 @@ and are left as they are.
 - The note in Settings that no service reads your own text aloud is gone: with the switch for books, one may now.
 
 ### Fixed
+- **A recording taken out at the moment the list of recordings is read** is left out of it. The DM got an error in place of the list.
 - **Undo in the Build tab, pressed while a pick is still being saved, takes back that pick.** It went back to the one before it.
 - A critical hit on a hero at 0 hit points counts as two failed death saves.
 - After a campaign was deleted, the shops of the others counted each sale twice.
