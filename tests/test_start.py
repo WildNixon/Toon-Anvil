@@ -116,10 +116,11 @@ class TakesOver(unittest.TestCase):
           import { readFileSync } from 'node:fs';
           import vm from 'node:vm';
           const on = {}, later = []; let installed = false, asked = 0, over = false;
-          const self = { addEventListener: (n, f) => { on[n] = f; }, location: { origin: 'http://x' },
+          const self = { addEventListener: (n, f) => { on[n] = f; }, location: new URL('http://x/sw.js'),
             skipWaiting: async () => { asked += 1; if (installed) over = true; } };
-          vm.runInNewContext(readFileSync('app/sw.js', 'utf8'), { self, console, URL, RegExp, Request: class {},
-            caches: { open: async () => ({ add: async () => {} }) }, setTimeout: (f, ms) => later.push([ms, f]) });
+          vm.runInNewContext(readFileSync('app/sw.js', 'utf8'), { self, console, URL, RegExp, Request, Response,
+            fetch: async () => new Response('a file'), setTimeout: (f, ms) => later.push([ms, f]),
+            caches: { open: async () => ({ put: async () => {} }), match: async () => undefined } });
           let wait; on.install({ waitUntil: (p) => { wait = p; } });
           await wait; installed = true;
           const first = asked; later.forEach(([, f]) => f());
