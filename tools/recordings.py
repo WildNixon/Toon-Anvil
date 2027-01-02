@@ -151,7 +151,7 @@ def unpack(data: Path, source: Path) -> dict:
             for top in FOLDERS:
                 if (data / top).is_symlink():
                     raise Refused(f"data/{top} is a link to another place, so nothing was added.")
-            added, kept, bad, here = 0, 0, 0, {}
+            added, kept, bad, here, lost = 0, 0, 0, {}, set()
             # The recordings first: what the lists beside them take depends on which came.
             for info in sorted(rows, key=lambda i: i.filename.endswith(".json")):
                 path = data / info.filename
@@ -164,7 +164,13 @@ def unpack(data: Path, source: Path) -> dict:
                 said = _good(info.filename, body)
                 if said is None:
                     bad += 1
+                    lost.add(path)
                     continue
+                if path.name in ("sounds.json", "lines.json"):
+                    # A recording that came damaged has no row either, or the app would look for it.
+                    less = {k: v for k, v in said.items() if path.parent / f"{k}.mp3" not in lost or (path.parent / f"{k}.mp3").exists()}
+                    if less != said:
+                        said, body = less, json.dumps(less, indent=1, ensure_ascii=False).encode("utf-8")
                 if not path.exists():
                     _put(path, body)
                     added += path.suffix == ".mp3" or info.filename.startswith("held-fights/")

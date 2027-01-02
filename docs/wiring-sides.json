@@ -48,7 +48,13 @@
   "/api/table/start",
   "/api/table/trading",
   "/api/table/words",
-  "/api/world/history"
+  "/api/world/history",
+  "/api/table/reseat",
+  "/api/table/free",
+  "/api/copies/story",
+  "/api/table/answer",
+  "/api/recordings/file",
+  "/api/recordings"
  ],
  "links": [
   {

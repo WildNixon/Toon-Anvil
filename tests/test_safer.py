@@ -402,15 +402,34 @@ class LinesThatWait(Table):
         self.assertEqual((len(self.story("miller")), len(self.story("Rain again"))), (1, 1))
         self.assertEqual(page.crashed, [])
 
+    def waits(self, rid, ts, **more):
+        return {"id": rid, "ts": ts, "type": "journal", "cat": "rp", "v": 2, "characterId": "kim", "payload": {"text": f"note {rid}"}, "waited": True, **more}
+
     def test_one_that_waited_is_written_once_and_into_its_own_evening(self):
-        ev = {"id": "w1", "ts": "2026-01-05T20:30:00.000Z", "type": "journal", "cat": "rp", "v": 2, "characterId": "kim", "payload": {"text": "The old evening"}, "waited": True}
+        self.request("POST", "/api/events", [self.waits("here", "2026-01-01T00:00:00Z", waited=False)], token=self.kim)
+        here = self.story("note here")[0].get("campaignId")
         with serve._write_lock:
-            serve.append_events([{"id": "o", "ts": "2026-01-05T20:00:00.000Z", "type": "journal", "sessionId": "s-old", "payload": {}},
-                                 {"id": "n", "ts": "2026-01-12T20:00:00.000Z", "type": "journal", "sessionId": "s-new", "payload": {}}])
-        for _ in range(2):
-            self.assertEqual(self.request("POST", "/api/events", [dict(ev)], token=self.kim).status, 200)
-        got = self.story("The old evening")
-        self.assertEqual([(e["sessionId"], e["fightId"], "waited" in e) for e in got], [("s-old", None, False)])
+            serve.append_events([{"id": i, "ts": ts, "type": "journal", "sessionId": s, "campaignId": c, "payload": {}} for i, ts, s, c in (
+                ("o", "2026-01-05T20:00:00.000Z", "s-old", here), ("x", "2026-01-05T20:10:00.000Z", "s-theirs", "another"), ("n", "2026-01-12T20:00:00.000Z", "s-new", here))])
+        # One after the other, as a phone sends them: each late line then stands last in the file.
+        for rid, ts in (("w1", "2026-01-05T20:30:00.000Z"), ("w2", "2026-01-12T20:30:00.000Z"), ("w3", "2026-01-09T20:30:00.000Z"), ("w1", "2026-01-05T20:30:00.000Z")):
+            self.assertEqual(self.request("POST", "/api/events", [self.waits(rid, ts)], token=self.kim).status, 200)
+        got = [(e["id"], e["sessionId"], e["fightId"], "waited" in e) for e in self.story("note w")]
+        self.assertEqual(got, [("w1", "s-old", None, False), ("w2", "s-new", None, False), ("w3", None, None, False)])
+
+    def test_only_what_may_wait_says_when_it_was(self):
+        with serve._write_lock:
+            serve.append_events([{"id": "o", "ts": "2026-01-05T20:00:00.000Z", "type": "journal", "sessionId": "s-old", "payload": {}}])
+        self.request("POST", "/api/events", [self.waits("g", "2026-01-05T20:30:00.000Z", type="gold_gained")], token=self.kim)
+        self.assertNotIn("s-old", [e.get("sessionId") for e in self.story("note g")])
+        # What is no name and no time stops nobody, here or in the file already.
+        for odd in ([1], {"a": 1}, None, 7):
+            self.assertEqual(self.request("POST", "/api/events", [self.waits(odd, odd)], token=self.kim).status, 200, odd)
+        with serve._write_lock:
+            serve.append_events([{"id": ["x"], "ts": {"y": 1}, "type": "journal", "sessionId": "s", "payload": {}}])
+        self.assertEqual(self.request("POST", "/api/events", [self.waits("after", "2026-01-05T20:30:00.000Z")], token=self.kim).status, 200)
+        js = (ROOT / "app" / "core" / "outbox.js").read_text(encoding="utf-8")
+        self.assertEqual(set(re.findall(r"'(\w+)'", re.search(r"WAITS = new Set\((.*?)\)", js, re.S)[1])), set(serve.WAITED))
 
     def test_one_that_is_refused_does_not_stand_in_front_of_the_others(self):
         page = self.open("sheet", token=self.kim)
@@ -459,7 +478,12 @@ class TheClockAndThePort(LiveServer):
         first = serve.write_stamp()
         serve._last_stamp = ""
         serve.after_the_clock()
-        self.assertGreaterEqual(serve.write_stamp(), first)
+        self.assertGreater(serve.write_stamp(), first)
+
+    def test_a_mark_leads_nowhere_else(self):
+        got = self.get("/~000000000000//evil.example/..%2fcore")
+        self.assertFalse((got.headers.get("Location") or "/core").startswith("//"), got.headers)
+        self.assertEqual(self.request("HEAD", f"/~{serve.app_mark()}/app.js").status, 200)
 
     def test_a_second_start_ends_nothing_of_the_first(self):
         did = []
@@ -553,7 +577,7 @@ class TheStoryIsReadOnce(words.Screens):
         self.lines(9)
         page = self.open("now")
         asked = []
-        page.on("request", lambda r: asked.append(r.url) if "/api/events?cursor=&" in r.url else None)
+        page.on("request", lambda r: asked.append(r.url) if "/api/events?cursor=&" in r.url and "roll" in r.url or "promise_made" in r.url else None)
         out = page.evaluate("""async () => { const { logOf } = await import('/core/events.js');
           const got = await Promise.all([logOf(['promise_made']), logOf(['roll', 'journal']), logOf(['roll'])]);
           return got.map((rows) => rows.map((e) => e.id).join()); }""")
@@ -577,12 +601,12 @@ class TheStoryIsReadOnce(words.Screens):
     def test_what_happened_last_stands_there_while_the_old_nights_come(self):
         self.lines(900)
         page = self.open("now")
-        held = []
-        page.route("**/api/events?cursor=*", lambda r: held.append(r))
+        held, free = [], []
+        page.route("**/api/events?cursor=*", lambda r: r.continue_() if free else held.append(r))
         page.evaluate("location.hash = '#chronicle'")
         page.wait_for_selector("text=The older nights are being read")
         self.assertIn("Line 898", page.inner_text("main"))
-        page.unroute("**/api/events?cursor=*")
+        free.append(True)
         for r in held:
             r.continue_()
         self.came(lambda: "being read" in page.inner_text("main"), False)
@@ -621,6 +645,12 @@ class LongScreens(words.Screens):
         page.wait_for_selector("[data-part=keys][aria-current=page]")
         page.click("[data-part=all]")
         self.assertIn("Keep a copy of everything", heads())
+        # What leads to another part of it from the menu, while it is open.
+        page.click("[data-part=device]")
+        for _ in range(2):
+            page.evaluate("async () => (await import('/app.js')).go('settings/keys')")
+            page.wait_for_selector("[data-part=keys][aria-current=page]")
+            page.click("[data-part=device]")
         # What leads here because of a key comes to the keys.
         page.click("[data-part=device]")
         page.evaluate("location.hash = '#now'")

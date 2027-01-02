@@ -1227,7 +1227,7 @@ def write_stamp() -> str:
     if _last_stamp and now <= (was := datetime.fromisoformat(_last_stamp)):
         if was - now > timedelta(seconds=1):       # the clock was set back: the next start has to know
             try:
-                write_whole(DATA / STAMPED, was.isoformat())
+                write_whole(DATA / STAMPED, (was + timedelta(microseconds=1)).isoformat())
             except OSError:
                 pass                               # the files may still say so
         now = was + timedelta(microseconds=1)
@@ -1236,6 +1236,24 @@ def write_stamp() -> str:
 
 
 STAMPED = ".last-stamp"
+
+# The lines that may have waited on a phone: WAITS in app/core/outbox.js, and a test holds the two together.
+WAITED = frozenset(("journal", "npc_met", "npc_relationship", "dialogue_beat", "choice_made", "promise_made", "promise_kept", "promise_broken",
+                    "secret_learned", "secret_used", "quest_step", "quest_complete", "location_visited", "suggestion"))
+
+
+def line_at(ev: dict) -> tuple | None:
+    """What a line is known by, or None for one that says it in no usable way."""
+    at = (ev.get("id"), ev.get("ts"))
+    return at if all(isinstance(x, str) for x in at) else None
+
+
+def moment(ts) -> float | None:
+    try:
+        when = datetime.fromisoformat(ts.replace("Z", "+00:00"))
+        return (when if when.tzinfo else when.replace(tzinfo=timezone.utc)).timestamp()
+    except (AttributeError, ValueError, OverflowError):
+        return None
 
 
 def after_the_clock() -> None:
@@ -3461,6 +3479,15 @@ class Handler(SimpleHTTPRequestHandler):
     # ---- routing -------------------------------------------------------
     CREDITS = ("/ATTRIBUTION.md", "/NOTICE", "/LICENSE")
 
+    def _unmark(self) -> None:
+        if (m := MARKED.match(self.path)):
+            self._keeps = m[1] == app_mark()
+            self.path = "/" + self.path[len(m[0]):].lstrip("/")      # "//there.com" would lead to another place
+
+    def do_HEAD(self) -> None:
+        self._unmark()
+        super().do_HEAD()
+
     def do_GET(self) -> None:
         parsed = urlparse(self.path)
         # /samples/ is handled by the API router too - it reads from the parent
@@ -3471,10 +3498,8 @@ class Handler(SimpleHTTPRequestHandler):
             return self._api_get(parsed)
         if parsed.path in self.CREDITS:            # beside the app, and everybody's to read
             return self._send_file(ROOT / parsed.path[1:], "text/plain")
-        if (m := MARKED.match(self.path)):
-            self._keeps = m[1] == app_mark()
-            self.path = self.path[len(m[0]) - 1:]
-            parsed = urlparse(self.path)
+        self._unmark()
+        parsed = urlparse(self.path)
         # SPA fallback: unknown non-file paths render the app shell.
         candidate = APP / parsed.path.lstrip("/")
         if parsed.path not in ("/", "") and not candidate.exists() and "." not in candidate.name:
@@ -4756,18 +4781,20 @@ class Handler(SimpleHTTPRequestHandler):
             together.mend(DATA)
             # Lines that waited on a phone without a connection (app/core/outbox.js). Two tabs
             # can send the same one, and the evening they belong to is the one they were written in.
-            waited = {(e.get("id"), e.get("ts")) for e in events if e.pop("waited", None)}
-            evening = {}
+            waited = {}
+            for e in events:
+                if e.pop("waited", None) and e.get("type") in WAITED and (at := line_at(e)) and (when := moment(at[1])) is not None:
+                    waited[at] = when
+            near = []           # (when, campaign, evening) of the lines that were written not long before
             if waited:
                 def came(ev):
-                    at = (ev.get("id"), ev.get("ts"))
-                    there.add(at) if at in waited else None
-                    for key in waited:
-                        if str(ev.get("ts")) <= str(key[1]) and ev.get("sessionId"):
-                            evening[key] = ev["sessionId"]
+                    if (at := line_at(ev)) in waited:
+                        there.add(at)
+                    if ev.get("sessionId") and (when := moment(ev.get("ts"))) is not None and any(0 <= w - when <= table.SESSION_GAP for w in waited.values()):
+                        near.append((when, ev.get("campaignId"), ev["sessionId"]))
                 there = set()
                 read_events(came, 0)
-                events = [e for e in events if (e.get("id"), e.get("ts")) not in there]
+                events = [e for e in events if line_at(e) not in there]
                 if not events:
                     return self._send_json({"ok": True, "written": 0, "rev": _rev})
             if EVENT_LOG.exists() and EVENT_LOG.stat().st_size > MAX_LOG_BYTES:
@@ -4820,8 +4847,10 @@ class Handler(SimpleHTTPRequestHandler):
             if why:
                 return self._send_json({"error": why}, 403)
             for ev in events:
-                if (at := (ev.get("id"), ev.get("ts"))) in waited:
-                    ev["sessionId"], ev["fightId"] = evening.get(at), None
+                if (w := waited.get(line_at(ev))) is not None:
+                    # The evening of this campaign that was on then. By its time: lines that waited stand late in the file.
+                    own = [x for x in near if x[1] == ev.get("campaignId") and 0 <= w - x[0] <= table.SESSION_GAP]
+                    ev["sessionId"], ev["fightId"] = max(own, key=lambda x: x[0])[2] if own else None, None
                 ev.setdefault("ts", line_stamp())
             append_events(events)
         if _story_day != day_of(time.time()):

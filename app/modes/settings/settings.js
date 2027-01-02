@@ -10,7 +10,7 @@
  * gitignored secrets.json and only says that there is one.
  */
 
-import { el, inWords, ownOf, toast, getState, refs } from '../../core/store.js';
+import { el, inWords, ownOf, toast, getState, refs, setState, watch } from '../../core/store.js';
 import {
   compendium, db, getDataSource, serverBase, setDataSource,
 } from '../../core/db.js';
@@ -117,12 +117,22 @@ const isPart = (id) => id === 'all' || PARTS.some(([p]) => p === id);
 let part = (() => { try { const was = localStorage.getItem(PART); return isPart(was) ? was : 'device'; } catch { return 'device'; } })();
 let sought = '';
 
+// Something on this screen leads to another part of it, as the meter in the menu does.
+watch('part', ({ part: to }) => {
+  if (!container?.isConnected || container.dataset.rendered !== 'settings' || part === 'all' || to === part || !isPart(to)) return;
+  part = to;
+  sought = '';
+  draw();
+  window.scrollTo(0, 0);
+});
+
 function partsRow(rows) {
   const pick = (id) => {
     part = id;
     sought = '';
     try { localStorage.setItem(PART, id); } catch { /* until the page is closed */ }
     draw();
+    setState({ part: id, deep: null });      // so that a link to the part before leads there again
     window.scrollTo(0, 0);
   };
   const input = el('input', { type: 'search', value: sought, placeholder: 'Find a setting', 'aria-label': 'Find a setting', 'data-keep': 'settings:find',
