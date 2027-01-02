@@ -99,6 +99,11 @@ const SHELL = [
   './core/chartdata.js',
   './core/formula.js',
   './ui/ribbon.js',
+  './ui/crit-tick.js',
+  './ui/seats.js',
+  './ui/backup.js',
+  './core/backup-due.js',
+  './core/outbox.js',
   './ui/icons.js',
   './ui/beside.js',
   './ui/words.js',
@@ -427,6 +432,7 @@ const SHELL = [
   './sim/foes.js',
   './sim/friends.js',
   './sim/owncampaign.js',
+  './sim/tryout.js',
   './sim/tune.js',
   './sim/judge.js',
   './sim/closest.js',
@@ -770,15 +776,32 @@ const SHELL = [
 self.addEventListener('install', (event) => {
   event.waitUntil((async () => {
     const cache = await caches.open(VERSION);
+    // What the page has just loaded lies in the browser under the mark of this version,
+    // and what an older worker kept says what it is by its ETag. So neither is sent again.
+    const page = await fetch('./index.html', { cache: 'no-cache' }).then((r) => r.text()).catch(() => '');
+    const mark = /\/~[0-9a-f]{12}\//.exec(page)?.[0] || '';
+    const get = async (url) => {
+      const old = await caches.match(new URL(url, self.location).href);
+      const tag = old?.headers.get('ETag');
+      if (tag) {
+        const now = await fetch(url, { cache: 'no-store', headers: { 'If-None-Match': tag } });
+        return now.status === 304 ? old : now;
+      }
+      const marked = mark && !/^\.\/((index\.html)?$|icons\/|assets\/)/.test(url);      // pictures are named from the page, without the mark
+      return fetch(marked ? url.replace('./', `.${mark}`) : url, { cache: marked ? 'default' : 'no-cache' });
+    };
     // addAll is atomic - one 404 would reject the whole install and leave the
     // app permanently uninstallable, so add individually and tolerate misses.
     await Promise.all(SHELL.map(async (url) => {
       // Asked for three times: one lost file here was a screen that would not
       // open offline, and nobody hears of it until they are on the train.
-      // no-cache asks the server about every file, so an old one cannot stay,
-      // and what the page has just loaded is not sent a second time.
       for (let left = 3; left; left -= 1) {
-        try { await cache.add(new Request(url, { cache: 'no-cache' })); return; } catch (err) {
+        try {
+          const got = await get(url);
+          if (!got.ok) throw new Error(`${got.status}`);
+          await cache.put(new URL(url, self.location).href, got);
+          return;
+        } catch (err) {
           if (left === 1) console.warn('[sw] could not precache', url, err);
           else await new Promise((r) => { setTimeout(r, 700); });
         }
@@ -799,6 +822,16 @@ self.addEventListener('activate', (event) => {
     await self.clients.claim();
   })());
 });
+
+// The server puts a mark of the version in front of a file's address (marked_page in
+// serve.py), and the browser keeps what it got there. Here a file has one name, the
+// plain one: with the mark, each version would leave a whole app behind.
+const plain = (url) => url.href.split(/[?#]/)[0].replace(/\/~[0-9a-f]{12}\//, '/');
+
+// Kept, it still says under which mark it came, and the browser would look for what a
+// module imports beside that. An update leaves most files as they were, so that is an
+// older mark than the page's. Without an address of its own it has the one it is asked by.
+const bare = (r) => new Response(r.body, { status: r.status, statusText: r.statusText, headers: r.headers });
 
 self.addEventListener('fetch', (event) => {
   const { request } = event;
@@ -823,12 +856,12 @@ self.addEventListener('fetch', (event) => {
         const fresh = await fetch(request);
         if (fresh.ok) {
           // Store under the bare URL so the next plain request gets the new file.
-          (await caches.open(VERSION)).put(new Request(url.pathname), fresh.clone());
+          (await caches.open(VERSION)).put(plain(url), fresh.clone());
         }
         return fresh;
       } catch {
-        const fallback = await caches.match(url.pathname);
-        if (fallback) return fallback;
+        const fallback = await caches.match(plain(url));
+        if (fallback) return bare(fallback);
         throw new Error(`offline and ${url.pathname} is not cached`);
       }
     })());
@@ -852,10 +885,10 @@ self.addEventListener('fetch', (event) => {
   // whole cache on the next activate.
   if (IMMUTABLE.test(url.pathname)) {
     event.respondWith((async () => {
-      const cached = await caches.match(request, { ignoreSearch: true });
-      if (cached) return cached;
+      const cached = await caches.match(plain(url), { ignoreSearch: true });
+      if (cached) return bare(cached);
       const response = await fetch(request);
-      if (response.ok) (await caches.open(VERSION)).put(request, response.clone());
+      if (response.ok) (await caches.open(VERSION)).put(plain(url), response.clone());
       return response;
     })());
     return;
@@ -866,16 +899,16 @@ self.addEventListener('fetch', (event) => {
     try {
       const response = await fetch(request);
       if (response.ok) {
-        (await caches.open(VERSION)).put(request, response.clone());
+        (await caches.open(VERSION)).put(plain(url), response.clone());
       }
       return response;
     } catch (err) {
-      const cached = await caches.match(request, { ignoreSearch: true });
-      if (cached) return cached;
+      const cached = await caches.match(plain(url), { ignoreSearch: true });
+      if (cached) return bare(cached);
       // Navigation offline with nothing cached: serve the shell.
       if (request.mode === 'navigate') {
         const shell = await caches.match('./index.html');
-        if (shell) return shell;
+        if (shell) return bare(shell);
       }
       throw err;
     }

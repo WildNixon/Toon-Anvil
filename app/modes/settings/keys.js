@@ -56,12 +56,18 @@ export function keepingFocus(root, draw) {
   const was = document.activeElement;
   const act = root?.contains(was) ? was.dataset.act : null;
   const card = root?.contains(was) ? was.closest('[data-card]')?.dataset.card : null;
+  const keep = root?.contains(was) ? was.dataset.keep : null;
+  const at = keep && was.matches('input') ? [was.selectionStart, was.selectionEnd] : null;
   draw();
   if (!was || was === document.activeElement) return;
   const now = (was.isConnected && was)
     || (act && root.querySelector(`[data-act="${CSS.escape(act)}"]:not(:disabled)`))
+    || (keep && root.querySelector(`[data-keep="${CSS.escape(keep)}"]`))
     || (card && root.querySelector(`[data-card="${CSS.escape(card)}"]`));
-  if (now && (act || card || was.isConnected)) now.focus({ preventScroll: true });
+  if (!now) return;
+  now.focus({ preventScroll: true });
+  // In the middle of a word it goes on where it was.
+  if (at && at[0] !== null && now.dataset.keep === keep) now.setSelectionRange(...at);
 }
 
 /* ---- one key ---- */

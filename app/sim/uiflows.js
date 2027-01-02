@@ -303,7 +303,10 @@ function openPlace(doc, label) {
 /** The world on Campaign folds what is used now and then. The journeys use all of it, and it stays open. */
 async function unfoldAll(doc) {
   const shut = () => doc.querySelector('main [data-keep^="open:"][aria-expanded="false"]');
+  const way = () => doc.querySelector('main [data-keep="open:all"][aria-pressed="false"]');
   for (let i = 0; i < 20 && shut(); i += 1) {
+    // One part at a time, unless the DM wants them under each other.
+    way()?.click();
     const { keep } = shut().dataset;
     shut().click();
     // eslint-disable-next-line no-await-in-loop

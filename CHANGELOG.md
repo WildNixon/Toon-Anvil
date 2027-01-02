@@ -16,6 +16,19 @@ and are left as they are.
 ## [Unreleased]
 
 ### Added
+- **A way back to your seat.** On the computer the app runs on: "I am the DM: take my seat back". A player with a new phone is told who
+  holds their hero and can ask the DM for it with one press. The DM can free any seat; the hero stays.
+- **A copy of everything.** Settings, Copies: what the backup leaves out is said, and the recordings, the spoken lines and the fights that
+  wait go into a second file of their own, and in again. A damaged record is left out and named, and no longer stops the backup. The Story
+  is copied each day with the rest. After three evenings without a saved file the app reminds the DM.
+- **Notes that wait for the line.** A note, a promise or a place visited, written while the wifi is away, is kept on the phone and sent
+  when the line is back: once, and into the evening it was written in. Rolls do not wait.
+- **Try a fight out.** Under the foes of a scene: that fight is played 60 times with heroes of your classes, and the Screen says how it went.
+- **A house rule leads to its rule.** Beside each line you can choose the rule of the app it is about, and open it.
+- The Stage, the fight on one long page, has a button in the Workshop.
+- **A map of every feature**, in `docs/FEATURES.html`: 166 of them, for the DM and for a player, with how you get to each and what is
+  behind it, from the screen through the server to where it is kept. It says what was found broken, missing or there twice. A browser
+  walks to each feature in `tests/test_features_use.py`, and `tools/features.py` joins them all to the wiring.
 - **A history of your own regions.** The panel "A history for this world" on Story now works the regions of your campaign and who holds them, year by year: harvests, sickness, towns and wars, in your own names. Land that nobody holds stands for itself, as "the people of" that place. The made-up realms are still there, one press away, with the same histories as before.
   - **You see what it goes by.** How large each region is, whether it lies on the coast and who its neighbours are decide who fights whom. This is read from a map maker's file or from the pins on your map, or it is a guess, and the panel says which. Open a region and put it right, or say that nobody lives there. The pins are those of the map that shows the most of your regions, whatever map is on the table.
   - **Nothing in your campaign is changed by it.** Regions, factions, ties and notes stay as they are, and no war is still on in the last year: who is at war today is for you to say. A region you rename keeps its history and its kept lines. When your regions have changed since, the panel says so.
@@ -123,6 +136,13 @@ and are left as they are.
 - **One "Add all" at a time.** A second tab, or another computer, is told which book is being added and why it waits.
 
 ### Changed
+- **Long screens, one part at a time.** Settings has five parts and a box that finds a setting in all of them: two screens high in place of
+  thirteen. The world on Campaign shows one part, with the others a press away. Build begins step by step on a phone. Each has "All on one page".
+- **The app opens faster.** The browser keeps the app's files until there is another version: on a slow phone 1.6 seconds in place of 3.6
+  from the second time on. The desk reads the Story once and not two dozen times, and shows what happened last while older nights come.
+- What a player is sent of a campaign is a list of what they may have, where it was a list of what they may not. A new field stays with
+  the DM until somebody decides.
+- The tests that ask the app's code outside a browser no longer wait three seconds each for a server that is not there.
 - **It asks before it gives something away.** Showing the players a line of a history asks first when it names a faction or a region they have not heard of, and says which. In a history of your own regions it does so also when that one has another name by now, or is gone from your campaign.
 - **"A history for this world", put right** (Story). It gives the last years of an old world and not the first ones of a
   young one, so there are old wrongs and wars in it. The great events come first, and what comes often is one row that
@@ -145,6 +165,22 @@ and are left as they are.
 - The note in Settings that no service reads your own text aloud is gone: with the switch for books, one may now.
 
 ### Fixed
+- **A recording taken out at the moment the list of recordings is read** is left out of it. The DM got an error in place of the list.
+- **Stop on the living map, pressed while another of the DM's devices goes on with it,** is no longer lost when that device's news
+  overtakes the answer that the press waits for. The same for every other press there.
+- **Undo in the Build tab, pressed while a pick is still being saved, takes back that pick.** It went back to the one before it.
+- A critical hit on a hero at 0 hit points counts as two failed death saves.
+- After a campaign was deleted, the shops of the others counted each sale twice.
+- A save after the computer's clock was set back is not taken for an old one by the phones.
+- Started twice, the server does not finish an interrupted change twice.
+- **After an update the app opens without the server**, also the screens that nobody had opened since.
+- **A name in a text opens on every screen of the DM's.** Who opened Out of combat first had monsters, people and places in the text of
+  the book that did nothing when they were pressed.
+- **A language chosen in Build is kept.** It was answered with "That is not saved here any more".
+- **The campaign of a hero is picked from a list by its name.** It was a box for an internal name, and a wrong word took the hero out.
+- Opening Build or the Lobby while the server does not answer no longer drops the rules of the table on that device.
+- The game no longer goes on counting for the Deeds when the DM closes the page while it is being started.
+- The button of Move things, and of a trade, says what it does before anybody is picked. The level of a sheet has a name for who listens.
 - **A scene's map goes to the screens once.** When you went from the map of the world to a scene before the world was saved,
   the scene went out a second time, also when the server had just refused it.
 - **The phones no longer wait while a long history is worked.** It has a process of its own. During 1,600 years a phone's

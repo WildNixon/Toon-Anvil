@@ -282,30 +282,45 @@ export function askedIn(sentence, tools = []) {
   }));
 }
 
+export const FAILED = /\b(?:on a fail(?:ed|ure)|if (?:the|this|that|a|it|they|she|he|nobody|no one|everyone)\b[^.]{0,60}\bfails?|a fail(?:ed|ure)\b|fails? (?:the|this|by)|failing|otherwise)\b/i;
+export const HARM = /(?:\b\d+\s*\(\d+d\d+(?:\s*[+-]\s*\d+)?\)|\b\d+d\d+(?:\s*[+-]\s*\d+)?)\s+\w+ damage\b/i;
+
 /**
- * The checks a text asks for with a number: "a DC 15 Dexterity (Sleight of
- * Hand) check" gives [{ ask, dc }], `ask` as callLines() takes it. "or" between
- * two gives both, and so does "Intelligence (Arcana or Religion)"; the same twice is one. "DC 8 plus", a save, and a DC that a
- * creature rolls against give none.
+ * Every check and save a text asks for with a number: [{ ask, dc, text, cost }]. `text` is
+ * the sentence it stands in, and `cost` what it says of failing, or ''. The one reader: the
+ * Screen, the World book and the buttons that call a check all go by it.
  *
  * `tools` are the names a tool may go by. One counts when it ends in tools,
  * kit, supplies or utensils and stands in the same sentence as the check. An
  * entry may also be { name, ability } where the tool's own ability is known;
  * without it the ability is always written out beside a tool.
  */
-export function asksIn(text, tools = []) {
+export function checksIn(text, tools = []) {
   const known = tools.map((t) => (typeof t === 'string' ? { name: t, ability: null } : t))
     .filter((t) => t && typeof t.name === 'string' && TOOL_LIKE.test(t.name))
     .sort((a, b) => b.name.length - a.name.length);
   const out = [];
   const seen = new Set();
-  for (const sentence of sentences(String(text || ''))) {
-    for (const one of askedIn(sentence, known)) {
-      const key = JSON.stringify(one);
-      if (one.ask.save || seen.has(key)) continue;
-      seen.add(key);
-      out.push(one);
-    }
+  for (const para of (typeof text === 'string' ? text : '').split(/\n{2,}/)) {
+    const said = sentences(para);
+    said.forEach((s, n) => {
+      askedIn(s, known).forEach(({ ask, dc }, at) => {
+        const key = JSON.stringify([ask, dc]);
+        if (seen.has(key)) return;
+        seen.add(key);
+        // What failing does stands in the same sentence or in the next ones, up to the next check.
+        const rest = [];
+        for (let i = n; i < said.length && i <= n + 3; i += 1) {
+          if (i > n && askedIn(said[i], known).length) break;
+          rest.push(said[i]);
+        }
+        const cost = rest.find((x) => FAILED.test(x)) || (ask.save && rest.find((x) => HARM.test(x) || /\bor (?:be|take|have|fall|become)\b/i.test(x))) || '';
+        out.push({ ask, dc, text: at ? '' : s, cost });
+      });
+    });
   }
   return out;
 }
+
+/** The checks among them, without the saves: [{ ask, dc }]. A check is called for from the page; a save is the fight's. */
+export const asksIn = (text, tools = []) => checksIn(text, tools).filter((one) => !one.ask.save).map(({ ask, dc }) => ({ ask, dc }));

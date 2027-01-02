@@ -735,6 +735,51 @@ class Played(Room):
         self.assertTrue(self.cast()["playing"])
         self.assertTrue(self.playing(one))
 
+    def test_a_press_is_done_on_top_though_news_overtakes_the_answer_it_waits_for(self):
+        """Refused, it asks how it stands, and the other device goes on meanwhile: a second question overtakes the first. Stop was lost then."""
+        one, two = self.desk(), self.desk()
+        one.click("[data-keep='mr:tv']")
+        two.wait_for_function("() => document.querySelector(\"[data-keep='mr:tv']\").getAttribute('aria-pressed') === 'true'")
+        refused, held, later, goes = [], [], [], []
+        two.on("response", lambda r: refused.append(r.status) if r.url.endswith("/api/cast") and r.request.method == "POST" else None)
+
+        def way(route):
+            if route.request.method != "GET":
+                route.continue_()
+            elif not refused:
+                route.abort()                # it has not heard of the newest yet
+            elif not held:
+                held.append(route)
+            else:
+                later.append(route)
+                if goes:
+                    route.continue_()
+        two.route("**/api/cast", way)
+        one.click("[data-keep='mr:cue:cue:foes']")
+        self.came(lambda: "cue:foes" in self.cast()["state"]["done"], True)
+        two.click("[data-keep='mr:stop']")
+        for _ in range(200):
+            if held:
+                break
+            two.wait_for_timeout(20)
+        self.assertTrue(held, "it did not ask how it stands")
+        one.click("[data-keep='mr:cue:cue:speak:person:npc-mira']")
+        for _ in range(200):
+            if later:
+                break
+            two.wait_for_timeout(20)
+        self.assertTrue(later, "the news did not come")
+        held[0].continue_()
+        two.wait_for_timeout(400)
+        goes.append(True)
+        for route in later:
+            route.continue_()
+        for _ in range(200):
+            if not self.cast().get("on"):
+                break
+            two.wait_for_timeout(20)
+        self.assertIsNone(self.cast().get("on"), "the press was lost")
+
     def test_a_press_that_another_device_was_quicker_than_is_done_on_top(self):
         """The second device has not heard of the newest yet when it is pressed: the server refuses, and it goes again."""
         for what, want in (("[data-keep='mr:cue:cue:speak:person:npc-mira']", "said"), ("[data-keep='mr:stop']", "off")):

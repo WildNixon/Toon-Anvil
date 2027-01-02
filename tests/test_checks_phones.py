@@ -8,6 +8,7 @@ own token. What its page is sent, and what it keeps, is read for the DC.
 """
 from __future__ import annotations
 
+import gzip
 import json
 import re
 import unittest
@@ -52,7 +53,8 @@ class Asked(Table):
         desk.keyboard.press("Enter")
 
     def files(self):
-        return [p.read_text(encoding="utf-8") for p in self.sandbox.data.rglob("*.json*")]
+        # The day's copies of the Story are packed, and hold what it holds.
+        return [(gzip.decompress(p.read_bytes()) if p.suffix == ".gz" else p.read_bytes()).decode("utf-8") for p in self.sandbox.data.rglob("*.json*")]
 
 
 class AKeptDc(Asked):

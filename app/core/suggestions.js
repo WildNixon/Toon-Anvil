@@ -32,7 +32,7 @@ export const answer = (it, as) => log('suggestion_answered', { id: it.id, ts: it
  * text, pageId, state }, where `state` is 'waiting', 'kept' or 'read'.
  */
 export async function readSuggestions() {
-  const lines = await db.queryEvents({ type: SUGGESTED, limit: 0 });
+  const lines = await db.queryEvents({ type: ['suggestion', 'suggestion_answered'], limit: 0 });
   const said = new Map();
   for (const ev of lines) {
     if (ev.type !== 'suggestion_answered' || !ev.payload) continue;

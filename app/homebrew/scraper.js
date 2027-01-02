@@ -149,10 +149,3 @@ function injectCollector(html) {
   }
   return NO_NETWORK + GUARD + html + COLLECTOR;
 }
-
-/** Read a File/Blob as text, then scrape it. */
-export async function scrapeFile(file) {
-  const text = await file.text();
-  const result = await scrape(text);
-  return { ...result, filename: file.name, raw: text };
-}
