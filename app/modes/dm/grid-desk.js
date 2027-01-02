@@ -131,6 +131,7 @@ export function gridBox(it) {
   redrawMap();
   const parts = fight.arenaDm.parts || [];
   const c = fight.combatants.find((x) => x.id === picked);
+  const out = fight.combatants.filter((x) => !isPlaced(x));
   return el('div', { class: 'grid-box' },
     el('div', { class: 'grid-row' },
       choose('grid:size', 'Squares', Object.keys(SIZES).map((id) => [id, SIZE_NAMES[id]]), b.size, (size) => { relay({ size }); redraw(); }),
@@ -138,5 +139,6 @@ export function gridBox(it) {
       fight.started ? tick('grid:foot', 'Count feet for whoever is up', onFoot, () => { onFoot = !onFoot; redraw(); }) : null),
     el('div', { class: `grid-map${brush ? ' is-painting' : ''}` }, map.node),
     c && isPlaced(c) ? handRow(c) : el('p', { class: 'muted fine grid-hand' }, brush ? 'Go over the map to paint. Choose "Nothing" to move people again.' : 'Drag somebody, or press them and then a square. Nothing is stopped for want of feet.'),
+    out.length ? el('p', { class: 'fine', role: 'status', 'data-no-room': '' }, `There is no free square for ${out.map((x) => x.name).join(', ')}. They are in the list all the same. Lay out more of the place above, or paint open floor.`) : null,
     groundFold());
 }

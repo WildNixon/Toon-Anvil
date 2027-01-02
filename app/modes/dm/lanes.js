@@ -162,8 +162,11 @@ function setBoard(board, map = fight.arenaDm?.map, more = {}) {
 /** The map of the scene, laid out on squares. `auto`: the DM chose nothing, so it may still grow with who comes in. */
 function layBoard({ size = null, room = undefined } = {}) {
   const here = mapHere();
-  const part = room === undefined ? (here.map.rooms.length > 1 ? (here.map.rooms.find((r) => here.map.things.some((t) => t.kind === 'hero' && t.room === r.id)) || here.map.rooms[0]).id : null) : room || null;
+  let part = room === undefined ? (here.map.rooms.length > 1 ? (here.map.rooms.find((r) => here.map.things.some((t) => t.kind === 'hero' && t.room === r.id)) || here.map.rooms[0]).id : null) : room || null;
   const huge = fight.combatants.some((c) => grid.wideOf(c) >= 3);
+  // A room of so many feet may hold fewer than there are. Then the whole place is laid out, unless the DM chose the room.
+  const of = here.map.rooms.find((r) => r.id === part);
+  if (room === undefined && of?.sized && (of.w * of.h) / grid.SQ ** 2 < 1.5 * fight.combatants.reduce((n, c) => n + grid.wideOf(c) ** 2, 0)) part = null;
   // The room the DM picks for the fight is one the players stand in.
   const map = { ...here.map, rooms: here.map.rooms.map((r) => (r.id === part ? { ...r, seen: true } : r)) };
   const got = arenaOf(map, { size: size || sizeFor(here.map, part, fight.combatants.length, huge), room: part, wind: here.wind });

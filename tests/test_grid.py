@@ -440,6 +440,27 @@ class Desk(menu.Fight):
         self.assertLess(took, 700)
         self.assertEqual(page.crashed, [])
 
+    def test_a_room_of_known_feet_is_the_board_and_says_who_does_not_fit(self):
+        self.keep("pages", {"id": "cell", "name": "The Cell", "kind": "lore", "campaignId": "c", "shown": False, "adventure": True, "source": "Book", "order": 9, "within": "root",
+                            "parts": [{"id": "a", "who": "dm", "text": "1. Cell. A bare stone cell.\n\n2. Yard. Crates stand here."}],
+                            "run": {"lay": {"rooms": {"1": {"w": 15, "h": 15, "from": "book"}, "2": {"w": 60, "h": 40, "from": "dm"}}}}})
+        page = self.laid(scene="cell")
+        b = self.board()
+        self.assertNotIn("room", b, "eight do not fit into nine squares, so the whole place is laid out")
+        open_squares = lambda: sum(c != "#" for c in self.board()["cells"])  # noqa: E731
+        page.select_option("[data-keep='grid:part']", "room:2")
+        self.came(lambda: (self.board().get("room"), open_squares()), ("room:2", 96))
+        self.assertEqual(page.locator("[data-no-room]").count(), 0)
+        page.select_option("[data-keep='grid:part']", "room:1")
+        self.came(lambda: (self.board().get("room"), open_squares()), ("room:1", 9))
+        self.assertTrue(page.locator(".grid-map").is_visible())
+        page.evaluate("async () => { const r = await import('/modes/dm/runner.js'); r.addMonsters({ id: 'goblin', name: 'Extra', hp: 7, ac: 15, size: 'Small' }, 6); }")
+        page.select_option("[data-keep='grid:size']", "standard")
+        page.wait_for_selector("[data-no-room]")
+        self.assertIn("no free square for", page.inner_text("[data-no-room]"))
+        shot(page, "desk-true-size")
+        self.assertEqual(page.crashed, [])
+
 
 class BigScreen(maps.Room):
     """The map the DM shows turns into the arena for as long as the fight is on."""
