@@ -100,6 +100,7 @@ const SHELL = [
   './core/formula.js',
   './ui/ribbon.js',
   './ui/crit-tick.js',
+  './ui/seats.js',
   './ui/icons.js',
   './ui/beside.js',
   './ui/words.js',

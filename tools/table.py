@@ -388,16 +388,120 @@ def revoke(token: str) -> dict:
     """
     with _lock:
         data = read()
-        entry = data["tokens"].pop(token, None)
-        if entry is not None:
-            pid = entry.get("profileId")
-            prof = data["profiles"].get(pid) or {}
-            if prof.get("role") == "player" and not any(
-                    t.get("profileId") == pid for t in data["tokens"].values()):
-                del data["profiles"][pid]
-                data["left"] = [*data.get("left", []), pid][-200:]
+        gone = _leave(data, token)
+        if gone:
             _write(data)
-        return {"ok": True, "revoked": entry is not None}
+        return {"ok": True, "revoked": gone}
+
+
+def _leave(data: dict, token: str | None) -> bool:
+    entry = data["tokens"].pop(token, None)
+    if entry is None:
+        return False
+    pid = entry.get("profileId")
+    prof = data["profiles"].get(pid) or {}
+    if prof.get("role") == "player" and not any(t.get("profileId") == pid for t in data["tokens"].values()):
+        _unseat(data, pid)
+    return True
+
+
+def reseat(token: str | None) -> dict:
+    """The DM's own seat once more, for a browser that lost it.
+
+    The seat is a token in one browser. In another one, or after its storage was
+    cleared, the DM was a player at their own table, and only closing it, which
+    takes the seat of everybody, led back. serve.py asks for the same as
+    open_table() does: the machine that runs the server. Nobody else's seat
+    changes, and a DM's page that is still open goes on. A player's seat this
+    browser had is given up, with its hero.
+    """
+    with _lock:
+        data = read()
+        if not data.get("open"):
+            return {"ok": False, "error": "no table is open"}
+        was = whoami(token)
+        if was and was.get("role") == "dm":
+            return {"ok": True, "token": token, "profile": was}
+        _leave(data, token)
+        prof = next((p for p in data["profiles"].values() if p.get("role") == "dm"), None)
+        if prof is None:
+            return {"ok": False, "error": "this table has no DM's seat. Close it and open it again."}
+        new = secrets.token_urlsafe(24)
+        data["tokens"][new] = {"profileId": prof["id"], "joinedAt": _stamp()}
+        _write(data)
+        return {"ok": True, "token": new, "profile": prof}
+
+
+def _unseat(data: dict, pid: str) -> None:
+    """A player's seat goes, with every token of it. Their hero is free, and kept."""
+    data["tokens"] = {t: e for t, e in data["tokens"].items() if e.get("profileId") != pid}
+    data["profiles"].pop(pid, None)
+    data["left"] = [*data.get("left", []), pid][-200:]
+
+
+def free_seat(pid) -> dict:
+    """The DM takes the seat of who has gone home, or whose phone is broken."""
+    with _lock:
+        data = read()
+        prof = data["profiles"].get(pid) if isinstance(pid, str) else None
+        if not prof or prof.get("role") != "player":
+            return {"ok": False, "error": "that seat is not there any more."}
+        _unseat(data, pid)
+        _write(data)
+        return {"ok": True, "freed": pid, "heroes": prof.get("characterIds") or []}
+
+
+def _holder(data: dict, cid: str) -> dict | None:
+    return next((p for p in data["profiles"].values() if cid in (p.get("characterIds") or [])), None)
+
+
+def asks(data: dict) -> dict:
+    """{seat: hero}: who asks the DM for a hero that another player holds. One
+    that was settled in another way meanwhile asks for nothing."""
+    out = {}
+    for pid, cid in (data.get("asks") or {}).items():
+        by = _holder(data, cid)
+        if pid in data["profiles"] and by and by["id"] != pid:
+            out[pid] = cid
+    return out
+
+
+def ask_for(pid: str, cid: str | None) -> dict:
+    """"That is my hero", from a player who sits on another phone now. The DM says
+    yes or no. None takes it back."""
+    with _lock:
+        data = read()
+        now = asks(data)
+        now.pop(pid, None)
+        if cid is not None:
+            by = _holder(data, cid)
+            if not by or by["id"] == pid:
+                return {"ok": False, "error": "nobody else holds that hero now."}
+            if by.get("role") == "dm":
+                return {"ok": False, "error": "the DM plays that hero."}
+            now[pid] = cid
+        data["asks"] = now
+        _write(data)
+        return {"ok": True, "asked": cid}
+
+
+def asked(pid, cid) -> dict | None:
+    """Who holds the hero that this seat asks for, or None when it does not ask for it."""
+    data = read()
+    return _holder(data, cid) if isinstance(pid, str) and isinstance(cid, str) and asks(data).get(pid) == cid else None
+
+
+def settle_ask(pid: str, old: str | None) -> None:
+    """Answered. The seat it was taken from goes too when it has the same name and
+    no hero left: it is the seat of the phone that is not there any more."""
+    with _lock:
+        data = read()
+        data["asks"] = {k: v for k, v in asks(data).items() if k != pid}
+        was, now = data["profiles"].get(old or ""), data["profiles"].get(pid)
+        if was and now and was.get("role") == "player" and not was.get("characterIds") \
+                and was["name"].casefold() == now["name"].casefold():
+            _unseat(data, was["id"])
+        _write(data)
 
 
 def whoami(token: str | None) -> dict | None:
@@ -490,6 +594,9 @@ def status(token: str | None = None, seat: dict | None = None) -> dict:
         # With no table open, the session that goes on if the same campaign is
         # opened again now. Whoever is not at this computer reads no such status.
         **({"sessionId": (_evening(data) or {}).get("sessionId")} if not data.get("open") else {}),
+        # A player who asks for the hero another phone holds: the DM reads who, and each player their own.
+        **({"asks": [{"seat": p, "hero": c} for p, c in asks(data).items()]} if me and me.get("role") == "dm"
+           else {"asked": asks(data).get(me["id"])} if me else {}),
         "me": me,
         "profiles": [
             {"id": p["id"], "name": p["name"], "role": p["role"],

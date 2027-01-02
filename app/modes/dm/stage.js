@@ -20,6 +20,7 @@ import { db } from '../../core/db.js';
 import { go } from '../../app.js';
 import * as session from '../../core/session.js';
 import { waySelect } from './trades.js';
+import { freeButton } from '../../ui/seats.js';
 import { weatherFor } from '../../core/weather.js';
 import { currentRegion } from '../../core/campaign.js';
 import { boardOf, buildMetric } from '../../core/chartdata.js';
@@ -815,6 +816,7 @@ function tableStrip() {
       const others = players.filter((p) => p.id !== prof.id);
       if (others.length) row.append(giveTo(ch, others, `Give ${ch.name || 'Unnamed'} to`, 'Give to...'));
     }
+    if (prof.role === 'player') row.append(freeButton(prof, ctx.redraw));
     panel.append(row);
   }
 

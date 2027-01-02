@@ -18,6 +18,7 @@ import { logo } from './logo.js';
 import { db } from '../core/db.js';
 import * as session from '../core/session.js';
 import { heroPicks } from './welcome.js';
+import { dmSeatButton, heldHeroes } from './seats.js';
 
 // Six seat colours, distinct at a glance across both themes. Cosmetic
 // identity is play: the colour follows this seat onto rail rows, runner
@@ -156,6 +157,8 @@ function drawJoin(onDone, prefillCode = null) {
     class: 'act ghost',
     onClick: () => { unmount(); onDone?.(); },
   }, 'Not now'));
+  const mine = dmSeatButton({ before: unmount });
+  if (mine) row.append(mine);
   c.append(row);
   c.append(el('p', { class: 'welcome-fine' },
     'You can watch without joining. A seat is what lets you play.'));
@@ -212,6 +215,8 @@ function drawClaim(onDone, trouble = '') {
     c.append(el('p', { class: 'muted' },
       'No unclaimed characters are waiting.'));
   }
+  const held = heldHeroes(() => { if (overlay) drawClaim(onDone); });
+  if (held) c.append(held);
 
   const row = el('div', { class: 'btnrow join-go' });
   if (session.forgeOpen()) {

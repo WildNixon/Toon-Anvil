@@ -20,6 +20,7 @@ export const KINDS = {
   item: { together: (n) => `${n} things for your pack` },
   level: {},
   hero: {},
+  seat: {},
   talk: {},
   word: { together: (n) => `${n} words for you` },
 };

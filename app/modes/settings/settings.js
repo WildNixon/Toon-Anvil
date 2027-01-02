@@ -31,6 +31,7 @@ import { fresh, keepingFocus, whyNoKeys } from './keys.js';
 import { forgetList } from './jobs.js';
 import { creditsPanel } from './credits.js';
 import { go, startSandbox, refreshChrome, wearLook } from '../../app.js';
+import { dmSeatButton } from '../../ui/seats.js';
 import * as session from '../../core/session.js';
 import * as theme from '../../ui/theme.js';
 import { soundButton } from '../../ui/soundtoggle.js';
@@ -421,6 +422,8 @@ function seatPanel() {
     panel.append(el('p', { class: 'muted', style: 'font-size:14px' },
       'A table is open - your seat there decides. '
       + `You are ${session.isDm() ? 'the Dungeon Master' : 'a player'}.`));
+    const mine = dmSeatButton();
+    if (mine) panel.append(mine);
     return panel;
   }
 

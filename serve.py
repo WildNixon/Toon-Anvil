@@ -3954,6 +3954,50 @@ class Handler(SimpleHTTPRequestHandler):
                 bump("table", None, self._client())
                 return self._send_json(out)
 
+            if action == "reseat":
+                # As with opening one: whoever sits at this computer may do that, and
+                # opening a new table gives them the same seat and takes everybody else's.
+                if not self._is_local():
+                    return self._send_json({"error": "the DM's seat is at the computer that runs the game"}, 403)
+                out = mod.reseat(self._token())
+                if out.get("ok"):
+                    bump("table", None, self._client())
+                return self._send_json(out, 200 if out.get("ok") else 409)
+
+            if action == "free":
+                if not self._dm_token(mod, "only the DM frees a seat"):
+                    return None
+                out = mod.free_seat(payload.get("profileId"))
+                if out.get("ok"):
+                    bump("table", None, self._client())
+                return self._send_json(out, 200 if out.get("ok") else 409)
+
+            if action == "ask":
+                who = mod.whoami(self._token())
+                if not who:
+                    return self._send_json({"error": "join first"}, 401)
+                cid = safe_id(str(payload.get("characterId") or "")) or None
+                if who["role"] != "player" or (payload.get("characterId") and not cid):
+                    return self._send_json({"error": "a player asks for a hero"}, 400)
+                out = mod.ask_for(who["id"], cid)
+                bump("table", None, self._client())
+                return self._send_json(out, 200 if out.get("ok") else 409)
+
+            if action == "answer":
+                if not self._dm_token(mod, "only the DM hands a hero over"):
+                    return None
+                pid, cid = payload.get("profileId"), payload.get("characterId")
+                by = mod.asked(pid, cid)
+                if not by:
+                    return self._send_json({"error": "They do not ask for that hero any more."}, 409)
+                if payload.get("yes") is True:
+                    out = self._claim(mod, pid, cid, True)
+                    if not out.get("ok"):
+                        return self._send_json(out, 409)
+                mod.settle_ask(pid, by["id"] if payload.get("yes") is True else None)
+                bump("table", cid, self._client())
+                return self._send_json({"ok": True})
+
             if action == "claim":
                 # Bind a character to the profile behind this token.
                 who = mod.whoami(self._token())
