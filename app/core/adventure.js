@@ -36,7 +36,8 @@
 
 import { changeRecord, compendium, compendiumWithCustom, db } from './db.js';
 import { castOf, changeCampaign, changeMap, listMaps, newFaction, newRegion } from './campaign.js';
-import { worldOf } from './book-world.js';
+import { regionsOfParts, worldOf } from './book-world.js';
+import { peopleFound, personLinker } from './people-found.js';
 import { questStart, questWords } from './quests.js';
 import { slug } from './rules2024.js';
 import { inWords, linkTo } from './store.js';
@@ -154,14 +155,24 @@ export async function reviewOf(read, { book, name }) {
     record.id = `adv-${at}-${once(`item-${short(record.name)}`)}`;
     return { record, page: Number(x.page) || null, on: true };
   });
-  const named = (all) => all.map((x) => ({ ...x, key: x.name }));
-  const found = worldOf(rows.map((r) => ({ ...r, text: r.blocks.map((b) => (b.title ? `${b.title}. ${b.text}` : b.text)).join('\n') })),
-    monsters.map((m) => ({ name: m.record.name, type: str(m.record.type) })));
-  const world = { factions: named(found.factions), regions: named(found.regions), quests: named(found.quests) };
+  const named = (all) => all.map((x) => ({ ...x, key: x.name, sure: x.on }));
   const about = read.about || {};
+  const texts = rows.map((r) => ({ ...r, text: r.blocks.map((b) => (b.title ? `${b.title}. ${b.text}` : b.text)).join('\n') }));
+  const kindsOf = monsters.map((m) => ({ name: m.record.name, type: str(m.record.type) }));
+  const beasts = monsters.filter((m) => !m.person).map((m) => ({ id: m.record.id, name: m.record.name }));
+  // The groups and the places first: what is one of those is nobody. Then the people, and who of them asks for something.
+  const first = worldOf(texts, kindsOf);
+  const { people, more } = peopleFound(rows.map((r) => ({ ...r, text: r.blocks.map((b) => (b.title ? `${b.title}\n${b.text}` : b.text)).join('\n') })), {
+    kinds: [...beasts, ...srd.filter((m) => !m.legacy && !beasts.some((b) => plain(b.name) === plain(m.name)))],
+    not: [...first.factions, ...first.regions, ...items.map((x) => x.record)].map((x) => x.name), title: str(about.title) || name });
+  const found = people.length ? worldOf(texts, kindsOf, undefined, people) : first;
+  const world = { factions: named(found.factions), regions: named(found.regions), quests: named(found.quests) };
+  const inside = regionsOfParts(texts, found.regions.filter((r) => r.on));
+  for (const r of rows) if (inside.has(r.key)) r.region = inside.get(r.key);
   const [low, high] = list(about.levels).map(Number);
   return { book, title: str(about.title).trim() || name, levels: low ? (high && high !== low ? `Levels ${low} to ${high}` : `Level ${low}`) : '',
-    places: Boolean(about.places), flat: Boolean(read.flat), ocr: Boolean(about.ocr), maps, tables, rows, monsters, items, world };
+    places: Boolean(about.places), flat: Boolean(read.flat), ocr: Boolean(about.ocr), maps, tables, rows, monsters, items, world,
+    people: people.map((p) => ({ ...p, on: p.sure })), morePeople: more };
 }
 
 /** "page 11" or "pages 11 and 12": where the maps are in the book. */
@@ -366,8 +377,8 @@ const CAME = new Set(['id', 'campaignId', 'kind', 'name', 'parts', 'source', 'wi
   'drafts', 'draftOpens', 'ideas', 'noticed',
   // Which names were put right, and which are two (core/spellings.js).
   'spellings', 'twoNames',
-  // What stands in for a creature without a stat block (core/lacking.js).
-  'stands']);
+  // What stands in for a creature without a stat block (core/lacking.js), and the region the book put it in.
+  'stands', 'regionCame']);
 const holdsSomething = (v) => (Array.isArray(v) ? v.length > 0 : v !== undefined && v !== null && v !== '' && v !== false);
 /**
  * Has the DM done anything to it since it came? On a page that is its name and
@@ -376,7 +387,7 @@ const holdsSomething = (v) => (Array.isArray(v) ? v.length > 0 : v !== undefined
  * stands is not work that would be lost with it.
  */
 export const wasChanged = (rec) => (Array.isArray(rec.parts)
-  ? rec.kind === 'quest' ? rec.made !== pageStamp(rec) || hasPicture(rec) : rec.made !== words(rec) || rec.kind !== (rec.boxOf ? 'handout' : 'lore') || Object.keys(rec).some((k) => !CAME.has(k) && holdsSomething(rec[k])) || list(rec.noticed).some((x) => x?.kept)
+  ? rec.kind === 'quest' ? rec.made !== pageStamp(rec) || hasPicture(rec) : rec.made !== words(rec) || rec.kind !== (rec.boxOf ? 'handout' : 'lore') || Object.keys(rec).some((k) => !CAME.has(k) && !(k === 'regionId' && rec[k] === rec.regionCame) && holdsSomething(rec[k])) || list(rec.noticed).some((x) => x?.kept)
   : rec.made !== stamp(rec) || Boolean(rec.portrait));
 /** A quest is its state, its steps and its sides as well as its words. */
 const pageStamp = (page) => (page.kind === 'quest' ? longHash(questWords(page)) : words(page));
@@ -471,7 +482,14 @@ export async function bringIn(review, campaign, step = () => {}) {
   const mark = { adventure: adv, book: review.book };
   const foes = review.monsters.filter((m) => m.on);
   const own = new Set(review.monsters.map((m) => m.record.id));
-  const link = linker([...foes.map((m) => ({ id: m.record.id, name: m.record.name, person: m.person })), ...standing(review.stands)], beasts.filter((m) => !own.has(m.id)));
+  // Who they are is known before the pages are written, so that the pages lead to them.
+  const known = new Map(castOf(everybody, campaign).map((p) => [plain(p.name), p.id]));
+  const idOf = (name) => known.get(plain(name)) || `npc-${longHash(`${adv}\n${plain(name)}`)}`;
+  const met = list(review.people).filter((p) => p.on && str(p.name).trim());
+  const card = (name) => met.find((p) => plain(p.name) === plain(name));
+  const toPeople = personLinker(met.map((p) => ({ id: idOf(p.name), names: [...new Set([p.name, ...p.names])] })));
+  const toFoes = linker([...foes.map((m) => ({ id: m.record.id, name: m.record.name, person: m.person })), ...standing(review.stands)], beasts.filter((m) => !own.has(m.id)));
+  const link = (text) => toPeople(toFoes(text));
   const got = { root: null, pages: 0, monsters: 0, items: 0, people: 0, factions: 0, regions: 0, quests: 0, before: 0 };
   const things = foes.length + review.items.filter((x) => x.on).length;
   const rows = [];
@@ -508,15 +526,16 @@ export async function bringIn(review, campaign, step = () => {}) {
   got.root = first.record;
   tick(first.made, 'pages');
 
+  const world = await bringWorld(review.world, campaign, mark);
   await each(rows, async ({ row, order, depth }) => {
     if (row.holds.every((k) => held.keys.has(k))) { tick(false); return; }
     const mine = pageId(adv, row.holds.find((k) => !held.keys.has(k)));
+    const region = world.ids.regions.get(row.region);
     tick((await db.add('pages', page({ id: mine, name: row.title, within: id, order, depth, holds: row.holds,
-      ...(row.page ? { bookPage: row.page } : {}), foes: row.foes.filter((f) => foes.some((m) => m.record.id === f)),
+      ...(row.page ? { bookPage: row.page } : {}), ...(region ? { regionId: region, regionCame: region } : {}), foes: row.foes.filter((f) => foes.some((m) => m.record.id === f)),
       parts: partsFrom(row.blocks, mine, link) }))).made, 'pages');
   });
 
-  const world = await bringWorld(review.world, campaign, mark);
   Object.assign(got, world.made, { campaign: world.saved });
   got.before += world.before;
   // Where in the World book the section stands that a quest was found in.
@@ -530,19 +549,27 @@ export async function bringIn(review, campaign, step = () => {}) {
     const at = pageOf(q.from);
     const text = [link(q.text), at.id && `In the book: ${linkTo('pages', at.id, at.name)}`].filter(Boolean).join('\n\n');
     const side = (what, kind) => { const to = world.ids[kind].get(q[what]); return to ? { [{ helps: 'helpsId', crosses: 'crossesId', region: 'regionId' }[what]]: to } : {}; };
+    const giver = ({ giver: who }) => { const p = who && met.find((x) => x.key === who); return p ? { giverId: idOf(p.name) } : {}; };
     const rec = newPage({ campaignId: campaign.id, kind: 'quest', source: review.title, ...mark, ...questStart(), state: 'rumour', id: mine, name: q.name.trim(), within: id,
       order: (at.order ?? (review.rows.length + 1) * 10) + 1 + i / 100, depth: at.id ? at.depth + 1 : 1, holds: [], reward: str(q.reward),
-      ...side('helps', 'factions'), ...side('crosses', 'factions'), ...side('region', 'regions'),
+      ...side('helps', 'factions'), ...side('crosses', 'factions'), ...side('region', 'regions'), ...giver(q),
       parts: [{ id: `pt-${longHash(mine)}`, text, who: 'dm' }] });
     tick((await db.add('pages', { ...rec, id: mine, made: pageStamp(rec) })).made, 'quests');
   });
 
-  const known = new Set(castOf(everybody, campaign).map((p) => plain(p.name)));
-  await each(foes.filter((m) => m.person && m.asPerson && !known.has(plain(m.person))), async (m) => {
-    const rec = { id: `npc-${longHash(`${adv}\n${plain(m.person)}`)}`, name: m.person, disposition: 0, shown: false, campaignId: campaign.id,
-      notes: [`Stat block: ${linkTo('monsters', m.record.id, m.record.name)}`], firstMet: new Date().toISOString(), ...mark };
+  // A stat block "Name, Creature" is one of them, with the card the text has for that name.
+  const named = foes.filter((m) => m.person && m.asPerson).map((m) => ({ ...(card(m.person) || { names: [m.person], where: [], said: [] }), name: m.person, foe: { id: m.record.id, name: m.record.name } }));
+  const everyone = [...named, ...met.filter((p) => !named.some((x) => plain(x.name) === plain(p.name)))].filter((p) => !known.has(plain(p.name)));
+  await each(everyone, async (p) => {
+    const at = list(p.where).map(pageOf).filter((x) => x.id);
+    // `where` and `want` go to the players once they meet somebody, and a book's own sentence can hold the secret. So it is all in the notes.
+    const notes = [p.role && `${p.role[0].toUpperCase()}${p.role.slice(1)}.`, p.want && !list(p.said).some((s) => s.text === p.want) && `Wants: ${p.want}`, ...list(p.said).map((s) => `${s.text}${s.page ? ` (page ${s.page})` : ''}`), at.length && `In the book: ${at.map((x) => linkTo('pages', x.id, x.name)).join(', ')}`, p.foe && `Stat block: ${linkTo('monsters', p.foe.id, p.foe.name)}`].filter(Boolean);
+    const rec = { id: idOf(p.name), name: p.name.trim(), disposition: 0, shown: false, campaignId: campaign.id, ...(p.role ? { role: p.role } : {}), ...(at.length ? { at: at.map((x) => x.id) } : {}),
+      ...(p.names.length > 1 || (p.names[0] && p.names[0] !== p.name) ? { called: p.names } : {}), notes, firstMet: new Date().toISOString(), ...mark };
     if ((await db.add('npcs', { ...rec, made: stamp(rec) })).made) got.people += 1;
   });
+  // The pages that were there before know nothing of them yet.
+  got.old = everyone.length > 0 && held.pages.length > 0;
   return got;
 }
 
@@ -571,10 +598,13 @@ export async function linkAgain(campaign, root, stands = []) {
   const beasts = await beastsFor(campaign, root.book);
   const mine = (m) => m.custom && m.book === root.book;
   const persons = new Map((await db.list('npcs')).filter((p) => p.adventure === root.adventure).flatMap((p) => list(p.notes).map((n) => [/\(monsters\/([^()\s]+)\)/.exec(str(n))?.[1], p.name])));
-  const link = linker([...beasts.filter(mine).map((m) => ({ id: m.id, name: m.name, person: persons.get(m.id) })), ...standing(all)], beasts.filter((m) => !mine(m)));
+  const cast = (await db.list('npcs')).filter((p) => p.adventure === root.adventure && !p._error);
+  const toPeople = personLinker(cast.map((p) => ({ id: p.id, names: [...new Set([p.name, ...list(p.called)])] })));
+  const toFoes = linker([...beasts.filter(mine).map((m) => ({ id: m.id, name: m.name, person: persons.get(m.id) })), ...standing(all)], beasts.filter((m) => !mine(m)));
+  const link = (text) => toPeople(toFoes(text));
   const given = tidyStands(stands).map((s) => [new RegExp(`\\[(${forms(s.name)})\\]\\(monsters/([^()\\s]+)\\)`, 'gi'), s.to]);
   const put = (text) => link(given.reduce((t, [re, to]) => t.replace(re, (was, words, id) => (id === to ? was : to ? linkTo('monsters', to, words) : words)), text));
-  const count = (text) => (text.match(/\]\(monsters\//g) || []).length;
+  const count = (text) => (text.match(/\]\((?:monsters|people)\//g) || []).length;
   const did = [];
   let links = 0;
   const undo = async () => {

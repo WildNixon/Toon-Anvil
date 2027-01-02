@@ -1831,6 +1831,21 @@
      "by": "test_book_to_table.py:test_a_creature_without_a_stat_block_gets_one"
     },
     {
+     "id": "book-people",
+     "who": "dm",
+     "name": "The people of a book",
+     "what": "Who is in an adventure, found by name with their trade, place and sentence, looked over and linked in every scene.",
+     "at": [
+      "dm-deck"
+     ],
+     "from": [
+      "core/people-found.js",
+      "modes/dm/adventure.js"
+     ],
+     "needs": "An adventure out of a book.",
+     "by": "test_book_to_table.py:test_the_people_of_the_book"
+    },
+    {
      "id": "get-ready",
      "who": "dm",
      "name": "Get ready",

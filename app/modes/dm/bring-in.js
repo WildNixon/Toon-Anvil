@@ -195,14 +195,14 @@ const known = new Map();       // book -> { tiles, say }, or null while it is co
 export function tilesOf(r) {
   const story = r.rows.filter((x) => !x.front);
   const aloud = story.reduce((n, x) => n + x.blocks.filter((b) => b.kind === 'read').length, 0);
-  const people = r.monsters.filter((m) => m.person).length;
+  const people = new Set([...r.monsters.filter((m) => m.person).map((m) => m.person), ...(r.people || []).filter((p) => p.sure).map((p) => p.name)].map((x) => x.toLowerCase())).size;
   const thin = r.monsters.filter((m) => m.missing.length).length;
   const chapters = story.filter((x) => !x.depth).length;
   return [
     // A book that was read long ago gave its parts one under the other, with no chapters, tables or maps to count.
     r.flat ? null : ['Chapters', chapters, r.levels || 'in the book'],
     ['Scenes', story.filter((x) => x.blocks.length).length, aloud ? `${many(aloud, 'box', 'boxes')} to read aloud` : 'parts with words of their own'],
-    ['People', people, 'with a stat block of their own'],
+    ['People', people, 'found by name'],
     ['Monsters', r.monsters.length, thin ? `${thin} with something missing` : 'with their stat blocks'],
     ['Items', r.items.length, 'magic items'],
     r.flat ? null : ['Maps', r.maps.length, r.maps.length ? 'pages of the book' : 'none in it'],

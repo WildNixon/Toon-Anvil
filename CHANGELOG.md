@@ -27,6 +27,12 @@ and are left as they are.
   the DM presses one of the three nearest stat blocks, makes one in a short form, or says that it is no creature. Said once, it links everywhere in the book. The
   challenge of one you made is counted from its numbers.
 - **Link the creatures again**, on the adventure's page: for a stat block that was added later. Not a word changes, and it can be undone. Your own monsters are linked in a book that comes in.
+- **The people of a book.** The review lists who is in it, found by how the book speaks of them: their trade, where they are, a sentence or two with the page, and the stat block the text names. The surest
+  are ticked and the rest stand under "Not sure". Where two names may be one person, it asks. Each is linked in every scene that names them, and nobody is shown to a player. What the book says of them
+  is in your notes alone. In an adventure you brought in before, "Bring in" again adds them, and "Link them" joins them to its pages.
+- **Quests out of plain sentences.** Where somebody in the book asks the party for something, it becomes a rumour with who asks and the sentence. Without a reward and a name it stands under "Less sure", unticked.
+- **A chapter knows its region**, and the maps and the region's page go by it.
+- **The world of a book, read better.** "The City of Bells" keeps its whole name. Up to 40 of a kind are listed and not 12, the less sure ones apart. A group has to be spoken of as people who do something.
 - **One map for a whole place.** The numbered pages or headings of a dungeon ("1. Porch", "2. Long Hall") become one map, with the ways between rooms as the words say them and
   secret doors for the DM alone. A press on a room has "The party goes here" and "Open its scene". Players see no number.
 - **Draw this map again.** In the map room, under "Sizes and places", the map page of your own book stands beside the list of rooms. Press where each one is and the app draws its own map with

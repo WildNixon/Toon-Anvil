@@ -23,13 +23,13 @@ text, part, beast = adventure.text, adventure.part, adventure.beast
 GLASS = {
     "sections.json": [
         part("intro", "Introduction", 1, text("An adventure for four characters of 3rd level. The Warden of the City of Bells, Osric Vane, asks the characters to find the lost seal. He pays 200 gp.")),
-        part("one", "Chapter 1: The City of Bells", 3, text("The City of Bells lies on a cold lake.\n\nThree ember wardens guard the north gate. The gate warden Tilda Marsh hates them and wants them gone. She sells maps.")),
+        part("one", "Chapter 1: The City of Bells", 3, text("The City of Bells lies on a cold lake.\n\nThree ember wardens guard the north gate. The gate warden Tilda Marsh hates them and wants them gone. She sells maps.\n\nOsric Vane (LE male human noble) took the seal himself. Nobody in town trusts Captain Brask, who was seen at the gate. Tilda Marsh works at the gate by day and wants a new lamp.")),
         part("glass", "The Glasshouse", 5, text("The map shows the house."), {"kind": "map", "title": "The Glasshouse", "page": 5}, text("**Random Encounters**"),
              text("| d6 | Who comes |\n|---|---|\n| 1-3 | 1d4 + 2 ember wardens |\n| 4-6 | one ogre |", "table")),
         part("g1", "1. Porch", 6, text("A 20-foot-square porch of iron and glass. A door in the east wall leads to area 2."), parent="glass"),
         part("g2", "2. Long Hall", 6, text("This hall is 20 feet wide and 60 feet long. 1d4 + 2 ember wardens attack anybody who comes in. A narrow stair to the north leads down to area 3, and a secret door in the south wall opens to area 4."), parent="glass"),
         part("g3", "3. Cellar", 7, text("Thick webs fill this room. An ogre sleeps here. A tunnel leads back to area 2."), parent="glass"),
-        part("g4", "4. Vault", 7, text("Two wolves fight alongside the characters here, if nobody harmed them."), text("The seal lies on a stone table. A pit trap opens before it (DC 13 Dexterity saving throw)."), parent="glass"),
+        part("g4", "4. Vault", 7, text("Two wolves fight alongside the characters here, if nobody harmed them."), text("The seal lies on a stone table. Vane hides behind it. A pit trap opens before it (DC 13 Dexterity saving throw)."), parent="glass"),
     ],
     "monster.json": [
         {"id": "hag", "title": "Mire Hag Sister", "page": 9, "text": beast("Mire Hag Sister", "Medium fey, neutral evil", 13, 40, "2"), "record": None},
@@ -104,6 +104,86 @@ class ThePageAsAPicture(LiveServer):
         # A list that names a file somewhere else on the computer is not followed.
         self.book(doc="away", where=self.sandbox.dir / "elsewhere")
         self.assertEqual(self.get("/api/shelf/page?book=away&page=1", token=token).status, 404)
+
+
+@unittest.skipUnless(NODE, "node is needed")
+class WhoIsInIt(unittest.TestCase):
+    HEAD = """
+const { peopleFound, personLinker, asOne } = await import(app + 'core/people-found.js');
+const book = (...texts) => texts.map((text, i) => ({ key: `s${i}`, title: `Part ${i}`, page: i + 1, text }));
+const kinds = [{ id: 'priest', name: 'Priest' }, { id: 'bandit-captain', name: 'Bandit Captain' }, { id: 'bandit', name: 'Bandit' }];
+"""
+
+    def test_people_are_told_from_places_gods_and_words(self):
+        got = ask(self.HEAD + """
+const { people } = peopleFound(book(
+  'The party comes to Harrowmere at dusk. In Harrowmere, the miller Jonna Pike offers a bed for the night. Pike wants her brother back. However, the road to Harrowmere is closed.',
+  'A temple of Ummuth stands here. The priests of Ummuth chant. Ummuth, god of the tides, sleeps.',
+  'A bandit captain named Roke leads the band. Roke hates the miller. He says so. When Roke falls, the Order of the Eel scatters. The Eel Blade lies here. Eel Blade hums.',
+  'Sister Amaranth (LG female dwarf priest) waits in the crypt. However, nobody asks. Somebody saw Hodd.'), { kinds, not: ['Order of the Eel'] });
+console.log(JSON.stringify(people.map((p) => [p.name, p.names, p.role, p.where[0], p.foe?.id || null, p.sure, p.want])));""")
+        names = {p[0]: p for p in got}
+        self.assertEqual(sorted(names), ["Amaranth", "Jonna Pike", "Roke"])
+        self.assertEqual(names["Jonna Pike"][1:5], [["Jonna Pike", "Pike"], "miller", "s0", None])
+        self.assertEqual(names["Jonna Pike"][6], "Pike wants her brother back.")
+        self.assertEqual(names["Roke"][2:5], ["bandit captain", "s2", "bandit-captain"])
+        self.assertEqual(names["Amaranth"][2:6], ["female dwarf priest", "s3", "priest", True])
+
+    def test_one_person_under_two_names_is_asked(self):
+        got = ask(self.HEAD + """
+const { people } = peopleFound(book('The guide Wren Tully tells the party a tale. Wren Tully, also known as Greycap, hides her name. The smuggler Greycap sells salt. Greycap wants a boat.'));
+const [a, b] = people; const one = asOne(a, b);
+console.log(JSON.stringify([people.map((p) => [p.name, p.maybe]), one.names.sort(), one.maybe, one.n]));""")
+        self.assertEqual(sorted(got[0]), [["Greycap", ["Wren Tully"]], ["Wren Tully", ["Greycap"]]])
+        self.assertEqual(got[1:3], [["Greycap", "Wren Tully"], []])
+
+    def test_names_become_links_once_in_a_paragraph(self):
+        got = ask(self.HEAD + """
+const link = personLinker([{ id: 'a', names: ['Jonna Pike', 'Pike'] }, { id: 'b', names: ['Amos Pike', 'Pike'] }]);
+console.log(JSON.stringify([link('Jonna Pike and Jonna Pike. Pike waits, with Amos Pike.\\n\\n[Jonna Pike](people/x) sits. Spike-Amos Piker.'), personLinker([])('x')]));""")
+        self.assertEqual(got[0], "[Jonna Pike](people/a) and Jonna Pike. Pike waits, with [Amos Pike](people/b).\n\n[Jonna Pike](people/x) sits. Spike-Amos Piker.")
+
+
+@unittest.skipUnless(NODE, "node is needed")
+class TheWorldOfIt(unittest.TestCase):
+    """Regions, groups and quests, in invented books."""
+
+    HEAD = """
+const { regionsOfParts, worldOf } = await import(app + 'core/book-world.js');
+const s = (title, text, depth = 0) => ({ key: title, title, text, depth, page: 1 });
+"""
+
+    def test_a_place_keeps_its_whole_name_where_the_rest_is_a_word(self):
+        got = ask(self.HEAD + """
+const names = (...all) => worldOf(all).regions.map((r) => r.name);
+console.log(JSON.stringify([
+  names(s('The City of Bells', 'The City of Bells lies on a lake.')),
+  names(s('The Port of Lanterns', 'Many lanterns hang here.')),
+  names(s('The Village of Harrowmere', 'Harrowmere is quiet.')),
+  names(s('The Road', 'It leads to the city of Glass. In the city of Glass no glass breaks.')),
+]));""")
+        self.assertEqual(got, [["The City of Bells"], ["The Port of Lanterns"], ["Harrowmere"], ["City of Glass"]])
+
+    def test_more_than_twelve_and_the_unsure_stand_apart(self):
+        got = ask(self.HEAD + """
+const many = Array.from({ length: 14 }, (_, i) => `The ${'ABCDEFGHIJKLMN'[i]}sh Guild sends its agents. The ${'ABCDEFGHIJKLMN'[i]}sh Guild asks for gold.`).join(' ');
+const { factions } = worldOf([s('Talk', many + ' On the night of the Broken Watch nobody slept. The Broken Watch was long ago.')]);
+console.log(JSON.stringify([factions.length, factions.filter((f) => f.on).length, factions.at(-1).name]));""")
+        self.assertEqual(got, [15, 14, "Broken Watch"])
+
+    def test_who_asks_the_party_for_something(self):
+        got = ask(self.HEAD + """
+const people = [{ name: 'Osric Vane', names: ['Osric Vane', 'Vane'] }, { name: 'Tilda Marsh', names: ['Tilda Marsh'] }];
+const { quests } = worldOf([s('Talk', 'Osric Vane asks the characters to find the lost seal, which was stolen. He pays 200 gp. Tilda Marsh is here. She begs the party to free her brother from the mill. The guard tells the party to wait. Vane wants the characters to leave.')], [], 40, people);
+console.log(JSON.stringify(quests.map((q) => [q.name, q.giver, q.reward, q.on, q.text])));""")
+        self.assertEqual(got, [["Find the lost seal", "Osric Vane", "He pays 200 gp", True, "Osric Vane asks the characters to find the lost seal, which was stolen."],
+                               ["Free her brother from the mill", "Tilda Marsh", "", False, "She begs the party to free her brother from the mill."]])
+
+    def test_a_chapter_knows_its_region(self):
+        got = ask(self.HEAD + """
+const rows = [s('Chapter 1: Harrowmere', ''), s('The Inn', 'Saltby is far.', 1), s('Chapter 2: The Road', 'Saltby. To Saltby. In Saltby.'), s('The Gate', 'Saltby again. Harrowmere.', 1), s('Chapter 3', 'Saltby and Harrowmere.')];
+console.log(JSON.stringify([...regionsOfParts(rows, [{ name: 'Harrowmere' }, { name: 'Saltby' }])]));""")
+        self.assertEqual(got, [["Chapter 1: Harrowmere", "Harrowmere"], ["Chapter 2: The Road", "Saltby"]])
 
 
 @unittest.skipUnless(NODE, "node is needed")
@@ -365,6 +445,33 @@ class AtTheDesk(adventure.Mill):
         b = page.evaluate("() => { const b = document.querySelector('.lm-feet').getBBox(); return [b.width, b.height]; }")
         self.assertAlmostEqual(b[0], 50 * 8, delta=41)
         self.assertAlmostEqual(b[1], 25 * 8, delta=41)
+        self.assertEqual(page.crashed, [])
+
+    def test_the_people_of_the_book(self):
+        self.shelve(GLASS)
+        page = self.review()
+        who = lambda name: page.locator(f"[data-person='{name}']")
+        self.assertIn("male human noble, in 4. Vault, stat block: Noble", who("Osric Vane").inner_text())
+        self.assertIn("Page 3", who("Osric Vane").inner_text())
+        self.assertTrue(who("Tilda Marsh").locator("input").is_checked())
+        page.click("[data-keep='adv-unsure'] summary")
+        self.assertFalse(who("Brask").locator("input").is_checked())
+        self.bring(page)
+        got = {p["name"]: p for p in self.all("npcs") if p.get("adventure")}
+        self.assertEqual(sorted(got), ["Osric Vane", "Tilda Marsh"])
+        osric = got["Osric Vane"]
+        self.assertIs(osric["shown"], False)
+        self.assertNotIn("want", osric)
+        self.assertNotIn("where", osric, "both go to the players when he is shown")
+        self.assertTrue(any("Stat block: [Noble](monsters/noble)" in x for x in osric["notes"]))
+        bells = next(r for r in self.all("campaigns")[0]["regions"] if r["name"] == "The City of Bells")
+        chapter = self.one("Chapter 1: The City of Bells")
+        self.assertEqual((chapter["regionId"], bells["terrain"]), (bells["id"], "urban"))
+        quest = self.one("Find the lost seal")
+        self.assertEqual((quest["giverId"], quest["regionId"], quest["state"], quest["shown"]), (osric["id"], bells["id"], "rumour", False))
+        vault = json.dumps(self.one("4. Vault")["parts"])
+        self.assertIn(f"[Vane](people/{osric['id']}) hides", vault)
+        self.assertIn(f"[Tilda Marsh](people/{got['Tilda Marsh']['id']})", json.dumps(self.one("Chapter 1: The City of Bells")["parts"]))
         self.assertEqual(page.crashed, [])
 
     def test_the_lands_lie_as_on_the_map_and_the_roads_have_miles(self):

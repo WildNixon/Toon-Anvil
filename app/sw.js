@@ -234,6 +234,7 @@ const SHELL = [
   './core/world-land.js',
   './core/strikes.js',
   './core/book-world.js',
+  './core/people-found.js',
   './core/crossrefs.js',
   './core/spellings.js',
   './core/misread.js',

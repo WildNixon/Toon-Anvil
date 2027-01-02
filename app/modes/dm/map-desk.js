@@ -19,7 +19,7 @@ import { changeWhole, patched, playersSee, sceneMap, worldMap } from '../../core
 import { placeAbove, placeOf, placesIn } from '../../core/place-map.js';
 import { FOOT } from '../../core/map-shape.js';
 import { EFFECTS, asItStands, begin, cuesOf, doCue, nextCue, readState, withOwn } from '../../core/map-play.js';
-import { regionPins } from '../../core/heights.js';
+import { regionOf, regionPins } from '../../core/heights.js';
 import { sceneWith } from '../../core/screen.js';
 import { weatherFor } from '../../core/weather.js';
 import { spoken } from '../../core/studio.js';
@@ -152,7 +152,7 @@ function base(which = at, kept = page) {
   const head = wholeOf(kept);
   const { of, like = null } = head.place ? { of: head } : asRoom(kept);
   const i = S.scenes.findIndex((p) => p.id === which);
-  const region = regions().find((r) => r.id === (of.regionId || S.campaign.currentRegionId)) || null;
+  const region = regions().find((r) => r.id === ((of.regionId || regionOf(S.campaign, of, S.scenes)?.id) || S.campaign.currentRegionId)) || null;
   const map = sceneMap({ page: of, like, monsters: new Map((S.ctx.monsters || []).map((m) => [m.id, m])), people: S.people, heroes, next: i >= 0 ? nextOf(i, of) : [], sounds: soundsOf(of), region, sky: skyOf(region) });
   const down = new Set(heroes.filter((h) => h.down).map((h) => `hero:${h.id}`));
   return { ...map, things: map.things.map((t) => (down.has(t.id) ? { ...t, fallen: true } : t)) };
@@ -167,7 +167,7 @@ export function mapForFight() {
   const here = at && at !== 'world' && page && (!S.scene || at === S.scene.id || casting()) ? page : S.scene ? pageOf(S.scene.id) || S.scene : null;
   if (!here) return null;
   const map = patched(base(here.id, here), here.run?.living || {});
-  const region = regions().find((r) => r.id === (here.regionId || S.campaign.currentRegionId)) || null;
+  const region = regions().find((r) => r.id === ((here.regionId || regionOf(S.campaign, here, S.scenes)?.id) || S.campaign.currentRegionId)) || null;
   let wind = null;
   try { wind = region ? weatherFor(S.ctx.tables, { seed: S.campaign.seed, day: S.campaign.day, region })?.wind || null : null; } catch { /* then there is none to speak of */ }
   return { id: here.id, surprised: here.run?.lay?.fight?.surprised || null, map: here.id === at ? asItStands(map, st) : map, wind };

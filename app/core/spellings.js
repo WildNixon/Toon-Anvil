@@ -387,6 +387,7 @@ export function correctReview(review, fixes) {
   }
   for (const m of review.monsters) { m.record = respell('custom-monsters', m.record, put); m.person = put(m.person); }
   for (const x of review.items) x.record = respell('custom-items', x.record, put);
+  for (const p of list(review.people)) Object.assign(p, { name: put(p.name), names: p.names.map(put), role: put(p.role), want: put(p.want), said: p.said.map((s) => ({ ...s, text: put(s.text) })) });
   const { world } = review;
   // The keys stay: the ids of what is saved are worked out from them.
   for (const f of list(world?.factions)) Object.assign(f, { name: put(f.name), agenda: put(f.agenda) });

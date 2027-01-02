@@ -12,13 +12,14 @@ import { el, inWords, keepsPlace, toast } from '../../core/store.js';
 import { getAdventure } from '../../core/shelf.js';
 import { AIMS, FOLK } from '../../core/moves.js';
 import { correctRead, correctReview, speller, textsOfReview } from '../../core/spellings.js';
-import { beastsFor, bringIn, canStand, tidyStands, hasOf, heldOf, joined, mapPages, moved, reviewOf, span, takeBack } from '../../core/adventure.js';
+import { beastsFor, bringIn, canStand, linkAgain, tidyStands, hasOf, heldOf, joined, mapPages, moved, reviewOf, span, takeBack } from '../../core/adventure.js';
 import { sheetPrompt, showSheet } from '../../ui/kit.js';
 import { prose } from '../../ui/prose.js';
 import { cleanTitle, foundCampaign } from './founding.js';
 import { openInBook } from './shared.js';
 import { benchBehind } from './bench.js';
-import { changeCampaign } from '../../core/campaign.js';
+import { castOf, changeCampaign } from '../../core/campaign.js';
+import { db } from '../../core/db.js';
 import { allPages } from '../../core/pages.js';
 import { openGaps, scenesIn, screenOf } from '../../core/screen.js';
 import { go as openPlace, runScreen } from '../../app.js';
@@ -27,6 +28,7 @@ import * as life from '../../ui/life-row.js';
 import { keepVoice } from './voice.js';
 import { checked, namesBlock, rightWords } from './names-check.js';
 import { lackingBox, lackingOf } from './lacking-box.js';
+import { asOne } from '../../core/people-found.js';
 
 let open = null;     // { book, name, review, held, error, into, title, row, busy, done }
 let draws = () => {};
@@ -60,6 +62,7 @@ export async function openReview({ book, name, campaign, redraw }) {
       mine.review.twoNames = [...(root.twoNames || [])];
       mine.review.stands = tidyStands(root.stands);
     }
+    mine.met = new Set(castOf(await db.list('npcs'), campaign).map((p) => String(p.name || '').toLowerCase()));
     mine.beasts = await beastsFor(campaign, book);
     mine.right = await rightWords();
     lookAtNames(mine);
@@ -210,6 +213,41 @@ function frontLine(rows) {
     onClick: () => { for (const r of front) r.on = !on; draws(); } }, on ? 'Leave them out' : 'Bring them in too'));
 }
 
+/* ---- the people ---- */
+
+function personRow(p, i) {
+  const { people } = open.review;
+  const had = open.into === 'here' && open.met?.has(p.name.toLowerCase());
+  const busy = Boolean(open.busy);
+  const other = people.find((x) => x !== p && p.maybe.includes(x.key));
+  const at = open.review.rows.find((r) => r.holds.includes(p.where[0]));
+  return el('li', { class: `adv-row${p.on ? '' : ' is-out'}`, 'data-person': p.key }, el('div', { class: 'adv-head' },
+    el('label', { class: 'adv-tick' }, el('input', { type: 'checkbox', checked: p.on, disabled: busy, 'data-keep': `adv-who-${p.key}`, onChange: (e) => { p.on = e.target.checked; draws(); } }), el('span', {}, p.name)),
+    el('span', { class: 'muted fine' }, [had && 'You have one of this name, and they stay as they are', p.role, at && `in ${at.title}`, p.foe && `stat block: ${p.foe.name}`].filter(Boolean).join(', ')),
+    el('button', { type: 'button', class: 'act ghost small', disabled: busy, 'aria-label': `Rename ${p.name}`, onClick: async () => { const name = await renamed(p.name); if (name) { p.name = name; draws(); } } }, 'Rename')),
+  p.on || i < 0 ? p.said.slice(0, 2).map((s) => el('p', { class: 'fine' }, s.text, s.page ? el('span', { class: 'muted' }, ` Page ${s.page}.`) : null)) : null,
+  other ? el('div', { class: 'strip' }, el('span', { class: 'grow fine' }, `Is ${p.name} the same as ${other.name}?`),
+    el('button', { type: 'button', class: 'act ghost small', disabled: busy, 'data-keep': `adv-one-${p.key}`, onClick: () => {
+      const [keep, gone] = other.name.split(' ').length > p.name.split(' ').length ? [other, p] : [p, other];
+      open.review.people = people.filter((x) => x !== gone).map((x) => (x === keep ? asOne(keep, gone) : { ...x, maybe: x.maybe.filter((k) => k !== gone.key) }));
+      draws();
+    } }, 'One person'),
+    el('button', { type: 'button', class: 'act ghost small', disabled: busy, 'data-keep': `adv-two-${p.key}`, onClick: () => {
+      p.maybe = p.maybe.filter((k) => k !== other.key); other.maybe = other.maybe.filter((k) => k !== p.key); draws();
+    } }, 'Two people')) : null);
+}
+
+function peoplePart({ people, morePeople }, any) {
+  if (!people?.length) return any ? [el('h4', {}, 'The people'), el('p', { class: 'fine' }, 'Nobody was found by name. You can add people in the World book.')] : [];
+  const sure = people.filter((p) => p.sure);
+  const rest = people.filter((p) => !p.sure);
+  const fold = rest.length ? el('details', { class: 'desk-fold', 'data-keep': 'adv-unsure', 'data-opened': String(Boolean(open.unsure)) }, el('summary', {}, `Not sure (${rest.length})`),
+    el('p', { class: 'muted fine' }, 'Some of these are gods, places or words. Tick who is somebody.', morePeople ? ` ${morePeople} more were hardly spoken of and are not listed.` : ''), el('ul', { class: 'adv-rows' }, rest.map((p) => personRow(p, -1)))) : null;
+  if (fold) { fold.open = Boolean(open.unsure); fold.addEventListener('toggle', () => { open.unsure = fold.open; }); }
+  return [el('h4', {}, 'The people'), el('p', { class: 'muted fine' }, 'Found by how the book speaks of them, the surest first. Each becomes one of your people, with these lines in your notes, and is linked in every scene that names them. Players see nobody until you show them.'),
+    el('ul', { class: 'adv-rows' }, sure.map(personRow)), fold].filter(Boolean);
+}
+
 /* ---- the factions, the regions and the quests ---- */
 
 const cap = (s) => s[0].toUpperCase() + s.slice(1);
@@ -235,7 +273,7 @@ function choose(key, label, options, x, field) {
     onChange: (e) => { x[field] = e.target.value || null; draws(); } }, options.map(([v, words]) => el('option', { value: v, selected: v === (x[field] || '') }, words))));
 }
 
-function worldBlock({ factions, regions, quests }, any) {
+function worldBlock({ factions, regions, quests }, any, review) {
   if (!factions.length && !regions.length && !quests.length) {
     return any ? [el('p', { class: 'fine' }, 'No factions, regions or quests were found by their headings or names. You can add them in the World book.')] : [];
   }
@@ -243,12 +281,23 @@ function worldBlock({ factions, regions, quests }, any) {
   const sides = [['', 'No faction'], ...factions.filter((f) => f.on).map((f) => [f.key, f.name])];
   const out = [el('h4', {}, 'The world'), el('p', { class: 'muted fine' }, 'Found by headings and names, so look it over. What a faction wants and who fights for it is where "The world moves" on the Deck begins. '
     + 'Players see none of it: a region is hidden until the party is there.')];
-  const rows = (title, kind, all, row) => { if (all.length) out.push(el('h5', { class: 'eyebrow' }, title), el('ul', { class: 'adv-rows' }, all.map(row))); return kind; };
+  const rows = (title, kind, all, row) => {
+    if (!all.length) return;
+    const line = (x) => row(x, all.indexOf(x));
+    const less = all.filter((x) => x.sure === false);
+    out.push(el('h5', { class: 'eyebrow' }, title), el('ul', { class: 'adv-rows' }, all.filter((x) => x.sure !== false).map(line)));
+    if (!less.length) return;
+    const seen = (open.less ||= new Set());
+    const fold = el('details', { class: 'desk-fold', 'data-keep': `adv-less-${kind}`, 'data-opened': String(seen.has(kind)) }, el('summary', {}, `Less sure (${less.length})`), el('ul', { class: 'adv-rows' }, less.map(line)));
+    fold.open = seen.has(kind);
+    fold.addEventListener('toggle', () => { if (fold.open) seen.add(kind); else seen.delete(kind); });
+    out.push(fold);
+  };
   rows('Factions', 'factions', factions, (f, i) => worldRow('factions', f, i, f.ties.map((t) => `${t.words} ${nameOf(t.to)}`).join(', '),
     f.agenda ? el('p', { class: 'fine' }, f.agenda) : null,
     el('div', { class: 'moves-fields' }, choose(`adv-aim-${i}`, 'What it wants', Object.entries(AIMS), f, 'aim'), choose(`adv-folk-${i}`, 'Who fights for it', FOLK.map((k) => [k, cap(k)]), f, 'folk'))));
   rows('Regions', 'regions', regions, (r, i) => worldRow('regions', r, i, r.terrain));
-  rows('Quests', 'quests', quests, (q, i) => worldRow('quests', q, i, [q.region && `in ${regions.find((r) => r.key === q.region)?.name || q.region}`, q.reward && 'with a reward'].filter(Boolean).join(', '),
+  rows('Quests', 'quests', quests, (q, i) => worldRow('quests', q, i, [q.giver && `asked by ${review?.people?.find((p) => p.key === q.giver)?.name || q.giver}`, q.region && `in ${regions.find((r) => r.key === q.region)?.name || q.region}`, q.reward && 'with a reward'].filter(Boolean).join(', '),
     q.text ? el('p', { class: 'fine' }, q.text.length > 240 ? `${q.text.slice(0, 240)}\u2026` : q.text) : null,
     factions.length ? el('div', { class: 'moves-fields' }, choose(`adv-helps-${i}`, 'Doing it helps', sides, q, 'helps'), choose(`adv-crosses-${i}`, 'Doing it crosses', sides, q, 'crosses')) : null));
   return out;
@@ -285,6 +334,21 @@ async function bring(campaign, after) {
   }
   mine.busy = false;
   if (open === mine) draws();
+}
+
+/** People who came with a book that was in the campaign before: its pages are linked to them. Not a word changes. */
+async function linkPeople(done, after) {
+  const mine = open;
+  mine.linking = true;
+  draws();
+  try {
+    const { links, changed } = await linkAgain(done.campaign, await db.get('pages', done.root.id) || done.root);
+    done.old = false;
+    toast(`${n(links, 'new link')} on ${n(changed, 'page')}.`, 'ok');
+    await after(done.campaign);
+  } catch (err) { toast(err.message || String(err), 'bad'); }
+  mine.linking = false;
+  draws();
 }
 
 const rowsOf = (title, names) => (names.length ? [el('h4', {}, title), el('ul', {}, names.map((name) => el('li', {}, name)))] : []);
@@ -338,6 +402,7 @@ export function reviewPanel({ campaign, after, redraw = draws, home = 'Back to t
       .filter(([c]) => c).map((x) => n(...x)).join(', ');
     panel.append(el('p', { role: 'status' }, got ? `In ${done.campaign.name} now: ${got}.` : `All of it was in ${done.campaign.name} already.`,
       ' Only you can see any of it until you show it.', done.factions ? ' What the factions do next is worked out on Campaign, under Factions, "The world moves".' : ''),
+    done.old ? el('p', {}, 'The pages you had already do not lead to the new people yet. ', el('button', { type: 'button', class: 'act ghost small', 'data-keep': 'adv-link-people', disabled: Boolean(open.linking), onClick: () => linkPeople(done, after) }, 'Link them')) : null,
     el('p', {}, 'Next, Main lists what the book leaves open, chapter by chapter, and can fill it for you.'),
     el('div', { class: 'btnrow' }, el('button', { type: 'button', class: 'act', 'data-keep': 'adv-open', onClick: () => seeOpen(done, after) }, 'See what is open'),
       el('button', { type: 'button', class: 'act ghost', onClick: () => { open = null; openInBook('pages', done.root.id); } }, 'Open it in the World book'),
@@ -349,7 +414,7 @@ export function reviewPanel({ campaign, after, redraw = draws, home = 'Back to t
 
   const { rows } = review;
   const count = (all) => all.filter((x) => x.on).length;
-  const people = review.monsters.filter((m) => m.on && m.person && m.asPerson).length;
+  const people = new Set([...review.monsters.filter((m) => m.on && m.person && m.asPerson).map((m) => m.person), ...(review.people || []).filter((p) => p.on).map((p) => p.name)].map((x) => x.toLowerCase())).size;
   const what = [[count(rows), 'part'], [count(review.monsters), 'monster'], [count(review.items), 'item'], [people, 'person', 'people'],
     [count(review.world.factions), 'faction'], [count(review.world.regions), 'region'], [count(review.world.quests), 'quest']]
     .filter(([c]) => c).map((x) => n(...x)).join(', ');
@@ -373,7 +438,7 @@ export function reviewPanel({ campaign, after, redraw = draws, home = 'Back to t
   panel.append(namesBlock({ ...open.names, busy: Boolean(open.busy), id: 'adv', onFix: putRight, undo: open.before ? undoNames : null,
     onRight: (words) => { review.twoNames = [...(review.twoNames || []), ...words]; lookAtNames(open); draws(); },
     onApart: (keys) => { review.twoNames = [...(review.twoNames || []), ...keys]; lookAtNames(open); draws(); } }));
-  panel.append(...worldBlock(review.world, rows.length > 0));
+  panel.append(...peoplePart(review, rows.length > 0), ...worldBlock(review.world, rows.length > 0, review));
   if (rows.length) panel.append(el('h4', {}, 'The parts'), ...[frontLine(rows)].filter(Boolean), el('ul', { class: 'adv-rows' }, rows.map(rowOf)));
   if (review.maps.length) {
     panel.append(el('p', { class: 'fine' }, `Maps are on ${mapPages(review.maps)} of the book. Add them as pictures under Maps, on Campaign.`));

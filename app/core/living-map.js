@@ -648,11 +648,13 @@ export function sceneMap({ page, like = null, monsters = new Map(), people = [],
   const met = (name) => about(text, name);
   for (const id of read.people) {
     const p = people.find((x) => x.id === id);
-    if (!p) continue;
+    // A book speaks of people who are somewhere else. Who came out of one stands where their card says.
+    const at = list(p?.at);
+    if (!p || (at.length && ![page.id, ...list(page.place?.rooms).map((r) => r.page)].some((x) => at.includes(x)))) continue;
     const room = roomFor(p.name, rooms[0], `people/${p.id}`);
     const [x, y] = spots(room)(close ? null : [w * 0.5, h * 0.45], 90);
     // Somebody the players have not met has no name yet.
-    put({ id: `person:${p.id}`, kind: 'person', draw: 'person', name: p.name || 'Somebody', label: p.shown === false ? '' : p.name || '', x, y, room: room.id, seen: pieces.some((x) => x.aloud && (!rows.length || x.opening || x.room === room.n) && (x.raw.includes(`](people/${p.id})`) || isThere(x.text, p.name))), ...(HIDDEN.test(met(p.name)) ? { secret: true } : {}), does: habitIn(met(p.name), 'still'), note: cut(p.notes?.at?.(-1) || p.role || '', 220) });
+    put({ id: `person:${p.id}`, kind: 'person', draw: 'person', name: p.name || 'Somebody', label: p.shown === false ? '' : p.name || '', x, y, room: room.id, seen: pieces.some((x) => x.aloud && (!rows.length || x.opening || x.room === room.n) && (x.raw.includes(`](people/${p.id})`) || isThere(x.text, p.name))), ...(HIDDEN.test(met(p.name)) ? { secret: true } : {}), does: habitIn(met(p.name), 'still'), note: cut((p.adventure && p.role) || p.notes?.at?.(-1) || p.role || '', 220) });
   }
   let count = 0;
   const numbers = new Map();
