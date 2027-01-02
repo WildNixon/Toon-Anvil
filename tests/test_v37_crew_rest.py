@@ -242,6 +242,8 @@ class ThePhone(Fight):
         self.came(lambda: bar("Ann Ashdown").locator(".react").is_disabled(), True)
         self.assertFalse(bar("Bo Reed").locator(".react").is_disabled())
         self.ask(failed=())
+        # A card at the foot may say it first. It goes once the screen has its own, and then each stands once.
+        self.until(page, "() => document.querySelectorAll('main .save-ask').length === 2")
         self.until(page, "() => document.querySelectorAll('.save-ask').length === 2")
         self.assertEqual(sorted(page.locator(".save-ask h3").all_inner_texts()),
                          ["Ann Ashdown: Dexterity save", "Bo Reed: Dexterity save"])
