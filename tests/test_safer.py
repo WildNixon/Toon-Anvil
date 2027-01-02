@@ -588,6 +588,77 @@ class TheStoryIsReadOnce(words.Screens):
         self.assertEqual(page.crashed, [])
 
 
+class LongScreens(words.Screens):
+    BUILD_WAY = None
+    UNFOLDED = ()
+
+    def shut(self, page):
+        page.evaluate("() => { localStorage.removeItem('toonanvil.settings.part'); }")
+        page.reload()
+        page.wait_for_selector(".settings-parts")
+
+    def height(self, page):
+        return page.evaluate("document.scrollingElement.scrollHeight / innerHeight")
+
+    def test_settings_shows_one_part_and_finds_in_all_of_them(self):
+        page = self.open("settings")
+        self.shut(page)
+        heads = lambda: page.locator("main .panel:visible h3").all_inner_texts()
+        self.assertIn("Parchment or candlelight", heads())
+        self.assertNotIn("Keep a copy of everything", heads())
+        self.assertLess(self.height(page), 4)
+        page.click("[data-part=copies]")
+        self.assertIn("Keep a copy of everything", heads())
+        page.click("[data-part=keys]")
+        self.assertEqual(page.locator(".job-row:visible").count(), 0)
+        page.fill("[data-keep='settings:find']", "candlelight")
+        self.assertEqual(heads(), ["Parchment or candlelight"])
+        page.fill("[data-keep='settings:find']", "zzz")
+        self.assertTrue(page.is_visible("text=No setting has that word in it"))
+        # It is remembered, and all of it can stand on one page.
+        page.reload()
+        page.wait_for_selector("[data-part=keys][aria-current=page]")
+        page.click("[data-part=all]")
+        self.assertIn("Keep a copy of everything", heads())
+        # What leads here because of a key comes to the keys.
+        page.click("[data-part=device]")
+        page.evaluate("location.hash = '#now'")
+        page.wait_for_selector("main [data-rendered=now], [data-rendered=now]")
+        page.evaluate("async () => (await import('/app.js')).go('settings/keys')")
+        page.wait_for_selector("[data-part=keys][aria-current=page]")
+        self.assertEqual(page.crashed, [])
+
+    def test_the_world_shows_one_part_or_all_of_them(self):
+        self.keep("campaigns", {**words.CAMPAIGN, "regions": [{"id": "r1", "name": "Salt March", "terrain": "marsh"}]})
+        page = self.page(role="dm")
+        page.set_viewport_size({"width": 1366, "height": 680})
+        page.goto(f"{self.base}/#dm-screen/campaign/world")
+        rooms = lambda: sorted(set(page.locator("[data-room]").evaluate_all("(all) => all.map((r) => r.dataset.room)")))
+        page.click("[data-keep='open:calendar']")
+        page.wait_for_selector("[data-room=calendar]")
+        self.assertEqual(page.locator("[data-region='r1']").count(), 0)
+        page.click("[data-keep='open:house']")
+        page.wait_for_selector("[data-room=house]")
+        self.assertEqual(rooms(), ["house"])
+        page.click("[data-keep='open:all']")
+        page.wait_for_selector("[data-region='r1']")
+        page.click("[data-keep='open:calendar']")
+        page.wait_for_selector("[data-room=calendar]")
+        self.assertEqual(rooms(), ["calendar", "house"])
+        page.click("[data-keep='open:all']")
+        self.came(lambda: len(rooms()), 1)
+        page.click("[data-keep='open:world']")
+        page.wait_for_selector("[data-region='r1']")
+        self.assertEqual(rooms(), [])
+
+    def test_build_is_step_by_step_on_a_phone_unless_it_was_chosen_otherwise(self):
+        page = self.open("build")
+        page.wait_for_selector(".build-way button:has-text('Step by step')[aria-pressed=true]")
+        page.click(".build-way button:has-text('All on one page')")
+        page.reload()
+        page.wait_for_selector(".build-way button:has-text('All on one page')[aria-pressed=true]")
+
+
 class AStartAsksForNothingTwice(words.Screens):
     def test_the_second_start_of_a_phone_asks_only_for_the_page_and_what_is_live(self):
         page = self.open("now")

@@ -192,7 +192,7 @@ function readyBox(S) {
         ideas.length ? fine(`Waiting for you: ${ideas.map((x) => x.name).join(', ')}. Monsters are on Combat, items and maps on Out of combat${onStage(S)}.`) : null)
         : el('div', {}, staysHere() ? fine('You chose this computer\'s model on the helper\'s card, so nothing here goes to a service.') : null, fine('No model runs on this computer. With one, it can draft what is open. The pages of a book go to no other computer, unless you turn that on in Settings, under Helpers.'),
           fine('A key works too, for what needs no page: Anthropic, OpenAI or OpenRouter invents monsters, items and maps from your few words, OpenRouter, OpenAI or Retro Diffusion draws them, and ElevenLabs makes a sound.'),
-          el('div', { class: 'btnrow' }, btn('Keys and services', () => goTo('settings')))),
+          el('div', { class: 'btnrow' }, btn('Keys and services', () => goTo('settings/keys')))),
     lastTrouble() ? el('div', { class: 'strip is-trouble', role: 'alert' }, lastTrouble()) : null,
     el('div', { class: 'scr-pair' }, pick('opens', 'This scene opens on', [['', `As the scene is: ${TABS[S.opensBy]}`], ...['combat', 'out', 'talk', 'main'].map((t) => [t, TABS[t]])], isTab(S.scene.run?.opens) ? S.scene.run.opens : '', (v) => S.page((now) => setOpens(now, v)))),
     isTab(S.scene.draftOpens) && !isTab(S.scene.run?.opens) && S.scene.draftOpens !== S.opensBy ? el('p', { class: 'fine' }, `The model would open it on ${TABS[S.scene.draftOpens]}. `, btn('Do that', () => S.page((now) => setOpens(now, now.draftOpens)))) : null,

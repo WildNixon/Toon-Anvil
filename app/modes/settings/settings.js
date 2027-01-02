@@ -49,6 +49,9 @@ let spendInfo = null;
 
 export async function render(root) {
   container = root;
+  sought = '';
+  // A link that is about keys leads to the keys.
+  if (part !== 'all' && isPart(getState().part)) part = getState().part;
   odd = [];
   lacking = [];
   recorded = null;
@@ -90,18 +93,13 @@ function drawAll() {
   const open = [...container.querySelectorAll('details[id]')].filter((d) => d.open).map((d) => d.id);
   container.innerHTML = '';
   container.append(pageLogo());
-  container.append(storagePanel());
-  container.append(backupPanel());
-  container.append(appearancePanel());
-  if (session.isDm()) container.append(eveningPanel(draw));
-  container.append(movedPanel());
-  container.append(seatPanel());
-  container.append(rulesPanel());
   // Wherever the keys and the cap are. At a table the server tells only the DM.
-  if (caps?.rungs) container.append(helpersPanel(context()));
-  container.append(connectorPanel());
-  container.append(ambiencePanel());
-  container.append(creditsPanel());
+  const all = { device: [appearancePanel(), session.isDm() ? eveningPanel(draw) : null, ambiencePanel(), movedPanel()],
+    copies: [storagePanel(), backupPanel()], table: [seatPanel(), rulesPanel()],
+    keys: [caps?.rungs ? helpersPanel(context()) : null, connectorPanel()], about: [creditsPanel()] };
+  const rows = Object.entries(all).map(([id, panels]) => [id, panels.filter(Boolean)]);
+  container.append(partsRow(rows), ...(part === 'all' ? ['copies', 'device', 'table', 'keys', 'about'].flatMap((id) => all[id]).filter(Boolean) : rows.flatMap(([, panels]) => panels)));
+  showPart(rows);
   for (const id of open) {
     const fold = container.querySelector(`#${id}`);
     if (fold) fold.open = true;
@@ -109,6 +107,45 @@ function drawAll() {
 }
 
 /* ------------------------------------------------------------------ */
+/* one part at a time                                                  */
+/* ------------------------------------------------------------------ */
+
+// All of it was thirteen windows long on a computer and nine on a phone.
+const PARTS = [['device', 'This device'], ['copies', 'Copies'], ['table', 'The table'], ['keys', 'Helpers and keys'], ['about', 'About']];
+const PART = 'toonanvil.settings.part';
+const isPart = (id) => id === 'all' || PARTS.some(([p]) => p === id);
+let part = (() => { try { const was = localStorage.getItem(PART); return isPart(was) ? was : 'device'; } catch { return 'device'; } })();
+let sought = '';
+
+function partsRow(rows) {
+  const pick = (id) => {
+    part = id;
+    sought = '';
+    try { localStorage.setItem(PART, id); } catch { /* until the page is closed */ }
+    draw();
+    window.scrollTo(0, 0);
+  };
+  const input = el('input', { type: 'search', value: sought, placeholder: 'Find a setting', 'aria-label': 'Find a setting', 'data-keep': 'settings:find',
+    onInput: () => { sought = input.value; showPart(rows); } });
+  return el('div', { class: 'settings-parts' }, el('nav', { 'aria-label': 'Parts of Settings' }, [...PARTS, ['all', 'All on one page']].map(([id, name]) => el('button', {
+    type: 'button', class: 'act ghost small', 'data-part': id, 'aria-current': part === id ? 'page' : null, 'data-keep': `settings:${id}`, onClick: () => pick(id) }, name))), input,
+  el('p', { class: 'muted', role: 'status', hidden: true }, 'No setting has that word in it.'));
+}
+
+/** What is looked for is looked for in every part. */
+function showPart(rows) {
+  const words = sought.trim().toLowerCase();
+  let n = 0;
+  for (const [id, panels] of rows) {
+    for (const panel of panels) {
+      panel.hidden = words ? !panel.textContent.toLowerCase().includes(words) : part !== 'all' && part !== id;
+      if (words && !panel.hidden) n += 1;
+      // What was found may stand in something that is shut.
+      if (words.length > 2) for (const d of panel.querySelectorAll('details')) if (d.textContent.toLowerCase().includes(words)) d.open = true;
+    }
+  }
+  container.querySelector('.settings-parts [role=status]').hidden = !words || n > 0;
+}
 
 /** The menu changed in 3.14, and people know the old one by heart. */
 function movedPanel() {

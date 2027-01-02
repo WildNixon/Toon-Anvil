@@ -35,7 +35,7 @@ async function look() {
   if (!words) { host.replaceChildren(); return; }
   const full = eveningCents !== null && eveningSpent >= eveningCents;
   if (host.textContent === words) return;
-  host.replaceChildren(el('button', { type: 'button', class: full ? 'is-full' : null, 'data-keep': 'meter', title: 'What was spent, and the limits, are in Settings', onClick: () => go('settings') }, words));
+  host.replaceChildren(el('button', { type: 'button', class: full ? 'is-full' : null, 'data-keep': 'meter', title: 'What was spent, and the limits, are in Settings', onClick: () => go('settings/keys') }, words));
 }
 
 /** It is on the page. Called with every change of the menu. */

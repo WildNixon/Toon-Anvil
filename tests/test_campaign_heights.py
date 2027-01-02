@@ -209,6 +209,7 @@ class Heights(Screens):
         page = self.at()
         page.click("[data-keep='open:calendar']")
         page.wait_for_selector(".calendar-panel")
+        self.whole(page)
         page.click("[data-region='r3']")
         self.stands(page, "A region", "region/r3")
         page.click("#modes [data-place='combat']")
@@ -360,8 +361,16 @@ class Heights(Screens):
 
     # ---- what a review found ----
 
+    def whole(self, page):
+        """One part at a time is the rule (test_safer.py LongScreens); here more than one is looked at together."""
+        way = page.locator("[data-keep='open:all']")
+        if way.count() and way.get_attribute("aria-pressed") != "true":
+            way.click()
+            page.wait_for_selector("[data-keep='open:all'][aria-pressed='true']")
+
     def fold_out(self, page, *keys):
         for key in keys:
+            self.whole(page)
             if page.get_attribute(f"[data-keep='open:{key}']", "aria-expanded") != "true":
                 page.click(f"[data-keep='open:{key}']")
             page.wait_for_selector(f"[data-keep='open:{key}'][aria-expanded='true']")

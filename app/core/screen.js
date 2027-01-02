@@ -41,7 +41,7 @@
 import { ABILITIES, ABILITY_NAMES, CR_XP, SKILLS, fightDifficulty } from './rules2024.js';
 import { critsOn, hitChance, multiattack, readActions, spread, usualDamage } from './fight.js';
 import { byFace, settingsOf } from './tablerules.js';
-import { askedIn, bare, chanceOf, heroCheck, sentences } from './checks.js';
+import { FAILED, HARM, bare, chanceOf, checksIn, heroCheck, sentences } from './checks.js';
 import { foesOn, wasChanged } from './adventure.js';
 import { longHash, partsOf } from './pages.js';
 
@@ -53,39 +53,11 @@ const sum = (a) => a.reduce((n, x) => n + x, 0);
 export const TABS = { main: 'Main', combat: 'Combat', out: 'Out of combat', talk: 'Talk', campaign: 'Campaign', party: 'Party' };
 export const isTab = (t) => Object.hasOwn(TABS, t);
 
-export { bare };
+export { bare, checksIn };
 
 /* ------------------------------------------------------------------ */
 /* the checks in a text                                                */
 /* ------------------------------------------------------------------ */
-
-const FAILED = /\b(?:on a fail(?:ed|ure)|if (?:the|this|that|a|it|they|she|he|nobody|no one|everyone)\b[^.]{0,60}\bfails?|a fail(?:ed|ure)\b|fails? (?:the|this|by)|failing|otherwise)\b/i;
-const HARM = /(?:\b\d+\s*\(\d+d\d+(?:\s*[+-]\s*\d+)?\)|\b\d+d\d+(?:\s*[+-]\s*\d+)?)\s+\w+ damage\b/i;
-
-/** Every check and save a text asks for with a number: [{ ask, dc, text, cost }]. `cost` is what it says of failing, or ''. */
-export function checksIn(text) {
-  const out = [];
-  const seen = new Set();
-  for (const para of str(text).split(/\n{2,}/)) {
-    const said = sentences(para);
-    said.forEach((s, n) => {
-      askedIn(s).forEach(({ ask, dc }, at) => {
-        const key = JSON.stringify([ask, dc]);
-        if (seen.has(key)) return;
-        seen.add(key);
-        // What failing does stands in the same sentence or in the next ones, up to the next check.
-        const rest = [];
-        for (let i = n; i < said.length && i <= n + 3; i += 1) {
-          if (i > n && askedIn(said[i]).length) break;
-          rest.push(said[i]);
-        }
-        const cost = rest.find((x) => FAILED.test(x)) || (ask.save && rest.find((x) => HARM.test(x) || /\bor (?:be|take|have|fall|become)\b/i.test(x))) || '';
-        out.push({ ask, dc, text: at ? '' : s, cost });
-      });
-    });
-  }
-  return out;
-}
 
 /** "Wisdom (Perception)" is Perception, "a Dexterity save" is that. */
 export function askWords(ask) {
