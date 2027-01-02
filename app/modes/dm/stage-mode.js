@@ -73,7 +73,8 @@ export async function render(root) {
   drawn = true;
   draw();
   // All of the pages, which can be many: asked for only when the fight stands.
-  kept.read().then(() => { pagesRead = true; tellRow(); }, () => {});
+  const told = () => { pagesRead = true; tellRow(); };
+  kept.read().then(told, told);      // the row waits for this, and not for ever
   lookAtReady();
   if (!whole) {
     lateQuests = true;

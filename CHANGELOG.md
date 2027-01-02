@@ -34,6 +34,7 @@ and are left as they are.
   keeps or refuses each one. It is not asked for sizes, and a number it writes is not read. Who may read the book is decided by the same switch as before.
 - **Set up the campaign.** A campaign begun from a book opens the list of all that can be made for it, once its scenes are there: maps, pictures, voices and sounds, each
   with its count and its price. The maps are new in that list, and waiting ones open from it. Nothing is sent before the press. "Not now" puts it away.
+- **The row at the top waits for the Stage.** Pressed in the moment the Stage was still opening, "Start the fight" went to Combat and began nothing.
 - **Surprise out of the book.** When the DM kept that a scene has somebody surprised, one press marks them before initiative.
 - **A history of your own regions.** The panel "A history for this world" on Story now works the regions of your campaign and who holds them, year by year: harvests, sickness, towns and wars, in your own names. Land that nobody holds stands for itself, as "the people of" that place. The made-up realms are still there, one press away, with the same histories as before.
   - **You see what it goes by.** How large each region is, whether it lies on the coast and who its neighbours are decide who fights whom. This is read from a map maker's file or from the pins on your map, or it is a guess, and the panel says which. Open a region and put it right, or say that nobody lives there. The pins are those of the map that shows the most of your regions, whatever map is on the table.
