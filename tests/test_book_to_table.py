@@ -343,6 +343,80 @@ console.log(JSON.stringify({ same: [same.cr, same.name, same.madeFor, same.based
         self.assertEqual(got["text"][0], "The ash brute makes three attacks.")
 
 
+@unittest.skipUnless(NODE, "node is needed")
+class AnswersKept(unittest.TestCase):
+    """What is laid on a book again, and what is there already: the cases a second pair of eyes found."""
+    HEAD = """
+const A = await import(app + 'core/book-answers.js'), V = await import(app + 'core/adventure.js');
+const text = (w, n = 30) => Array.from({ length: n }, (_, i) => w + i).join(' ');
+const row = (key, title, words, more = {}) => ({ key, title, depth: 0, page: 1, front: false, foes: [], on: true, holds: [key], blocks: words ? [{ kind: 'text', title: '', text: words }] : [], ...more });
+const review = (rows, more = {}) => ({ title: 'B', rows, monsters: [], items: [], people: [], world: { factions: [], regions: [], quests: [] }, ...more });
+const who = (key, on) => ({ key, name: key, names: [key], role: '', where: [], want: '', said: [], foe: null, n: 1, score: 1, sure: on, on, maybe: [] });
+const page = (id, name, words, holds, more = {}) => ({ id, name, holds, parts: words ? [{ id: 'x', text: words, who: 'dm' }] : [], ...more });
+const held = (...pages) => ({ pages, keys: new Set(pages.flatMap((p) => p.holds || [])) });
+const again = (make, turn) => { const r = make(); const f = A.asFound(r); turn(r); return { said: A.answersIn(r, f), r }; };
+"""
+
+    def ask(self, script):
+        return ask(self.HEAD + script)
+
+    def test_a_part_is_there_only_when_its_own_words_are(self):
+        got = self.ask("""
+const w = text('bell');
+const quest = V.settle([row('h', 'Hall', w)], held(page('q', 'Quest', w, [], { kind: 'quest' })));
+const twin = V.settle([row('a', '4. Guard Post', w), row('b', '9. Guard Post', w)], held(page('p', '4. Guard Post', w, ['a'])));
+const two = text('reed'), cut = V.settle([row('a', 'One', w), row('b', 'Two', two)], held(page('p', 'One', `${w}\n\n${two}`, ['a'])));
+const joined = V.settle([row('n', 'Both', `${w}\n\n${two}\n\n${text('ash')}`)], held(page('p', 'One', w, ['x']), page('o', 'Two', two, ['y']), page('r', 'Three', text('ash'), ['z'])));
+console.log(JSON.stringify([quest, twin, cut, joined].map((h) => [...h.inside.keys()])));""")
+        self.assertEqual(got, [[], [], ["b"], ["n"]])
+
+    def test_a_lay_goes_to_one_place(self):
+        got = self.ask("""
+const rows = [row('a', 'Ground Floor', text('a')), row('b', 'Ground Floor', text('b'))];
+const kept = { lays: [{ key: 'a', title: 'Ground Floor', lay: { at: 1 } }] };
+const fresh = [row('new', 'Ground Floor', 'x')];
+console.log(JSON.stringify([rows.map((r) => A.layFor(kept, r, rows)), A.layFor(kept, fresh[0], fresh)]));""")
+        self.assertEqual(got, [[{"at": 1}, None], {"at": 1}])
+
+    def test_unticked_after_two_were_one_stays_unticked(self):
+        got = self.ask("""
+const { asOne } = await import(app + 'core/people-found.js');
+const make = () => review([], { people: [who('Osric Vane', false), who('Osric', true)] });
+const { said } = again(make, (r) => { const one = asOne(r.people[0], r.people[1]); one.on = false; r.people = [one]; });
+const fresh = make(); A.layAnswers(fresh, { answers: said });
+console.log(JSON.stringify(fresh.people.map((p) => [p.key, p.on])));""")
+        self.assertEqual(got, [["Osric Vane", False]])
+
+    def test_a_corrected_title_is_known_under_another_key(self):
+        got = self.ask("""
+const { correctReview } = await import(app + 'core/spellings.js');
+const fixes = [{ from: 'Thomwick', to: 'Thornwick' }];
+const { said } = again(() => review([row('a', 'Thomwick Hall', text('Thomwick'))]), (r) => { correctReview(r, fixes); r.rows[0].on = false; });
+const fresh = review([row('other', 'Thomwick Hall', text('Thomwick'))]);
+const { lost } = A.layAnswers(fresh, { answers: said, spellings: fixes });
+console.log(JSON.stringify([fresh.rows.map((r) => [r.title, r.on]), lost.length]));""")
+        self.assertEqual(got, [[["Thornwick Hall", False]], 0])
+
+    def test_joined_parts_keep_their_frame_and_their_place(self):
+        got = self.ask("""
+const { frameIt } = await import(app + 'core/read-aloud.js');
+const words = 'You see a lamp that burns green, and your breath hangs white before you.';
+const make = (...more) => review([row('a', 'The Long', ''), row('b', 'Hall', words), row('c', 'Well', text('c')), ...more]);
+const { said } = again(() => make(), (r) => { r.rows = V.joined(r.rows, 1); frameIt(r.rows[0]); });
+const same = make(); A.layAnswers(same, { answers: said });
+const grown = make(row('d', 'New', text('d'))); const g = A.layAnswers(grown, { answers: said });
+const gone = review([row('a', 'The Long', text('a')), row('c', 'Well', text('c'))]); A.layAnswers(gone, { answers: said });
+console.log(JSON.stringify([same, grown, gone].map((r) => r.rows.map((x) => [x.title, x.blocks[0]?.kind])).concat([g.lost.map((a) => a.k)])));""")
+        self.assertEqual(got, [[["The Long Hall", "read"], ["Well", "text"]], [["The Long Hall", "read"], ["Well", "text"], ["New", "text"]], [["The Long", "text"], ["Well", "text"]], ["order"]])
+
+    def test_two_pages_of_the_app_lose_nothing_of_each_other(self):
+        got = self.ask("""
+const a = (key, v) => ({ k: 'person', key, f: 'on', v });
+const out = A.withChanges({ answers: [a('x', true), a('y', true), a('z', false)] }, { answers: [a('x', true), a('y', true)] }, { answers: [a('x', false)] });
+console.log(JSON.stringify(out.answers.map((q) => [q.key, q.v])));""")
+        self.assertEqual(got, [["x", False], ["z", False]])
+
+
 class AtTheDesk(adventure.Mill):
     def hero(self, hid, **more):
         """One like Kim, of another name."""

@@ -25,7 +25,7 @@ Sizes: S is under about 50 lines, M a few hundred, L more.
 | | Before | After, the same scan | How known |
 |---|---|---|---|
 | Scenes | 98, with 673 boxes that were none | 879, with 18 boxes | Counted |
-| People | 0 | 78 ticked, 42 more "Not sure" | Counted |
+| People | 0 | 74 ticked, and more under "Not sure" | Counted |
 | Quests | 0 | 10, out of sentences, not ticked | Counted |
 | Maps | a line: "The map is on page 18 of the book" | 11 whole places drawn from the words, and the guide for the true places | Counted |
 | Groups | 12, and never more than 12 | up to 40, the less sure ones apart | Counted, shown |
@@ -33,7 +33,7 @@ Sizes: S is under about 50 lines, M a few hundred, L more.
 | Scenes that start a fight | 28 of 98. In 3 of them every foe comes from a table of chances | 135 of 879, and none by a table | Counted |
 | Creatures | 21 stat blocks. The commonest people of the book have none, and nobody is told | 28 stat blocks, and a list of who has none with three stand-ins each | Counted |
 
-What is found by its words is a guess: nobody has held the 78 people or the 10 quests against the book one by one.
+What is found by its words is a guess: nobody has held the 74 people or the 10 quests against the book one by one.
 
 ## 2. The order, in one table
 

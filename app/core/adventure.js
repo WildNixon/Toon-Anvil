@@ -436,7 +436,10 @@ export function settle(rows, held) {
   held.inside = new Map();
   if (!held.pages.length) return held;
   const at = new Map();
-  for (const p of held.pages.filter((x) => !x.boxOf)) for (const part of partsOf(p)) for (const s of fivesIn(part.text)) if (!at.has(s)) at.set(s, p);
+  // A quest tells its scene again and is not that scene. And a page whose own part still says about as much was not cut up: nothing else is on it.
+  const size = (blocks) => list(blocks).reduce((n, b) => n + fivesIn(b.text).length, 0);
+  const whole = (p) => { const row = rows.find((r) => r.holds.some((k) => list(p.holds).includes(k))); return row && size(partsOf(p)) <= size(row.blocks) * 1.3 + 10; };
+  for (const p of held.pages.filter((x) => !x.boxOf && x.kind !== 'quest' && !whole(x))) for (const part of partsOf(p)) for (const s of fivesIn(part.text)) if (!at.has(s)) at.set(s, p);
   const keys = new Set(held.keys);
   const open_ = [];
   for (const row of rows.filter((r) => !r.holds.every((k) => keys.has(k)))) {
@@ -444,7 +447,9 @@ export function settle(rows, held) {
     const met = new Map();
     for (const s of all) if (at.has(s)) met.set(at.get(s), (met.get(at.get(s)) || 0) + 1);
     const [page, n] = [...met].sort((a, b) => b[1] - a[1])[0] || [];
-    if (all.length && n * 2 >= all.length) row.holds.forEach((k) => held.inside.set(k, page)); else if (!all.length) open_.push(row);
+    // Most of it on one page, or nearly all of it on several that are one part now.
+    const everywhere = [...met.values()].reduce((a, b) => a + b, 0);
+    if (all.length && (n * 2 >= all.length || everywhere >= all.length * 0.8)) row.holds.forEach((k) => held.inside.set(k, page)); else if (!all.length) open_.push(row);
   }
   // A heading alone is there when all that stands under it is.
   for (const row of open_.reverse()) {

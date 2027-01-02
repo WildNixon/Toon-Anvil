@@ -1726,7 +1726,9 @@ def _ground(pages):
         for light, n in Counter(x for ln in p["lines"] for x in set(ln.tints)).items():
             most[light] += n > 0.5 * len(p["lines"])
     light, n = most.most_common(1)[0] if most else (None, 0)
-    if n < 4 or n < 0.5 * len(full):
+    # A book of large boxes has its headings and its story between them. On paper nearly every line stands.
+    under = sum(any(abs(x - light) <= 0.015 for x in ln.tints) for p in full for ln in p["lines"]) if most else 0
+    if n < 4 or n < 0.5 * len(full) or under < 0.8 * sum(len(p["lines"]) for p in full):
         return
     for p in pages:
         for ln in p["lines"]:

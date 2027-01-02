@@ -30,7 +30,7 @@ import { checked, namesBlock, rightWords } from './names-check.js';
 import { lackingBox, lackingOf } from './lacking-box.js';
 import { asOne } from '../../core/people-found.js';
 import { frameIt, offerIn, unframe } from '../../core/read-aloud.js';
-import { answersIn, answersOf, asFound, inWordsOf, keepOf, layAnswers } from '../../core/book-answers.js';
+import { answersIn, answersOf, asFound, inWordsOf, keepOf, layAnswers, withChanges } from '../../core/book-answers.js';
 
 let open = null;     // { book, name, review, held, error, into, title, row, busy, done }
 let draws = () => {};
@@ -60,8 +60,10 @@ export async function openReview({ book, name, campaign, redraw }) {
     const { root } = mine.held;
     // What was said of this book before holds again: with the book, and on the page of it in this campaign.
     mine.found = asFound(mine.review);
-    const kept = await answersOf(book).catch(() => null);
-    const both = (k) => [...(kept?.[k] || []), ...(root?.[k] || [])];
+    // When they cannot be read nothing is kept either, or the few of today would stand in their place.
+    const kept = await answersOf(book).catch(() => { mine.unread = true; return null; });
+    // The later one wins: what is kept with the book has what was said on the page too.
+    const both = (k) => [...(root?.[k] || []), ...(kept?.[k] || [])];
     Object.assign(mine, layAnswers(mine.review, { ...kept, spellings: [...new Map(both('spellings').map((f) => [`${f.from}\n${f.to}`, f])).values()], twoNames: both('twoNames'), stands: both('stands') }));
     mine.kept = JSON.stringify(toKeep(mine));
     // After the corrections: the pages have them too.
@@ -81,12 +83,13 @@ const toKeep = ({ review, found, lost }) => ({ answers: [...answersIn(review, fo
 /** Keep it, if anything is new. It is a help for the next time, so nothing waits for it. */
 function remember(mine) {
   clearTimeout(mine?.soon);
-  if (!mine?.review || !mine.found || mine.busy) return Promise.resolve();
+  if (!mine?.review || !mine.found || mine.busy || mine.unread) return Promise.resolve();
   const now = toKeep(mine);
   const text = JSON.stringify(now);
   if (text === mine.kept) return Promise.resolve();
+  const was = mine.kept;
   mine.kept = text;
-  return keepOf(mine.book, mine.name, () => now).catch(() => { mine.kept = ''; });
+  return keepOf(mine.book, mine.name, (there) => withChanges(there, JSON.parse(was), now)).catch(() => { mine.kept = was; });
 }
 function rememberSoon() {
   const mine = open;
@@ -95,7 +98,8 @@ function rememberSoon() {
   mine.soon = setTimeout(() => remember(mine), 700);
 }
 
-function answersPart({ fits, lost, book, name, busy }) {
+function answersPart({ fits, lost, book, name, busy, unread }) {
+  if (unread) return [el('p', { role: 'alert', class: 'adv-lacks' }, 'What you said about this book before could not be read, so nothing you say now is kept for the next time. Close this and open it again.')];
   if (!fits && !lost?.length) return [];
   const again = async () => { await keepOf(book, name, () => ({ answers: [], spellings: [], twoNames: [], stands: [] })); const was = open; clearTimeout(was.soon); open = null; openReview({ ...was, redraw: draws }); };
   return [fits ? el('div', { class: 'strip', 'data-answers': String(fits) }, el('span', { class: 'grow' }, `${n(fits, 'answer')} you gave about this book before ${fits === 1 ? 'is' : 'are'} on it already.`),

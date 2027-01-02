@@ -116,6 +116,18 @@ class PaintedPaper(Case):
         self.assertEqual(sum(x["kind"] == "read" for s in got for x in s["parts"]), 3)
         self.assertEqual(len([s for s in got if s["title"][0].isdigit()]), 10)
 
+    def test_a_book_with_a_long_box_in_every_room_keeps_its_boxes(self):
+        p = sheet(77)
+        p.title("The Salt Cellars", 30)
+        p.text("An adventure for characters of 2nd level. " + p.w.prose(3))
+        p.title("Adventure Background", 20)
+        p.text(p.w.prose(4))
+        for i, name in enumerate(("Brine Gate", "Drip Hall", "Rope Well", "Pale Kitchen", "Crab Pens", "Tide Stair", "Lamp Room", "Oar Store")):
+            room(p, f"{i + 1}. {name}")
+            p.sidebar(f"What the Tide Knows {i}", [p.w.prose(5) for _ in range(3)])
+        got = read(p.key())["files"]["sections"]
+        self.assertEqual(sum(x["kind"] == "sidebar" for s in got for x in s["parts"]), 8)
+
 
 @unittest.skipUnless(READY, "the PDF packages are not installed")
 class WhatABookIs(Case):

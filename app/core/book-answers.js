@@ -63,7 +63,15 @@ export function answersIn(review, found) {
   const here = new Set(list(review.people).map((p) => p.key));
   for (const key of found.people) if (!here.has(key)) {
     const to = list(review.people).find((p) => p.names.includes(put(key)) || p.names.includes(key));
-    if (to) out.push({ k: 'person', key, f: 'one', v: to.key });
+    if (!to) continue;
+    out.push({ k: 'person', key, f: 'one', v: to.key });
+    if (!out.some((a) => a.k === 'person' && a.key === to.key && a.f === 'on')) out.push({ k: 'person', key: to.key, f: 'on', v: to.on });
+  }
+  // Two that are one after a correction are ticked when one of them was: what is not ticked now has to be said.
+  for (const k of Object.keys(WORLD)) {
+    const now = list(review.world?.[k]);
+    if (!found.said.some((a) => a.k === k && !now.some((x) => x.key === a.key))) continue;
+    for (const x of now) if (!x.on && !out.some((a) => a.k === k && a.key === x.key && a.f === 'on')) out.push({ k, key: x.key, f: 'on', v: false });
   }
   return out.map((a) => (a.k === 'row' ? { ...a, ...found.rows.get(a.key) } : a));
 }
@@ -82,6 +90,8 @@ function rowFor(rows, a) {
 
 /** Lay the answers on a review that was just read. Changes it, and answers { fits, lost }: how many held, and those that fit nothing. */
 export function layAnswers(review, kept) {
+  // By the words as they were read, before any of them is put right.
+  const rowOf = new Map(list(kept?.answers).filter((a) => a.k === 'row').map((a) => [a, rowFor(review.rows, a)]));
   if (tidyFixes(kept?.spellings).length) correctReview(review, kept.spellings);
   review.twoNames = [...new Set([...list(review.twoNames), ...list(kept?.twoNames)])];
   review.stands = tidyStands([...list(review.stands), ...list(kept?.stands)]);
@@ -98,18 +108,36 @@ export function layAnswers(review, kept) {
     fits += 1;
   }
   const order = answers.find((a) => a.k === 'order');
+  const keys = new Set(review.rows.map((r) => r.holds[0]));
+  // A name that was given to two parts as one fits neither of them alone.
+  const torn = new Set(list(order?.v).filter((g) => g.length > 1 && !g.every((k) => keys.has(k))).map((g) => g[0]));
+  const frames = [];
   for (const a of answers) {
     if (a.k === 'order' || a.f === 'one') continue;
-    const it = a.k === 'row' ? rowFor(review.rows, a) : lists[a.k]?.(a.key);
+    if (a.k === 'row' && a.f === 'title' && torn.has(a.key)) { lost.push(a); continue; }
+    const it = a.k === 'row' ? rowOf.get(a) : lists[a.k]?.(a.key);
     if (!it) { lost.push(a); continue; }
-    if (a.f === 'aloud') { if (a.v && !frameIt(it)) { lost.push(a); continue; } } else if (a.k === 'monster' && a.f === 'name') it.record.name = a.v; else it[a.f] = structuredClone(a.v);
+    if (a.f === 'aloud') { if (a.v) frames.push([a, it.holds[0]]); continue; }
+    if (a.k === 'monster' && a.f === 'name') it.record.name = a.v; else it[a.f] = structuredClone(a.v);
     fits += 1;
   }
   if (order) {
     const put = inOrder(review.rows, order.v);
-    if (put) { review.rows = put; fits += 1; } else lost.push(order);
+    if (put) { review.rows = put; fits += 1; } else {
+      // The book has other parts now. What was joined is joined all the same, where it stands together.
+      for (const group of order.v.filter((g) => g.length > 1 && !torn.has(g[0]))) {
+        const i = review.rows.findIndex((r) => r.holds[0] === group[0]);
+        if (!group.every((k, n) => review.rows[i + n]?.holds[0] === k)) continue;
+        const { title, on, depth } = review.rows[i];
+        for (let n = 1; n < group.length; n += 1) review.rows = joined(review.rows, i + 1);
+        Object.assign(review.rows[i], { title, on, depth });
+      }
+      lost.push(order);
+    }
   }
-  for (const r of review.rows) { const lay = layFor(kept, r); if (lay) { r.lay = structuredClone(lay); } }
+  // Last, for a title over two lines has its words only when they are one.
+  for (const [a, key] of frames) if (frameIt(review.rows.find((r) => r.holds.includes(key)) || { blocks: [] })) fits += 1; else lost.push(a);
+  for (const r of review.rows) { const lay = layFor(kept, r, review.rows); if (lay) { r.lay = structuredClone(lay); } }
   return { fits, lost };
 }
 
@@ -136,8 +164,10 @@ export function keepOf(book, name, change) {
   const turn = line.then(async () => {
     const had = await answersOf(book);
     const first = { id: answersId(book), name: `Your answers: ${str(name) || book}`, book, answers: [], spellings: [], twoNames: [], stands: [], lays: [] };
-    if (!had) return (await db.add('realms', { ...first, ...change(first) })).record;
-    return changeRecord('realms', had, (now) => ({ ...now, ...change(now) }));
+    const made = had ? null : await db.add('realms', { ...first, ...change(first) });
+    // Another page of the app may have made it a moment before.
+    if (made?.made) return made.record;
+    return changeRecord('realms', had || made.record, (now) => ({ ...now, ...change(now) }));
   });
   line = turn.catch(() => {});
   return turn;
@@ -156,5 +186,24 @@ export const keepWith = (was, now) => keepOf(now.book, now.name, (kept) => {
 export const keepLayOf = (page, lay, name = '') => (page?.book && list(page.holds).length ? keepOf(page.book, name, (now) => ({
   lays: [...list(now.lays).filter((l) => l.key !== page.holds[0]), { key: page.holds[0], title: page.name, lay }] })) : Promise.resolve(null));
 
-/** The lay that was kept for one of these parts, or null. */
-export const layFor = (kept, row) => list(kept?.lays).find((l) => row.holds.includes(l.key))?.lay || list(kept?.lays).filter((l) => plain(l.title) === plain(row.title)).map((l) => l.lay)[0] || null;
+/** The lay that was kept for one of these parts, or null. By its title only where nothing else has that title, here or there. */
+export function layFor(kept, row, rows) {
+  const lays = list(kept?.lays);
+  const mine = lays.find((l) => row.holds.includes(l.key));
+  if (mine) return mine.lay;
+  const named = lays.filter((l) => plain(l.title) === plain(row.title));
+  return named.length === 1 && !rows.some((r) => r !== row && (r.holds.includes(named[0].key) || plain(r.title) === plain(row.title))) ? named[0].lay : null;
+}
+
+const SAME = { answers: (a) => `${a.k}\n${a.key}\n${a.f}`, spellings: (f) => `${f.from}\n${f.to}`, twoNames: String, stands: (s) => plain(s.name) };
+/** What was changed between `was` and `now`, put on `there`: what another page of the app kept meanwhile stays. */
+export function withChanges(there, was, now) {
+  return Object.fromEntries(Object.entries(SAME).map(([k, id]) => {
+    const old = new Map(list(was?.[k]).map((x) => [id(x), x]));
+    const next = new Map(list(now[k]).map((x) => [id(x), x]));
+    const out = new Map(list(there?.[k]).map((x) => [id(x), x]));
+    for (const key of old.keys()) if (!next.has(key)) out.delete(key);
+    for (const [key, x] of next) if (!old.has(key) || !same(old.get(key), x)) out.set(key, x);
+    return [k, [...out.values()]];
+  }));
+}

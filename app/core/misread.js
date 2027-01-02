@@ -102,8 +102,9 @@ export function misread(texts, right, { not = [], known = [] } = {}) {
   const there = (w) => right.has(w) && (count(w) > 0 || SMALL.has(w));
   const out = [];
   for (const [low, it] of met) {
-    const dice = !mine.has(low) && !right.has(low) && diceOf(low);
-    if (dice) {
+    // "Dl2" with a capital may be a room.
+    if (!mine.has(low) && !right.has(low) && diceOf(low) && [...it.forms.keys()].every((w) => w.includes('d'))) {
+      const dice = diceOf(low);
       for (const [from, f] of it.forms) out.push({ from, to: dice, n: f.n, pages: [...f.pages].sort((a, b) => a - b), says: f.says, sure: true, word: true });
       continue;
     }
