@@ -177,6 +177,8 @@ and are left as they are.
 - **Extra damage "when you hit" waits for the hit.** A feature with its own button, such as 1d8 or a flat 5 more when
   you hit, was sent to the DM as damage that never misses. Now the line says "only if the attack hit", and asks the DM
   if it did before anybody is hurt. The same goes for a feature that makes an attack of its own.
+- **The last point of a count is not lost.** When the DM pressed plus and right after it "Show it to the players" or
+  "Keep it to yourself", the count could go back to the number from before that press. Now it takes the number that was saved.
 
 ### Planned
 - **The hand work around a book becomes part of the app.** Spells that get their numbers at import, a copy before
