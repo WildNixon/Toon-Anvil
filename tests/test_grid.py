@@ -304,6 +304,8 @@ class Desk(menu.Fight):
     def laid(self, **more):
         page = self.fight(started=False, round=0, turn=0, fightId=None, **more)
         page.wait_for_selector(".arena-desk .lm-thing.is-hero", state="attached")
+        # The screen has it before the file does, and the tests read the file.
+        self.came(lambda: bool((self.disk("encounters", "current").get("arena") or {}).get("board")), True)
         return page
 
     def rows(self):
