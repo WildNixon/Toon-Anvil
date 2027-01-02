@@ -1521,6 +1521,31 @@
      ]
     },
     {
+     "id": "who-plays",
+     "who": "dm",
+     "name": "Who belongs to the party",
+     "what": "The heroes of this campaign count, the others stand apart, and one nobody plays can be removed.",
+     "at": [
+      "dm-screen/party",
+      "lobby"
+     ],
+     "from": [
+      "ui/remove-hero.js",
+      "modes/dm/herodesk.js:belongs",
+      "core/party.js"
+     ],
+     "ways": [
+      {
+       "state": "alone",
+       "at": "dm-screen/party",
+       "press": [
+        "Not in this campaign"
+       ],
+       "see": "They play here"
+      }
+     ]
+    },
+    {
      "id": "hero-desk",
      "who": "dm",
      "name": "A hero in the DM's hand",

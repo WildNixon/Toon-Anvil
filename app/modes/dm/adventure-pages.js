@@ -115,7 +115,7 @@ function fight(page, host) {
     const rows = found.map((f) => {
       f.field = el('input', { type: 'number', min: '0', max: '20', value: String(f.named ? 0 : f.count), class: 'is-short', 'data-keep': `adv-count:${page.id}:${f.id}`, 'aria-label': `How many: ${f.m.name}` });
       return el('div', { class: 'desk-row' }, f.field, el('button', { type: 'button', class: 'book-link grow', title: 'Read the stat block', onClick: () => openMonster(f.id) }, f.m.name),
-        el('span', { class: 'muted fine' }, `CR ${f.m.crText ?? '?'}${f.named ? '. Only named here' : ''}`));
+        el('span', { class: 'muted fine' }, `CR ${f.m.crText ?? '?'}${f.dice ? `, the book rolls ${f.dice}` : ''}${f.with ? '. Stands with the party' : f.named ? '. Only named here' : ''}`));
     });
     const chosen = () => found.map((f) => ({ m: f.m, count: Math.max(0, Math.min(20, Math.round(Number(f.field.value)) || 0)) })).filter((f) => f.count);
     const some = () => { const all = chosen(); if (!all.length) toast('Say how many of them', 'warn'); return all; };

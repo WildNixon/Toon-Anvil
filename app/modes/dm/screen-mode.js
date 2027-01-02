@@ -64,9 +64,10 @@ import { tellNames } from './pointing.js';
 import { mapRoomStands } from './map-room.js';
 import { readSuggested } from './suggested.js';
 import { endedPanel } from '../lobby/close.js';
-import { awayNotice } from './wind-down.js';
+import { awayNotice, finishedNotice } from './wind-down.js';
 import { partyTab } from './herodesk.js';
 import { heldNotice, pauseRow } from './pause.js';
+import { partyNow, partyIs } from '../../core/party.js';
 import { afterFight, joinedNotice, openScenes, sceneSwitch } from './scene-list.js';
 import * as life from '../../ui/life-row.js';
 import { keepVoice } from './voice.js';
@@ -255,12 +256,17 @@ function stand(at = null) {
   const { root, scenes } = scenesIn(pages, opened);
   const chosen = on ? sceneWith(scenes, on) : null;
   const scene = (at && (sceneWith(scenes, at) || pages.find((p) => p.id === at))) || chosen || scenes[0] || null;
-  const heroes = (getState().characters || []).map((ch) => Object.assign(derive(ch, ctx.sources()), { name: ch.name || 'Unnamed', classId: ch.classes?.[0]?.class || null }));   // a copy would lose checkFor()
+  const everyone = (getState().characters || []).map((ch) => Object.assign(derive(ch, ctx.sources()), { name: ch.name || 'Unnamed', classId: ch.classes?.[0]?.class || null }));   // a copy would lose checkFor()
+  partyIs(campaign);
+  // The party (core/party.js), and whoever stands in the fight that is on.
+  const ours = new Set(partyNow(getState().characters, campaign).map((h) => h.id));
+  if (fight.started) for (const c of fight.combatants) if (c.characterId) ours.add(c.characterId);
+  const heroes = everyone.filter((d) => ours.has(d.id));
   const read = scene ? sceneOf(scene) : EMPTY;
   // Monsters the DM added stand with the book's.
   const found = { ...read, foes: scene ? foesOf(scene, read) : [] };
   const top = scene ? chapterOf(scenes, scene.id) : null;
-  return { ctx, campaign, pages, onStage: chosen?.id || null, all: toPlay(campaigns), now: () => campaign, reread, toBoard, root, scenes, scene, heroes, found, run: getState().run,
+  return { ctx, campaign, pages, onStage: chosen?.id || null, all: toPlay(campaigns), now: () => campaign, reread, toBoard, root, scenes, scene, heroes, everyone, found, run: getState().run,
     level: heroes.length ? Math.round(heroes.reduce((n, d) => n + d.level, 0) / heroes.length) : 1,
     people: castOf(everybody.filter((p) => !p._error), campaign),
     gaps: scene ? openGaps(scene, read) : [], drafts: scene ? draftsOf(scene) : [], draftsOf,
@@ -408,7 +414,7 @@ function paint({ news = false } = {}) {
   const fit = fits(S);
   const at = mine.tab === 'campaign';
   if (at) S.height = heightNow(campaign, S);
-  const notices = el('div', { class: 'desk-notices' }, ...[awayNotice(S), heldNotice(S), afterFight(S), joinedNotice(S), mine.tab === 'main' ? endedPanel(campaign, draw) : null, sendNotice(), campaign && !isAway(campaign) ? dueStrip(() => ({ campaign, keep: adopt })) : null,
+  const notices = el('div', { class: 'desk-notices' }, ...[awayNotice(S), finishedNotice(S), heldNotice(S), afterFight(S), joinedNotice(S), mine.tab === 'main' ? endedPanel(campaign, draw) : null, sendNotice(), campaign && !isAway(campaign) ? dueStrip(() => ({ campaign, keep: adopt })) : null,
     helperDrafts(S, mine.tab), !S.scene && campaign && mine.tab === 'main' && !S.board ? noScene(S) : null].filter(Boolean));
   const side = deskSide(S, mine.tab, tools);
   const read = reads(S) ? deskRead(S, mine.tab, keys.allKeys()) : null;

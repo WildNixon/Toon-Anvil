@@ -9,18 +9,20 @@
  */
 
 import { readSpell } from '../../ui/spell-links.js';
-import { el, getState, sign, toast } from '../../core/store.js';
+import { el, getState, setState, sign, toast } from '../../core/store.js';
 import { changeRecord, compendiumWithCustom, db } from '../../core/db.js';
 import { derive } from '../../core/derive.js';
 import { DAMAGE_TYPES } from '../../core/engine.js';
 import { ABILITIES, ABILITY_NAMES, CONDITIONS, SKILLS, fromCopper, toCopper } from '../../core/rules2024.js';
 import { title } from '../../core/feats.js';
+import { partyOf, seatedNow } from '../../core/party.js';
 import { readHeroes } from '../../core/hand.js';
 import { countOf } from '../../core/trade.js';
 import { isSeated } from '../../core/words.js';
 import { pips } from '../../ui/forecast.js';
 import { tonguesPart } from '../../ui/tongues.js';
 import { write } from '../../ui/words.js';
+import { removeButton } from '../../ui/remove-hero.js';
 import { attackLines, speedOf } from './fighter.js';
 import { fits, isLarge, tuck, work } from './desk-fit.js';
 import { passive, partyRow } from './party.js';
@@ -169,18 +171,39 @@ function numbers(d) {
 
 /* ------------------------------------------------------------------ */
 
+/** In this campaign or not. A hero who sits at the open table is in it, whatever was said. */
+function belongs(S, h, plays) {
+  if (!S.campaign || seatedNow().has(h.id)) return null;
+  const aside = (c, out) => { c.aside = [...(c.aside || []).filter((id) => id !== h.id), ...(out ? [h.id] : [])]; };
+  return plays ? btn('Not in this campaign', () => S.act(() => S.save((c) => aside(c, true))), { keep: `hero:aside:${h.id}` })
+    : btn('They play here', () => S.act(async () => {
+      if (h.campaignId !== S.campaign.id) {
+        const now = await changeRecord('characters', { id: h.id }, (c) => ({ ...c, campaignId: S.campaign.id }), { read: async () => {
+          const there = await db.get('characters', h.id);
+          if (!there) throw new Error(`${h.name || 'That hero'} was removed on another screen.`);
+          return there;
+        } });
+        setState({ characters: getState().characters.map((c) => (c.id === now.id ? now : c)) });
+      }
+      if ((S.campaign.aside || []).includes(h.id)) await S.save((c) => aside(c, false));
+    }), { keep: `hero:aside:${h.id}` });
+}
+
 export function partyTab(S) {
   again = S.redraw;
-  const heroes = (getState().characters || []).filter((h) => h && !h._error);
+  const { party, others } = partyOf(getState().characters, S.campaign);
+  const heroes = [...party, ...others];
   if (!heroes.length) return box('The party', fine('No heroes yet. They come when a player makes one, or from Setup.'));
   const h = heroOf(who) || heroes[0];
   who = h.id;
-  const d = S.heroes.find((x) => x.id === h.id) || derive(h, S.ctx.sources());
+  const d = S.everyone.find((x) => x.id === h.id) || derive(h, S.ctx.sources());
   const r = partyRow(h, S.ctx.sources(), d);
-  const top = [el('div', { class: 'hero-tabs', role: 'group', 'aria-label': 'Whose page' }, heroes.map((x) => {
-    const now = S.heroes.find((y) => y.id === x.id);
+  const tabs = (some, name) => (some.length ? el('div', { class: 'hero-tabs', role: 'group', 'aria-label': name }, some.map((x) => {
+    const now = S.everyone.find((y) => y.id === x.id);
     return el('button', { type: 'button', class: 'act ghost small', 'aria-pressed': String(x.id === h.id), 'data-keep': `hero:tab:${x.id}`, onClick: () => { who = x.id; S.redraw(); } }, x.name || 'Unnamed', now ? el('small', {}, ` ${now.hp.current}/${now.hp.max}`) : null);
-  })), el('div', { class: 'hero-head' }, el('h3', {}, r.name), el('span', { class: 'muted' }, `${r.classes} \u00b7 AC ${d.ac} \u00b7 Speed ${speedOf(null, d)} \u00b7 Initiative ${sign(d.initiative)}`), writeTo(h.id, r.name, { keep: 'hero:write' }))];
+  })) : null);
+  const top = [tabs(party, 'Whose page'), others.length ? el('p', { class: 'muted fine hero-others' }, party.length ? 'Others on this computer. They do not count as the party.' : 'None of these is in this campaign yet, so all of them count.') : null, tabs(others, 'Others on this computer'),
+    el('div', { class: 'hero-head' }, el('h3', {}, r.name), el('span', { class: 'muted' }, `${r.classes} \u00b7 AC ${d.ac} \u00b7 Speed ${speedOf(null, d)} \u00b7 Initiative ${sign(d.initiative)}`), writeTo(h.id, r.name, { keep: 'hero:write' }), belongs(S, h, party.includes(h)), removeButton(h, S.redraw))].filter(Boolean);
   const left = [hitPoints(S, h, d), conditions(S, h, d), pools(S, h, d)].filter(Boolean);
   const right = [pack(h), needs(S, h, d), spellBox(S, h, d), tongues(S, h, d)].filter(Boolean);
   if (fits(S)) return work('party', { about: h.id, top, left, right: [...right, ...(isLarge() ? [numbers(d)] : [])], folds: isLarge() ? [] : [tuck('numbers', 'Numbers', 'Saves, skills and attacks', numbers(d))] });

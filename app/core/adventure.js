@@ -202,6 +202,7 @@ export function joined(rows, i) {
 /* the names of monsters in a text                                     */
 /* ------------------------------------------------------------------ */
 
+const ONE = /^(?:Humanoid\b|Beast\b)/i;
 const NUMBERS = ['two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];
 const safe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/['\u2019]/g, "['\u2019]").replace(/[-\s]+/g, '[-\\s]+');
 
@@ -217,7 +218,9 @@ export function forms(name) {
 /**
  * A function that makes a link of each stat block's name in a text, once in
  * each paragraph. `own` are the ones of the book. One of the rules' own is
- * linked only after a number: "two guards" are a fight, "he guards" is not.
+ * linked after a number: "two guards" are a fight, "he guards" is not. After
+ * "a" it is linked when it is a monster, for "a guard" and "a cat" stand in any
+ * text, and not when the words say it is a likeness or a dead one.
  */
 export function linker(own, srd = []) {
   const mine = own.flatMap((m) => [m.name, m.person].filter(Boolean).map((n) => [n, m.id])).filter(([n]) => n.length > 2)
@@ -226,49 +229,116 @@ export function linker(own, srd = []) {
   const rest = srd.filter((m) => m.name.length > 2 && !names.has(plain(m.name))).sort((a, b) => b.name.length - a.name.length);
   const edge = (words, before = '') => new RegExp(`${before || '(?<![\\p{L}\\p{N}\\[/-])'}(${words})(?![\\p{L}\\p{N}\\]-])`, 'iu');
   const own_ = mine.length;
+  const counted = `\\d{1,2}|${NUMBERS.join('|')}`;
+  const single = (m) => !ONE.test(str(m.type)) && plain(m.name) !== 'shadow';
+  const before = (m) => `(?<=\\b(?:${counted}${single(m) ? '|an?|one|another|single|lone' : ''})\\s)`;
   const finds = [...mine.map(([n, id]) => [edge(forms(n)), id]),
-    ...rest.map((m) => [edge(forms(m.name), `(?<=\\b(?:\\d{1,2}|${NUMBERS.join('|')})\\s)`), m.id])];
-  const counts = new RegExp(`\\b(?:\\d{1,2}|${NUMBERS.join('|')})\\s`, 'i');
+    ...rest.map((m) => [edge(forms(m.name), before(m)), m.id, true])];
+  // One look at the whole paragraph, so that the three hundred are tried only where one of them stands.
+  const counts = rest.length ? new RegExp(`(?<=\\b(?:${counted}|an?|one|another|single|lone)\\s)(?:${rest.map((m) => forms(m.name)).join('|')})(?![\\p{L}\\p{N}\\]-])`, 'iu') : /(?!)/;
   return (text) => text.split(/(\n{2,})/).map((para) => {
     const held = [];
     let out = para;
     const few = counts.test(para) ? finds.length : own_;
-    for (const [re, id] of finds.slice(0, few)) {
-      out = out.replace(re, (words) => `\u0002${held.push(linkTo('monsters', id, words)) - 1}\u0003`);
+    for (const [re, id, rules] of finds.slice(0, few)) {
+      out = out.replace(re, (words, ...rest_) => {
+        const at = rest_.at(-2);
+        return rules && onlyLikeness(out.slice(0, at), out.slice(at + words.length)) ? words : `\u0002${held.push(linkTo('monsters', id, words)) - 1}\u0003`;
+      });
     }
     return out.replace(/\u0002(\d+)\u0003/g, (_, i) => held[i]);
   }).join('');
 }
 
+/** "A statue of an ogre", "as tall as an ogre", "a skeleton lies in the corner": the words on both sides of a name say nobody is there. */
+const LIKE = /\b(?:like|as|than|resembl\w+|statues?|statuettes?|carvings?|paintings?|images?|murals?|figurines?|skulls?|bones|skeletons?|remains|corpses?|carcass(?:es)?|hides?|heads?|shape|form|size|height|illusions?|depict\w*|portray\w*)\s+(?:of\s+)?(?:an?|one|another)\s+(?:[\w-]+\s+)?$/i;
+const DEAD = /^\s*(?:\w+\s+)?(?:lies\b(?! in wait)|slumps|hangs|is dead|was (?:killed|slain))/i;
+const onlyLikeness = (before, after) => LIKE.test(before.slice(-80)) || DEAD.test(after);
+
+const DICE = '\\(?\\d{1,2}d\\d{1,3}(?:\\s*[+\u2212\u2013-]\\s*\\d{1,2})?\\)?';
+/** The two words before a link to a monster, or the dice; and its id. */
+export const foeLinks = () => new RegExp(`((?:${DICE}\\s+|half\\s+a\\s+|(?:[\\w-]+\\s+)?)(?:[\\w-]+\\s+)?)\\[[^[\\]\\n]*\\]\\(monsters\\/([^()[\\] \\n]+)\\)`, 'g');
+/** The dice in the words before a name, as they are rolled ("1d4+2"), or null. */
+export const diceSaid = (words) => {
+  const m = new RegExp(DICE).exec(String(words));
+  return m ? m[0].replace(/[()\s]/g, '').replace(/[\u2212\u2013]/, '-') : null;
+};
+const middle = (dice) => {
+  const [, n, d, more = 0] = /^(\d+)d(\d+)([+-]\d+)?$/.exec(dice);
+  return Math.max(1, Math.min(20, Math.round((Number(n) * (Number(d) + 1)) / 2 + Number(more))));
+};
+
 const MORE = { dozen: 12, pair: 2, couple: 2, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20 };
 /** How many the words before a name speak of, or 0: "three wary", "a dozen", "a pair of", and of dice the middle. At most 20. */
 export function countSaid(words) {
-  const all = String(words).toLowerCase().split(/\s+/);
-  const one = (w, i) => {
-    const dice = /^(\d)d(\d{1,2})$/.exec(w);
-    return dice ? Math.round((Number(dice[1]) * (Number(dice[2]) + 1)) / 2) : /^\d{1,2}$/.test(w) ? Number(w) : w === 'dozen' && /^half/.test(all.slice(Math.max(0, i - 2), i).join(' ')) ? 6 : w === 'dozen' && NUMBERS.includes(all[i - 1]) ? 20 : Object.hasOwn(MORE, w) ? MORE[w] : NUMBERS.indexOf(w) + 2;
-  };
+  const dice = diceSaid(words);
+  const all = (dice ? String(words).replace(new RegExp(DICE), ` ${middle(dice)} `) : String(words)).toLowerCase().trim().split(/\s+/);
+  const one = (w, i) => (/^\d{1,2}$/.test(w) ? Number(w) : w === 'dozen' && /^half/.test(all.slice(Math.max(0, i - 2), i).join(' ')) ? 6 : w === 'dozen' && NUMBERS.includes(all[i - 1]) ? 20 : Object.hasOwn(MORE, w) ? MORE[w] : NUMBERS.indexOf(w) + 2);
   return Math.min(20, all.map(one).reverse().find((c) => c > 1) || 0);
 }
 
+// Who stands with the party, in the words of the book. "Their allies" are somebody else's.
+const US = "(?:party|characters?|adventurers|heroes)(?:['\u2019]s?)?";
+const BESIDE = new RegExp(`\\b(?:friendly (?:to|towards?) the ${US}|allied with the ${US}|all(?:y|ies) of the ${US}|(?:fights?|stands?|battles?) (?:alongside|beside|with|for) the ${US}|(?:joins?|helps?|aids?|assists?|accompan(?:y|ies)|escorts?) the ${US}|(?:to|comes? to) the (?:${US} )?aid of the ${US}|on the ${US} side|fight for them as allies)`, 'i');
+const TURNS = /\b(?:not|never|no longer|isn['\u2019]t|aren['\u2019]t|pretend\w*|unless|if|until|may|might|could|attacks?)\b/i;
+const sentenceAt = (text, at) => {
+  const from = at - /[^\n]*$/.exec(text.slice(0, at))[0].split(/(?<=[.!?]\s)/).pop().length;
+  const end = text.slice(at).search(/[.!?](?:\s|$)|\n/);
+  return text.slice(from, end < 0 ? undefined : at + end + 1);
+};
+const unlinked = (t) => t.replace(/\[([^[\]\n]*)\]\([^()\n]*\)/g, '$1').replace(/[*_]{1,3}/g, '').trim();
+
 /**
  * The stat blocks of a page, with how many the text speaks of: [{ id, count,
- * named }]. `named` is true for one that is only spoken of: not printed with
+ * named, dice, with }]. `named` is true for one that is only spoken of: not printed with
  * the page, and with no number and no "a" before its name. "The bandit captain
  * fled to the coast" puts nobody into this fight, so it is offered and not sent.
+ * The same of one that stands only in a table, where one row comes and not all
+ * (tableFoes() has the rows), and of one who stands with the party: `with` is
+ * the sentence that says so. `dice`: what the book rolls for the number.
  */
 export function foesOn(page) {
-  const found = new Map(list(page.foes).map((id) => [id, 1]));
-  const here = new Set(found.keys());
+  const printed = new Set(list(page.foes));
+  const found = new Map([...printed].map((id) => [id, { id, count: 1 }]));
+  const here = new Set();
+  const beside = new Map();
   for (const part of partsOf(page)) {
-    // "Three wary [thugs]": the number is one of the two words before the name.
-    for (const m of part.text.matchAll(/((?:half\s+a\s+|(?:[\w-]+\s+)?)(?:[\w-]+\s+)?)\[[^[\]\n]*\]\(monsters\/([^()[\] \n]+)\)/g)) {
-      const said = countSaid(m[1]);
-      if (said || /\b(?:an?|one|another|single|lone)\s+(?:[\w-]+\s+)?$/i.test(m[1])) here.add(m[2]);
-      found.set(m[2], Math.max(found.get(m[2]) || 1, Math.min(said || 1, 20)));
+    for (const m of part.text.matchAll(foeLinks())) {
+      const [all, before, id] = m;
+      const had = found.get(id) || { id, count: 1 };
+      found.set(id, had);
+      if (part.kind === 'table') continue;
+      const said = countSaid(before);
+      const one = /\b(?:an?|one|another|single|lone)\s+(?:[\w-]+\s+)?$/i.test(before) && !onlyLikeness(part.text.slice(0, m.index + before.length), part.text.slice(m.index + all.length));
+      const line = sentenceAt(part.text, m.index + before.length);
+      if (BESIDE.test(unlinked(line)) && !TURNS.test(unlinked(line))) {
+        beside.set(id, unlinked(line).slice(0, 240));
+        // A name is linked once in a paragraph, so others of them may stand in the same one without a link.
+        const more = new RegExp(`((?:[\\w-]+\\s+){1,2})${safe(/\[([^\]]*)\]\($/.exec(all.slice(0, all.indexOf('](') + 2))[1])}\\b`, 'i').exec(unlinked(part.text.replace(line, '')));
+        const n = more && countSaid(more[1]);
+        if (n || (more && /\b(?:an?|one|another)\s/i.test(more[1]))) { here.add(id); had.count = Math.max(had.count, n || 1); }
+        continue;
+      }
+      if (said || one || diceSaid(before)) here.add(id);
+      if (said > had.count) { had.count = Math.min(said, 20); had.dice = diceSaid(before); } else if (said === had.count && !had.dice) had.dice = diceSaid(before);
     }
   }
-  return [...found].map(([id, count]) => (here.has(id) ? { id, count } : { id, count, named: true }));
+  return [...found.values()].map(({ id, count, dice }) => {
+    const ally = beside.has(id) && !here.has(id);
+    return { id, count, ...(dice ? { dice } : {}), ...((here.has(id) || printed.has(id)) && !ally ? {} : { named: true }), ...(ally ? { with: beside.get(id) } : {}) };
+  });
+}
+
+/** The rows of a page's tables that bring monsters: [{ key, text, foes: [{ id, count, dice }] }]. */
+export function tableFoes(page) {
+  return partsOf(page).filter((p) => p.kind === 'table').flatMap((part) => part.text.split('\n').map((row, i) => {
+    const foes = new Map();
+    for (const [, before, id] of row.matchAll(foeLinks())) {
+      const [count, dice] = [countSaid(before) || 1, diceSaid(before)];
+      if (!foes.has(id) || foes.get(id).count < count) foes.set(id, { id, count, ...(dice ? { dice } : {}) });
+    }
+    return { key: `${part.id}:${i}`, text: unlinked(row).replace(/^\||\|$/g, '').split('|').map((c) => c.trim()).filter(Boolean).join(' \u00b7 '), foes: [...foes.values()] };
+  })).filter((r) => r.foes.length);
 }
 
 /* ------------------------------------------------------------------ */

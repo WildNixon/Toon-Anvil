@@ -98,10 +98,17 @@ export function openPart(part) {
   at?.querySelector('textarea, input, button')?.focus({ preventScroll: true });
 }
 
+/** How much of the adventure lies behind the scene the screen is at, where most of it is still to come. */
+function stillToCome(S) {
+  const n = S.scenes.length;
+  const at = S.scenes.findIndex((p) => p.id === S.scene?.id);
+  return S.root && n > 5 && at >= 0 && at < n / 2 ? el('p', { class: 'end-first' }, `The screen is at scene ${at + 1} of ${n}. Was it only the evening that ended? Then press "Not yet".`) : null;
+}
+
 function askFirst(S) {
   return el('div', { class: 'board board-wind' }, box(`Is ${S.campaign.name || 'this campaign'} finished?`,
     el('p', {}, 'When it is, five things wait here: close the last evening, write what became of them, a last word, what the players keep, and a file for you. You can leave out any of them.'),
-    fine('Nothing is lost and nothing is locked. You can play on whenever you like.'),
+    stillToCome(S), fine('Nothing is lost and nothing is locked. You can play on whenever you like.'),
     el('div', { class: 'btnrow' }, btn('It is finished', () => S.act(() => acts.finish(S.campaign)), { kind: 'small', keep: 'end:finish' }),
       btn('Not yet', () => { life.see(null); S.redraw(); }, { keep: 'end:not-yet' }))));
 }
@@ -304,6 +311,14 @@ function readBox(S) {
 
 /** Back into play, from wherever it is offered. */
 export const takeOutButton = (S, keep) => btn('Take it out again', () => S.act(async () => { await acts.takeOut(S.campaign); life.see(null); }), { kind: 'small', keep });
+
+/** On every tab but the board of the end itself: it is finished, and how to play on. */
+export function finishedNotice(S) {
+  const at = endOf(S.campaign || {}).finishedAt;
+  if (!at || isAway(S.campaign) || S.board === 'wind-down') return null;
+  return el('div', { class: 'panel rivets away-notice', role: 'status' }, el('p', {}, el('strong', {}, `${S.campaign.name} is marked as finished`), `, ${when(at)}.`),
+    el('div', { class: 'btnrow' }, btn('Play on', () => S.act(async () => { await acts.playOn(S.campaign); life.see(null); }), { kind: 'small', keep: 'finished:play-on' })));
+}
 
 /** On every tab: why nothing here can be changed. Null for a campaign that is in play. */
 export function awayNotice(S) {

@@ -88,7 +88,7 @@ export function campaignOf({ name = 'My campaign', fights, monsters, own = [], b
 
 /** The fights of an imported adventure: its pages (core/adventure.js) and the levels it is for. */
 export function fightsOfPages(pages, { low = 1, high = low } = {}) {
-  const with_ = [...pages].sort((a, b) => (a.order || 0) - (b.order || 0)).map((p) => ({ p, foes: foesOn(p) })).filter((x) => x.foes.length);
+  const with_ = [...pages].sort((a, b) => (a.order || 0) - (b.order || 0)).map((p) => ({ p, foes: foesOn(p).filter((f) => !f.with) })).filter((x) => x.foes.length);
   return with_.map(({ p, foes }, i) => ({ name: p.name, foes, level: Math.min(high, low + Math.floor((i * (high - low + 1)) / with_.length)) }));
 }
 

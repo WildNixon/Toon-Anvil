@@ -24,7 +24,7 @@ import { longHash, partsOf } from './pages.js';
 import { foesOf, layOut, roomsIn, thingsOf } from './scene-things.js';
 import { chapterOf, sceneOf, sceneWith } from './screen.js';
 import { placesIn, regionsOf } from './heights.js';
-import { countSaid, forms } from './adventure.js';
+import { countSaid, foeLinks, forms } from './adventure.js';
 
 const list = (x) => (Array.isArray(x) ? x : []);
 const str = (x) => (typeof x === 'string' ? x : '');
@@ -417,7 +417,7 @@ function foesIn(page, read, pieces, monsters) {
     const word = nameOf(f.id);
     for (const p of pieces) {
       const late = !p.aloud && waits.has(p.text) && COMES.test(p.text) ? longHash(p.text) : null;
-      const links = [...p.raw.matchAll(/((?:half\s+a\s+|(?:[\w-]+\s+)?)(?:[\w-]+\s+)?)\[[^[\]\n]*\]\(monsters\/([^()[\] \n]+)\)/g)].filter((m) => m[2] === f.id).map((m) => m[1]);
+      const links = [...p.raw.matchAll(foeLinks())].filter((m) => m[2] === f.id).map((m) => m[1]);
       if (!links.length && late) { const [id, before] = unlinked(p.text); if (id === f.id) links.push(before); }
       for (const before of links) {
         const n = countSaid(before);

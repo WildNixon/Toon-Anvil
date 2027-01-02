@@ -38,6 +38,7 @@ import { nextPanel, readAnswers } from '../table/next.js';
 import { classOf, crest } from '../../ui/classes.js';
 import { pageLogo } from '../../ui/logo.js';
 import { dmSeatButton, heldHeroes } from '../../ui/seats.js';
+import { heroesFold } from '../../ui/remove-hero.js';
 import { seatCard, heroPicks } from '../../ui/welcome.js';
 import { deskHandins, onHandins, playerHandin } from '../../ui/handin.js';
 import { readHandins } from '../../core/handins.js';
@@ -223,6 +224,9 @@ function drawHost() {
   container.append(panel);
   comingNext();
 
+  const heroes = heroesFold(draw);
+  if (heroes) container.append(el('div', { class: 'panel rivets' }, heroes));
+
   const { character } = getState();
   const solo = el('div', { class: 'lobby-solo' });
   solo.append(el('h3', {}, 'Or on your own'));
@@ -359,7 +363,7 @@ function drawQueue(status) {
     const desk = deskHandins(draw);
     if (desk) container.append(desk);
     container.append(el('div', { class: 'lobby-dm' }, hostCard(status),
-      el('div', {}, rosterCard(status, isDm), dmControls(status, started))));
+      el('div', {}, rosterCard(status, isDm), dmControls(status, started), heroesFold(draw))));
   } else container.append(pickCard(status), playerHandin(draw), rosterCard(status, isDm));
   comingNext();
 }

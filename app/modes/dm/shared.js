@@ -10,6 +10,7 @@
  */
 
 import { derive } from '../../core/derive.js';
+import { partyNow } from '../../core/party.js';
 import { colourOf } from '../../core/session.js';
 import { LINK, el, getState, sources, toast } from '../../core/store.js';
 import { compendium, compendiumWithCustom, dataFile } from '../../core/db.js';
@@ -46,7 +47,7 @@ export const dmTables = () => dataFile('dm-tables.json', null);
 
 /** The heroes as the charts want them: a name, a seat's colour, hit points. */
 export function chartHeroes() {
-  return (getState().characters || []).map((ch) => {
+  return partyNow(getState().characters).map((ch) => {
     const d = derive(ch, sources());
     return { id: ch.id, name: ch.name || 'Unnamed', colour: colourOf(ch.id) || undefined,
       hp: { current: d.hp.current, max: d.hp.max, temp: d.hp.temp || 0 } };

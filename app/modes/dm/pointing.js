@@ -45,7 +45,7 @@ const checkAt = (id) => { const [n, part] = String(id).split('.'); return part ?
 
 const ABOUT = {
   hero: (id) => {
-    const d = S.heroes.find((h) => h.id === id);
+    const d = S.everyone.find((h) => h.id === id);
     return d && lines(d.name, [`HP ${d.hp.current}/${d.hp.max}`, `AC ${d.ac}`, `Speed ${speedOf(null, d)}`].join(' \u00b7 '),
       `Passive Perception ${passive(d, 'perception')}, Investigation ${passive(d, 'investigation')}, Insight ${passive(d, 'insight')}`,
       `Saves: ${ABILITIES.map((a) => `${ABILITY_NAMES[a].slice(0, 3)} ${sign(d.saves[a].mod)}`).join(', ')}`, `Initiative ${sign(d.initiative)}`,

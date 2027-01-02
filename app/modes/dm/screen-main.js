@@ -26,6 +26,8 @@ import { bringInBoard, waitingLine } from './bring-in.js';
 import { getReadyBoard } from './get-ready.js';
 import { putAwayBoard, windDownBoard } from './wind-down.js';
 import { fitFight, fitWords } from '../../core/fit.js';
+import { tableFoes } from '../../core/adventure.js';
+import { roll } from '../../core/dice.js';
 import { thingsOf } from '../../core/scene-things.js';
 import { toWorld } from './heights.js';
 import { fits, isLarge, listed, tuck, work } from './desk-fit.js';
@@ -300,6 +302,21 @@ async function tryOut(S, chosen) {
   S.redraw();
 }
 
+/** The rows of the scene's tables that bring somebody. One comes, so the DM presses it, and the numbers above are that row's. */
+function tableRows(S) {
+  const foes = foesHere(S);
+  const rows = tableFoes(S.scene).map((r) => ({ ...r, foes: r.foes.filter((f) => foes.some((x) => x.id === f.id)) })).filter((r) => r.foes.length);
+  if (!rows.length) return null;
+  const take = (r) => {
+    const how = new Map(r.foes.map((f) => [f.id, f.dice ? Math.max(1, Math.min(20, roll(f.dice).total)) : f.count]));
+    const inTable = new Set(rows.flatMap((x) => x.foes.map((f) => f.id)));
+    for (const f of foes) if (how.has(f.id) || (inTable.has(f.id) && f.named)) counts.set(foeKey(S, f), how.get(f.id) || 0);
+    toast(`From the table: ${[...how].map(([id, n]) => `${n} ${foes.find((x) => x.id === id).m.name}`).join(', ')}`, 'ok');
+    S.redraw();
+  };
+  return fold('foe-rows', `From the table (${rows.length})`, rows.map((r) => el('div', { class: 'desk-row foe-row' }, el('span', { class: 'grow' }, r.text), btn('This one', () => take(r), { name: `This row: ${r.text}`, keep: `scr:foe-row:${r.key}` }))), !foesChosen(S).length);
+}
+
 function sceneFoes(S) {
   const foes = foesHere(S);
   if (!foes.length) return null;
@@ -313,7 +330,10 @@ function sceneFoes(S) {
     el('div', { class: 'stepper' }, btn('-', () => set(f, count(f) - 1), { name: `One fewer: ${f.m.name}`, keep: `scr:foe-:${f.id}` }), el('strong', { class: 'num' }, String(count(f))),
       btn('+', () => set(f, count(f) + 1), { name: `One more: ${f.m.name}`, keep: `scr:foe+:${f.id}` })),
     el('button', { type: 'button', class: 'book-link grow', 'data-tells': `foe:${f.id}`, onClick: () => openMonster(f.id) }, f.m.name),
-    el('span', { class: 'muted fine' }, `CR ${f.m.crText ?? f.m.cr ?? '?'}${f.named ? '. Only named here' : ''}`))),
+    el('span', { class: 'muted fine' }, `CR ${f.m.crText ?? f.m.cr ?? '?'}${f.with ? '. Stands with the party' : f.named ? '. Only named here' : ''}`),
+    f.dice ? btn(`Roll ${f.dice}`, () => { const n = Math.max(1, Math.min(20, roll(f.dice).total)); toast(`${f.dice}: ${n} ${f.m.name}`, 'ok'); set(f, n); }, { name: `Roll how many: ${f.m.name}, ${f.dice}`, keep: `scr:foe-dice:${f.id}` }) : null,
+    f.with ? el('p', { class: 'muted fine foe-with' }, `"${f.with}" If it turns on them, say how many.`) : null)),
+  tableRows(S),
   S.heroes.length && chosen.length ? fine(`${word} for this party, ${xp.toLocaleString()} XP.`) : null,
   fit ? el('p', { class: 'fine' }, `To fit the party: ${fitWords(fit)} `, btn('Do that', () => S.act(() => setFit(S, S.scene, fit.counts)), { name: 'Fit the fight to the party', keep: 'scr:fit' })) : null,
   !S.run && tried.key === triedFor(S, chosen) ? el('div', { role: 'status' }, tried.busy ? fine('The fight is being tried out.') : tried.lines.map((t) => fine(t))) : null,

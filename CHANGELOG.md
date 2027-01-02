@@ -16,6 +16,13 @@ and are left as they are.
 ## [Unreleased]
 
 ### Added
+- **The party is who plays here.** How hard a fight is, the chances at a check and the map count the heroes of this campaign, or who sits at the open table,
+  and no longer every hero on the computer. On Party the others stand apart, with "They play here" and "Not in this campaign".
+- **Removing a hero** is a button on Party and in the Lobby, table open or not. It asks first and offers a file of the hero. One that somebody plays, or that is
+  in the fight, is not removed.
+- **A finished campaign says so** on every tab, with "Play on". Early in an adventure, "It is finished" asks whether only the evening ended.
+- **Foes as the book counts them.** "1d4 + 2 ogres" is five and not two, and a button rolls it. A monster that stands only in a table is offered by its row. One who fights
+  beside the party is no foe, and the sentence says why. "An ogre" is linked as "two ogres" was; a statue of one is not.
 - **The arena: a fight on the squares of the living map.** Roll initiative with a scene open, and its map gets a grid of 5-foot squares, with
   everybody on it where the map had them. It can be small (20 by 20), standard (30 by 30), large (40 by 40) or large and wide (40 by 30), and the
   whole place or one room of it. The app suggests a size, and the DM picks. Walls, trees, tables, rivers and bridges on the map are walls,

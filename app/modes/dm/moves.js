@@ -5,6 +5,7 @@
  */
 
 import { el, getState, sources, toast } from '../../core/store.js';
+import { partyNow } from '../../core/party.js';
 import * as sfx from '../../core/sfx.js';
 import { compendiumWithCustom } from '../../core/db.js';
 import { changeCampaign, logStanding } from '../../core/campaign.js';
@@ -173,7 +174,7 @@ async function tell(campaign, done) {
 }
 
 /** The party as it is, or four heroes of level 3 when there is none yet. */
-const levels = () => (getState().characters || []).map((c) => derive(c, sources()).level).filter(Boolean);
+const levels = (campaign) => partyNow(getState().characters, campaign).map((c) => derive(c, sources()).level).filter(Boolean);
 
 function offerRow(campaign, o, desk) {
   const who = factionOf(campaign, o.factionId)?.name || regionOf(campaign, o.regionId)?.name || 'The world';
@@ -210,7 +211,7 @@ function offerRow(campaign, o, desk) {
   const fight = !o.fight ? null : o.fightId && (campaign.encounterTemplates || []).some((t) => t.id === o.fightId)
     ? el('span', { class: 'fine muted' }, 'Its fight is ready on Combat')
     : button('fight', 'Prepare the fight', async () => {
-      const party = levels();
+      const party = levels(campaign);
       const got = muster(await compendiumWithCustom('monsters'), { ...o.fight, levels: party, seed: `${campaign.moves.seed}:${o.id}:${longHash(party.join())}` });
       if (!got) { toast(`The bestiary has no ${o.fight.folk} weak enough for this party`, 'warn'); return; }
       desk().keep(await prepareFight(desk().campaign, o, about, got));

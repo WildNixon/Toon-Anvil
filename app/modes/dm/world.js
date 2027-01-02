@@ -13,6 +13,7 @@
  */
 
 import { getState, el, keeping, md, sign, toast, sources } from '../../core/store.js';
+import { partyNow } from '../../core/party.js';
 import { encounterBudget, CR_XP, ABILITIES } from '../../core/rules2024.js';
 import { changeRecord, db } from '../../core/db.js';
 import * as session from '../../core/session.js';
@@ -132,7 +133,7 @@ function draw() {
 /** What was typed, or the party there is, or four of level three. */
 function levels() {
   if (build.partyLevels) return build.partyLevels;
-  const own = (getState().characters || []).map((c) => derive(c, ctx.sources()).level).filter(Boolean);
+  const own = partyNow(getState().characters).map((c) => derive(c, ctx.sources()).level).filter(Boolean);
   return own.length ? own : [3, 3, 3, 3];
 }
 
