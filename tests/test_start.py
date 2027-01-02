@@ -10,6 +10,7 @@ import json
 import re
 import shutil
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -56,6 +57,37 @@ class Worker(Browser):
         text = file.read_text(encoding="utf-8")
         self.assertIn(was, text)
         file.write_text(text.replace(was, now, 1), encoding="utf-8")
+
+    def test_an_update_takes_over_while_a_file_is_never_answered(self):
+        """The browser waits with the next version as long as the old worker has a request open."""
+        self.write("sw.js", "SLOW = 20000", "SLOW = 1500")
+        self.write("sw.js", "LOST = 40000", "LOST = 3000")
+        version = "toon-anvil-v" + (APP.parent / "VERSION").read_text(encoding="utf-8").strip()
+        held, let_go = [], threading.Event()
+        self.addCleanup(let_go.set)
+
+        class Holding(self.srv.RequestHandlerClass):
+            def do_GET(self):
+                if "held=" in self.path or "no-such-picture" in self.path:
+                    held.append(self.path)
+                    let_go.wait(120)
+                super().do_GET()
+        self.srv.RequestHandlerClass = Holding
+        page = self.page(workers="allow")
+        page.goto(self.base)
+        page.wait_for_function("() => !!navigator.serviceWorker?.controller", timeout=60000)
+        page.evaluate("""() => { window.got = [];
+          fetch('/core/rng.js?held=1').then(async (r) => got.push((await r.text()).length > 100), () => got.push('lost'));
+          fetch('/assets/no-such-picture.png').then(() => got.push('came'), () => got.push('gone')); }""")
+        for _ in range(100):
+            if len(held) >= 2:
+                break
+            page.wait_for_timeout(50)
+        self.assertEqual(len(held), 2)
+        self.write("sw.js", version, "toon-anvil-v99.0.0")
+        page.evaluate("async () => { await (await navigator.serviceWorker.getRegistration()).update(); }")
+        self.until(page, "async () => (await caches.keys()).join() === 'toon-anvil-v99.0.0'", timeout=30)
+        self.assertEqual(page.evaluate("got"), [True, "gone"], "what is kept is given, and what is not is a lost one")
 
     def test_nothing_is_sent_twice_and_nothing_old_stays(self):
         version = "toon-anvil-v" + (APP.parent / "VERSION").read_text(encoding="utf-8").strip()

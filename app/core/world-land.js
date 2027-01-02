@@ -236,7 +236,8 @@ function standing(campaign, holders, stand) {
     for (const t of list(f.ties)) {
       const to = isObject(t) && isObject(t.to) && t.to.kind === 'factions' ? t.to.id : null;
       const got = to !== f.id && holders.includes(to) ? standOf(t) : null;
-      if (!got) continue;
+      // One with `past` is out of a kept line of the history itself (history-use.js), and no news to it, until the DM writes in it how the two stand.
+      if (!got || (t.past === true && !got.sure)) continue;
       const key = touchKey(f.id, to);
       const had = out.get(key);
       const sure = had?.from === 'tie';

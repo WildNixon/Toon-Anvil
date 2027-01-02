@@ -53,6 +53,13 @@ WAR_AGE = (2, 6)                         # a war of today began so many years ag
 #                                          than the engine lets any war last (war_most)
 TRIES = 5                                # so often a war of today begins in another year, until it has a fight in it
 LEFT_OUT = ("sheet", "houses", "kin")
+MOST_RULED = 40                          # what the DM struck and stated, in one history
+# What the DM can strike, and for how many years after it that does not come to the same place or the same two either. A
+# war that is struck takes its battles and its peace with it. An army that did not sit down before a town in the year
+# the DM struck would sit there the next: so what belongs to a war stays away for as long as one can last.
+STRIKES = {"war": 0, "battle": 8, "siege": 8, "taking": 8, "retreat": 8, "sickness": 5, "hunger": 5, "failed harvest": 0}
+TELL = 5                                 # sentences of a battle
+NO_RUIN = 30                             # a wall that did not fall in one year would fall in the next
 RULES = "land-1"                         # changes when the numbers above or the way a land is made change
 
 _ID = "[a-z]{24}"
@@ -154,6 +161,35 @@ def checked(land) -> dict:
     return {"places": [lands[k] for k in sorted(lands)], "powers": [held[k] for k in sorted(held) if k in used],
             "touch": [list(p) for p in sorted(pairs)],
             "ties": [[*pair, ties[pair]] for pair in sorted(ties) if used.issuperset(pair)]}
+
+
+def checked_rulings(rows) -> list[dict]:
+    """What the DM struck and stated of a history, checked, in the order it was made: {"id", "do": "strike", "at",
+    "kind", "subject", "other"} is one of its lines that never happened, and {"id", "do": "state", "ago", "subject",
+    "other"} a war between two that did, so many years before the last. The two are the DM's own ids."""
+    if rows is None:
+        return []
+    if not isinstance(rows, list):
+        raise ValueError("What you struck and stated must be a list.")
+    if len(rows) > MOST_RULED:
+        raise ValueError(f"A history can hold {MOST_RULED} things you struck or stated at most.")
+    out = []
+    for row in rows:
+        if not isinstance(row, dict) or row.get("do") not in ("strike", "state"):
+            raise ValueError("Each thing you ruled on is struck or stated.")
+        one = {"id": _text(row.get("id"), MOST_ID, "The mark of what you ruled"), "do": row["do"],
+               "subject": _text(row.get("subject"), MOST_ID, "Whom it is about")}
+        other, year = row.get("other", ""), row.get("at" if one["do"] == "strike" else "ago")
+        if not isinstance(other, str) or len(other) > MOST_ID:
+            raise ValueError("Whom it is about must be given as ids.")
+        if isinstance(year, bool) or not isinstance(year, int) or not 0 <= year <= 5000:
+            raise ValueError("What you struck or stated needs its year, as a whole number.")
+        if one["id"] in (x["id"] for x in out):
+            raise ValueError("Two things you ruled on have the same mark.")
+        one.update({"other": other, "at": year, "kind": _text(row.get("kind"), 40, "What happened")} if one["do"] == "strike" else
+                   {"other": other, "ago": year})
+        out.append(one)
+    return out
 
 
 def _hashed(*parts: str) -> bytes:
@@ -337,6 +373,7 @@ SAID = (
     ("war", "{a} went to war with {d} to break the embargo.", WAR + " to break an embargo."),
     ("war", "{a} went to war with {d} over a wrong not yet answered.", WAR + " over a wrong not yet answered."),
     ("war", "{a} went to war with {d}, its equal in strength.", WAR + ", for the two were near equal in strength."),
+    ("war", "{a} went to war with {d}.", WAR + "."),     # the DM stated it, and nothing in the world explains it
     ("peace", "{a} and {d} made peace with nothing won. A truce stands between them.",
      "{a} and {d} made peace, and neither gained anything by it." + TRUCE),
     ("peace", "{d} held off {a}, and peace was made with nothing conceded. A truce stands between them.",
@@ -526,9 +563,10 @@ class Teller:
         return out
 
     def unfought(self, peace: dict) -> bool:
-        """Did this war end before the two had met at all? Not of a war whose beginning is not known."""
+        """Did this war end before the two had met at all? Not of a war whose beginning is not known. No war
+        ends in the year it began, so one of that year is the next one."""
         both = frozenset((peace["subject"], peace["other"]))
-        began = max((y for y in self.war.get(both, ()) if y <= peace["year"]), default=None)
+        began = max((y for y in self.war.get(both, ()) if y < peace["year"]), default=None)
         return began is not None and not any(began <= y <= peace["year"] for y in self.fight.get(both, ()))
 
     def id(self, word: str) -> str:
@@ -651,12 +689,14 @@ class Teller:
 # --------------------------------------------------------------------------
 
 
-def begin(land: dict, seed: int, last: int = 900) -> tuple:
-    """(a run ready to work, its rulings, who tells it) for a checked land, whose `last` year is the campaign's own."""
+def begin(land: dict, seed: int, last: int = 900, book: dict | None = None) -> tuple:
+    """(a run ready to work, its rulings, who tells it) for a checked land, whose `last` year is the campaign's own.
+    `book`, where given, is filled with the account of every battle (campaign.py)."""
     from worldengine import history
     from worldengine.rulings import Rulings
     parts = [name for name, _switch in history.PARTS if name not in LEFT_OUT]
-    run = history.begin(world_of(land, seed, last), parts, seed)
+    world = world_of(land, seed, last)
+    run = history.begin(world if book is None else {**world, "battle_book": book}, parts, seed)
     rulings = Rulings(run.seed, run.tied["rules"], run.tied["numbers"], run.tied["map"])
     # The great ships, and the craft that stands in for them, are the engine's own setting. With no route to what they
     # are built from nobody has the first, and with this nobody finds the second.
@@ -713,10 +753,94 @@ def _today(run, rulings, land: dict, last: int) -> dict:
 FIGHTS = ("battle", "siege", "taking")
 
 
-def _as_said(events: list[dict], wars: dict, state, land: dict) -> list[dict]:
-    """The wars of today in the engine's own sentence, with who began it and why: a thing that is stated to the engine
-    is told in the words it was stated in. And what was fought in them is told, however small."""
+def _war_line(state, marks: list, pair) -> str:
+    """The engine's own sentence for the war that is on between two, with who began it and why: a thing that is stated
+    to the engine is told in the words it was stated in."""
     from worldengine import relations
+    i, j = sorted(marks.index(m) for m in pair)
+    count = len(marks)
+    _ends, _year, who, code = state.lists["war_now"][4 * (i * count + j):4 * (i * count + j) + 4]
+    a, d = (i, j) if who == 1 else (j, i)
+    again = code == 1 and state.lists["tie_won"][a * count + d]
+    words = relations.AGAIN if again else relations.TERMS[code - 1][1] if code else "{a} went to war with {d}."
+    return words.format(a=marks[a], d=marks[d])
+
+
+def _ruled(run, rulings, teller, land: dict, rows: list, last: int) -> tuple[list, dict]:
+    """Work the years with what the DM struck and stated: ([{"id", "fits", "why"}] in the order it was sent, and the
+    sentence of each war that was stated, by its year and the two).
+
+    The regions may have changed since, so each is tried again. What is struck has to be there to be struck. They go by
+    their years, for no year changes one before it, so the history is worked once, and a few years of it again for
+    each. One that no longer fits does nothing, and that is said: none is lost without a word."""
+    from worldengine import events, relations
+    realms = _realms(land)
+    marks = [r["token"] for r in realms]
+    own = {r["id"]: r["token"] for r in sorted(realms, key=lambda r: not r["free"])}     # a power before a place of its id
+    today = {frozenset((a, b)) for a, b, how, _since in _stood(land, run.seed, last) if how == "war"}
+    over = {_token("p", land["places"][i]["id"]): r["token"] for r in realms for i in r["places"]}
+    longest, found, said, struck = relations.numbers()["war_longest"], {}, {}, set()
+    now_at_war = last - 3 * WAR_AGE[1]                  # from here on _today drops the wars of those who are at war today
+    its = "It belongs to a war that is on today. Say under \"How your factions stand\" that the two are not at war."
+    year_of = lambda row: row["at"] if row["do"] == "strike" else last - row["ago"]
+
+    def strike(row: dict, year: int) -> str:
+        run.to(year, rulings)
+        kind = row["kind"]
+        stays = NO_RUIN if kind.endswith(" ruined") else STRIKES.get(kind)
+        if stays is None:
+            return "This is not a thing that can be struck."
+        e = next((e for e in run.events.get(year, ()) if e["kind"] == kind and teller.id(e["subject"]) == row["subject"]
+                  and teller.id(e["other"]) == row["other"]), None)
+        if e is None:
+            # What a war of today brings comes into the years after all this, so it cannot be found here.
+            here = {own.get(row["subject"]), over.get(_token("p", row["subject"]))}
+            if year > last - WAR_AGE[1] and any(here & pair and (kind.endswith(" ruined") or kind in (*FIGHTS, "retreat")) for pair in today):
+                return its
+            return "It is not in the history of your regions as they are now."
+        pair = frozenset((e["subject"], e["other"]) if kind == "war" else (over.get(e["subject"]), e["other"]))
+        if pair in today and kind in ("war", *FIGHTS, "retreat") and year >= now_at_war:
+            return its
+        if kind == "war":
+            if (year, *sorted(pair, key=marks.index)) in said:
+                return "You said yourself that this war happened. Take that back instead."
+            struck.add((year, pair))
+        rulings.add("drop", year, "it never happened", "always", event=kind, subject=e["subject"], other=e["other"],
+                    until=min(last, year + stays))
+        return ""
+
+    def state(row: dict, year: int) -> str:
+        a, b = own.get(row["subject"]), own.get(row["other"])
+        if not a or not b or a == b:
+            return "One of the two holds no region now."
+        a, b = sorted((a, b), key=marks.index)
+        if (year, a, b) in said:
+            return "You have said that already."
+        if (year, frozenset((a, b))) in struck:
+            return "You said that this war never happened. Take that back first."
+        if frozenset((a, b)) in today and year >= now_at_war:
+            return "The two are at war today, and this is too close to the beginning of that war."
+        if year > last - longest:
+            return f"A war can last {longest} years, and would still be on today. Choose an earlier year."
+        line = f"{a} went to war with {b}."
+        n = rulings.add("pin", year, "it happened", "always", event="war", subject=a, other=b, line=line)["n"]
+        run.to(year, rulings)
+        if any(e["kind"] == "war" and (e["subject"], e["other"]) == (a, b) and e["causes"] != [events.NO_CAUSE]
+               for e in run.events.get(year, ())):
+            said[year, a, b] = _war_line(run.state, marks, (a, b))
+            return ""
+        rulings.add("lift", 1, "they were at war already", "always", ruling=n)
+        return "The two were at war already in that year."
+    for row in sorted(rows, key=year_of):                # of one year in the order they were made
+        year = year_of(row)
+        found[row["id"]] = (strike if row["do"] == "strike" else state)(row, year) if 1 <= year <= last else \
+            "Its year is not in this history."
+    return [{"id": row["id"], "fits": not found[row["id"]], "why": found[row["id"]]} for row in rows], said
+
+
+def _as_said(events: list[dict], wars: dict, state, land: dict, stated: dict | None = None) -> list[dict]:
+    """The wars of today and those the DM stated in the engine's own sentence. And what was fought in those of today is
+    told, however small."""
     realms, out = _realms(land), []
     marks = [r["token"] for r in realms]
     over = {frozenset(pair): year for pair, year in wars.items()}
@@ -724,13 +848,9 @@ def _as_said(events: list[dict], wars: dict, state, land: dict) -> list[dict]:
     for e in events:
         pair = frozenset((e["subject"], e["other"]))
         if e["kind"] == "war" and over.get(pair) == e["year"]:
-            i, j = sorted(marks.index(m) for m in pair)
-            count = len(marks)
-            _ends, _year, who, code = state.lists["war_now"][4 * (i * count + j):4 * (i * count + j) + 4]
-            a, d = (i, j) if who == 1 else (j, i)
-            again = code == 1 and state.lists["tie_won"][a * count + d]
-            words = relations.AGAIN if again else relations.TERMS[code - 1][1]
-            e = {**e, "line": words.format(a=marks[a], d=marks[d]), "today": True}
+            e = {**e, "line": _war_line(state, marks, pair), "today": True}
+        elif e["kind"] == "war" and (e["year"], e["subject"], e["other"]) in (stated or {}):
+            e = {**e, "line": stated[e["year"], e["subject"], e["other"]], "stated": True}
         elif e["kind"] in FIGHTS and e["year"] > over.get(frozenset((e["other"], holder.get(e["subject"]))), e["year"]):
             e = {**e, "rank": min(e["rank"], 2)}
         out.append(e)
@@ -786,18 +906,50 @@ def _stands(run, land: dict, teller: Teller, wars: dict, last: int) -> list[dict
     return rows[:6]
 
 
-def work(seed: int, years: int, land: dict) -> dict:
-    """The history of a checked land: {"told": the engine's events with our words in them, "stands": how things are in
-    the last year, "faults", "check", "realms", "rules"}."""
+def _battles(told: list[dict], book: dict, teller: Teller) -> None:
+    """Each battle told in a few sentences, in the DM's names: how it began, what came last before the end, and the end.
+    It is the battle the line is about, and not another like it: the engine writes its account while it is fought."""
+    marks = re.compile("Zq[prz]" + _ID)
+    for e in told:
+        if e["kind"] == "battle" and (e["year"], *e["mark"]) in book:
+            whole = book[(e["year"], *e["mark"])]["told"]
+            some = whole if len(whole) <= TELL else [whole[0], *whole[1 - TELL:]]
+            e["told"] = [teller.begun(marks.sub(lambda m: teller.name(m.group()), line)) for line in some]
+
+
+def _towns(run, land: dict, teller: Teller, last: int) -> dict:
+    """The chief town of each region in the last year: {its id: {"quarters": [{"name", "bearing", "condition",
+    "since", "why"}], "walls": {"condition", "since", "why"} or None}}. All of it is invented by rule."""
+    from worldengine import towns
+    world, n, out = world_of(land, run.seed, last), towns.numbers(), {}
+    for p in land["places"]:
+        mark = _token("p", p["id"])
+        facts = towns.of_run(world, run, mark, n)
+        row = lambda condition, since, cause: {"condition": condition, "since": None if condition == "whole" else since,
+                                               "why": WHY_RUINED.get(cause, "") if condition == "in ruin" else ""}
+        ring = towns.circuit(run.seed, facts, last, n)
+        out[p["id"]] = {"quarters": [{"name": q["name"], "kind": q["kind"], "bearing": q["bearing"], **row(q["condition"], q["since"], q["cause"])}
+                                     for q in towns.plan(run.seed, facts, last, n)],
+                        "walls": ring and row(*ring[2:])}
+    return out
+
+
+def work(seed: int, years: int, land: dict, ruled: list | None = None) -> dict:
+    """The history of a checked land, with what the DM struck and stated in it: {"told": the engine's events with our
+    words in them, "stands": how things are in the last year, "ruled": which of the DM's words fit, "towns", "faults",
+    "check", "realms", "rules"}."""
     from worldengine import history, relations
-    run, rulings, teller = begin(land, seed, years)
+    book = {}
+    run, rulings, teller = begin(land, seed, years, book)
     # The last year is the campaign's own. Another war still on in it would tell the DM that two of theirs are at war
     # today, and leave a place they hold with its enemy.
     late = max(1, years - relations.numbers()["war_longest"] + 1)
     rulings.add("number", late, "who is at war by the last year is the DM's to say", "always", name="war_odds", value=0)
+    fits, stated = _ruled(run, rulings, teller, land, ruled or [], years)
     wars = _today(run, rulings, land, years)
     teller.today = {frozenset(pair) for pair in wars}
-    told = teller.told(_as_said(run.told(), wars, run.state, land))
-    return {"told": told, "stands": _stands(run, land, teller, wars, years), "faults": len(run.faults),
-            "check": run.chain[run.state.year][:16], "realms": [r["name"] for r in teller.realm.values()],
+    told = teller.told([{**e, "mark": (e["subject"], e["other"])} for e in _as_said(run.told(), wars, run.state, land, stated)])
+    _battles(told, book, teller)
+    return {"told": told, "stands": _stands(run, land, teller, wars, years), "ruled": fits, "towns": _towns(run, land, teller, years),
+            "faults": len(run.faults), "check": run.chain[run.state.year][:16], "realms": [r["name"] for r in teller.realm.values()],
             "rules": history.RULES + " " + RULES}

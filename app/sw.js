@@ -223,6 +223,7 @@ const SHELL = [
   './core/calendar-text.js',
   './core/timeline.js',
   './core/world-history.js',
+  './core/history-use.js',
   './core/realm.js',
   './core/world-land.js',
   './core/strikes.js',
@@ -332,6 +333,8 @@ const SHELL = [
   './modes/dm/realm.js',
   './modes/dm/realm-here.js',
   './modes/dm/worldhistory.js',
+  './modes/dm/history-lines.js',
+  './modes/dm/region-history.js',
   './modes/dm/strikes.js',
   './modes/dm/moves.js',
   './modes/dm/news.js',
@@ -840,6 +843,27 @@ const plain = (url) => url.href.split(/[?#]/)[0].replace(/\/~[0-9a-f]{12}\//, '/
 // older mark than the page's. Without an address of its own it has the one it is asked by.
 const bare = (r) => new Response(r.body, { status: r.status, statusText: r.statusText, headers: r.headers });
 
+// A request that is never answered holds the page that asked, and the browser does not let
+// the next version take over while one is open. So after a while the kept copy will do, and
+// a file that is not kept is a lost one, which whoever wants it asks for again.
+const SLOW = 20000;
+const LOST = 40000;
+async function fromServer(request) {
+  const asked = fetch(request);
+  // A module of this version is never answered with that of another: the two would not fit together.
+  const markOf = (at) => /\/~([0-9a-f]{12})\//.exec(at || '')?.[1];
+  const mark = markOf(request.url);
+  if (mark && markOf((await caches.match(plain(new URL(request.url))))?.url) !== mark) return asked;
+  const after = (ms) => new Promise((done) => { setTimeout(done, ms, null); });
+  const soon = await Promise.race([asked, after(SLOW)]);
+  if (soon) return soon;
+  const kept = await caches.match(plain(new URL(request.url)), { ignoreSearch: true });
+  const late = kept ? null : await Promise.race([asked, after(LOST - SLOW)]);
+  if (late) return late;
+  asked.catch(() => {});
+  throw new Error(`no answer for ${request.url}`);
+}
+
 self.addEventListener('fetch', (event) => {
   const { request } = event;
   if (request.method !== 'GET') return;
@@ -860,7 +884,7 @@ self.addEventListener('fetch', (event) => {
   if (url.search) {
     event.respondWith((async () => {
       try {
-        const fresh = await fetch(request);
+        const fresh = await fromServer(request);
         if (fresh.ok) {
           // Store under the bare URL so the next plain request gets the new file.
           (await caches.open(VERSION)).put(plain(url), fresh.clone());
@@ -894,7 +918,7 @@ self.addEventListener('fetch', (event) => {
     event.respondWith((async () => {
       const cached = await caches.match(plain(url), { ignoreSearch: true });
       if (cached) return bare(cached);
-      const response = await fetch(request);
+      const response = await fromServer(request);
       if (response.ok) (await caches.open(VERSION)).put(plain(url), response.clone());
       return response;
     })());
@@ -904,7 +928,7 @@ self.addEventListener('fetch', (event) => {
   // Everything else - all app source - is network-first.
   event.respondWith((async () => {
     try {
-      const response = await fetch(request);
+      const response = await fromServer(request);
       if (response.ok) {
         (await caches.open(VERSION)).put(plain(url), response.clone());
       }

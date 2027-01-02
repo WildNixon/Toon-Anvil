@@ -61,13 +61,13 @@ export async function once(key, work, said = '') {
 }
 
 /** Before the players are shown a line of the world engine's: one it gave the DM alone, or one with a faction or a region in it that they have not heard of. */
-export function sureToShow(page, campaign) {
+export function sureToShow(page, campaign, asks = 'Show this to the players?') {
   const all = unheardIn(page, campaign);
   const unheard = all.filter((x) => x.what !== 'gone');
   const why = [isSecret(page) ? 'The history gave you this line as only for you: nobody in the world is meant to know it yet.' : '',
     unheard.length ? `It is about what the players have not heard of: ${inWords(unheard.map((x) => `the ${x.what} ${x.name}`))}.` : '',
     all.length > unheard.length ? 'It names a region or a faction that is no longer in your campaign. Have the players heard of it?' : ''].filter(Boolean);
-  return !why.length || window.confirm(`Show this to the players?\n\n${why.join('\n\n')}`);
+  return !why.length || window.confirm(`${asks}\n\n${why.join('\n\n')}`);
 }
 
 export const showButton = (page, campaign) => el('button', {

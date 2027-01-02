@@ -793,7 +793,9 @@ class TheMissingJoins(_features.Ways):
     def test_the_foes_of_a_scene_can_be_tried_out(self):
         page = self.desk("dm-screen/combat")
         page.wait_for_selector("[data-keep='scr:foes']", state="attached")
-        before = self.disk("campaigns", "c")
+        # How the book sounds is worked out by itself after a campaign is opened, and may be saved at any moment here.
+        kept = lambda: {k: v for k, v in self.disk("campaigns", "c").items() if k not in ("voice", "updatedAt")}  # noqa: E731
+        before = kept()
         for fold in page.locator("details:has([data-keep='scr:foes']):not([open]) > summary").all():
             fold.click()
         page.locator("[data-keep^='scr:foe+:']").first.click()
@@ -803,7 +805,7 @@ class TheMissingJoins(_features.Ways):
         # Other foes are another fight, and the old answer does not stand under them.
         page.locator("[data-keep^='scr:foe+:']").first.click()
         page.wait_for_selector("text=/Tried \\d+ times/", state="detached")
-        self.assertEqual(self.disk("campaigns", "c"), before, "a trial writes nothing")
+        self.assertEqual(kept(), before, "a trial writes nothing")
         self.assertEqual(page.crashed, [])
 
     def test_a_house_rule_leads_to_the_rule_it_is_about(self):

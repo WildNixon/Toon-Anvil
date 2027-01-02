@@ -328,8 +328,8 @@ class WhatIsHeard(Talks):
                           (lambda: self.taken(move(1), token=self.ann), ("pages", None)), (self.save("done"), ("scenes", None))):
             act()
             self.assertEqual([(c["kind"], c["id"]) for c in phone()["changes"]], [want])
-        self.assertEqual([[(c["kind"], c["id"]) for c in desk()["changes"]] for _ in range(2)],
-                         [[("pages", None)], [("scenes", None)]], "no seat: it hears that a talk moved, and asks with its token")
+            # Read after each of them: what a reader has not heard yet may come to it in one piece.
+            self.assertEqual([(c["kind"], c["id"]) for c in desk()["changes"]], [(want[0], None)], "no seat: it hears that a talk moved, and asks with its token")
 
 
 class AMove(Talks):
