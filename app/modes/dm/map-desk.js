@@ -128,7 +128,7 @@ export function mapForFight() {
   const region = regions().find((r) => r.id === (here.regionId || S.campaign.currentRegionId)) || null;
   let wind = null;
   try { wind = region ? weatherFor(S.ctx.tables, { seed: S.campaign.seed, day: S.campaign.day, region })?.wind || null : null; } catch { /* then there is none to speak of */ }
-  return { id: here.id, map: here.id === at ? asItStands(map, st) : map, wind };
+  return { id: here.id, surprised: here.run?.lay?.fight?.surprised || null, map: here.id === at ? asItStands(map, st) : map, wind };
 }
 
 /** The region the campaign is in now, for a fight that is in no scene. */
@@ -465,6 +465,20 @@ export const silence = () => quiet();
 /* ---- what the DM changes ---- */
 
 /** For good: it is saved with the scene. `change` gets what is kept and gives it back changed. */
+/** What the DM kept of the sizes and places of the scene that is open (core/lay.js), or what a model found of them. */
+export async function keepLay(change) {
+  try {
+    await writePage(page, (p) => { const { lay, ...run } = p.run || {}; const next = change(lay || null); return { ...p, run: next ? { ...run, lay: next } : run }; });
+    send();
+    return true;
+  } catch (err) { toast(err.message || String(err), 'bad'); tell(); return false; }
+}
+/** Change a page through the DM's screen. The one that is open here goes on as it was saved. */
+export async function writePage(which, change) {
+  const saved = await S.write(which, change);
+  if (saved?.id === at) page = page.joined ? { ...saved, parts: page.parts, foes: page.foes, joined: page.joined } : saved;
+  return saved;
+}
 export async function keep(change) {
   // What the map is laid out by stays, for when the campaign is copied and its ids are others.
   const write = (rec) => { const was = rec && typeof rec === 'object' ? rec : {}; return { ...(was.salt ? { salt: was.salt } : {}), seed: was.seed || longHash(at === 'world' ? S.campaign.id : page.id), ...change(was) }; };

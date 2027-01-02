@@ -11,7 +11,7 @@
  */
 
 import { GROUNDS } from './living-map.js';
-import { blob, dice, inside } from './map-shape.js';
+import { dice, inside, wallOf } from './map-shape.js';
 import { HIGHEST, KINDS, LOWEST, SIZES, SQ, heightLetter } from './grid.js';
 
 const held = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
@@ -43,8 +43,20 @@ export function airOf({ light, sky, ground }, wind = null) {
   return out;
 }
 
+/** How many squares a place takes with the walls around it, or null while the feet of one of its rooms are not known. */
+export function trueSize(map, room = null) {
+  const rooms = room ? map.rooms.filter((r) => r.id === room) : map.rooms;
+  if (!rooms.length || !rooms.every((r) => r.sized)) return null;
+  const span = (at, size) => Math.ceil((Math.max(...rooms.map((r) => r[at] + r[size] / 2)) - Math.min(...rooms.map((r) => r[at] - r[size] / 2))) / SQ) + 2;
+  return [span('x', 'w'), span('y', 'h')];
+}
+
 /** Which size suits it: a room or few is small, many or something huge is large. */
 export function sizeFor(map, room, many, huge = false) {
+  // Where the feet are known, the smallest that holds them.
+  const need = trueSize(map, room);
+  const fits = need && ['small', 'standard', 'wide', 'large'].find((id) => need[0] <= SIZES[id][0] && need[1] <= SIZES[id][1]);
+  if (fits) return fits;
   if (huge || many > 14) return 'large';
   if (!room && map.rooms.length > 1) return 'large';
   return room && map.rooms.length > 1 && many <= 9 ? 'small' : 'standard';
@@ -65,13 +77,25 @@ const toLine = ([x, y], [ax, ay], [bx, by]) => {
 };
 
 const walled = (ground) => GROUNDS[ground]?.inside === true;
-const wallOf = (r) => blob({ seed: r.seed, x: r.x, y: r.y, w: r.w, h: r.h, square: r.square, n: r.square ? 40 : 56 });
 
 /** The map, drawn out to so many squares: the whole of it, or one room. */
 function drawnOut(map, { w, h, room }) {
   const rooms = room ? map.rooms.filter((r) => r.id === room) : map.rooms;
   const one = map.rooms.length === 1;
   const [W, H] = [w * SQ, h * SQ];
+  const ids = new Set(rooms.map((r) => r.id));
+  const here = (p) => ids.has(p.room) || one;
+  const put = (to, kx, ky) => ({ ...map, w: W, h: H, rooms: rooms.map((r) => ({ ...r, ...to(r), w: Math.round(r.w * kx), h: Math.round(r.h * ky) })), ways: map.ways.filter((v) => ids.has(v.a) && ids.has(v.b)),
+    decor: map.decor.filter(here).map((d) => ({ ...d, ...to(d) })), things: map.things.filter(here).map((t) => ({ ...t, ...to(t) })) });
+  // Rooms whose feet are known are not drawn out: a square is 5 feet, and the walls lie on the squares.
+  const need = trueSize(map, room);
+  if (need && need[0] <= w && need[1] <= h) {
+    const [l, t] = [Math.min(...rooms.map((r) => r.x - r.w / 2)), Math.min(...rooms.map((r) => r.y - r.h / 2))];
+    const [dx, dy] = [Math.max(1, Math.floor((w - need[0]) / 2) + 1) * SQ - l, Math.max(1, Math.floor((h - need[1]) / 2) + 1) * SQ - t];
+    const on = put((p) => ({ x: Math.round(p.x + dx), y: Math.round(p.y + dy) }), 1, 1);
+    const fits = (d) => d.x >= 0 && d.y >= 0 && d.x < W && d.y < H;
+    return { ...on, decor: on.decor.filter(fits), things: on.things.map((x) => (fits(x) ? x : { ...x, x: held(x.x, 0, W - 1), y: held(x.y, 0, H - 1) })) };
+  }
   // Inside, the walls are the edge of it: the squares the DM chose are for the fight, and not for the rock around it.
   const pts = rooms.flatMap(wallOf);
   const [x0, y0, x1, y1] = [Math.min(...pts.map((p) => p[0])), Math.min(...pts.map((p) => p[1])), Math.max(...pts.map((p) => p[0])), Math.max(...pts.map((p) => p[1]))];
@@ -79,10 +103,7 @@ function drawnOut(map, { w, h, room }) {
   const box = one && !walled(map.ground) ? [0, 0, map.w, map.h] : [x0 - mx, y0 - my, x1 + mx, y1 + my];
   const [kx, ky] = [W / (box[2] - box[0]), H / (box[3] - box[1])];
   const to = (p) => ({ x: Math.round((p.x - box[0]) * kx), y: Math.round((p.y - box[1]) * ky) });
-  const ids = new Set(rooms.map((r) => r.id));
-  const here = (p) => ids.has(p.room) || one;
-  return { ...map, w: W, h: H, rooms: rooms.map((r) => ({ ...r, ...to(r), w: Math.round(r.w * kx), h: Math.round(r.h * ky) })), ways: map.ways.filter((v) => ids.has(v.a) && ids.has(v.b)),
-    decor: map.decor.filter(here).map((d) => ({ ...d, ...to(d) })), things: map.things.filter(here).map((t) => ({ ...t, ...to(t) })) };
+  return put(to, kx, ky);
 }
 
 /** The squares whose middle is no farther from a point than so many points, and always the one it is on. */

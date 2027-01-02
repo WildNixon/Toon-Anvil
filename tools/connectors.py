@@ -927,7 +927,7 @@ AWAY = "recapAway"                          # among the choices of JOBS; only a 
 # The works that read a book, which has a switch of its own. Each is marked
 # `book` in the catalogue as well, and it takes both.
 # A foe that is not of the free rules is the DM's own words, or a book's. So is homebrew.
-BOOK_JOBS = ("dm_screen_draft", "dm_chapter_draft", "dm_book_holes", "dm_fit_fight", "foe_turn_own", "three_ways_book", "dm_ask_book", "homebrew_effects", "campaign_studio")
+BOOK_JOBS = ("dm_screen_draft", "dm_chapter_draft", "dm_book_holes", "dm_fit_fight", "foe_turn_own", "three_ways_book", "dm_ask_book", "homebrew_effects", "campaign_studio", "dm_scene_lay")
 BOOKS_AWAY = "booksAway"                    # beside the other one, and as strict
 # What reads the book and the record of the evenings together. It is in neither list
 # above, because one switch is not enough for it: it takes both.

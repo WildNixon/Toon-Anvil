@@ -169,7 +169,7 @@ function layBoard({ size = null, room = undefined } = {}) {
   const got = arenaOf(map, { size: size || sizeFor(here.map, part, fight.combatants.length, huge), room: part, wind: here.wind });
   // Everybody is put down anew: the squares are others. What is undone from here on begins here.
   for (const c of fight.combatants) delete c.sq;
-  setBoard(got.board, got.map, { secrets: got.secrets, starts: got.starts, of: here.id, auto: size === null && room === undefined, parts: here.map.rooms.length > 1 ? here.map.rooms.map((r) => ({ id: r.id, name: r.name || `Room ${r.n}` })) : [], moves: [], offers: [], burns: [] });
+  setBoard(got.board, got.map, { secrets: got.secrets, starts: got.starts, surprised: here.surprised || null, of: here.id, auto: size === null && room === undefined, parts: here.map.rooms.length > 1 ? here.map.rooms.map((r) => ({ id: r.id, name: r.name || `Room ${r.n}` })) : [], moves: [], offers: [], burns: [] });
   runner.forgetPlaces();
 }
 function turnGrid(on) {
@@ -607,10 +607,10 @@ export function stageSwitch(redraw) {
   const gridOn = on && (isGrid() || (!fight.arena && wantsGrid()));
   const squares = el('button', { class: 'act ghost small', type: 'button', 'data-keep': 'stage:grid', 'aria-pressed': String(gridOn),
     title: 'The fight is laid on the map of the scene, on squares of 5 feet, with its heights, its cover and its ground. Nothing is stopped by it.',
-    onClick: () => { turnGrid(!gridOn); redraw(); } }, gridOn ? 'Grid: on' : 'Grid: off');
+    onClick: () => { turnGrid(!gridOn); redraw(); } }, gridOn ? 'Grid: on' : 'Grid');
   const press = el('button', { class: 'act ghost small', type: 'button', 'data-keep': 'stage:switch', 'aria-pressed': String(on),
     title: 'The app keeps where everybody stands, in four places, and moves them as they attack. Range, cover and blasts count from there. Nothing is stopped by it.',
-    onClick: () => { turn(!on); redraw(); } }, on ? 'Stage: on' : 'Stage: off');
+    onClick: () => { turn(!on); redraw(); } }, on ? 'Stage: on' : 'Stage');
   const pick = on && !gridOn ? el('select', { 'aria-label': 'Feet between the front lines', title: 'How many feet the two front lines stand apart', 'data-keep': 'stage:gap' },
     arena.GAPS.map((g) => el('option', { value: String(g), selected: g === gap() || null }, `${g} ft`))) : null;
   pick?.addEventListener('change', () => { setGap(Number(pick.value)); redraw(); });

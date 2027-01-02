@@ -24,7 +24,17 @@ and are left as they are.
   when somebody steps in them: nothing lands by itself. Darkness, fog, wind and rain come from the map and the day's weather. The DM
   drags people, or presses them and then a square, paints the ground while it is played, shows rooms one at a time, and is told alone when somebody steps
   on what is hidden. Players see the map on their own screen, tap a foe to aim, and on their turn tap a square to walk there. The big screen shows it too.
-  A part nobody has seen is never sent to a player. "Grid: off" gives back the list, or the four places.
+  A part nobody has seen is never sent to a player. The "Grid" button turns it off and gives back the list, or the four places.
+- **Rooms in their true size.** The app reads room sizes out of a scene by itself ("20 feet by 30 feet", "a 30-foot-square chamber"), and where things
+  stand when the book says it plainly ("against the north wall"). It costs nothing and works offline. The map room has a tab for it, "Sizes and places": each row
+  has the book's own sentence, and the DM keeps it, changes it, or types a size where the book gives none. Nothing on the map moves before that, and every row can go back.
+  A room that was kept is drawn in its true feet, and a fight in it is laid on just those squares. "The look" puts squares of 5 feet over such rooms, on the
+  other screens too, and measures between two. A room whose size nobody gave has a broken edge for the DM, and no squares.
+- **A model may say where the rest stands.** Only by a press, with the price first. It picks a wall or a corner from a list and points at the sentence, and the DM
+  keeps or refuses each one. It is not asked for sizes, and a number it writes is not read. Who may read the book is decided by the same switch as before.
+- **Set up the campaign.** A campaign begun from a book opens the list of all that can be made for it, once its scenes are there: maps, pictures, voices and sounds, each
+  with its count and its price. The maps are new in that list, and waiting ones open from it. Nothing is sent before the press. "Not now" puts it away.
+- **Surprise out of the book.** When the DM kept that a scene has somebody surprised, one press marks them before initiative.
 - **Backdrops made for a fight.** Swamp, town and dungeon hall have a large picture of their own behind the fighters, never stretched, with
   empty ground where they stand. "Where it is", over the list before initiative and in "Add to the fight" after it, picks the place;
   left alone it is the land of the region. The phones hear of it when initiative is rolled. The other lands keep the strip they had, until theirs is drawn.

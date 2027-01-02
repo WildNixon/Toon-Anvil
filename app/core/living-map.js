@@ -18,7 +18,7 @@
  * ui/living-map.js. Lengths are in points, 8 to a foot.
  */
 
-import { blob, dice, inside } from './map-shape.js';
+import { FOOT, TRUE_PIECE, blob, dice, inside } from './map-shape.js';
 import { bare, sentences } from './checks.js';
 import { longHash, partsOf } from './pages.js';
 import { foesOf, layOut, roomsIn, thingsOf } from './scene-things.js';
@@ -123,6 +123,10 @@ const PROPS = [
   ['horse', 'Horse', 'horses?|mules?|ponies|pony', { big: 1.2 }],
 ].map(([draw, name, words, more]) => ({ draw, name, find: new RegExp(`\\b(?:${words})\\b`, 'gi'), ...more }));
 /** What can be drawn, for the DM who adds something by hand: [[drawing, name]]. */
+const FINDS = new Map();
+for (const p of PROPS) FINDS.set(p.draw, [...(FINDS.get(p.draw) || []), p.find]);
+/** The words that put a drawing into a place. */
+export const wordsFor = (draw) => FINDS.get(draw) || [];
 export const DRAWN = [...new Map(PROPS.map((p) => [p.draw, p.name]))];
 const LIT = new Set(PROPS.filter((p) => p.lit).map((p) => p.draw));
 const BIG = new Map(PROPS.map((p) => [p.draw, p.big || 1]));
@@ -165,6 +169,15 @@ const TODAY = { mist: 'fog', drizzle: 'rain', rain: 'rain', downpour: 'storm', s
 
 const far = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 
+/** Heroes in a room of so many feet: each on a square of their own by the west wall, `at` changed in place. */
+function standIn(room, at, i, many) {
+  const down = Math.max(1, Math.min(many, Math.floor((room.h - 24) / 40)));
+  const [c, r] = [Math.floor(i / down), i % down];
+  const on = Math.min(down, many - c * down);
+  at[0] = Math.round(Math.min(room.x + room.w / 2 - 24, room.x - room.w / 2 + 28 + c * 40));
+  at[1] = Math.round(room.y + (r - (on - 1) / 2) * 40);
+}
+
 /** Spots for things in a room that do not stand on each other. */
 function spotter(room, R, taken = []) {
   return (near = null, apart = 78, wall = false) => {
@@ -191,6 +204,29 @@ function spotter(room, R, taken = []) {
 /* ------------------------------------------------------------------ */
 /* the map of a scene                                                  */
 /* ------------------------------------------------------------------ */
+
+/** Where in a room a thing stands, as a lay has it: [its name, across, down, how far from there], from the middle, in parts of the room. */
+export const PLACES = {
+  'north wall': ['against the north wall', 0, -0.41, 0.32, 0.02], 'south wall': ['against the south wall', 0, 0.41, 0.32, 0.02], 'east wall': ['against the east wall', 0.42, 0, 0.02, 0.3], 'west wall': ['against the west wall', -0.42, 0, 0.02, 0.3],
+  'northwest corner': ['in the northwest corner', -0.33, -0.32, 0.09, 0.09], 'northeast corner': ['in the northeast corner', 0.33, -0.32, 0.09, 0.09],
+  'southwest corner': ['in the southwest corner', -0.33, 0.32, 0.09, 0.09], 'southeast corner': ['in the southeast corner', 0.33, 0.32, 0.09, 0.09],
+  middle: ['in the middle', 0, 0, 0.1, 0.1], 'by the door': ['by the door', 0, 0, 0.05, 0.05],
+};
+export const WALLS = ['north', 'east', 'south', 'west'];
+export const FEET = [5, 400];
+const feet = (n) => Number.isFinite(n) && n >= FEET[0] && n <= FEET[1];
+/**
+ * What the DM kept of the sizes and places of a scene (page.run.lay, core/lay.js). Nothing else of it is ever drawn:
+ * { rooms: Map(number -> { w, h, shape }) in feet, joins: [{ a, b, wall }], things: { id: { place, near } } }.
+ */
+export function layOf(page) {
+  const lay = bag(page?.run?.lay);
+  return {
+    rooms: new Map(Object.entries(bag(lay.rooms)).filter(([, r]) => isBag(r) && feet(r.w) && feet(r.h)).map(([n, r]) => [Number(n), { w: r.w, h: r.h, shape: r.shape === 'round' ? 'round' : 'square' }])),
+    joins: list(lay.joins).filter((j) => isBag(j) && Number.isInteger(j.a) && Number.isInteger(j.b) && j.a !== j.b && WALLS.includes(j.wall)),
+    things: Object.fromEntries(Object.entries(bag(lay.things)).filter(([, t]) => isBag(t) && Object.hasOwn(PLACES, t.place))),
+  };
+}
 
 const CELL = { w: 560, h: 440 };
 const ONE = { w: 1600, h: 1000 };
@@ -232,14 +268,14 @@ export function isThere(text, name) {
 }
 
 // As checks.js parts sentences, for a text that still has its links.
-const ENDS = /(?<=[.!?]["\u201d']?)(?<!\b(?:ft|vs|Mr|Mrs|Dr|St|p|pp|etc)\.)\s+(?=["\u201c'([]?[\p{Lu}\d])|\n+/u;
+export const ENDS = /(?<=[.!?]["\u201d']?)(?<!\b(?:ft|vs|Mr|Mrs|Dr|St|p|pp|etc)\.)\s+(?=["\u201c'([]?[\p{Lu}\d])|\n+/u;
 const HEAD = /^\s*(?:area\s+)?[A-Z]?(\d{1,2})[.:)]\s+([A-Z][^.:|\n]{2,40})[.:]\s*(.*)$/;
 const HEAD_RAW = /^\s*(?:area\s+)?[A-Z]?\d{1,2}[.:)]\s+(?:\[[^\]\n]*\]\([^()\n]*\)|[^.:|\n])*[.:]\s*/;
 const plainText = (t) => str(t).split(/(\]\([a-z]+\/[^()[\] \n]+\))/).map((x, i) => (i % 2 ? x : x.replace(/[*_]{1,3}(?=\S)|(?<=\S)[*_]{1,3}/g, ''))).join('').replace(/\u2019/g, "'");
 
 /** The sentences of a page, each with the number of the room it speaks of, or null: [{ raw, text, aloud, room, opening, part }].
  * `opening`: it is read before anything else is said, so it is what they see as they come in. */
-function piecesOf(page, rows) {
+export function piecesOf(page, rows = roomsOf(page)) {
   const own = rows.length > 0 && rows.own === true;
   const out = [];
   let begun = false;
@@ -435,7 +471,11 @@ export function sceneMap({ page, monsters = new Map(), people = [], heroes = [],
   const aloud = read.aloud.map((p) => bare(p.text)).join('\n\n');
   const seed = `scene:${seedOf(page)}`;
   const R = dice(seed);
+  const lay = layOf(page);
   const rows = roomsOf(page);
+  const has = (n) => rows.some((r) => r.n === n);
+  const joins = lay.joins.filter((j) => has(j.a) && has(j.b));
+  for (const { a, b } of joins) for (const [x, y] of [[a, b], [b, a]]) { const r = rows.find((q) => q.n === x); if (!r.to.includes(y)) r.to.push(y); }
   const pieces = piecesOf(page, rows);
   const most = { props: MOST.props + Math.max(0, rows.length - 1) * MOST.room, things: MOST.things + Math.max(0, rows.length - 1) * MOST.room };
   // What is read aloud says where they are. The DM's text may speak of what lies beneath, and is asked only when that says nothing.
@@ -446,20 +486,29 @@ export function sceneMap({ page, monsters = new Map(), people = [], heroes = [],
   let [w, h] = [ONE.w, ONE.h];
   let rooms;
   let ways = [];
+  const sized = (n) => { const r = lay.rooms.get(n); return r ? { w: r.w * FOOT, h: r.h * FOOT, shape: r.shape, square: r.shape === 'square', sized: true } : {}; };
   if (rows.length) {
-    const laid = layOut(rows);
+    const laid = layOut(rows, joins);
     const left = Math.min(...laid.cells.map((c) => c.x));
     const top = Math.min(...laid.cells.map((c) => c.y));
-    [w, h] = [(Math.max(...laid.cells.map((c) => c.x)) - left + 1) * CELL.w + 240, (Math.max(...laid.cells.map((c) => c.y)) - top + 1) * CELL.h + 240];
+    // A row and a column are as wide as the widest in them. Those whose size is known take their feet and the way between.
+    const wide = (key, from, size, gap, usual) => Array.from({ length: Math.max(...laid.cells.map((c) => c[key])) - from + 1 }, (_, i) => Math.max(...laid.cells.filter((c) => c[key] - from === i).map((c) => { const r = lay.rooms.get(c.n); return r ? r[size] * FOOT + gap : usual; }), 0) || usual);
+    const [cols, lines] = [wide('x', left, 'w', 170, CELL.w), wide('y', top, 'h', 150, CELL.h)];
+    const before = (all, i) => all.slice(0, i).reduce((n, v) => n + v, 0);
+    [w, h] = [before(cols, cols.length) + 240, before(lines, lines.length) + 240];
     const at = new Map(laid.cells.map((c) => [c.n, c]));
     rooms = rows.map((r, i) => ({ id: `room:${r.n}`, n: r.n, name: r.name, label: r.name, text: r.text, seed: whole(R() * 1e6), square: !['cave', 'lava'].includes(ground) && Boolean(G.inside),
-      x: Math.round((at.get(r.n).x - left + 0.5) * CELL.w + 120 + (R() - 0.5) * 50), y: Math.round((at.get(r.n).y - top + 0.5) * CELL.h + 120 + (R() - 0.5) * 40),
-      w: Math.round(360 + R() * 90), h: Math.round(270 + R() * 70), seen: i === 0 }));
+      x: Math.round(before(cols, at.get(r.n).x - left) + cols[at.get(r.n).x - left] / 2 + 120 + (R() - 0.5) * 50), y: Math.round(before(lines, at.get(r.n).y - top) + lines[at.get(r.n).y - top] / 2 + 120 + (R() - 0.5) * 40),
+      w: Math.round(360 + R() * 90), h: Math.round(270 + R() * 70), seen: i === 0, ...sized(r.n) }));
     const by = new Map(rooms.map((r) => [r.n, r]));
     ways = laid.ways.map(([a, b]) => ({ id: `way:${a}-${b}`, a: by.get(a).id, b: by.get(b).id, hidden: /\bsecret\b/i.test(`${by.get(a).text} ${by.get(b).text}`) && /\bsecret (?:door|passage|way)/i.test(`${by.get(a).text} ${by.get(b).text}`) }));
   } else {
-    rooms = [{ id: 'room:1', n: 1, name: '', label: '', text: '', seed: whole(R() * 1e6), square: Boolean(G.inside) && ground !== 'cave', x: w / 2, y: h / 2, w: G.inside ? 1260 : 1180, h: G.inside ? 740 : 700, seen: true }];
+    rooms = [{ id: 'room:1', n: 1, name: '', label: '', text: '', seed: whole(R() * 1e6), square: Boolean(G.inside) && ground !== 'cave', x: w / 2, y: h / 2, w: G.inside ? 1260 : 1180, h: G.inside ? 740 : 700, seen: true, ...sized(1) }];
+    // A room of so many feet has its own room around it, and is not lost on a map for a large one.
+    if (rooms[0].sized) { [w, h] = [Math.max(560, rooms[0].w + 320), Math.max(420, rooms[0].h + 260)]; Object.assign(rooms[0], { x: w / 2, y: h / 2 }); }
   }
+  // Where everything goes by the room, and not by the whole map.
+  const close = rows.length > 0 || rooms[0].sized === true;
 
   const things = [];
   const used = new Map();
@@ -479,13 +528,14 @@ export function sceneMap({ page, monsters = new Map(), people = [], heroes = [],
 
   // The party comes in from the left, or stands in the first room.
   const door = rooms[0];
-  const way = rows.length ? [door.x - door.w * 0.28, door.y + door.h * 0.2] : [w * 0.2, h * 0.66];
+  const way = close ? [door.x - door.w * 0.28, door.y + door.h * 0.2] : [w * 0.2, h * 0.66];
   const many = Math.min(heroes.length, MOST.heroes);
-  const across = !rows.length ? 2 : many > 6 ? 4 : many > 4 ? 3 : 2;
-  const step = rows.length ? Math.min(72, (door.h - 96) / Math.max(1, Math.ceil(many / across) - 1)) : 72;
+  const across = !close ? 2 : many > 6 ? 4 : many > 4 ? 3 : 2;
+  const step = close ? Math.min(72, (door.h - 96) / Math.max(1, Math.ceil(many / across) - 1)) : 72;
   heroes.slice(0, MOST.heroes).forEach((c, i) => {
-    const row = Math.floor(i / across) - (rows.length ? (Math.ceil(many / across) - 1) / 2 : 1);
-    const at = [Math.round(way[0] + (i % across) * 74), Math.round(rows.length ? held(way[1] + row * step, door.y - door.h / 2 + 48 + Math.floor(i / across) * step, door.y + door.h / 2 - 48 - (Math.ceil(many / across) - 1 - Math.floor(i / across)) * step) : way[1] + row * 72)];
+    const row = Math.floor(i / across) - (close ? (Math.ceil(many / across) - 1) / 2 : 1);
+    const at = [Math.round(way[0] + (i % across) * 74), Math.round(close ? held(way[1] + row * step, door.y - door.h / 2 + 48 + Math.floor(i / across) * step, door.y + door.h / 2 - 48 - (Math.ceil(many / across) - 1 - Math.floor(i / across)) * step) : way[1] + row * 72)];
+    if (door.sized) standIn(door, at, i, many);
     spots(door)(at, 1);
     taken.get(door.id).pop();
     taken.get(door.id).push(at);
@@ -520,13 +570,13 @@ export function sceneMap({ page, monsters = new Map(), people = [], heroes = [],
   }
 
   const back = rooms.at(-1);
-  const center = [Math.round(back.x + back.w * (rows.length ? 0.1 : 0.16)), back.y];
+  const center = [Math.round(back.x + back.w * (close ? 0.1 : 0.16)), back.y];
   const met = (name) => about(text, name);
   for (const id of read.people) {
     const p = people.find((x) => x.id === id);
     if (!p) continue;
     const room = roomFor(p.name, rooms[0], `people/${p.id}`);
-    const [x, y] = spots(room)(rows.length ? null : [w * 0.5, h * 0.45], 90);
+    const [x, y] = spots(room)(close ? null : [w * 0.5, h * 0.45], 90);
     // Somebody the players have not met has no name yet.
     put({ id: `person:${p.id}`, kind: 'person', draw: 'person', name: p.name || 'Somebody', label: p.shown === false ? '' : p.name || '', x, y, room: room.id, seen: pieces.some((x) => x.aloud && (!rows.length || x.opening || x.room === room.n) && (x.raw.includes(`](people/${p.id})`) || isThere(x.text, p.name))), ...(HIDDEN.test(met(p.name)) ? { secret: true } : {}), does: habitIn(met(p.name), 'still'), note: cut(p.notes?.at?.(-1) || p.role || '', 220) });
   }
@@ -545,7 +595,7 @@ export function sceneMap({ page, monsters = new Map(), people = [], heroes = [],
       count += 1;
       const no = (numbers.get(f.id) || 0) + 1;
       numbers.set(f.id, no);
-      const [x, y] = spots(room)(rows.length ? [room.x, room.y] : center, 84 * big);
+      const [x, y] = spots(room)(close ? [room.x, room.y] : center, 84 * big);
       // No foe is on the players' screens before the DM shows it, and none says what it is.
       put({ id: `foe:${f.id}${f.late ? `~${f.late}` : ''}`, kind: 'foe', draw: 'foe', name: `${all > 1 ? `${name} ${no}` : name}${i === fit - 1 && f.n > fit ? `, and ${f.n - fit} more` : ''}`, kin: name, x, y, big, room: room.id, seen: false, does: habitIn(f.text, i % 2 ? 'guard' : 'patrol'), note: cut(f.text, 220),
         ...(f.apart ? { apart: true } : {}), ...(f.late ? { late: f.late } : {}) });
@@ -555,7 +605,7 @@ export function sceneMap({ page, monsters = new Map(), people = [], heroes = [],
   const roomSaid = (words, otherwise) => { const w = bare(words).trim().slice(0, 30); return roomOf(w.length > 8 ? pieces.find((p) => p.room !== null && p.text.includes(w))?.room : null, otherwise); };
   read.traps.forEach((t) => {
     const room = roomSaid(t.text, rooms[Math.min(1, rooms.length - 1)]);
-    const [x, y] = spots(room)(rows.length ? null : [w * 0.42, h * 0.55], 90);
+    const [x, y] = spots(room)(close ? null : [w * 0.42, h * 0.55], 90);
     put({ id: `trap:${longHash(t.text)}`, kind: 'trap', draw: 'trap', name: 'Trap', x, y, room: room.id, seen: false, note: cut(t.text, 260) });
   });
   for (const t of thingsOf(page, 'item')) {
@@ -565,7 +615,7 @@ export function sceneMap({ page, monsters = new Map(), people = [], heroes = [],
   }
   next.slice(0, 4).forEach((p, i, all) => {
     const room = back;
-    const at = rows.length ? [room.x + room.w * 0.44, room.y - room.h * 0.3 + i * 60] : [w - 110, Math.round(h * ((i + 1) / (all.length + 1)))];
+    const at = close ? [room.x + room.w * 0.44, room.y - room.h * 0.3 + i * (room.sized ? Math.min(60, room.h * 0.2) : 60)] : [w - 110, Math.round(h * ((i + 1) / (all.length + 1)))];
     put({ id: `exit:${p.id}`, kind: 'exit', draw: 'exit', name: `To ${p.name || 'the next scene'}`, x: Math.round(at[0]), y: Math.round(at[1]), room: room.id, seen: false, page: p.id });
   });
   // For the DM alone, whatever is pressed: where a check is asked and where a sound comes from.
@@ -578,6 +628,25 @@ export function sceneMap({ page, monsters = new Map(), people = [], heroes = [],
     const [x, y] = spots(back)(null, 74);
     put({ id: `sound:${s.id}`, kind: 'sound', draw: 'sound', own: true, name: s.name, x, y, room: back.id, seen: false, sound: s.id, loop: s.loop === true });
   });
+
+  // What the DM kept of where things stand. By dice of its own, so that nothing else moves for it.
+  const doorAt = (room) => { const v = ways.find((q) => q.a === room.id || q.b === room.id); const o = v && rooms.find((r) => r.id === (v.a === room.id ? v.b : v.a)); if (!o) return [-0.4, 0.1]; const [x, y] = doorOf(room, o); return [((x - room.x) / room.w) * 0.8, ((y - room.y) / room.h) * 0.8]; };
+  for (const t of things) {
+    const said = t.kind === 'hero' ? null : lay.things[t.id] || lay.things[t.id.replace(/#\d+$/, '')];
+    const room = said && rooms.find((r) => r.id === t.room);
+    if (!room) continue;
+    const L = dice(`${seed}:lay:${t.id}`);
+    const [, px, py, dx, dy] = PLACES[said.place];
+    const [cx, cy] = said.place === 'by the door' ? doorAt(room) : [px, py];
+    const others = things.filter((o) => o !== t && o.room === t.room);
+    let best = null;
+    for (let i = 0; i < 24; i += 1) {
+      const at = [room.x + held(cx + (L() * 2 - 1) * dx, -0.42, 0.42) * room.w, room.y + held(cy + (L() * 2 - 1) * dy, -0.41, 0.41) * room.h].map(Math.round);
+      const gap = Math.min(999, ...others.map((o) => far([o.x, o.y], at)));
+      if (!best || gap > best.gap) best = { at, gap };
+    }
+    [t.x, t.y] = best.at;
+  }
 
   // And what grows or lies about. Its kinds come from the ground alone, never from what is hidden.
   const decor = [];
@@ -716,7 +785,7 @@ export function patched(map, patch) {
   const things = bag(p.things);
   const rooms = bag(p.rooms);
   const added = list(p.add).filter((t) => isBag(t) && typeof t.id === 'string' && Number.isFinite(t.x) && Number.isFinite(t.y));
-  const out = { ...map };
+  const out = { ...map, ...(p.squares === true ? { squares: true } : {}) };
   if (typeof p.label === 'string') out.label = cut(p.label, 80);
   if (Object.hasOwn(GROUNDS, p.ground) && map.kind === 'scene') out.ground = p.ground;
   if (Object.hasOwn(LIGHTS, p.light)) out.light = p.light;
@@ -751,10 +820,15 @@ export const takenOff = (patch) => Object.entries(bag(bag(patch).things)).filter
 export const bringBack = (patch) => ({ ...bag(patch), things: Object.fromEntries(Object.entries(bag(bag(patch).things)).map(([id, v]) => { const { gone, ...rest } = bag(v); return [id, rest]; })) });
 
 /** The same for the DM's own screen: all of it, with its own ids. `hidden` is what the players do not see. */
+/** How large somebody is drawn: to scale in a room whose feet are known, and otherwise large enough to be seen. */
+const sizedIds = (map) => new Set(map.rooms.filter((r) => r.sized).map((r) => r.id));
+const drawnBig = (t, exact) => (t.big || 1) * (['hero', 'foe', 'person'].includes(t.kind) && exact.has(t.room) ? TRUE_PIECE : 1);
+/** Squares of 5 feet, where the DM has them on and the room has its true size. */
+const squaresOf = (map, r) => (map.squares === true && r.sized ? { grid: 5 } : {});
 export const dmSees = (map, { look = null, say = null, fx = [] } = {}) => ({ ...map, title: map.label || map.name, box: [0, 0, map.w, map.h], look, say, fx,
-  rooms: map.rooms.map((r) => ({ ...r, label: r.label || r.name, hidden: !r.seen })), lands: map.lands.map((l) => ({ ...l, label: l.label || l.name, hidden: !l.seen })),
+  rooms: map.rooms.map((r) => ({ ...r, label: r.label || r.name, hidden: !r.seen, ...squaresOf(map, r) })), lands: map.lands.map((l) => ({ ...l, label: l.label || l.name, hidden: !l.seen })),
   ways: map.ways.flatMap((w) => { const [a, b] = [w.a, w.b].map((id) => map.rooms.find((r) => r.id === id)); return a && b ? [{ id: w.id, x1: a.x, y1: a.y, x2: b.x, y2: b.y }] : []; }),
-  things: map.things.map((t) => ({ ...t, label: t.label || t.name, hidden: !t.seen || t.own === true || !([...map.rooms, ...map.lands].find((r) => r.id === t.room)?.seen), ...(t.kind === 'hero' ? { hero: t.id.slice(5) } : {}) })) });
+  things: map.things.map((t) => ({ ...t, big: drawnBig(t, sizedIds(map)), label: t.label || t.name, hidden: !t.seen || t.own === true || !([...map.rooms, ...map.lands].find((r) => r.id === t.room)?.seen), ...(t.kind === 'hero' ? { hero: t.id.slice(5) } : {}) })) });
 
 /* ------------------------------------------------------------------ */
 /* what the players are sent                                           */
@@ -789,6 +863,7 @@ export function playersSee(map, { look = null, say = null, fx = [], playing = fa
   const there = (room) => (world ? lands.has(room) : rooms.has(room));
   const things = map.things.filter((t) => t.seen === true && t.own !== true && there(t.room));
   const shown = new Set(things.map((t) => t.id));
+  const exact = sizedIds(map);
   const ways = [];
   for (const way of map.ways) {
     const [a, b] = [rooms.get(way.a), rooms.get(way.b)];
@@ -820,13 +895,13 @@ export function playersSee(map, { look = null, say = null, fx = [], playing = fa
   const eyes = isBag(look) ? whereOf(look) : null;
   return {
     kind: map.kind, title: cut(map.label, 80), ground: map.ground, light: map.light, sky: map.sky, box: [X(box[0]), Y(box[1]), X(box[2]), Y(box[3])], playing: Boolean(playing),
-    rooms: all.map((r) => ({ id: key(r.id), label: cut(r.label, 60), x: X(r.x), y: Y(r.y), w: r.w, h: r.h, seed: r.seed, square: Boolean(r.square) })),
+    rooms: all.map((r) => ({ id: key(r.id), label: cut(r.label, 60), x: X(r.x), y: Y(r.y), w: r.w, h: r.h, seed: r.seed, square: Boolean(r.square), ...(r.shape ? { shape: r.shape === 'round' ? 'round' : 'square' } : {}), ...(squares ? {} : squaresOf(map, r)) })),
     ways: ways.map((w) => ({ ...w, x1: X(w.x1), y1: Y(w.y1), x2: X(w.x2), y2: Y(w.y2) })),
     lands: [...lands.values()].map((l) => ({ id: key(l.id), label: cut(l.label, 60), x: X(l.x), y: Y(l.y), w: l.w, h: l.h, seed: l.seed, terrain: cut(l.terrain, 20), sky: l.sky, here: Boolean(l.here),
       ...(l.open && /^#[0-9a-f]{6}$/i.test(l.colour) ? { colour: l.colour } : {}) })),
     roads: map.roads.filter((r) => lands.has(r.a) && lands.has(r.b)).map((r) => ({ id: key(r.id), a: key(r.a), b: key(r.b) })),
     decor: map.decor.filter((d) => there(d.room)).map((d) => ({ draw: d.draw, x: X(d.x), y: Y(d.y), s: d.s })),
-    things: things.map((t) => ({ id: key(t.id), kind: t.kind, draw: t.draw, label: cut(t.label, 60), x: X(t.x), y: Y(t.y), big: t.big || 1, does: t.does, lit: Boolean(t.lit),
+    things: things.map((t) => ({ id: key(t.id), kind: t.kind, draw: t.draw, label: cut(t.label, 60), x: X(t.x), y: Y(t.y), big: drawnBig(t, exact), does: t.does, lit: Boolean(t.lit),
       ...(t.kind === 'hero' ? { hero: t.id.slice(5), cls: cut(t.cls, 20) } : {}), ...(t.fallen ? { fallen: true } : {}),
       ...(t.kind === 'person' && typeof t.pic === 'string' && t.pic.length < MOST_PIC && PIC.test(t.pic) ? { pic: t.pic } : {}) })),
     look: eyes && { x: X(eyes[0]), y: Y(eyes[1]), w: whole(look.w) },

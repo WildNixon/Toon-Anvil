@@ -59,6 +59,8 @@ export async function foundCampaign({ name = '', book = null, existingCount = 0 
   if (book) {
     c.sourceSlug = book.slug;
     c.sourceName = book.name;
+    // The setup step waits for it, until the DM has made it or put it away (modes/dm/studio.js).
+    c.screen = { ...(c.screen || {}), setup: true };
     bookChosen(book.slug);
   }
   c.active = existingCount === 0;

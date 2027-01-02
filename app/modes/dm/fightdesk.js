@@ -41,7 +41,7 @@ import { castsOf, damageOf, dayUses, resists, spellNamed, spellPuts, sureOf, use
 import * as runner from './runner.js';
 import * as lanes from './lanes.js';
 import { openDice, rollHidden, rolledList, writeAttack } from './dm-dice.js';
-import { marksOf, wardAgainst } from './marks.js';
+import { marksOf, surpriseLines, wardAgainst } from './marks.js';
 import { momentLines } from './ruletables.js';
 
 const fight = runner.state;
@@ -809,7 +809,7 @@ export function top(ctx) {
     draft.targets = new Set([...draft.targets].filter(find));
     if (draft.fight && draft.fight !== fight.fightId) draft = null;
   }
-  const out = [...passingLines(ctx), ...groundLines(ctx), ...phoneLines(ctx), ...shockLines(ctx.redraw), ...momentLines(ctx.redraw), ...reactionLines(ctx.redraw), ...readyLines(ctx), ...hitLines(ctx), ...againLines(ctx), ...castLines(ctx), ...owedLines(ctx)];
+  const out = [...surpriseLines(ctx), ...passingLines(ctx), ...groundLines(ctx), ...phoneLines(ctx), ...shockLines(ctx.redraw), ...momentLines(ctx.redraw), ...reactionLines(ctx.redraw), ...readyLines(ctx), ...hitLines(ctx), ...againLines(ctx), ...castLines(ctx), ...owedLines(ctx)];
   if (runner.callShown()) out.push(callPanel(ctx));
   else if (draft) out.push(callForm(ctx));
   else {

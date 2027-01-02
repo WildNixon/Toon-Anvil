@@ -29,6 +29,7 @@ const flat = (s) => str(s).replace(/\s+/g, ' ').trim();
 const cut = (s, n) => flat(s).slice(0, n);
 
 export const GROUPS = {
+  lay: 'Maps: where things stand, and how rooms join',
   people: 'Faces of its people',
   places: 'Pictures of its scenes, places and handouts',
   things: 'Pictures of its monsters, items and maps',

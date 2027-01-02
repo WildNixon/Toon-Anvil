@@ -16,7 +16,7 @@
  */
 
 import { el } from '../core/store.js';
-import { blob, dice, inside } from '../core/map-shape.js';
+import { FOOT, blob, dice, inside, wallOf } from '../core/map-shape.js';
 import { DRAWINGS, RELIEF } from './map-drawings.js';
 
 const SQ = 40;             // the points of a square: core/grid.js
@@ -162,13 +162,13 @@ export function livingMap({ dim = 1, follow = false, onPick = null, onMove = nul
     const halos = s('g');
     const floors = s('g');
     for (const r of pic.rooms) {
-      const pts = blob({ seed: r.seed, x: r.x, y: r.y, w: r.w, h: r.h, square: r.square, n: r.square ? 40 : 56 });
+      const pts = wallOf(r);
       const body = s('g', { class: r.hidden ? 'is-hidden' : null });
       // Drawn faintly, it would let the way under it show through.
       if (r.hidden) floors.append(s('path', { d: shut(pts), fill: beyond }));
       for (const [k, o] of [[1.16, 0.1], [1.1, 0.16], [1.05, 0.28]]) halos.append(s('path', { d: shut(larger(pts, r.x, r.y, k)), fill: walls ? floor : edge, opacity: o * (r.hidden ? 0.5 : 1) }));
       const d = shut(pts);
-      body.append(s('path', { d, fill: floor, stroke: edge, 'stroke-width': walls ? 13 : 4, 'stroke-linejoin': 'round' }));
+      body.append(s('path', { d, fill: floor, stroke: edge, 'stroke-dasharray': r.guess ? '26 16' : null, 'stroke-width': walls ? 13 : 4, 'stroke-linejoin': 'round' }));
       for (let i = 0; i < 5; i += 1) { const a = R() * 6.28; body.append(s('ellipse', { cx: Math.round(r.x + Math.cos(a) * r.w * 0.22), cy: Math.round(r.y + Math.sin(a) * r.h * 0.2), rx: Math.round(r.w * (0.08 + R() * 0.13)), ry: Math.round(r.h * (0.07 + R() * 0.1)), fill: tone, opacity: 0.5 })); }
       // Boards or flags, where hands made the floor. A ship has boards as well.
       if (walls && !['cave', 'lava'].includes(pic.ground)) {
@@ -184,12 +184,24 @@ export function livingMap({ dim = 1, follow = false, onPick = null, onMove = nul
         }
         body.append(s('path', { d: lines, stroke: edge, 'stroke-width': 1.6, opacity: 0.34, fill: 'none' }));
       }
+      if (r.grid) body.append(feetOf(r));
       if (pic.ground === 'lava') body.append(s('path', { class: 'lm-glimmer', d: `M${r.x - r.w * 0.34},${r.y + r.h * 0.2}C${r.x - r.w * 0.1},${r.y - r.h * 0.04} ${r.x + r.w * 0.08},${r.y + r.h * 0.34} ${r.x + r.w * 0.36},${r.y + r.h * 0.1}`, stroke: '#f08a24', 'stroke-width': 13, fill: 'none', 'stroke-linecap': 'round' }));
       floors.append(body);
     }
     g.append(halos, ways, floors);
     for (const d of pic.decor) g.append(drawing(d.draw, { transform: `translate(${d.x} ${d.y}) scale(${d.s})` }));
     if (pic.grid) g.append(squares(pic.grid, pic.hid || ''));
+  }
+
+  /** Lines every 5 feet over a room whose true size is known. */
+  function feetOf(r) {
+    const step = r.grid * FOOT;
+    const [a, b] = [r.w / 2, r.h / 2];
+    const reach = (at, along, across) => (r.shape === 'round' ? across * Math.sqrt(Math.max(0, 1 - (at / along) ** 2)) : across);
+    let d = '';
+    for (let x = step - a; x < a - 1; x += step) { const y = Math.round(reach(x, a, b)); d += `M${r.x + x},${r.y - y}V${r.y + y}`; }
+    for (let y = step - b; y < b - 1; y += step) { const x = Math.round(reach(y, b, a)); d += `M${r.x - x},${r.y + y}H${r.x + x}`; }
+    return s('path', { class: 'lm-feet', d, fill: 'none', stroke: '#f4ead2', 'stroke-width': 1.5, opacity: 0.42 });
   }
 
   /* ---- the squares of a fight: core/grid.js ---- */

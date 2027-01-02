@@ -71,6 +71,11 @@ FORMS = {
     # What to draw, to say and to hear for the people and places of a campaign, each of which the app has numbered.
     "studio": _form(items=_LIST(_form(id=_TEXT, picture=_TEXT, speaker=_TEXT, lines=_LIST(_TEXT),
                                       sounds=_LIST(_form(name=_TEXT, words=_TEXT, seconds={"type": "integer"}, loop={"type": "boolean"}))))),
+    # Where the things of a scene stand, and through which wall its rooms lead: each by the number the app gave it.
+    "lay": _form(things=_LIST(_form(thing=_TEXT, place={"type": "string", "enum": ["north wall", "south wall", "east wall", "west wall", "northwest corner", "northeast corner",
+                                                                                  "southwest corner", "southeast corner", "middle", "by the door"]}, sentence=_TEXT)),
+                 joins=_LIST(_form(**{"from": _TEXT, "to": _TEXT, "wall": {"type": "string", "enum": ["north", "east", "south", "west"]}, "sentence": _TEXT})),
+                 surprised={"type": "string", "enum": ["party", "foes", "nobody"]}, surprised_sentence=_TEXT),
     # Rules that a power of the DM's homebrew may have, and what is doubted of those it has. A value is
     # always text, for the kinds of rules have different fields: app/homebrew/ask-rules.js reads and checks them.
     "rules": _form(rules=_LIST(_form(kind=_TEXT, fields=_LIST(_form(name=_TEXT, value=_TEXT)), quote=_TEXT, better_than={"type": "integer"})),

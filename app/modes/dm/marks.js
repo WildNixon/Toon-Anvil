@@ -14,6 +14,7 @@ import { derive } from '../../core/derive.js';
 import { campaignHere, dmRules, heardOwnRules } from '../../core/campaign.js';
 import { newAct } from '../../core/hand.js';
 import { isOn } from '../../core/tablerules.js';
+import { mapForFight } from './map-desk.js';
 import * as runner from './runner.js';
 import { btn } from './screen-parts.js';
 
@@ -41,6 +42,15 @@ const mark = (c, name, own, { redraw, notSaved }) => oneByOne(async () => {
     else if (there) await runner.endOwn(toOf(c), there.id);
   } catch (err) { notSaved(err); } finally { redraw(); }
 });
+
+/** What the DM kept of the scene says who is surprised (core/lay.js): one press marks them all, before initiative. */
+export function surpriseLines(ctx) {
+  const who = !runner.state.started && isOn(played(), 'surprise') && runner.state.combatants.length ? mapForFight()?.surprised : null;
+  const they = { party: 'ally', foes: 'enemy' }[who];
+  const all = they ? runner.state.combatants.filter((c) => (c.side === 'enemy' ? 'enemy' : 'ally') === they && !runner.ownOn(c, runner.SURPRISED)) : [];
+  return all.length ? [el('div', { class: 'strip' }, el('span', { class: 'grow' }, `The book has ${who === 'party' ? 'the party' : 'the foes'} surprised here.`),
+    btn('Mark them surprised', () => { for (const c of all) mark(c, runner.SURPRISED, SURPRISE, ctx); }, { keep: 'surprise:all' }))] : [];
+}
 
 function coverPick(c, ctx) {
   const now = runner.ownOn(c, 'Cover')?.amount;

@@ -84,7 +84,8 @@ def _by(pattern):
 _word, _id, _flag = _by(_WORD), _by(_ID), lambda x: x is True
 _text = lambda most: (lambda x: _said(x, most))                          # noqa: E731
 _BOX = {"x": (_num, True), "y": (_num, True), "w": (_num, True), "h": (_num, True)}
-_ROOM = {"id": (_id, True), "label": (_text(60), False), **_BOX, "seed": (_num, True), "square": (_flag, False)}
+_ROOM = {"id": (_id, True), "label": (_text(60), False), **_BOX, "seed": (_num, True), "square": (_flag, False),
+         "shape": (lambda x: x if x in ("square", "round") else None, False), "grid": (lambda x: x if x == 5 else None, False)}
 _LAND = {"id": (_id, True), "label": (_text(60), False), **_BOX, "seed": (_num, True), "terrain": (_word, False),
          "sky": (_word, False), "here": (_flag, False), "colour": (_by(_COLOUR), False)}
 _WAY = {"id": (_id, True), "x1": (_num, True), "y1": (_num, True), "x2": (_num, True), "y2": (_num, True), "door": (_flag, False)}
