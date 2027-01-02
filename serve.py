@@ -39,7 +39,7 @@ import threading
 import time
 import zlib
 from collections import Counter, deque
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from pathlib import Path
 from socketserver import TCPServer
@@ -1220,9 +1220,35 @@ def write_stamp() -> str:
     set back must not make a new save look old. Called under _write_lock.
     """
     global _last_stamp
-    now = datetime.now(timezone.utc).isoformat(timespec="microseconds")
-    _last_stamp = max(now, _last_stamp)
+    now = datetime.now(timezone.utc)
+    if _last_stamp and now <= (was := datetime.fromisoformat(_last_stamp)):
+        now = was + timedelta(microseconds=1)
+    _last_stamp = now.isoformat(timespec="microseconds")
     return _last_stamp
+
+
+def after_the_clock() -> None:
+    """At start: stamps go on after the newest one on the disk.
+
+    The clock can have been set back while nothing ran. Then every save looked
+    older than what the phones held, and they dropped it. A file says by its own
+    date that it is from later than now, so only those are read.
+    """
+    global _last_stamp
+    now = time.time()
+    newest = datetime.now(timezone.utc)
+    for kind in KINDS:
+        for path in (DATA / kind).glob("*.json"):
+            try:
+                if path.stat().st_mtime <= now:
+                    continue
+                at = datetime.fromisoformat(str(read_record(path).get("updatedAt")).replace("Z", "+00:00"))
+                # A clock that was years ahead would put every save there for good.
+                if at.tzinfo and at - newest < timedelta(days=400):
+                    newest = max(newest, at.astimezone(timezone.utc))
+            except (Damaged, OSError, ValueError, AttributeError):
+                continue
+    _last_stamp = max(_last_stamp, newest.isoformat(timespec="microseconds"))
 
 
 def kind_dir(kind: str) -> Path:
@@ -6212,9 +6238,11 @@ def main() -> int:
     else:
         print("compendium: MISSING - run python tools/srd_convert.py")
 
-    finish_acts()
     srv = Server((args.host, args.port), Handler)
-    # After the port is ours: a second start on it ends above.
+    # After the port is ours: a second start on it ends above, and has not ended
+    # an act that the first one is in the middle of.
+    finish_acts()
+    after_the_clock()
     threading.Thread(target=_keep_clear, daemon=True).start()
     # What the DM sent to be done overnight is found again, and counts as spent before the next press.
     tools_on_path()

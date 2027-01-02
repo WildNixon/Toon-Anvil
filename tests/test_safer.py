@@ -3,10 +3,15 @@ from __future__ import annotations
 
 import io
 import json
+import os
+import re
 import shutil
+import sys
 import time
 import unittest
 import zipfile
+from datetime import datetime, timedelta, timezone
+from unittest import mock
 
 import tests.test_words as words
 from tests._harness import ROOT, LiveServer, serve
@@ -76,6 +81,10 @@ class StruckWhileDown(Table):
             row.locator("input[aria-label='Amount for Kim Ironhand']").fill("3")
             if ticked:
                 row.locator(".crit-tick input").check()
+                # Somebody else's roll draws the fight again, and the tick stays.
+                dm.evaluate("async () => { const s = await import('/core/store.js'); s.setState({ characters: [...s.getState().characters] }); }")
+                dm.wait_for_timeout(300)
+                self.assertTrue(row.locator(".crit-tick input").is_checked())
             row.locator("button:text-is('Hit')").click()
             self.came(self.fails, want)
 
@@ -100,6 +109,11 @@ class StruckWhileDown(Table):
         dm.click(".swings button:has-text('to Kim Ironhand')")
         self.came(self.fails, 2)
         self.shows(dm, "two failed death saves", ".swings")
+        # The dice that fell stay with their own kind, and the new ones are of that kind as well.
+        kinds = dm.evaluate('''async () => { const { critAgain } = await import('/modes/dm/fightdesk.js'); const { roll } = await import('/core/dice.js');
+          const plain = roll('2d6+1d10+3', { rng: { die: (n) => n } });
+          return ['double', 'most'].map((way) => critAgain('2d6+1d10+3', plain, way, { die: () => 1 }).rolls.map((g) => g.values)); }''')
+        self.assertEqual(kinds, [[[6, 6, 1, 1], [10, 1]], [[6, 6, 6, 6], [10, 10]]])
         self.assertEqual(dm.crashed, [])
 
 
@@ -177,6 +191,36 @@ class SeatsThatWereLost(Table):
         self.assertEqual(self.get("/api/table", token=self.kim).body["me"], None, "the lost phone has no seat")
         phone.wait_for_selector("button:has-text('Look at my sheet')")
         self.assertEqual((dm.crashed, phone.crashed), ([], []))
+
+    def test_the_answer_comes_to_the_door_they_joined_at(self):
+        code = self.seats()["code"]
+        phone = self.open("lobby")
+        for yes in (False, True):
+            if not yes:
+                phone.fill(".welcome .join-code", code)
+                phone.fill(".welcome .join-name", "Newcomer")
+                phone.click(".welcome button:text-matches('^(Take|Join|Sit)')")
+                phone.click(".welcome summary:has-text('My hero is not in the list')")
+            phone.locator(".welcome button:has-text('Ask for Kim Ironhand')").click()
+            phone.wait_for_selector(".welcome .seat-asked")
+            pid = self.seats()["asks"][0]["seat"]
+            self.request("POST", "/api/table/answer", {"profileId": pid, "characterId": "kim", "yes": yes}, token=self.dm)
+            if not yes:
+                phone.wait_for_selector(".welcome [role=alert]:has-text('did not give you')")
+                phone.click(".welcome summary:has-text('My hero is not in the list')")
+        phone.wait_for_selector(".welcome", state="detached")
+        phone.wait_for_function("() => location.hash.includes('now')")
+        self.assertEqual(phone.crashed, [])
+
+    def test_an_ask_that_was_settled_otherwise_does_not_come_back(self):
+        new = self.join("Somebody")
+        pid = new["profile"]["id"]
+        self.request("POST", "/api/table/ask", {"characterId": "kim"}, token=new["token"])
+        self.request("POST", "/api/table/free", {"profileId": self.seats(self.kim)["me"]["id"]}, token=self.dm)
+        self.request("POST", "/api/table/claim", {"characterId": "kim"}, token=new["token"])
+        self.assertEqual(self.seats(new["token"])["me"]["characterIds"], ["kim"])
+        self.request("POST", "/api/table/claim", {"characterId": "kim", "profileId": self.seats(self.ann)["me"]["id"]}, token=self.dm)
+        self.assertEqual(self.seats()["asks"], [], pid)
 
     def test_no_leaves_everything_as_it_was(self):
         new = self.join("Somebody")
@@ -313,6 +357,99 @@ class CopiesOfEverything(Table):
         got = page.evaluate("""async () => { const b = await import('/core/backup-due.js'); const out = [];
           for (let i = 0; i < 3; i += 1) { b.eveningOver(); out.push(b.backupState().due); } b.backupSaved('2026-01-05T10:00:00Z'); out.push(b.backupState()); return out; }""")
         self.assertEqual(got, [False, False, True, {"at": "2026-01-05T10:00:00Z", "evenings": 0, "due": False}])
+
+
+class LinesThatWait(Table):
+    def story(self, text):
+        return [e for e in serve.read_events(lambda _: True, 0) if text in json.dumps(e)]
+
+    def test_a_note_written_without_a_line_goes_out_once_and_a_die_does_not_wait(self):
+        page = self.open("sheet", token=self.kim)
+        write = """async ([type, text]) => { const { log } = await import('/core/events.js');
+          try { await log(type, { text, what: text }, { characterId: 'kim' }); return 'kept'; } catch (e) { return 'refused'; } }"""
+        page.route("**/api/events*", lambda r: r.abort())
+        self.assertEqual(page.evaluate(write, ["promise_made", "I owe the miller"]), "kept")
+        self.assertEqual(page.evaluate(write, ["journal", "Rain again"]), "kept")
+        self.assertEqual(page.evaluate(write, ["roll", "a seven"]), "refused")
+        self.assertEqual(page.evaluate(write, ["turn_done", "done"]), "refused")
+        self.assertEqual(self.story("miller"), [])
+        # It was written and only the answer was lost: then it is not written twice.
+        wait = page.evaluate("JSON.parse(localStorage.getItem('toonanvil.outbox'))")
+        self.request("POST", "/api/events", [wait[0]["ev"]], token=self.kim)
+        page.unroute("**/api/events*")
+        page.reload()
+        self.came(lambda: page.evaluate("localStorage.getItem('toonanvil.outbox')"), None)
+        self.assertEqual((len(self.story("miller")), len(self.story("Rain again"))), (1, 1))
+        self.assertEqual(page.crashed, [])
+
+    def test_another_seat_on_this_phone_does_not_say_it(self):
+        page = self.open("sheet", token=self.ann)
+        page.evaluate("""async () => { const o = await import('/core/outbox.js');
+          o.putBy({ id: 'x1', ts: '2026-01-01T10:00:00Z', type: 'journal', characterId: 'kim', payload: { text: 'Not Anns' } }, false); }""")
+        page.reload()
+        page.wait_for_timeout(1500)
+        self.assertEqual(self.story("Not Anns"), [])
+        page.evaluate("(t) => localStorage.setItem('toonanvil.token', t)", self.kim)
+        page.reload()
+        self.came(lambda: len(self.story("Not Anns")), 1)
+
+
+class TheClockAndThePort(LiveServer):
+    def test_a_save_after_the_clock_was_set_back_is_newer(self):
+        later = (datetime.now(timezone.utc) + timedelta(hours=5)).isoformat()
+        self.put_later = self.request("PUT", "/api/characters/kim", hero("kim", "Kim"))
+        path = serve.DATA / "characters" / "kim.json"
+        path.write_text(json.dumps({**hero("kim", "Kim"), "updatedAt": later}), encoding="utf-8")
+        os.utime(path, (time.time() + 5 * 3600,) * 2)
+        was, serve._last_stamp = serve._last_stamp, ""
+        self.addCleanup(setattr, serve, "_last_stamp", was)
+        serve.after_the_clock()
+        stamps = [serve.write_stamp() for _ in range(3)]
+        self.assertGreater(stamps[0], later)
+        self.assertEqual(stamps, sorted(set(stamps)))
+        # A clock that was years off is not followed.
+        path.write_text(json.dumps({"id": "kim", "updatedAt": "2099-01-01T00:00:00+00:00"}), encoding="utf-8")
+        os.utime(path, (time.time() + 9e8,) * 2)
+        serve._last_stamp = ""
+        serve.after_the_clock()
+        self.assertLess(serve.write_stamp(), "2090")
+
+    def test_a_second_start_ends_nothing_of_the_first(self):
+        did = []
+        with mock.patch.object(serve, "finish_acts", lambda: did.append(1)), mock.patch.object(serve, "Server", side_effect=OSError("in use")), \
+                mock.patch.object(sys, "argv", ["serve.py", "--port", str(self.port)]), self.assertRaises(OSError):
+            serve.main()
+        self.assertEqual(did, [])
+
+
+class WhatAPlayerIsSentOfACampaign(unittest.TestCase):
+    """Written down field by field: one nobody has decided about stays with the DM, and is red here."""
+    KIM = {"id": "p", "role": "player", "characterIds": ["kim"]}
+
+    def test_a_field_nobody_knows_stays_with_the_dm(self):
+        table = serve.table
+        odd = {"zzz": "SECRET"}
+        out = table.redact_campaign({"id": "c", "name": "N", "day": 2, **odd, "regions": [{"id": "r", "name": "R", **odd}, "SECRET"],
+                                     "factions": [{"id": "f", "name": "F", "public": True, **odd}], "clocks": [{"id": "k", "public": True, **odd}]}, self.KIM)
+        self.assertNotIn("SECRET", json.dumps(out))
+        self.assertEqual((out["regions"], out["factions"]), ([{"id": "r", "name": "R"}], [{"id": "f", "name": "F", "public": True}]))
+
+    def test_every_field_the_app_writes_has_been_decided(self):
+        table = serve.table
+        known = {*table.CAMPAIGN_FIELDS, *table.CAMPAIGN_CUT, *table.CAMPAIGN_KEPT}
+        self.assertEqual(len(known), len(table.CAMPAIGN_FIELDS) + len(table.CAMPAIGN_CUT) + len(table.CAMPAIGN_KEPT), "one list each")
+        found = set()
+        for path in (ROOT / "app").rglob("*.js"):
+            if "sim" in path.parts:
+                continue
+            text = path.read_text(encoding="utf-8")
+            for m in re.finditer(r"(?:changeCampaign|amend|amendAndDraw)\([^;{]*?\((\w+)\) => \{(.{0,400}?)\}\)", text, re.S):
+                found |= set(re.findall(rf"\b{m[1]}\.(\w+) (?:=|\|\|=|\?\?=) ", m[2]))
+            if path.name == "campaign.js" and path.parent.name == "core":
+                new = text.split("export function newCampaign")[1].split("\n}")[0]
+                found |= set(re.findall(r"^    (\w+)[:,]", new, re.M))
+        self.assertGreater(len(found), 15)
+        self.assertEqual(found - known, set())
 
 
 if __name__ == "__main__":

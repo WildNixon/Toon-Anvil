@@ -880,6 +880,12 @@ const plainly = (c, act, monsters) => ({ ...runner.ownRoll(c, act.bonus + (flank
 /** What a critical hit of theirs on that one does, by the rules of the table. */
 const critsBy = (c, target) => critsOn(settingsOf(getState().tableRules, 'critical-hits'), c, target);
 
+/** The critical hit of a plain roll: its dice as they fell, each kind with its own, and the ones on top new. */
+export function critAgain(dice, plain, crits, rng) {
+  const faces = plain.rolls.flatMap((g) => (crits === 'most' ? g.values : [...g.values, ...g.values.map(() => null)]));
+  return roll(dice, { crit: true, crits, rng: { die: (n) => faces.shift() ?? rng.die(n) } });
+}
+
 function swing(c, act, monsters, passing = null) {
   const target = passing ? passing.on : targetOf(c);
   // As it stands before the roll. A strike in passing is made as they go by: nobody walks, and nobody is in the way.
@@ -893,11 +899,10 @@ function swing(c, act, monsters, passing = null) {
   const also = passing ? null : ticksOf(c, act, monsters);
   const ward = wardOf(target, act);
   const crits = critsBy(c, target);
-  const fell = [];                       // the dice as they fell
-  const kept = { die: (n) => { const face = rng.die(n); fell.push(face); return face; } };
-  const parts = act.parts.map((p) => ({ type: p.type, amount: Math.max(0, roll(p.dice, { crit: r.isCrit, crits, rng: kept }).total) }));
+  const fell = act.parts.map((p) => roll(p.dice, { crit: r.isCrit, crits, rng }));
+  const parts = act.parts.map((p, i) => ({ type: p.type, amount: Math.max(0, fell[i].total) }));
   // The same dice again and more, for when the DM says that it was a hit from near on somebody who is down.
-  const more = r.isCrit || crits === 'none' ? null : act.parts.map((p) => ({ type: p.type, amount: Math.max(0, roll(p.dice, { crit: true, crits, rng: { die: (n) => fell.shift() ?? rng.die(n) } }).total) }));
+  const more = r.isCrit || crits === 'none' ? null : act.parts.map((p, i) => ({ type: p.type, amount: Math.max(0, critAgain(p.dice, fell[i], crits, rng).total) }));
   swingsNow().push({ id: Math.random().toString(36).slice(2), by: c.id, passing: passing?.id, cover, stood: stood && !edges.get(c.id) ? [...stood.up, ...stood.down].join(', ') : '', name: act.name, roll: r, parts, more, flank: passing ? undefined : flankOf(c, act)?.words, ticks: also?.said || [], spared: r.isCrit && crits === 'none', note: act.note, then: act.then,
     target: target?.id || null,
     waits: hitFirst(getState().tableRules) && !r.isFumble,
@@ -975,7 +980,7 @@ function swingLine(s, redraw, notSaved) {
     acts.append(el('button', { class: 'act small', type: 'button', 'data-keep': `dmg:${s.id}`, 'aria-label': `Roll the damage of ${s.name}${target ? ` on ${target.name}` : ''}`, onClick: () => { s.waits = false; redraw(); } }, 'Roll the damage'));
   } else if (target && s.hit) {
     // How near they stood is the DM's to say, so it is asked and not taken for granted.
-    if (s.more && helpless(target)) acts.append(el('button', { class: 'act ghost small', type: 'button', 'aria-pressed': String(Boolean(s.near)), 'data-keep': `near:${s.id}`,
+    if (s.more && (s.near || helpless(target))) acts.append(el('button', { class: 'act ghost small', type: 'button', 'aria-pressed': String(Boolean(s.near)), 'data-keep': `near:${s.id}`,
       'aria-label': `${s.name} came from within 5 feet: a critical hit on ${target.name}`,
       onClick: () => { s.near = !s.near; [s.parts, s.more] = [s.more, s.parts]; redraw(); } }, s.near ? 'Critical: from near' : 'From within 5 feet?'));
     acts.append(el('button', { class: 'act small', type: 'button',

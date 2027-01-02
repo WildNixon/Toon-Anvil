@@ -20,6 +20,7 @@ import { db, HAS_READERS, READERS_CHANGED, SUGGESTED } from './db.js';
 import { standingWords } from './regard.js';
 import { fromCopper } from './rules2024.js';
 import { classNamed, getState, inWords, toast } from './store.js';
+import { putBy } from './outbox.js';
 import { ruleLine } from './tablerules.js';
 
 /* ------------------------------------------------------------------ */
@@ -262,6 +263,10 @@ const RIDES_MS = 90 * 1000;
 /** Who says whom this player's next roll is for, in the fight with that id: modes/fight/stage.js. */
 export function aimsWith(fn) { aimFor = fn; }
 
+let asDm = () => false;
+/** Who says whether this is the DM's seat: app.js. */
+export function seatWith(fn) { asDm = fn; }
+
 export async function log(type, payload = {}, opts = {}) {
   if (!EVENT_TYPES[type]) {
     console.warn(`[events] unknown type "${type}" - add it to EVENT_TYPES`);
@@ -279,7 +284,11 @@ export async function log(type, payload = {}, opts = {}) {
   }
   // Before it is saved: on a slow line the extra dice may be pressed while the attack is still on its way.
   if (type === 'attack' && ev.fightId && ev.characterId) lastBlow = { id: ev.id, who: ev.characterId, fight: ev.fightId, at: Date.now() };
-  await db.appendEvents([ev]);
+  try { await db.appendEvents([ev]); } catch (err) {
+    // No answer at all, and a line that can wait: it is kept here and goes by itself (outbox.js).
+    if (db.mode !== 'server' || err.status || !putBy(ev, asDm())) throw err;
+    toast('The table cannot be reached. This is kept on this device, and goes into the Story when it can.', 'warn');
+  }
   for (const fn of subscribers) {
     try { fn(ev); } catch (err) { console.error('[events] subscriber threw', err); }
   }

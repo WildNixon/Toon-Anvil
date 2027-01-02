@@ -30,6 +30,7 @@ export const SEAT_COLOURS = [
 const COLOUR_NAMES = ['orange', 'green', 'purple', 'blue', 'gold', 'rose'];
 
 let overlay = null;
+let claiming = null;              // { onDone, asked }: the step that picks a hero, and the one it asks the DM for
 
 export function mount({ onDone, prefillCode = null }) {
   if (overlay) return;
@@ -44,6 +45,15 @@ export function mount({ onDone, prefillCode = null }) {
 export function unmount() {
   overlay?.remove();
   overlay = null;
+  claiming = null;
+}
+
+/** The table changed while the gate is up. The DM's answer about a hero ends the waiting, or the step is drawn anew. */
+export function look() {
+  if (!overlay || !claiming?.asked) return;
+  const { onDone, asked } = claiming;
+  const mine = session.me()?.characterIds || [];
+  if (mine.length) { unmount(); onDone?.(mine.includes(asked) ? asked : mine[0]); } else if (session.askedFor() !== asked) drawClaim(onDone, 'The DM did not give you that hero. Ask them, or pick another.');
 }
 
 /* ------------------------------------------------------------------ */
@@ -172,6 +182,7 @@ const takenBy = (id) => (session.current()?.profiles || [])
 
 function drawClaim(onDone, trouble = '') {
   const c = card();
+  claiming = { onDone, asked: session.askedFor() };
   const me = session.me();
   c.append(...[logo(), scene('first', 'hero-door'), el('h2', {}, `Welcome, ${me?.name || 'traveller'}.`)].filter(Boolean));
 
@@ -215,7 +226,7 @@ function drawClaim(onDone, trouble = '') {
     c.append(el('p', { class: 'muted' },
       'No unclaimed characters are waiting.'));
   }
-  const held = heldHeroes(() => { if (overlay) drawClaim(onDone); });
+  const held = heldHeroes(() => { if (overlay && claiming) drawClaim(onDone); });
   if (held) c.append(held);
 
   const row = el('div', { class: 'btnrow join-go' });

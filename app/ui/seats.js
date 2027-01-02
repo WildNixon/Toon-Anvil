@@ -5,7 +5,7 @@
 import { el, getState, toast } from '../core/store.js';
 import * as session from '../core/session.js';
 import { go, refreshChrome } from '../app.js';
-import { dropKind, offer } from './cards.js';
+import { drop, offer } from './cards.js';
 import { art } from './art.js';
 import { classOf } from './classes.js';
 import { heroPicks } from './welcome.js';
@@ -74,12 +74,15 @@ const answer = async (one, yes, after) => {
   if (!out.ok) toast(out.error || 'Not changed: the server did not answer', 'bad');
   after?.();
 };
+let up = [];
 /** The card for the DM, on whatever screen they are. */
 export function heroAskCards() {
   const all = session.isDm() ? session.heroAsks() : [];
-  dropKind('seat');
+  const id = ({ seat, hero }) => `seat:${seat}:${hero}`;
+  for (const was of up) if (!all.some((one) => id(one) === was)) drop(was);
+  up = all.map(id);
   for (const one of all) {
-    offer({ id: `seat:${one.seat}:${one.hero}`, kind: 'seat', art: () => art('class', classOf(heroOf(one.hero)), 32), ...askWords(one),
+    offer({ id: id(one), kind: 'seat', art: () => art('class', classOf(heroOf(one.hero)), 32), ...askWords(one),
       yes: { label: 'Yes', run: () => answer(one, true) }, no: { label: 'No', run: () => answer(one, false) } });
   }
 }

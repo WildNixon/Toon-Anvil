@@ -33,19 +33,19 @@ export async function saveBackup(prefix = 'toon-anvil-backup', { without = false
 }
 
 async function ask(path, options = {}) {
-  const res = await fetch(`${serverBase()}/api/${path}`, { ...options, headers: { ...session.authHeaders(), ...options.headers } });
+  const res = await fetch(`${serverBase()}${path}`, { ...options, headers: { ...session.authHeaders(), ...options.headers } });
   if (res.ok) return res;
   throw new Error((await res.json().catch(() => ({}))).error || 'The server did not answer. Try again.');
 }
 
 /** { recordings, fights, bytes } */
-export const recordingsHere = async () => (await ask('recordings')).json();
+export const recordingsHere = async () => (await ask('/api/recordings')).json();
 export async function saveRecordings() {
-  const url = URL.createObjectURL(await (await ask('recordings/file')).blob());
+  const url = URL.createObjectURL(await (await ask('/api/recordings/file')).blob());
   const a = Object.assign(document.createElement('a'), { href: url, download: `toon-anvil-recordings-${new Date().toISOString().slice(0, 10)}.zip` });
   document.body.append(a);
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
-export const bringRecordings = async (file) => (await ask('recordings', { method: 'POST', body: file, headers: { 'Content-Type': 'application/zip' } })).json();
+export const bringRecordings = async (file) => (await ask('/api/recordings', { method: 'POST', body: file, headers: { 'Content-Type': 'application/zip' } })).json();

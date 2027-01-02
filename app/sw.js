@@ -103,6 +103,7 @@ const SHELL = [
   './ui/seats.js',
   './ui/backup.js',
   './core/backup-due.js',
+  './core/outbox.js',
   './ui/icons.js',
   './ui/beside.js',
   './ui/words.js',

@@ -11,7 +11,8 @@ import { initDb, db, changeRecord, compendia, compendium as book, openRealStore,
 import { getState, setState, sources, subscribe, watch, esc, el, $, toast, onListenerTime,
   classNamed, listsHere, notHere, saveJson, captureFields, restoreFields, refocus, giveBack, sendTyped, drafts, FOCUS }
   from './core/store.js';
-import { setContext, subscribe as onEvent } from './core/events.js';
+import { seatWith, setContext, subscribe as onEvent } from './core/events.js';
+import { sendWaiting, waiting as linesThatWait } from './core/outbox.js';
 import { activeCampaign, heardCounts, heardOwnRules, pickActive, placeRules, readCampaigns, rulesMoved } from './core/campaign.js';
 import { derive, hpInLine } from './core/derive.js';
 import { settleDeathSaves } from './core/engine.js';
@@ -1205,6 +1206,15 @@ function offerAway() {
   });
 }
 
+/** What was written while the table could not be reached: core/outbox.js. */
+async function sendOutbox(heard = true) {
+  if (!heard || !linesThatWait().length || db.mode !== 'server') return;
+  const [me, open] = [session.me(), session.isOpen()];
+  const may = ({ dm, ev }) => (!open ? session.isDm() || !dm : me?.role === 'dm' ? dm : Boolean(me) && !dm && (!ev.characterId || (me.characterIds || []).includes(ev.characterId)));
+  const n = await sendWaiting(db, may, (ev, err) => toast(`A line that waited was not taken: ${err.message}. It said: ${String(ev.payload?.text || ev.payload?.what || ev.summary || '').slice(0, 160)}`, 'bad'));
+  if (n) toast(`${n === 1 ? 'A line that waited is' : `${n} lines that waited are`} in the Story now`, 'ok');
+}
+
 async function mountGates() {
   const { ephemeral } = getState();
   const gate = await again(() => import('./ui/joingate.js'));
@@ -1250,7 +1260,7 @@ async function mountGates() {
   // mid-conversation - the join itself bumps the table, this function runs,
   // and tearing the overlay down here would rip the claim step out from
   // under the person using it. The gate unmounts itself when they finish.
-  if (!session.isOpen()) gate.unmount();
+  if (!session.isOpen()) gate.unmount(); else gate.look();
 
   if (session.needsSeat()) {
     welcome.mount({ onChoose: () => refreshChrome() });
@@ -1610,6 +1620,11 @@ async function boot() {
   // gone, it simply never said so.
   renderServerDown(live.serverReachable());
   live.onReachChange(renderServerDown);
+  seatWith(() => session.isDm());
+  live.onReachChange(sendOutbox);
+  session.onOwnChange(() => { sendOutbox(); });
+  setInterval(sendOutbox, 20000, true);      // one request can be lost while nothing says that the line is down
+  sendOutbox();
 
   renderNav();
   await mountRibbon();
