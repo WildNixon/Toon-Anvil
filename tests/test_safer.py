@@ -571,18 +571,26 @@ class WhatAPlayerIsSentOfACampaign(unittest.TestCase):
         self.assertEqual(found - known, set())
 
 
-class AFileIsKeptUntilThereIsAnotherVersion(LiveServer):
+class During:
+    def during(self, ctx):
+        """Hold it until the test is over: enterContext() came with Python 3.11."""
+        got = ctx.__enter__()
+        self.addCleanup(ctx.__exit__, None, None, None)
+        return got
+
+
+class AFileIsKeptUntilThereIsAnotherVersion(During, LiveServer):
     def setUp(self):
         super().setUp()
-        self.app = Path(self.enterContext(tempfile.TemporaryDirectory())) / "app"
+        self.app = Path(self.during(tempfile.TemporaryDirectory())) / "app"
         (self.app / "core").mkdir(parents=True)
         (self.app / "data").mkdir()
         shutil.copy(ROOT / "app" / "index.html", self.app)
         shutil.copy(ROOT / "app" / "data" / "social-dm.json", self.app / "data")
         (self.app / "core" / "a.js").write_text("export const a = 1;\n" * 90, encoding="utf-8")
         for name, now in (("APP", self.app), ("_mark", "")):
-            self.enterContext(mock.patch.object(serve, name, now))
-        self.enterContext(mock.patch.object(serve.Handler, "DMS_FILES", (self.app / "data" / "social-dm.json",)))
+            self.during(mock.patch.object(serve, name, now))
+        self.during(mock.patch.object(serve.Handler, "DMS_FILES", (self.app / "data" / "social-dm.json",)))
 
     def ask(self, path, **headers):
         with contextlib.closing(http.client.HTTPConnection("127.0.0.1", self.port)) as c:

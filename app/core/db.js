@@ -744,8 +744,8 @@ export async function again(fn, waits = [300, 900, 2000]) {
   }
 }
 
-/** For a file of the app. Read from a folder and not from a server, as node does, there is no line that comes back: each test waited three seconds for one. */
-const FILE_WAITS = import.meta.url.startsWith('file:') ? [] : undefined;
+/** For a file of the app. Read from a folder and not from a server, as node does, no line comes back in a while: it is asked for as often, without the pauses. */
+const FILE_WAITS = import.meta.url.startsWith('file:') ? [0, 0, 0] : undefined;
 
 /** Is this the computer the server runs on? Only its owner can start it again. */
 export const ownComputer = () => /^(localhost|127(\.\d+){3}|\[::1\])$/.test(location.hostname);

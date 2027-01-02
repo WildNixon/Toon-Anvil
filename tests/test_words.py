@@ -88,6 +88,11 @@ class Screens(Browser):
         """Reading works, nothing is saved."""
         page.route("**/api/**", lambda r: r.abort() if r.request.method != "GET" else r.fallback())
 
+    def refuse(self, page):
+        """The server answers, and it could not."""
+        page.route("**/api/**", lambda r: r.fulfill(status=500, content_type="application/json", body='{"error": "not saved"}')
+                   if r.request.method != "GET" else r.fallback())
+
     def mend(self, page):
         page.unroute("**/api/**")
         page.evaluate("() => { window.said.length = 0; }")

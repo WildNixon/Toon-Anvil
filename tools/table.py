@@ -2120,8 +2120,9 @@ def player_life(life) -> dict | None:
 # day, seed and a region's terrain are there on purpose. The day's weather is an
 # in-world fact that every screen works out from exactly those, and the seed
 # predicts nothing but the sky. What a region costs is what a shop says anyway.
-# looseBuild opens the choices of a hero past the rules, so Build asks for it.
-CAMPAIGN_FIELDS = ("id", "name", "active", "day", "seed", "currentRegionId", "looseBuild", "createdAt", "updatedAt")
+# looseBuild opens the choices of a hero past the rules, so Build asks for it. The
+# name of the adventure stands in the list of campaigns on a phone; its file does not.
+CAMPAIGN_FIELDS = ("id", "name", "active", "day", "seed", "currentRegionId", "looseBuild", "sourceName", "createdAt", "updatedAt")
 REGION_FIELDS = ("id", "name", "terrain", "priceMod", "updatedAt")
 FACTION_FIELDS = ("id", "name", "standing", "public", "colour", "updatedAt")
 # Those that go out in a form of their own, below.
@@ -2136,7 +2137,7 @@ CAMPAIGN_KEPT = {
     "voice": "passages out of the book", "filed": "which sections of a book were filed as what",
     "questsLeft": "a thread's key is its words", "metLeft": "whom the party met and the DM left out",
     "ripples": "ties between factions nobody has met", "talks": "whose friend somebody is",
-    "sourceSlug": "the book", "sourceName": "the book", "oldPeopleSeen": "a notice the DM has read",
+    "sourceSlug": "the book", "oldPeopleSeen": "a notice the DM has read",
     "worldHistory": "its seed gives the whole history, kept lines, hidden bloodlines and all",
 }
 

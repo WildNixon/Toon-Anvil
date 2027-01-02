@@ -854,7 +854,7 @@ function renderNav() {
     list.hidden = !workshopOpen;
     const shut = $('#workshop');
     shut.setAttribute('aria-expanded', String(workshopOpen));
-    shut.setAttribute('aria-current', String(more.includes(mode)));
+    shut.setAttribute('aria-current', String(more.includes(mode) && !here));      // the Stage is Combat's, and one place is marked
     for (const b of list.children) b.setAttribute('aria-current', String(b.dataset.mode === mode));
   }
   // The parts of a place that has more than one.
