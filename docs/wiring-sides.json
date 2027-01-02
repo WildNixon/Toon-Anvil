@@ -48,7 +48,13 @@
   "/api/table/start",
   "/api/table/trading",
   "/api/table/words",
-  "/api/world/history"
+  "/api/world/history",
+  "/api/table/reseat",
+  "/api/table/free",
+  "/api/copies/story",
+  "/api/table/answer",
+  "/api/recordings/file",
+  "/api/recordings"
  ],
  "links": [
   {
@@ -578,14 +584,6 @@
      "./modes/dm/stage-mode.js"
     ]
    ]
-  },
-  {
-   "sort": "redundant",
-   "what": "Four lines that nobody uses",
-   "where": "homebrew/scraper.js: scrapeFile",
-   "why": "Nothing in the app names them.",
-   "fix": "Take them out.",
-   "loose": "app/homebrew/scraper.js: scrapeFile"
   }
  ]
 }

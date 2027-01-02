@@ -40,13 +40,6 @@ const LETTER = /[\p{L}\p{N}]/u;
 // Only an id that both patterns read as one can be linked to.
 const canLink = (e) => e.group in KINDS && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(e.id) && !e.id.includes('..');
 
-document.addEventListener('click', (e) => {
-  const at = e.target.closest?.('.ref[data-link]')?.dataset.link;
-  if (!at || !session.isDm()) return;
-  const [kind, id] = [at.slice(0, at.indexOf('/')), at.slice(at.indexOf('/') + 1)];
-  openEntry(kind, id);
-});
-
 /* ------------------------------------------------------------------ */
 /* the index, while a screen of the DM's needs it                      */
 /* ------------------------------------------------------------------ */

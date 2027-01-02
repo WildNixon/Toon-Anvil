@@ -5996,7 +5996,7 @@ export const SUITES = [
 
           const start = answering.indexOf('IMMUTABLE.test(');
           c.ok(start > 0, 'the immutable branch is findable');
-          c.ok(/if \(cached\) return cached;/.test(answering.slice(start, start + 400)),
+          c.ok(/if \(cached\) return bare\(cached\);/.test(answering.slice(start, start + 400)),
             'a cache hit is simply returned');
 
           // Removing the refresh must not strand a file that really did change,

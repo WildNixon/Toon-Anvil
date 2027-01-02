@@ -538,7 +538,7 @@ class AtTheTable(Screens):
             kim.fill(".suggest textarea", text)
             self.press(kim, "Send to the DM")
             self.shows(kim, text, ".suggested")
-        self.cut(kim)
+        self.refuse(kim)
         kim.click(".suggest summary")
         kim.fill(".suggest textarea", "I think he is lying")
         self.press(kim, "Send to the DM")

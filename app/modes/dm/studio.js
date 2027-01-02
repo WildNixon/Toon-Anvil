@@ -421,7 +421,7 @@ async function make(S, mine, ctx, { only, these }) {
 /* how it is drawn                                                     */
 /* ------------------------------------------------------------------ */
 
-const toSettings = (words) => btn(words, () => goTo('settings'), { keep: `studio:settings:${words}` });
+const toSettings = (words) => btn(words, () => goTo('settings/keys'), { keep: `studio:settings:${words}` });
 
 /** Who writes the words, or what it takes that somebody does. */
 function writerLine(mine) {

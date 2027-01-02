@@ -225,7 +225,7 @@ class Card(Rungs, Bell):
         self.came(lambda: len(self.sent()), 2)
         self.assertIn("cracked bell", json.dumps(self.sent()[-1]))
         self.assertIn("Who rang it last?", self.sent()[-1]["messages"][-1]["content"])
-        self.assertEqual([r["capability"] for r in self.ledger()], ["dm_ask", "dm_ask_book"])
+        self.came(lambda: [r["capability"] for r in self.ledger()], ["dm_ask", "dm_ask_book"])      # written once the answer is in, and that is after it was sent
         self.assertEqual(self.keys({"booksAway": False}).status, 200)
         self.assertIsNone(self.will("dm_ask_book").get("service"), "without the switch it stays on this computer")
 

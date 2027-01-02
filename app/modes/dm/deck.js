@@ -51,7 +51,7 @@ import { worldButton } from './world-bring.js';
 import { fits, listed, sideBySide, tuck, work } from './desk-fit.js';
 import { setUpDone, studioBox, toSetUp } from './studio.js';
 import { mapStrip } from './map-room.js';
-import { allOpen, goHeight, heightNow, heightsBar, isOpen, setOpen, settle, unfold } from './heights.js';
+import { allOpen, goHeight, heightNow, heightsBar, isOpen, setOpen, settle, allTogether, roomOpen, unfold, wayButton } from './heights.js';
 import { pactLines, regionTab, regionsView } from './region.js';
 import { comingBox, counterButtons, countsBox, houseBox, placeTab } from './screen-campaign.js';
 import { fold } from './screen-parts.js';
@@ -290,7 +290,8 @@ function arrive() {
 
 const pair = (...sides) => el('div', { class: 'desk-pair' }, sides.map((inside) => el('div', {}, inside)));
 
-const roomKeys = (rooms) => el('div', { class: 'heights-rooms', role: 'group', 'aria-label': 'More of the world' }, rooms.filter(([key]) => key !== 'moves' && (key !== 'campaigns' || isOpen(key))).map(([key, words]) => unfold(key, key === 'quests' && openQuests(campaign) ? `${words} (${openQuests(campaign)})` : words, draw)));
+const roomKeys = (rooms) => el('div', { class: 'heights-rooms', role: 'group', 'aria-label': 'More of the world' }, roomOpen() ? el('button', { type: 'button', class: 'act ghost small', 'data-keep': 'open:world',
+  onClick: () => { rooms.forEach(([key]) => setOpen(key, false)); draw(); } }, 'The world') : null, rooms.filter(([key]) => key !== 'moves' && (key !== 'campaigns' || isOpen(key))).map(([key, words]) => unfold(key, key === 'quests' && openQuests(campaign) ? `${words} (${openQuests(campaign)})` : words, draw)), roomOpen() || allTogether() ? wayButton(draw) : null);
 /** What the world waits for: an answer to its lines, or the turn whose days are over. */
 function movesWait() {
   const { open, over } = waitsOf(campaign);
@@ -332,8 +333,8 @@ function world(S) {
     dialsPanel(),
     roomKeys(rooms),
     ...rooms.filter(([key]) => isOpen(key)).flatMap(([key, , make]) => make().map((panel) => { panel.dataset.room = key; return panel; })),
-    regionsPanel(),
-    pair([clocksPanel(), countsBox(S)], [comingBox(S), readyList(campaign, { always: true })]), factionsPanel()];
+    ...(roomOpen() ? [] : [regionsPanel(),
+      pair([clocksPanel(), countsBox(S)], [comingBox(S), readyList(campaign, { always: true })]), factionsPanel()])];
 }
 
 let setUp = null;              // the campaign whose setup was opened by itself. Once is enough

@@ -134,6 +134,9 @@ export function catalogueSection(caps) {
   return out;
 }
 
+// Which lists are open. With everything on one page they are, until they are shut.
+const shown = new Set((() => { try { return localStorage.getItem('toonanvil.settings.part') === 'all'; } catch { return false; } })() ? ['llm', 'image', 'sound', 'sfx', 'audio'] : []);
+
 /** What the DM wants to do, the services that can do it, and who does each job. */
 const GROUPS = [
   ['llm', 'Writing', ['openrouter', 'anthropic', 'openai', 'ollama']],
@@ -155,7 +158,13 @@ export function serviceSections(ctx) {
     }
     for (const id of services) { const card = keyCard(id, ctx); if (card) out.push(card); }
     const jobs = (caps.capabilities || []).filter((c) => c.kind === kind && c.status === 'built' && !c.internal);
-    for (const cap of jobs) out.push(jobRow(cap, ctx));
+    // Most are left as they are, and there are thirty of them.
+    const own = jobs.filter((cap) => ctx.caps.jobs?.[cap.id]).length;
+    if (jobs.length) {
+      const fold = el('details', { class: 'job-fold', open: shown.has(kind), onToggle: () => { if (fold.open) shown.add(kind); else shown.delete(kind); } },
+        el('summary', {}, `Who does which job (${jobs.length})${own ? `, ${own} chosen by you` : ''}`), jobs.map((cap) => jobRow(cap, ctx)));
+      out.push(fold);
+    }
   }
   return out;
 }

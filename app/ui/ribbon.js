@@ -14,6 +14,7 @@ import { savesDue } from '../core/engine.js';
 import { isPhone } from './layers.js';
 import { icon } from './icons.js';
 import { logo } from './logo.js';
+import { critTick } from './crit-tick.js';
 import { soundButton } from './soundtoggle.js';
 import { classOf, crest, otherClasses } from './classes.js';
 
@@ -181,6 +182,7 @@ function paint() {
     'data-keep': `ribbon:${character.id}`,
   });
   const kind = damageKind(derived, `ribbon-kind:${character.id}`);
+  const crit = critTick(derived, character.name || 'you', `ribbon-crit:${character.id}`);
   amount.addEventListener('input', () => { used = null; });
   const adjust = async (mult) => {
     const n = Math.abs(Number(amount.value) || 0);
@@ -194,7 +196,7 @@ function paint() {
     if (kind) kind.value = '';
     const owed = () => savesDue(getState().character || {}).length;
     const before = owed();
-    await deps.adjustHp(mult * n, type, `ribbon:${character.id}`);
+    await deps.adjustHp(mult * n, type, `ribbon:${character.id}`, { crit: crit.take() && mult < 0 });
     // On a phone this box lies over what the hit asks for next: a save, or a death save.
     if (mult < 0 && isPhone() && (owed() > before || getState().derived?.hp.current === 0)) open = null;
     // Modes render once; the store changing does not repaint them. The shell
@@ -210,7 +212,7 @@ function paint() {
   const press = (label, cls, onClick) => el('button', { type: 'button', class: `act${cls}`, onClick }, label);
   host.append(fold('hp', 'Change hit points',
     el('div', { class: 'rb-adjust' }, amount, kind,
-      press('Damage', '', () => adjust(-1)), press('Heal', ' ghost', () => adjust(+1)), press('Temp', ' ghost', temp)),
+      press('Damage', '', () => adjust(-1)), press('Heal', ' ghost', () => adjust(+1)), press('Temp', ' ghost', temp), crit.node),
     hp.temp ? el('p', { class: 'rb-said' }, `${hp.temp} temporary, lost first. `, press('Clear', ' ghost small', async () => (await import('../modes/sheet/sheet.js')).dropTemp())) : null),
   el('span', { class: 'rb-ac' }, `AC ${derived.ac}`));
 

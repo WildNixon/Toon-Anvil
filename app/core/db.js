@@ -463,8 +463,31 @@ class ServerAdapter {
     return hero;
   }
 
+  /**
+   * Two parts of a screen that ask for the same at the same moment get one answer, each its
+   * own copy of it. Only while it is on its way, and not once something was saved here or
+   * was heard from the table since: then whoever asks wants what there is after that.
+   */
+  asked = new Map();
+
+  #json(path, opts = {}) {
+    if (Object.keys(opts).length) {
+      const over = () => this.asked.clear();
+      if (!opts.method || opts.method === 'GET') return this.#send(path, opts);
+      over();
+      return this.#send(path, opts).finally(over);
+    }
+    const key = `${path} ${JSON.stringify(authHeaders())}`;
+    let one = this.asked.get(key);
+    if (!one) {
+      one = this.#send(path, {}, true).finally(() => { if (this.asked.get(key) === one) this.asked.delete(key); });
+      this.asked.set(key, one);
+    }
+    return one.then((text) => JSON.parse(text));
+  }
+
   /** `wait`: no answer in so many ms is a lost one, for whoever cannot stand still for minutes. */
-  async #json(path, { wait = 0, ...opts } = {}) {
+  async #send(path, { wait = 0, ...opts } = {}, plain = false) {
     const method = opts.method || 'GET';
     const silent = (err) => { throw err instanceof TypeError || (wait && err.name === 'AbortError') ? fault({ method, path }, err) : err; };
     const res = await fetch(this.base + path, {
@@ -483,6 +506,7 @@ class ServerAdapter {
       const err = fault({ method, path, status: res.status, said: String(body?.error || '') });
       err.status = res.status;
       err.refused = res.status === 401 || res.status === 403;
+      if (body?.waiting) err.waiting = true;      // no table is open: not now, and not never
       err.damaged = body?.error === 'unreadable record';   // asking again will not mend it
       // 409: the record as it stands, for whoever has to try again.
       if (res.status === 409 && body?.record) err.stored = body.record;
@@ -491,7 +515,7 @@ class ServerAdapter {
       if (body?.lost) err.lost = body.lost;
       throw err;
     }
-    return res.json().catch(silent);
+    return (plain ? res.text() : res.json()).catch(silent);
   }
 
   async init() {
@@ -719,6 +743,9 @@ export async function again(fn, waits = [300, 900, 2000]) {
     }
   }
 }
+
+/** For a file of the app. Read from a folder and not from a server, as node does, no line comes back in a while: it is asked for as often, without the pauses. */
+const FILE_WAITS = import.meta.url.startsWith('file:') ? [0, 0, 0] : undefined;
 
 /** Is this the computer the server runs on? Only its owner can start it again. */
 export const ownComputer = () => /^(localhost|127(\.\d+){3}|\[::1\])$/.test(location.hostname);
@@ -1026,7 +1053,7 @@ async function readJson(url, what, headers = {}) {
 /** Load a bundled SRD compendium file. Cached for the session. */
 export async function compendium(name) {
   if (cache.has(name)) return cache.get(name);
-  const p = again(() => readJson(dataUrl(`compendium/${name}.json`), `compendium ${name}`));
+  const p = again(() => readJson(dataUrl(`compendium/${name}.json`), `compendium ${name}`), FILE_WAITS);
   cache.set(name, p);
   p.catch(() => cache.delete(name));   // a lost file is asked for again
   return p;
@@ -1073,7 +1100,7 @@ const DMS_FILES = ['social-dm.json'];
 export async function dataFile(name, fallback = null) {
   try {
     if (!cache.has(name)) {
-      const p = again(() => readJson(dataUrl(name), name, DMS_FILES.includes(name) ? authHeaders() : {}));
+      const p = again(() => readJson(dataUrl(name), name, DMS_FILES.includes(name) ? authHeaders() : {}), FILE_WAITS);
       cache.set(name, p);
       p.catch(() => cache.delete(name));
     }
@@ -1103,7 +1130,7 @@ export function keepDmsFiles(seat) {
   DMS_FILES.forEach((name) => cache.delete(name));
   globalThis.caches?.keys().then((keys) => keys.forEach(async (key) => {
     const kept = await caches.open(key);
-    DMS_FILES.forEach((name) => kept.delete(dataUrl(name)));
+    DMS_FILES.forEach((name) => kept.delete(dataUrl(name).replace(/\/~[0-9a-f]{12}\//, '/')));      // as sw.js keeps it
   })).catch(() => {});
 }
 

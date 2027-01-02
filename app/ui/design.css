@@ -763,6 +763,9 @@ button.rb-ac:hover { background: var(--chrome-hover); }
 .rb-adjust input { width: 84px; font-size: 22px; font-weight: 700; text-align: center; }
 .rb-adjust select { flex: 1 1 150px; min-width: 0; }
 .rb-adjust button { flex: 1 1 88px; min-height: 48px; }
+.crit-tick { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; font-size: 14px; white-space: nowrap; }
+.rb-adjust .crit-tick { flex: 1 1 100%; min-height: 44px; }
+.rb-adjust .crit-tick input { width: 22px; height: 22px; flex: none; }
 .rb-adjust button.act.ghost { color: var(--chrome-ink); border-color: var(--chrome-dim); }
 .rb-adjust button.act.ghost:hover { background: var(--chrome-hover); }
 :is(.rb-switch select, .rb-adjust select, .rb-adjust input) {
@@ -2068,3 +2071,14 @@ body.sandbox #view { padding-bottom: 86px; }
 .spell-cond[open] { flex-basis: 100%; }
 :where([data-seat='player']) :is(.spell-link, .spell-cond > summary) { min-height: 44px; }
 @media (max-width: 720px), (pointer: coarse) { .spell-link, .spell-cond > summary { min-height: 44px; } }
+
+/* Settings, one part at a time: the row of parts is always in sight. */
+.settings-parts { position: sticky; top: var(--bars, 56px); z-index: 4; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 12px; padding: 8px 0; background: var(--bg); }
+.settings-parts nav { display: flex; flex-wrap: wrap; gap: 6px; }
+.settings-parts .act.ghost[aria-current='page'] { background: var(--accent-2-fill); border-color: var(--accent-2-fill); color: var(--on-accent-2); }
+.settings-parts input { flex: 1 1 160px; min-width: 0; max-width: 260px; }
+.job-fold > summary { min-height: 44px; padding: 11px 0; cursor: pointer; }
+@media (max-width: 720px) {
+  .settings-parts nav { flex-wrap: nowrap; overflow-x: auto; max-width: 100%; }
+  .settings-parts nav .act { flex: none; }
+}

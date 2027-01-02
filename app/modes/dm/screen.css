@@ -401,6 +401,8 @@
 .heights-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
 .heights-head .lvl { margin: 0; }
 .heights-rooms { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 12px; }
+/* Always in sight, for one press leads from any part to any other. */
+.heights-host > .heights-rooms { position: sticky; top: var(--bars, 94px); z-index: 4; padding: 6px 0; background: var(--bg); }
 .heights-host .act[aria-expanded='true'] { background: var(--accent-2-fill); border-color: var(--accent-2-fill); color: var(--on-accent-2); }
 .heights-form { display: grid; gap: 8px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--etch); }
 

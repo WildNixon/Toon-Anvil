@@ -343,7 +343,9 @@ class OneAct(Table):
 
     def test_the_server_does_that_before_it_answers_anybody(self):
         said = inspect.getsource(serve.main)
-        self.assertLess(said.index("finish_acts()"), said.index("srv = Server("))
+        # The port first, so that a second start ends at once and touches nothing. Nobody is answered until it is done.
+        self.assertLess(said.index("srv = Server("), said.index("finish_acts()"))
+        self.assertLess(said.index("finish_acts()"), said.index("srv.serve_forever("))
 
 
 class HelpWithATool(Table):

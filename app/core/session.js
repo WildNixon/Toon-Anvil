@@ -415,6 +415,37 @@ export async function leave() {
   return out;
 }
 
+/** This browser runs on the computer of the game, and its seat is not the DM's: the server sends the code to nobody else. */
+export const atDesk = () => isOpen() && Boolean(cached?.code) && cached?.me?.role !== 'dm';
+/** The DM's seat again, for a browser that lost it. Every other seat stays. */
+export async function reseat() {
+  const out = await api('/api/table/reseat', { method: 'POST' });
+  if (out.ok && out.token) setToken(out.token);
+  await settled();
+  return out;
+}
+/** DM only: the seat of a player who is not there any more. Their hero is free, and kept. */
+export async function freeSeat(profileId) {
+  const out = await api('/api/table/free', { method: 'POST', body: JSON.stringify({ profileId }) });
+  await settled();
+  return out;
+}
+/** "That is my hero": asks the DM for one that another phone holds. Null takes it back. */
+export async function askFor(characterId) {
+  const out = await api('/api/table/ask', { method: 'POST', body: JSON.stringify({ characterId }) });
+  await settled();
+  return out;
+}
+/** The hero this seat waits for, or null. */
+export const askedFor = () => cached?.asked || null;
+/** DM only: [{ seat, hero }], the players who ask for a hero that another one holds. */
+export const heroAsks = () => cached?.asks || [];
+export async function answerAsk({ seat, hero }, yes) {
+  const out = await api('/api/table/answer', { method: 'POST', body: JSON.stringify({ profileId: seat, characterId: hero, yes }) });
+  await settled();
+  return out;
+}
+
 /** The heroes this page is asking for itself: nobody has to be told of those (ui/cards-live.js). */
 export const tookMyself = new Set();
 

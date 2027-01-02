@@ -23,6 +23,7 @@ import { knock, onChecks, readChecks, wantsCheck } from './components/checkside.
 import * as fightside from './components/fightside.js';
 import { enter, fightNews } from './fight-begins.js';
 import { write } from './words.js';
+import { heroAskCards } from './seats.js';
 
 let fight = null;
 const heroIds = () => session.me()?.characterIds || [];
@@ -215,18 +216,18 @@ export function heroMoved(was, now) {
 export function listen() {
   onChecks(checks);
   hands();
-  const all = () => { readFight(); readChecks(); levels(); talks(); words(); };
+  const all = () => { readFight(); readChecks(); levels(); talks(); words(); heroAskCards(); };
   all();
   watch('characters', levels);
   watch('mode', turn);
-  session.onOwnChange(() => { hands(false); return readFight(); });
+  session.onOwnChange(() => { hands(false); heroAskCards(); return readFight(); });
   live.subscribe(['encounters', 'table', 'scenes', 'events', 'pages'], async (news) => {
     const { changes, gap } = news;
     const of = (...kinds) => gap || changes.some((c) => kinds.includes(c.kind));
     if (of('table')) await session.refresh().catch(() => {});
     if (of('encounters', 'table')) readFight();
     readChecks(news);             // it says itself which news is worth a read
-    if (of('table')) { hands(); levels(); }
+    if (of('table')) { hands(); levels(); heroAskCards(); }
     if (of('scenes', 'table')) talks();
     // The stream does not know who listens: a word goes by as a page that is not there.
     if (of('events', 'pages', 'table')) words();
