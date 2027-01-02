@@ -179,6 +179,7 @@ class Browser(LiveServer):
         super().tearDown()
 
     BUILD_WAY = "page"
+    SETTINGS = "all"
     UNFOLDED = ("today", "regions", "clocks", "factions", "quests", "calendar", "maps", "charts", "house", "books", "campaigns", "places")
 
     def page(self, *, token=None, role="player", workers="block", last=None, used=False):
@@ -191,7 +192,7 @@ class Browser(LiveServer):
                 # Build as one page, where every part of it is on the screen. A class that is about its steps says so.
                 "toonanvil.build.way": self.BUILD_WAY,
                 # And Settings, which is one part at a time.
-                "toonanvil.settings.part": "all",
+                "toonanvil.settings.part": self.SETTINGS,
                 # The world on Campaign with every part unfolded, as a DM may leave it. A
                 # class that is about what is folded says so (tests/test_campaign_heights.py).
                 "toonanvil.heights": json.dumps({"open": self.UNFOLDED, "all": True}) if role == "dm" and self.UNFOLDED else None}

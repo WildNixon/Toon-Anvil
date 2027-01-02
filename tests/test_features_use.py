@@ -43,7 +43,7 @@ class Walked(_features.Ways):
         self.walk("fight", "pfight")
 
     def test_with_no_table_yet_alone_and_on_the_big_screen(self):
-        self.walk("empty", "new", "solo", "tv")
+        self.walk("empty", "new", "solo", "tv", "alone")
 
 
 if __name__ == "__main__":

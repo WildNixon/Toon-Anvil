@@ -18,6 +18,7 @@ from pathlib import Path
 from unittest import mock
 
 import tests.test_words as words
+from tests import _features
 from tests._harness import ROOT, LiveServer, serve
 from tests.test_campaign_end import Two
 from tests.test_link import hero
@@ -657,6 +658,62 @@ class LongScreens(words.Screens):
         page.click(".build-way button:has-text('All on one page')")
         page.reload()
         page.wait_for_selector(".build-way button:has-text('All on one page')[aria-pressed=true]")
+
+
+class TheMissingJoins(_features.Ways):
+    """Group H: what stood on two screens and did not know of each other."""
+
+    def desk(self, address, scene="cellar"):
+        self.stand("alone")
+        camp = self.disk("campaigns", "c")
+        self.keep("campaigns", {**camp, "screen": {"scene": scene, "mode": "setup", "house": [
+            {"id": "h1", "text": "Everybody rolls for initiative in groups", "on": True}]}})
+        page = self.device("alone")
+        page.goto(f"{self.base}/#{address}")
+        return page
+
+    def test_the_foes_of_a_scene_can_be_tried_out(self):
+        page = self.desk("dm-screen/combat")
+        page.wait_for_selector("[data-keep='scr:foes']", state="attached")
+        before = self.disk("campaigns", "c")
+        for fold in page.locator("details:has([data-keep='scr:foes']):not([open]) > summary").all():
+            fold.click()
+        page.locator("[data-keep^='scr:foe+:']").first.click()
+        page.click("[data-keep='scr:try']")
+        page.wait_for_selector("text=/Tried \\d+ times with four heroes of level \\d/")
+        self.assertTrue(page.is_visible("text=A trial, not a promise"))
+        # Other foes are another fight, and the old answer does not stand under them.
+        page.locator("[data-keep^='scr:foe+:']").first.click()
+        page.wait_for_selector("text=/Tried \\d+ times/", state="detached")
+        self.assertEqual(self.disk("campaigns", "c"), before, "a trial writes nothing")
+        self.assertEqual(page.crashed, [])
+
+    def test_a_house_rule_leads_to_the_rule_it_is_about(self):
+        page = self.desk("dm-screen/campaign/world")
+        page.click("[data-keep='open:house']")
+        pick = page.locator("[data-keep='scr:house-tie:h1']")
+        pick.wait_for()
+        likely = pick.locator("option").all_inner_texts()
+        self.assertEqual(likely[0], "Only a reminder")
+        rule = pick.locator("option").nth(1)
+        name, rid = rule.inner_text(), rule.get_attribute("value")
+        pick.select_option(rid)
+        page.wait_for_selector(f"[data-keep='scr:house-rule:h1']:has-text('Open {name}')")
+        self.came(lambda: self.disk("campaigns", "c")["screen"]["house"][0].get("rule"), rid)
+        page.click("[data-keep='scr:house-rule:h1']")
+        self.until(page, "() => location.hash.startsWith('#dm-mechanics')")
+        page.wait_for_selector(f"main [data-rendered='dm-mechanics'] :text('{name}')")
+        page.goto(f"{self.base}/#dm-screen/campaign/world")
+        page.click("text=Untie")
+        self.came(lambda: self.disk("campaigns", "c")["screen"]["house"][0].get("rule"), None)
+        self.assertEqual(page.crashed, [])
+
+    def test_the_stage_has_a_button(self):
+        page = self.desk("dm-screen/main")
+        page.click("#modes :text('Workshop')")
+        page.click("#modes :text-is('Stage')")
+        page.wait_for_selector("main [data-rendered='dm-stage'] button:visible")
+        self.assertEqual(page.crashed, [])
 
 
 class AStartAsksForNothingTwice(words.Screens):

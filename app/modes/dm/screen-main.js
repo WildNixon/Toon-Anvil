@@ -280,6 +280,25 @@ export const fightHands = (S) => ({
   turn: async () => { const step = turn(1); S.redraw(); await step; S.redraw(); },
 });
 
+/* The fight of a scene, tried out: sim/tryout.js. Kept for the foes and the party it was asked for. */
+let tried = { key: null, lines: [], busy: false };
+const triedFor = (S, chosen) => JSON.stringify([S.scene.id, chosen.map((f) => [f.id, f.n]), S.heroes.map((d) => [d.classId, d.level])]);
+async function tryOut(S, chosen) {
+  const key = triedFor(S, chosen);
+  tried = { key, lines: [], busy: true };
+  S.redraw();
+  let lines;
+  try {
+    const [{ tryFight, tryWords }, { load, theCampaign }] = await Promise.all([import('../../sim/tryout.js'), import('../../sim/judge.js')]);
+    const [known, base] = await Promise.all([load(), theCampaign('written-1')]);
+    lines = tryWords(await tryFight({ ...known, base, name: S.scene.name || 'This fight', foes: chosen.map((f) => ({ id: f.m.id, count: f.n })), own: chosen.map((f) => f.m),
+      heroes: S.heroes.map((d) => ({ classId: d.classId, level: d.level })), pause: () => new Promise((done) => { setTimeout(done); }) }));
+  } catch (err) { lines = [`It could not be tried. ${err.message}`]; }
+  if (tried.key !== key) return;       // other foes by now
+  tried = { key, lines, busy: false };
+  S.redraw();
+}
+
 function sceneFoes(S) {
   const foes = foesHere(S);
   if (!foes.length) return null;
@@ -296,7 +315,9 @@ function sceneFoes(S) {
     el('span', { class: 'muted fine' }, `CR ${f.m.crText ?? f.m.cr ?? '?'}${f.named ? '. Only named here' : ''}`))),
   S.heroes.length && chosen.length ? fine(`${word} for this party, ${xp.toLocaleString()} XP.`) : null,
   fit ? el('p', { class: 'fine' }, `To fit the party: ${fitWords(fit)} `, btn('Do that', () => S.act(() => setFit(S, S.scene, fit.counts)), { name: 'Fit the fight to the party', keep: 'scr:fit' })) : null,
-  btn('Put them in the fight', () => S.act(() => foesIn(S)), { kind: 'small', keep: 'scr:foes' }));
+  !S.run && tried.key === triedFor(S, chosen) ? el('div', { role: 'status' }, tried.busy ? fine('The fight is being tried out.') : tried.lines.map((t) => fine(t))) : null,
+  el('div', { class: 'btnrow' }, btn('Put them in the fight', () => S.act(() => foesIn(S)), { kind: 'small', keep: 'scr:foes' }),
+    !S.run && S.heroes.length && chosen.length ? btn('Try it out', () => tryOut(S, chosen), { name: 'Try this fight out in the test campaign', keep: 'scr:try', off: tried.busy && tried.key === triedFor(S, chosen) }) : null));
 }
 
 let adding = false;       // the DM puts this fight together by hand, in Run

@@ -58,6 +58,7 @@ heroes = []
 class Ways(words.Screens):
     STATES = ("run", "fight", "alone", "empty", "player", "pfight", "solo", "new", "tv")
     UNFOLDED = []
+    BUILD_WAY = SETTINGS = None      # as a new device has them
 
     def stand(self, state):
         """The table of a state, and a copy of it, so that each way begins where the one before it began."""

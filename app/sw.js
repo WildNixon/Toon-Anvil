@@ -430,6 +430,7 @@ const SHELL = [
   './sim/foes.js',
   './sim/friends.js',
   './sim/owncampaign.js',
+  './sim/tryout.js',
   './sim/tune.js',
   './sim/judge.js',
   './sim/closest.js',

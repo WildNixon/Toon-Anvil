@@ -88,8 +88,7 @@ const MODES = [
   { id: 'dm-screen', label: 'Screen', shell: 'dm',
     blurb: 'The whole evening on one screen: the numbers, the fight, the scene, the talk, and the campaign.',
     load: () => import('./modes/dm/screen-mode.js') },
-  // No button of its own: the fight is on the Screen's Combat, and the rest beside it.
-  // The address goes on working, for a link and for who has it bookmarked.
+  // The same fight as on the Screen's Combat, with the party and the prep sheet on one long page. In the Workshop.
   { id: 'dm-stage',  label: 'Stage', shell: 'dm',
     blurb: 'Run the session live: the fight, the party board, and the levers only you hold.',
     load: () => import('./modes/dm/stage-mode.js') },

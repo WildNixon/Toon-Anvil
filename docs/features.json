@@ -60,30 +60,30 @@
   {
    "feature": "stage",
    "sort": "double",
-   "state": "open",
+   "state": "fixed",
    "what": "The Stage draws the fight a second time.",
-   "why": "No menu leads to it, only its old address. Each change has to hold in both. Its address could lead to Combat."
+   "why": "It stays, for a large screen, and has a button in the Workshop now. It is one fight: both read and write the same one."
   },
   {
    "feature": "checks",
    "sort": "double",
-   "state": "open",
+   "state": "fixed",
    "what": "Two parts read the checks out of a text.",
-   "why": "The scene uses one and \"Call it\" the other, so the two can read one line in two ways."
+   "why": "One reader now, in core/checks.js. The scene and \"Call it\" both go by it."
   },
   {
    "feature": "prepared-fights",
    "sort": "missing",
-   "state": "open",
+   "state": "fixed",
    "what": "The foes of a scene do not go to the test campaign.",
-   "why": "Both hold a fight in the same shape, and no button leads from one to the other."
+   "why": "\"Try it out\" under the foes of a scene plays that fight 60 times with heroes of your classes, and says how it went."
   },
   {
    "feature": "mechanics",
    "sort": "missing",
-   "state": "open",
+   "state": "fixed",
    "what": "A line of the house rules does not lead to the rule it is about.",
-   "why": "On the campaign it stays words, and the rule itself is switched on the Mechanics page."
+   "why": "Beside each line you can choose the rule of the app it is about, and open it with one press."
   }
  ],
  "underneath": {
@@ -114,7 +114,8 @@
      "from": [
       "ui/welcome.js",
       "modes/settings/settings.js:seatPanel",
-      "app.js:renderSeatPlaque"
+      "app.js:renderSeatPlaque",
+      "ui/seats.js"
      ],
      "ways": [
       {
@@ -318,7 +319,7 @@
      "ways": [
       {
        "state": "player",
-       "at": "settings",
+       "at": "settings/copies",
        "press": [
         "Open a sandbox session"
        ],
@@ -553,8 +554,8 @@
     {
      "id": "stage",
      "who": "dm",
-     "name": "The Stage, at its old address",
-     "what": "The older cockpit. No menu leads to it any more, and all it holds is on the Screen.",
+     "name": "The Stage",
+     "what": "The fight of Combat with the party and the prep sheet on one long page, for a large screen. In the Workshop.",
      "at": [
       "dm-stage"
      ],
@@ -567,6 +568,15 @@
        "state": "run",
        "at": "dm-stage",
        "press": [],
+       "see": "=Prepared"
+      },
+      {
+       "state": "run",
+       "at": "dm-screen/main",
+       "press": [
+        "Workshop",
+        "Stage"
+       ],
        "see": "=Prepared"
       }
      ]
@@ -657,13 +667,14 @@
      "id": "fit-fight",
      "who": "dm",
      "name": "Make the fight fit",
-     "what": "How hard the fight is for this party, and how many foes would be fair.",
+     "what": "How hard the fight is for this party, and how many foes would be fair. \"Try it out\" plays it 60 times with heroes of your classes.",
      "at": [
       "dm-screen/combat"
      ],
      "from": [
       "core/fit.js",
-      "modes/dm/screen-main.js:fitHere"
+      "modes/dm/screen-main.js:fitHere",
+      "sim/tryout.js:tryFight"
      ],
      "ways": [
       {
@@ -673,6 +684,15 @@
         "The scene=1"
        ],
        "see": "Fit the fight to the party"
+      },
+      {
+       "state": "alone",
+       "at": "dm-screen/combat",
+       "press": [
+        "The scene=1",
+        "Try this fight out"
+       ],
+       "see": "=A trial, not a promise"
       }
      ]
     },
@@ -712,7 +732,8 @@
      "from": [
       "modes/dm/fightdesk.js:act",
       "modes/dm/fightdesk.js:castFoe",
-      "modes/dm/fightdesk.js:behindScreen"
+      "modes/dm/fightdesk.js:behindScreen",
+      "ui/crit-tick.js"
      ],
      "ways": [
       {
@@ -3307,7 +3328,7 @@
      "ways": [
       {
        "state": "player",
-       "at": "settings",
+       "at": "settings/table",
        "press": [
         "Read the house rules"
        ],
@@ -3357,7 +3378,9 @@
       {
        "state": "player",
        "at": "build",
-       "press": [],
+       "press": [
+        "Background"
+       ],
        "see": "Another language"
       }
      ]
@@ -3379,6 +3402,7 @@
        "state": "player",
        "at": "build",
        "press": [
+        "All on one page",
         "New character"
        ],
        "see": "Choose a class"
@@ -3868,13 +3892,13 @@
      "ways": [
       {
        "state": "run",
-       "at": "settings",
+       "at": "settings/device",
        "press": [],
        "see": "=Candlelight"
       },
       {
        "state": "player",
-       "at": "settings",
+       "at": "settings/device",
        "press": [],
        "see": "Candlelight"
       }
@@ -3897,7 +3921,7 @@
      "ways": [
       {
        "state": "run",
-       "at": "settings",
+       "at": "settings/device",
        "press": [],
        "see": "Sound effects"
       }
@@ -3949,18 +3973,19 @@
      "from": [
       "modes/settings/settings.js:backupPanel",
       "modes/settings/settings.js:copiesBox",
-      "core/transfer.js"
+      "core/transfer.js",
+      "ui/backup.js"
      ],
      "ways": [
       {
        "state": "run",
-       "at": "settings",
+       "at": "settings/copies",
        "press": [],
        "see": "=Backup"
       },
       {
        "state": "solo",
-       "at": "settings",
+       "at": "settings/copies",
        "press": [],
        "see": "=Keep a copy of everything"
       }
@@ -3981,7 +4006,7 @@
      "ways": [
       {
        "state": "run",
-       "at": "settings",
+       "at": "settings/keys",
        "press": [],
        "see": "Anthropic key"
       }
@@ -4004,7 +4029,7 @@
      "ways": [
       {
        "state": "run",
-       "at": "settings",
+       "at": "settings/keys",
        "press": [],
        "see": "The model for Quick"
       }
@@ -4025,7 +4050,7 @@
      "ways": [
       {
        "state": "run",
-       "at": "settings",
+       "at": "settings/device",
        "press": [],
        "see": "Spoken lines"
       }
@@ -4059,7 +4084,7 @@
      "ways": [
       {
        "state": "run",
-       "at": "settings",
+       "at": "settings/device",
        "press": [
         "Spoken lines"
        ],
@@ -4081,13 +4106,13 @@
      "ways": [
       {
        "state": "run",
-       "at": "settings",
+       "at": "settings/about",
        "press": [],
        "see": "Every licence and every maker"
       },
       {
        "state": "player",
-       "at": "settings",
+       "at": "settings/about",
        "press": [
         "Every licence"
        ],

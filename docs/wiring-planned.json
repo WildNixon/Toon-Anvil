@@ -6,8 +6,8 @@
       "from": "Screen: Out of combat",
       "to": "core/checks.js",
       "file": "app/core/checks.js",
-      "how": "The Screen reads checks out of a page with checksIn() in core/screen.js. asksIn() in core/checks.js does the same beside every other check. Both already speak of a check as { skill, tool, ability, save }, so one can take the place of the other.",
-      "ready": "Same shape. Swap the reader, and keep what a failure costs, which only the Screen reads."
+      "how": "checksIn() in core/checks.js reads every check and save out of a text, with what a failure costs. The Screen, the World book and \"Call it\" go by it.",
+      "ready": "Done. asksIn() is the same list without the saves."
     },
     {
       "name": "The Mechanics page and its rules",
@@ -15,15 +15,15 @@
       "to": "core/tablerules.js",
       "file": "app/modes/dm/mechanics.js",
       "how": "The rules the app counts by are on the page Mechanics. The Screen's chances, the fight's forecast, the hero's hit points, death saves and rests go by them. The Screen lists what is played in another way than the book, with the way to each rule.",
-      "ready": "The house rules on Campaign stay lines of text for the DM. They have an id each, so a line can still be made to point at a rule."
+      "ready": "A line of the house rules on Campaign can be tied to a rule of the app, and opens it."
     },
     {
       "name": "Ready fights",
       "from": "Screen: Combat, foes of this scene",
       "to": "the test campaign and the balance pages",
-      "file": null,
-      "how": "A fight list there is { foes: [{ id or name, count }], level }. The Screen holds the foes of a scene as { id, count }.",
-      "ready": "Same shape. A scene can be tried out in the test campaign."
+      "file": "app/sim/tryout.js",
+      "how": "\"Try it out\" under the foes of a scene plays that fight 60 times in the written test campaign, with a standard hero of each class at the table.",
+      "ready": "Done. It writes nothing, and says that it is a trial."
     },
     {
       "name": "Ask a model",
@@ -112,6 +112,5 @@
       "The save it asks for stood on Combat only. It waits beside every tab of the Screen."
     ]
   ],
-  "waiting": {
-  }
+  "waiting": {}
 }
