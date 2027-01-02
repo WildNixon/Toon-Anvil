@@ -1,6 +1,6 @@
 # Action plan: the world engine, from a made-up history to your own world
 
-Written 2027-01-01, against 3.34.0. **W1 to W4 are built. W5 to W7 are not.** Sections 1 to 3 say how it was before them.
+Written 2027-01-01, against 3.34.0. **All seven steps are built.** Sections 1 to 3 say how it was before them.
 Four readers went through the engine and the app and ran
 them, and two more tried to prove them wrong. What is said here is what stood. Where a number comes from invented
 campaigns and not from a real one, it says so.
@@ -135,6 +135,12 @@ as won back, so that who holds what is as in the campaign.
 
 ### W5. A kept line is of use tonight
 
+**Built.** "From its history" on a region's page has the kept lines, the latest first, with why. The region is read from
+the ids a line was kept with and is not written on it again, so lines that were kept before stand there too. A war between
+two factions stands on the regions they hold. Offers: prices 10 or 20 in a hundred dearer after a siege, a town taken, hunger, a bad
+harvest, a sickness or a cut trade road of the last ten years, and a tie between two that fought and have none. How dear is a first guess.
+A tie made so is not read back into the history. Nothing of a made-up realm stands on a region.
+
 | | |
 |---|---|
 | The DM gets | A kept siege stands on its region's page and becomes a quest or a rumour with the buttons that are there |
@@ -143,6 +149,12 @@ as won back, so that who holds what is as in the campaign.
 
 ### W6. It happened. It never happened.
 
+**Built.** What can be struck: a war with its battles and peace, a battle, a siege, a town taken, a retreat, a sickness, hunger, a
+failed harvest and a ruin. Not a peace, a marriage or a choice of a house: those follow from others. What is struck stays away for some
+years (a ruin for 30), because tried without that it often came back the next year. What can be stated is a war, and who attacked
+and why is the engine's. It cannot be one so late that it would still be on today: that is said under "How your
+factions stand". One that does not fit when it is made is not saved and says why. Up to 40 of them. Made-up realms have none.
+
 | | |
 |---|---|
 | The DM gets | Strike a war that does not fit, or state one of their own, and the years after follow |
@@ -150,6 +162,11 @@ as won back, so that who holds what is as in the campaign.
 | It is done when | Strike a war and it is gone with its peace. Take that back and the first history is there again. No ruling is lost without a word |
 
 ### W7. Open a line
+
+**Built, with two differences.** The battle is not fought again when the DM asks: its account is taken down while the years are
+worked, so it cannot differ from its line. And the DM types who led, which is a name in the telling and changes no
+winner. An account has five sentences at most. A town is told in two or three sentences, as it stands in the last year, and it says
+that all inside it is invented. A ruin that has been built again since is saved as the town and not as a ruin.
 
 | | |
 |---|---|
@@ -167,7 +184,7 @@ their publishers and this repository is public. The DM makes the pack out of the
 |---|---|
 | What the free sources have | Forgotten Realms: about 840 things, half of them with the land they lie in. Greyhawk: about 80, most of them gods. Dragonlance: about 80. Eberron, Ravenloft, Dark Sun, Spelljammer, Planescape and Exandria: next to nothing, so there it is the books alone |
 | Used by | The history (borders), the helper (facts about the names in what is asked, and what is not in the world), regions, factions, the timeline |
-| Not yet | Known events that the history has to keep to: that needs W6. Names, art and voices in the manner of the world. The calendar of a setting. A check of what the DM wrote against the pack |
+| Not yet | Known events that the history has to keep to: W6 can take a war, and no more. Names, art and voices in the manner of the world. The calendar of a setting. A check of what the DM wrote against the pack |
 | First guesses | What is a place, a faction, a person or a god is read from a book's headings. Nobody has tried it on a real setting book yet |
 
 ## 6. Order, and what it touches
@@ -180,16 +197,16 @@ W1 and W2 can be built side by side. W3 needs both. W4, W5 and W6 need W3, and W
 | W2 | Medium | `worldengine/relations.py`, `campaign.py`, `age.py`, `history.py`, a grader in `tools/` |
 | W3 | Large | A bridge in `tools/`, its page in `app/modes/dm/`, `app/core/world-file.js` |
 | W4 | Medium | The bridge, `tools/world_history.py`, the panel |
-| W5 | Medium | `app/core/timeline.js`, `app/modes/dm/region.js`, `app/core/reveal.js`, `tools/table.py` |
-| W6 | Medium | `tools/world_history.py`, `serve.py`, the panel |
-| W7 | Medium | `worldengine/campaign.py`, `towns.py`, the panel |
+| W5 | Medium | `app/core/history-use.js`, `app/modes/dm/region-history.js`, `region.js`, `app/core/moves.js`, `world-land.js` |
+| W6 | Medium | `tools/world_bridge.py`, `tools/world_history.py`, `serve.py`, `app/modes/dm/history-lines.js`, the panel |
+| W7 | Medium | `worldengine/campaign.py`, the bridge, `app/modes/dm/history-lines.js`, `map-room.js` |
 
 `serve.py` and `tools/table.py` are read by somebody who did not write the change, as always. A new file, door or record
-goes into [WIRING.html](WIRING.html) in the same change: the seven steps stand there as planned.
+goes into [WIRING.html](WIRING.html) in the same change.
 
 ## 7. For you to decide
 
-1. **Where to start.** Decided: W1 and W2 together, then W3 and W4. Planned next: W5.
+1. **Where to start.** Decided: W1 and W2 together, then W3 and W4, then W5 to W7.
 2. **How much war.** Built: two or three in 300 years, sometimes four. More makes a grim world, fewer a quiet one.
 3. **Guesses.** Built: the app guesses who touches whom and how big a region is, and you put it right on one page. The
    other way is to ask you for everything first.

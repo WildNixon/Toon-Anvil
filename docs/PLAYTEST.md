@@ -221,6 +221,10 @@ table does not use. Put back what you changed: "What changed" on Mechanics has "
    "9 bad harvests and hungry years" opens. Press **Keep** on one line, put the day on by a year and load the
    page again: the list is there by itself, on the same years, and the line says Kept. Is it a history you would
    use? **Made-up realms** gives one of eight invented realms instead.
+   Open a war and press **It never happened**: do the years after still make sense? Take it back. State **A war of your own**.
+   Open a battle, say who led, and press **Save the battle as a page**. Then the region's page (Screen, Campaign): a line that
+   you kept stands under "From its history". Press **Make a quest of it**, and on another one **Tell it as a rumour**: does a
+   phone hear it?
 16. Story, "The world it is set in": choose the world and press **Start a pack**. With a setting book on your shelf, press
    **Take its facts**. For the Forgotten Realms, Greyhawk or Dragonlance, press **Get the free facts** too: it asks Wikidata
    and Wikipedia. Type a few letters of a name you know well under "Look something up". Is what it says right, and does it
@@ -380,3 +384,8 @@ of the steps to this table, and this table to the code.
 | Bring into the campaign | `app/modes/dm/realm.js` | `factRow` |
 | Make the history | `app/modes/dm/worldhistory.js` | `asking` |
 | Keep | `app/modes/dm/worldhistory.js` | `lineRow` |
+| It never happened | `app/modes/dm/history-lines.js` | `opened` |
+| A war of your own | `app/modes/dm/history-lines.js` | `ruledPart` |
+| Save the battle as a page | `app/modes/dm/history-lines.js` | `battle` |
+| Make a quest of it | `app/modes/dm/region-history.js` | `row` |
+| Tell it as a rumour | `app/modes/dm/region-history.js` | `row` |

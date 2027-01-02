@@ -6,12 +6,21 @@
  * gives the same history again.
  *
  *   campaign.worldHistory = { years, ends, seed, names: [the DM's own], rules,
- *                             mine?, mark?, land? }
+ *                             mine?, mark?, land?, rulings?, did? }
  *
  * `mine` is true for a history of the campaign's own regions. `mark` is then
  * the server's short mark of the land it was made from, without the names: with
  * another one the regions have changed since. `land` is what the DM put right of
  * it (core/world-land.js). It may stand there alone, before anything was made.
+ *
+ * `rulings` is what the DM struck and stated of the history of their regions, in
+ * the order they did: the years after follow from it, each time it is worked.
+ *
+ *   { id, do: 'strike', at, kind, subject, other, line }      it never happened
+ *   { id, do: 'state', ago, subject, other }                  a war that did, so many years before the last
+ *
+ * One that no longer fits stays here until the DM takes it back, and does
+ * nothing. `did` is what a kept line changed of the campaign (core/history-use.js).
  *
  * `ends` is the campaign's year that the last of them is. It is fixed when the
  * history is made: a line stays on its year when the campaign's day moves on.
@@ -20,7 +29,7 @@
  *
  * ON A KEPT LINE, a page of kind 'event':
  *
- *   page.fromHistory = { at, kind, subject, other, seed, names, line, secret?, mine?, who?, says? }
+ *   page.fromHistory = { at, kind, subject, other, seed, names, line, secret?, mine?, who?, says?, why?, told? }
  *
  * `at` is the engine's own year. So a kept line is known by what it is, and not
  * by its date or its words, which the DM may change. With `mine` the subject and
@@ -29,6 +38,8 @@
  * the server's mark of what it says of them. When the DM puts a size right, the
  * same two may make peace in the same year, and the other side has won: that is
  * another line.
+ * `why` is the causes, which are for the DM, and `told` the campaign day on which
+ * the players heard it as a rumour.
  * `line` is what the engine
  * said: while the page still says it, it is not the DM's own writing. It is the
  * DM's alone: redact_page sends named fields, and this is none of them. Lines
@@ -42,6 +53,7 @@ export const MOST_YEARS = 1600;
 export const MOST_SEED = 2 ** 31 - 1;
 export const MOST_DATE = 9999999;
 const MOST_NAMES = 8;
+export const MOST_RULED = 40;           // as in tools/world_bridge.py
 
 const within = (n, least, most) => Number.isInteger(n) && n >= least && n <= most;
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -59,18 +71,30 @@ export function askedOf(campaign) {
 export const toKeep = (made) => ({ years: made.years, ends: made.ends, seed: made.seed, names: [...made.names], rules: made.rules,
   ...(made.mine ? { mine: true, mark: String(made.land || '') } : {}) });
 
-/** Write it on the campaign. What the DM put right of the land stays. */
-export function remember(c, keep) {
-  const land = isObject(c.worldHistory) ? c.worldHistory.land : null;
-  c.worldHistory = { ...keep, ...(isObject(land) ? { land } : {}) };
+/** Write it on the campaign. What the DM put right of the land stays, and what they struck and stated, and what a kept line changed. */
+export function remember(c, keep, rulings = ruledOf(c)) {
+  const { land = null, did = null } = isObject(c.worldHistory) ? c.worldHistory : {};
+  c.worldHistory = { ...keep, ...(isObject(land) ? { land } : {}), ...(rulings.length ? { rulings } : {}), ...(Array.isArray(did) && did.length ? { did } : {}) };
 }
+
+const isId = (v, least = 1) => typeof v === 'string' && v.length >= least && v.length <= 100;
+/** What the DM struck and stated, without what nobody can read. */
+export const ruledOf = (campaign) => (Array.isArray(campaign?.worldHistory?.rulings) ? campaign.worldHistory.rulings : []).filter((r) => isObject(r) && isId(r.id) && isId(r.subject)
+  && (r.do === 'strike' ? within(r.at, 1, MOST_YEARS) && typeof r.kind === 'string' && r.kind.trim() && isId(r.other, 0) : r.do === 'state' && within(r.ago, 0, MOST_YEARS) && isId(r.other)))
+  .slice(0, MOST_RULED);
+/** The same for the server, which needs no words. */
+export const toRule = (rulings) => rulings.map(({ line: _line, ...r }) => r);
+
+/** What can be struck (STRIKES in tools/world_bridge.py). A war of today is not: how the two stand is put right in place of it. */
+const STRUCK = new Set(['war', 'battle', 'siege', 'taking', 'retreat', 'sickness', 'hunger', 'failed harvest']);
+export const canStrike = (e, made) => made.mine === true && e.today !== true && e.stated !== true && (STRUCK.has(e.kind) || / ruined$/.test(e.kind));
 
 /** The campaign's year of a line. */
 export const yearOf = (line, made) => made.ends - made.years + line.year;
 
 /** What is written on the page of a kept line. */
 export const markOf = (e, made) => ({ at: e.at, kind: e.kind, subject: e.subject, other: e.other, seed: made.seed, names: [...made.names],
-  line: e.line, ...(e.secret ? { secret: true } : {}), ...(made.mine ? { mine: true, who: [...(e.who || [])], says: e.says } : {}) });
+  line: e.line, ...(e.secret ? { secret: true } : {}), ...(made.mine ? { mine: true, who: [...(e.who || [])], says: e.says, ...(e.causes?.length ? { why: [...e.causes] } : {}) } : {}) });
 
 const WHICH = ['at', 'kind', 'subject', 'other', 'seed', 'names'];
 const alike = (had, e, made) => (had.mine === true) === (made.mine === true) && WHICH.every((k) => same(had[k], k in made ? made[k] : e[k]));
@@ -84,6 +108,16 @@ export const keptAs = (pages, e, made) => pages.find((p) => (isObject(p.fromHist
 
 /** The page of a line that was kept when the history told this same thing otherwise, or null. */
 export const keptOtherwise = (pages, e, made) => pages.find((p) => isObject(p.fromHistory) && alike(p.fromHistory, e, made) && !saysSo(p.fromHistory, e, made)) || null;
+
+/** The pages kept of this history whose line is not in it any more: the DM ruled, or the regions have changed. The small ones that are left out are still there. */
+export function goneFrom(pages, made) {
+  const quiet = new Set((made.quiet || []).map((q) => JSON.stringify(q)));
+  return pages.filter((p) => {
+    const h = p.fromHistory;
+    if (!isObject(h) || h.mine !== true || made.mine !== true || h.seed !== made.seed || p._error) return false;
+    return !made.events.some((e) => alike(h, e, made) && saysSo(h, e, made)) && !quiet.has(JSON.stringify([h.at, h.kind, h.subject, h.other, h.says]));
+  });
+}
 
 /** Written by the engine, and not changed by the DM since. */
 export const isEngines = (page) => isObject(page?.fromHistory) && lineOf(page) === page.fromHistory.line;

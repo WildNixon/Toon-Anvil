@@ -131,7 +131,7 @@ def _renamed(world: dict, names: list[str]) -> dict:
     return walk(world)
 
 
-def make(seed=1, years=300, realms=None, small=False, apart=False, land=None) -> dict:
+def make(seed=1, years=300, realms=None, small=False, apart=False, land=None, rulings=None) -> dict:
     """A history: {"seed", "years", "names", "realms", "rules", "events", "left_out", "faults", "check"}.
 
     An event is {"year", "at", "rank", "kind", "about", "subject", "other", "secret", "line", "causes"}. `year` is
@@ -147,7 +147,13 @@ def make(seed=1, years=300, realms=None, small=False, apart=False, land=None) ->
     the other side of an event are ids of the DM's places and powers, where they are one. Each event has two more: "who",
     the ids of everybody its line names, and "says", a mark of what it says whatever they are called; a war that is on
     in the last year has "today": True. "stands" is how things are in that year, in six lines at most: {"kind", "line",
-    "who", "at", "year"}, the last two since when, or None."""
+    "who", "at", "year"}, the last two since when, or None. A battle has "told", a few sentences about it. "towns" is the
+    chief town of each region as it is in that year (world_bridge.py, _towns).
+
+    `rulings` is what the DM struck and stated of such a history (world_bridge.py, checked_rulings). The years after
+    follow from it, and "ruled" says of each if it fits this land: {"id", "fits", "why"}. A war that was stated has
+    "stated": True. "quiet" names the events that were left out, [at, kind, subject, other, says], so that a line kept
+    of one of them is not taken for one that is gone."""
     if isinstance(seed, bool) or not isinstance(seed, int) or not 0 <= seed <= MOST_SEED:
         raise Refused(f"The seed is a whole number from 0 to {MOST_SEED:,}.")
     if isinstance(years, bool) or not isinstance(years, int) or not 1 <= years <= MOST_YEARS:
@@ -155,14 +161,15 @@ def make(seed=1, years=300, realms=None, small=False, apart=False, land=None) ->
     if land is not None:
         import world_bridge
         try:
-            land = world_bridge.checked(land)
+            land, rulings = world_bridge.checked(land), world_bridge.checked_rulings(rulings)
         except ValueError as e:                          # one plain sentence for the DM
             raise Refused(str(e)) from None
     names = clean_names(realms) if land is None else []
     worked = max(LEAST_WORKED, years)
     before = worked - years
-    key = (seed, worked, tuple(names), json.dumps(land))
-    asked = (seed, worked, names) if land is None else (seed, worked, names, land)
+    ruled = [] if land is None else rulings
+    key = (seed, worked, tuple(names), json.dumps(land), json.dumps(ruled))
+    asked = (seed, worked, names, *([] if land is None else [land]), *([ruled] if ruled else []))
     with _one_at_a_time:
         if _last.get("key") != key:
             _last.clear()
@@ -171,17 +178,19 @@ def make(seed=1, years=300, realms=None, small=False, apart=False, land=None) ->
     told = [{"year": e["at"] - before, **e} for e in last["told"] if e["at"] > before]
     events = [e for e in told if small or e["rank"] <= 2]
     mine = {} if land is None else {"mine": True, "land": world_bridge.mark_of(land),
-                                    "stands": [{**s, "year": None if s["at"] is None else s["at"] - before} for s in last["stands"]]}
+                                    "stands": [{**s, "year": None if s["at"] is None else s["at"] - before} for s in last["stands"]],
+                                    "ruled": last["ruled"], "towns": last["towns"],
+                                    "quiet": [] if small else [[e[k] for k in ("at", "kind", "subject", "other", "says")] for e in told if e["rank"] > 2]}
     return {"seed": seed, "years": years, "names": names, "realms": last["realms"], "rules": last["rules"],
             "events": events, "left_out": len(told) - len(events), "faults": last["faults"], "check": last["check"],
             **mine}
 
 
-def _work(seed: int, years: int, names: list[str], land: dict | None = None) -> dict:
+def _work(seed: int, years: int, names: list[str], land: dict | None = None, ruled: list | None = None) -> dict:
     if land is not None:
         import world_bridge
         try:
-            made = world_bridge.work(seed, years, land)
+            made = world_bridge.work(seed, years, land, ruled)
         except ValueError as e:                          # the land was checked: this is ours, and names the DM cannot know
             raise NotMade("The history of these regions could not be finished. The window of the server says why.") from e
         return {**made, "told": _told(made["told"])}
@@ -203,7 +212,7 @@ def _work(seed: int, years: int, names: list[str], land: dict | None = None) -> 
 def _told(events: list[dict]) -> list[dict]:
     return [{"at": e["year"], "rank": e["rank"], "kind": e["kind"], "about": ABOUT.get(e["kind"], "realm"),
              "subject": e["subject"], "other": e["other"], "secret": e["kind"] in SECRET,
-             "line": e["line"], "causes": list(e["causes"]), **{k: e[k] for k in ("who", "says", "today") if k in e}} for e in events]
+             "line": e["line"], "causes": list(e["causes"]), **{k: e[k] for k in ("who", "says", "today", "stated", "told") if k in e}} for e in events]
 
 
 # --------------------------------------------------------------------------

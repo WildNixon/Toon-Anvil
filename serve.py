@@ -4707,7 +4707,7 @@ class Handler(SimpleHTTPRequestHandler):
             try:
                 made = world_history.make(payload.get("seed", 1), payload.get("years", 300),
                                           payload.get("realms"), payload.get("small") is True, apart=True,
-                                          land=payload.get("land"))
+                                          land=payload.get("land"), rulings=payload.get("rulings"))
             except world_history.Refused as e:
                 return self._send_json({"error": str(e)}, 400)
             except world_history.NotMade as e:

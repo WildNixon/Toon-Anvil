@@ -30,6 +30,10 @@
  * player is sent, for the weather, and whoever has the seed can work the whole
  * history for themselves, secret lines and all.
  *
+ * IN THE DM'S HAND. A line can be opened, struck, and a war stated, and the years
+ * after follow: history-lines.js. What a kept line is good for is on the page of
+ * its region: region-history.js.
+ *
  * FEW ROWS. The great events come first. What comes often is one row that opens.
  */
 
@@ -39,11 +43,12 @@ import * as live from '../../core/live.js';
 import { changeCampaign, listMaps } from '../../core/campaign.js';
 import { calendarOf, dateOf } from '../../core/calendar.js';
 import { addEvent, lineOf } from '../../core/timeline.js';
-import { askedOf, folded, keptAs, keptOtherwise, markOf, MOST_DATE, MOST_SEED, MOST_YEARS, remember, toKeep, yearOf } from '../../core/world-history.js';
+import { askedOf, folded, keptAs, keptOtherwise, markOf, MOST_DATE, MOST_SEED, MOST_YEARS, remember, ruledOf, toKeep, toRule, yearOf } from '../../core/world-history.js';
 import { forgetPlace, forgetStand, isRighted, landOf, mapOfRegions, MOST_PLACES, onMap, sameLand, setPlace, setStand, setTouch, SIZES } from '../../core/world-land.js';
 import { bordersOf } from '../../core/realm.js';
 import { packOf, readPacks } from './realm-here.js';
 import { eventsOf, keepEvent, once, repaintDays, dayPanel } from './days.js';
+import { didPart, gonePart, openButton, opened, ruledPart } from './history-lines.js';
 
 const OLD = 900;             // the years that are always worked: LEAST_WORKED in tools/world_history.py
 const STEP = 30;             // lines of an open row, before "Later"
@@ -55,7 +60,7 @@ const ABOUT = { all: 'Everything', war: 'Wars', land: 'Harvests and sickness', r
 
 /** What the DM has asked for, what came back, and how it is looked at. It outlives a repaint. `was` is what the campaign remembers. */
 const view = { campaignId: null, years: '300', seed: '', ends: '', realms: '', small: false, about: 'all',
-  mine: false, open: new Map(), made: null, was: null, busy: false, said: '',
+  mine: false, open: new Map(), at: null, state: false, made: null, was: null, busy: false, said: '',      // at: the line that is open
   land: { open: false, at: null, all: false, stands: false } };      // what the history goes by: one region is open at a time
 /** What the panel stands on, for what is not pressed on it. */
 let desk = () => ({});
@@ -140,7 +145,7 @@ export function worldHistoryPanel(story) {
       // What the DM asked for before they looked away comes into this view when it is done.
       const job = doing.get(campaign.id);
       const from = job?.asked ?? was;
-      Object.assign(view, { campaignId: campaign.id, made: null, was, busy: Boolean(job), said: job?.said ?? '', small: false, about: 'all', open: new Map(),
+      Object.assign(view, { campaignId: campaign.id, made: null, was, busy: Boolean(job), said: job?.said ?? '', small: false, about: 'all', open: new Map(), at: null, state: false,
         mine: from ? from.mine === true : true, land: { open: false, at: null, all: false, stands: false },
         years: String(from?.years ?? 300), ends: String(from?.ends ?? ''), realms: [from?.names ?? []].flat().join(', '), seed: String(from?.seed ?? anySeed()) });
       // Once: after that it is asked for again only by the DM.
@@ -156,7 +161,7 @@ export function worldHistoryPanel(story) {
       el('p', { class: 'muted fine' }, mine ? 'The regions of your campaign and who holds them, worked year by year: harvests, sickness, towns and wars. '
         + `Nothing in your campaign is changed by it. ${keep}`
         : `Eight made-up realms, worked year by year: harvests, sickness, towns, houses and wars. ${keep}`),
-      ...(mine ? landPart(campaign) : []), asking(campaign, mine), ...answer(campaign, mine)];
+      ...(mine ? landPart(campaign) : []), asking(campaign, mine), ...answer(campaign, mine), didPart(campaign, (saved) => take(campaign, saved))].filter(Boolean);
   }, { class: 'panel rivets world-history-panel' });
 }
 
@@ -180,6 +185,13 @@ const right = (campaign, change, said) => once(`worldland:${Math.random()}`, asy
   const now = newest(campaign);
   if (saved.worldHistory) now.worldHistory = saved.worldHistory; else delete now.worldHistory;
 }, said);
+
+/** The campaign as it was saved, on the one this screen holds. */
+function take(campaign, saved) {
+  const now = newest(campaign);
+  Object.assign(now, saved);
+  if (!saved.worldHistory) delete now.worldHistory;
+}
 
 /** "Land 8" before "Land 12". */
 const byName = (a, b) => a.localeCompare(b, undefined, { numeric: true });
@@ -368,32 +380,51 @@ async function make(campaign) {
   await work('made', campaign, { years, ends, seed, names: mine ? [] : view.realms, mine });
 }
 
-/** Ask for one and show it. Only one that is 'made' is remembered: what comes 'back', or with the 'small' things, is on the campaign already. */
-async function work(why, campaign, { years, ends, seed, names, mine = false, sent = null }, small = view.small) {
+/**
+ * Strike, state or take back: the same history with `change` made to the list of what was ruled. Nothing is
+ * saved before the years are worked. `fresh` is the mark of a new one: where that does not fit, all stays as it was, and it says why.
+ */
+async function rule(campaign, change, fresh = null, done = () => {}) {
+  if (view.busy || !view.made) return;
+  Object.assign(view, { busy: true, said: 'Working the years again.' });
+  repaintDays();
+  if (await work('ruled', campaign, view.made, view.small, { change, fresh })) done();
+}
+
+/** Ask for one and show it. Only one that is 'made' or 'ruled' is remembered: what comes 'back', or with the 'small' things, is on the campaign already. Resolves if it was done. */
+async function work(why, campaign, { years, ends, seed, names, mine = false, sent = null }, small = view.small, { change = (all) => all, fresh = null } = {}) {
   const here = () => view.campaignId === campaign.id;
   const job = { said: view.said, asked: { years, ends, seed, names, mine } };
   doing.set(campaign.id, job);
   let made = null;
+  let ok = true;
   const show = () => {
     if (!made || !here() || view.made === made) return;
     // Another history has other rows: none of them is open yet.
-    if (why === 'made') view.open = new Map();
+    if (why === 'made') Object.assign(view, { open: new Map(), at: null });
     Object.assign(view, { made, small, said: '', ends: why === 'made' ? String(ends) : view.ends });
   };
   try {
     if (mine) await Promise.all([readMaps(newest(campaign), unread(campaign)), readPacks()]);
     // The small things are those of the history that is here, whatever was put right since.
     const land = mine ? sent || landNow(newest(campaign)).land : null;
-    made = { ...await ask({ seed, years, small, ...(mine ? { land } : { realms: names }) }), ends, ...(mine ? { sent: land } : {}) };
-    show();
-    if (why === 'made') {
+    const rulings = mine ? toRule(change(ruledOf(newest(campaign)))) : [];
+    const got = { ...await ask({ seed, years, small, ...(mine ? { land } : { realms: names }), ...(rulings.length ? { rulings } : {}) }), ends, ...(mine ? { sent: land } : {}) };
+    const its = fresh && got.ruled?.find((r) => r.id === fresh);
+    if (its && !its.fits) throw new Error(its.why);
+    made = got;
+    // What was ruled is saved first: a list that is shown without it could not be had again.
+    if (why !== 'ruled') show();
+    if (why === 'made' || why === 'ruled') {
       const keep = toKeep(made);
-      campaign.worldHistory = (await changeCampaign(campaign, (c) => remember(c, keep))).worldHistory;
+      campaign.worldHistory = (await changeCampaign(campaign, (c) => remember(c, keep, change(ruledOf(c))))).worldHistory;
       newest(campaign).worldHistory = campaign.worldHistory;
       if (here()) view.was = keep;
     }
   } catch (err) {
     const said = err.message || String(err);
+    ok = false;
+    if (why === 'ruled') made = null;
     // Nobody pressed anything for one that comes back, so it says it where it stands.
     if (here()) view.said = why === 'back' ? `Your history did not come back. ${said}` : '';
     if (why !== 'back') toast(said, 'bad');
@@ -406,6 +437,7 @@ async function work(why, campaign, { years, ends, seed, names, mine = false, sen
     if (why !== 'back' && !view.made && view.was) { view.busy = true; work('back', campaign, view.was); }
   }
   repaintDays();
+  return ok;
 }
 
 /** Why it happened, when the line does not already say so. */
@@ -420,9 +452,12 @@ const onlyYou = () => el('span', { class: 'chip' }, 'Only for you');
 
 const idOf = (e) => [e.at, e.kind, e.subject, e.other].join(':');
 
-/** One line of the history, with its Keep. */
+const handOf = (campaign) => ({ campaign, made: view.made, view, button, busy: view.busy, redraw: repaintDays, rule: (...a) => rule(campaign, ...a) });
+
+/** One line of the history, with its Keep, and what is in it. */
 function lineRow(campaign, kept, e) {
   const { made } = view;
+  const hand = handOf(campaign);
   const year = yearOf(e, made);
   const page = keptAs(kept, e, made);
   const done = Boolean(page);
@@ -430,13 +465,16 @@ function lineRow(campaign, kept, e) {
   const id = idOf(e);
   return el('li', {},
     el('span', { class: 'timeline-when' }, `Year ${year}`),
-    el('span', { class: 'grow' }, e.secret ? [onlyYou(), ' '] : null, e.today ? [el('span', { class: 'chip' }, 'Still on'), ' '] : null, e.line, why(e),
+    el('span', { class: 'grow' }, e.secret ? [onlyYou(), ' '] : null, e.today ? [el('span', { class: 'chip' }, 'Still on'), ' '] : null,
+      e.stated ? [el('span', { class: 'chip' }, 'Your word'), ' '] : null, e.line, why(e),
       done && Number.isInteger(page.year) && page.year !== year ? el('span', { class: 'muted fine' }, ` On the timeline it is in year ${page.year}.`) : null,
       before ? el('span', { class: 'muted fine' }, ` The line you kept of this says something else: "${plainLinks(lineOf(before))}"`) : null),
+    openButton(hand, e, id),
     button(`keep:${id}`, done ? 'Kept' : 'Keep', () => once(`worldhistory:${id}`, async () => {
       keepEvent(await addEvent(campaign, e.line, { year, fromHistory: markOf(e, made) }));
     }, 'Kept on the timeline, hidden from players'),
-    { off: done, 'aria-label': `${done ? 'Kept' : 'Keep'}: year ${year}, ${e.line.slice(0, 60)}` }));
+    { off: done, 'aria-label': `${done ? 'Kept' : 'Keep'}: year ${year}, ${e.line.slice(0, 60)}` }),
+    opened(hand, e, id));
 }
 
 /** Many lines of one sort: a button that opens them. */
@@ -479,6 +517,10 @@ function landMoved(campaign, { mine, land, sent }, was) {
   return words ? el('p', { class: 'fine' }, words) : null;
 }
 
+/** Who can be at war in this history: who holds a region in it, and each region that nobody holds. */
+const sidesOf = ({ sent }) => (sent ? [...sent.powers.map((p) => ({ id: p.id, name: p.name })), ...sent.places.filter((p) => !p.power).map((p) => ({ id: p.id, name: `The people of ${p.name}` }))] : [])
+  .sort((a, b) => byName(a.name, b.name));
+
 /** How things are in the last year, in six lines at most. What is so for nobody is not there, and with no line there is no card. */
 function standing({ stands = [], ends, years }) {
   return stands.length ? el('section', { class: 'world-history-stands', 'aria-label': 'How things stand' }, el('h3', { class: 'world-history-part' }, `How things stand in year ${ends}`),
@@ -514,7 +556,7 @@ function answer(campaign, mine) {
     landMoved(campaign, made, was),
     made.faults ? el('p', { class: 'warn fine', role: 'alert' },
       `The engine's own checker found ${count(made.faults, 'fault', 'faults')} in this history. Its lines can still be kept, but try another seed.`) : null,
-    standing(made), chips, ...part('The great events', great), ...part('What else happened', rest),
+    standing(made), ruledPart(handOf(campaign), sidesOf(made)), gonePart(handOf(campaign), kept), chips, ...part('The great events', great), ...part('What else happened', rest),
     great.length || rest.length ? null : el('p', { class: 'muted fine' }, view.about === 'war'
       ? 'No war in these years. Another seed, or more years, may have one.'
       : 'No line of that kind in these years.'),

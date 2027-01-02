@@ -22,6 +22,7 @@ import { roadBox } from './screen-scene.js';
 import { openQuests, stageQuests } from './quests.js';
 import { bookLink, openMonster } from './shared.js';
 import { newsLines } from './news.js';
+import { pastBox } from './region-history.js';
 import { personName } from './pointing.js';
 import { fits, listed, tuck, work } from './desk-fit.js';
 
@@ -218,11 +219,12 @@ export function regionTab(S, id, desk, redraw) {
   }
   const here = (q) => q.regionId === region.id;
   const quests = openQuests(desk.campaign, here) ? stageQuests(desk.campaign, here) : null;
+  const past = pastBox(() => ({ campaign: S.campaign, keep: S.adopt }), region.id);
   if (fits(S)) {
-    return work('region', { about: region.id, left: [headBox(S, region, desk), placesBox(S, region, redraw)], right: [newsBox(S, region, desk), peopleBox(S, region), quests, meetBox(S, region, desk)], folds: [
+    return work('region', { about: region.id, left: [headBox(S, region, desk), placesBox(S, region, redraw)], right: [newsBox(S, region, desk), past, peopleBox(S, region), quests, meetBox(S, region, desk)], folds: [
       tuck('region-roads', 'Roads from here', 'Which regions lie beside this one', roadsBox(S, region)),
       tuck('road', 'On the road', 'Miles, water and food, day by day', roadBox(S))] });
   }
   return el('div', { class: 'cockpit' }, el('div', { class: 'cockpit-main' }, headBox(S, region, desk), placesBox(S, region, redraw), roadBox(S)),
-    el('div', { class: 'cockpit-rail' }, newsBox(S, region, desk), roadsBox(S, region), meetBox(S, region, desk), peopleBox(S, region), quests));
+    el('div', { class: 'cockpit-rail' }, newsBox(S, region, desk), past, roadsBox(S, region), meetBox(S, region, desk), peopleBox(S, region), quests));
 }

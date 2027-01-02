@@ -58,6 +58,10 @@ and are left as they are.
 - **A history of your regions ends in today.** When a tie says that two factions are at war, the history tells when that war began, why, and its battles and sieges, and it is still on in the last year. No other war is. Who holds what stays as your campaign has it: a town that fell in such a war was won back.
   - **How your factions stand** is the first thing in "What the history goes by": at war, rivals, allies or nothing of note, read from their ties. Words the app does not know go by how the tie feels, and it says that this is a guess. Put it right there, or say it of two that have no tie. The ties themselves are not changed, and no player is sent any of it.
   - **"How things stand"** is a card of six lines at most above the list: the wars first and since when, then sieges, a truce, hunger, sickness, walls in ruin and who lives on food from abroad. What is so for nobody is not there.
+  - **It never happened, it happened.** Open a war, a battle, a siege, a sickness, a hunger or a ruin and strike it, or state a war of your own under "A war of your own". The years after are worked again. "What you ruled" lists each with Take back, and when your regions have changed and one no longer fits, it says so and why. Kept lines that are not in the history any more are listed, and stay on your timeline as they are.
+  - **Open a battle** and it is told in a few sentences. Say who led, if you like, and save it as a page. **Open a building** and the town around it is told, with what lies in ruin and since when. Save it as a place, hidden from players, with a living map of its own. A page that is there already is never written over.
+  - **What you kept stands on its region.** "From its history" on a region's page has the lines with why, and makes a quest or a rumour of one. It asks before a line names somebody the players do not know. It may offer dearer prices after a siege or a hunger of the last ten years, or a tie between two who fought. Nothing of it happens before you press, and each has an Undo.
+- **Your own places in the map room.** "Which map" also lists the places you wrote yourself while a book is open.
   - Only factions that hold a region are in it. Two whose regions do not touch are at war without a battle, and the panel says so.
 - **Realm packs: the world your campaign is set in.** "The world it is set in", on Story under the Timeline, makes a pack of facts about a published setting or your own: places and who borders whom, factions, people, gods and dated events. The app ships with no facts of any setting. You make the pack, and it stays on your computer.
   - **Three sources.** A book on your shelf, read by its headings. Wikidata and Wikipedia, for the Forgotten Realms, Greyhawk and Dragonlance: the others have next to nothing there. And facts you write or paste yourself. Every fact says where it is from, with the page or a link, and whether the book is official.
@@ -197,6 +201,7 @@ and are left as they are.
 - The note in Settings that no service reads your own text aloud is gone: with the switch for books, one may now.
 
 ### Fixed
+- **An update of the app takes over while a request is still waiting for an answer.** When the server never answered one, the new version waited behind it, and the tab stayed on the old one until it was closed.
 - **A recording taken out at the moment the list of recordings is read** is left out of it. The DM got an error in place of the list.
 - **Stop on the living map, pressed while another of the DM's devices goes on with it,** is no longer lost when that device's news
   overtakes the answer that the press waits for. The same for every other press there.
