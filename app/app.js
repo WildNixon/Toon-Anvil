@@ -11,7 +11,8 @@ import { initDb, db, changeRecord, compendia, compendium as book, openRealStore,
 import { getState, setState, sources, subscribe, watch, esc, el, $, toast, onListenerTime,
   classNamed, listsHere, notHere, saveJson, captureFields, restoreFields, refocus, giveBack, sendTyped, drafts, FOCUS }
   from './core/store.js';
-import { setContext, subscribe as onEvent } from './core/events.js';
+import { seatWith, setContext, subscribe as onEvent } from './core/events.js';
+import { sendWaiting, waiting as linesThatWait } from './core/outbox.js';
 import { activeCampaign, heardCounts, heardOwnRules, pickActive, placeRules, readCampaigns, rulesMoved } from './core/campaign.js';
 import { derive, hpInLine } from './core/derive.js';
 import { settleDeathSaves } from './core/engine.js';
@@ -87,8 +88,7 @@ const MODES = [
   { id: 'dm-screen', label: 'Screen', shell: 'dm',
     blurb: 'The whole evening on one screen: the numbers, the fight, the scene, the talk, and the campaign.',
     load: () => import('./modes/dm/screen-mode.js') },
-  // No button of its own: the fight is on the Screen's Combat, and the rest beside it.
-  // The address goes on working, for a link and for who has it bookmarked.
+  // The same fight as on the Screen's Combat, with the party and the prep sheet on one long page. In the Workshop.
   { id: 'dm-stage',  label: 'Stage', shell: 'dm',
     blurb: 'Run the session live: the fight, the party board, and the levers only you hold.',
     load: () => import('./modes/dm/stage-mode.js') },
@@ -209,14 +209,14 @@ for (const key of ['character', 'homebrew', 'ready']) watch(key, () => wearLook(
  * does - temp HP spent first, the floor at 0, concentration prompted. It runs
  * through the same engine the simulator uses.
  */
-export async function adjustHp(delta, damageType, from = `${getState().characterId}:amount`) {
+export async function adjustHp(delta, damageType, from = `${getState().characterId}:amount`, { crit = false } = {}) {
   if (!delta || !getState().derived) return null;
   const { strikeHero } = await import('./modes/dm/runner.js');
   let res = null;
   // Worked out inside the save, from the hero it is given: when the DM's hit
   // lands in the same moment this runs again on what that hit left.
   await saveCharacter((c) => {
-    const out = strikeHero(c, sources(), delta, damageType);
+    const out = strikeHero(c, sources(), delta, damageType, null, { crit });
     res = out.res;
     return out.hero;
   }, { sure: ['hp'], failed: () => {
@@ -854,7 +854,7 @@ function renderNav() {
     list.hidden = !workshopOpen;
     const shut = $('#workshop');
     shut.setAttribute('aria-expanded', String(workshopOpen));
-    shut.setAttribute('aria-current', String(more.includes(mode)));
+    shut.setAttribute('aria-current', String(more.includes(mode) && !here));      // the Stage is Combat's, and one place is marked
     for (const b of list.children) b.setAttribute('aria-current', String(b.dataset.mode === mode));
   }
   // The parts of a place that has more than one.
@@ -1205,6 +1205,15 @@ function offerAway() {
   });
 }
 
+/** What was written while the table could not be reached: core/outbox.js. */
+async function sendOutbox(heard = true) {
+  if (!heard || !linesThatWait().length || db.mode !== 'server' || session.waiting()) return;
+  const [me, open] = [session.me(), session.isOpen()];
+  const may = ({ dm, table, ev }) => (!open ? session.isDm() || !dm : me?.role === 'dm' ? dm : Boolean(me) && !dm && (!table || table === session.current()?.campaignId) && (!ev.characterId || (me.characterIds || []).includes(ev.characterId)));
+  const n = await sendWaiting(db, may, (ev, err) => toast(`A line that waited was not taken: ${err.message}. It said: ${String(ev.payload?.text || ev.payload?.what || ev.summary || '').slice(0, 160)}`, 'bad'));
+  if (n) toast(`${n === 1 ? 'A line that waited is' : `${n} lines that waited are`} in the Story now`, 'ok');
+}
+
 async function mountGates() {
   const { ephemeral } = getState();
   const gate = await again(() => import('./ui/joingate.js'));
@@ -1250,7 +1259,7 @@ async function mountGates() {
   // mid-conversation - the join itself bumps the table, this function runs,
   // and tearing the overlay down here would rip the claim step out from
   // under the person using it. The gate unmounts itself when they finish.
-  if (!session.isOpen()) gate.unmount();
+  if (!session.isOpen()) gate.unmount(); else gate.look();
 
   if (session.needsSeat()) {
     welcome.mount({ onChoose: () => refreshChrome() });
@@ -1610,6 +1619,11 @@ async function boot() {
   // gone, it simply never said so.
   renderServerDown(live.serverReachable());
   live.onReachChange(renderServerDown);
+  seatWith(() => ({ dm: session.isDm(), table: session.current()?.campaignId || null }));
+  live.onReachChange(sendOutbox);
+  session.onOwnChange(() => { sendOutbox(); });
+  setInterval(sendOutbox, 20000, true);      // one request can be lost while nothing says that the line is down
+  sendOutbox();
 
   renderNav();
   await mountRibbon();
@@ -1701,6 +1715,14 @@ const typingIn = (n) => Boolean(n?.isContentEditable
   || n?.matches?.('textarea, select, input:not([type=checkbox], [type=radio], [type=button], [type=range])'));
 
 $('#find')?.addEventListener('click', openFind);
+// A name in a text opens what it stands for (ui/links.js says how it is written). Heard here and not there: any
+// screen can show such a text, and only a few of them read that file.
+document.addEventListener('click', (e) => {
+  const at = e.target.closest?.('.ref[data-link]')?.dataset.link;
+  if (!at || !session.isDm()) return;
+  again(() => import('./modes/dm/shared.js')).then((m) => m.openEntry(at.slice(0, at.indexOf('/')), at.slice(at.indexOf('/') + 1)),
+    () => toast('That could not be opened. Press it again.', 'warn'));
+});
 window.addEventListener('keydown', (e) => {
   // The DM's desk has "/" in its own list of keys (modes/dm/desk-keys.js), and has pressed it by now.
   if (e.defaultPrevented || e.isComposing || e.altKey || e.repeat) return;

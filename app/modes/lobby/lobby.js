@@ -37,6 +37,7 @@ import { inviteParts } from './invite.js';
 import { nextPanel, readAnswers } from '../table/next.js';
 import { classOf, crest } from '../../ui/classes.js';
 import { pageLogo } from '../../ui/logo.js';
+import { dmSeatButton, heldHeroes } from '../../ui/seats.js';
 import { seatCard, heroPicks } from '../../ui/welcome.js';
 import { deskHandins, onHandins, playerHandin } from '../../ui/handin.js';
 import { readHandins } from '../../core/handins.js';
@@ -334,6 +335,8 @@ function drawJoin() {
     },
   }, 'Join the table'));
   panel.append(row);
+  const mine = dmSeatButton();
+  if (mine) panel.append(el('div', { class: 'btnrow' }, mine));
   container.append(panel);
 }
 
@@ -489,6 +492,9 @@ function pickCard(status) {
   } else {
     panel.append(el('h3', {}, 'No characters waiting'));
   }
+
+  const held = heldHeroes(draw);
+  if (held) panel.append(held);
 
   if (session.forgeOpen()) {
     panel.append(el('div', { class: 'btnrow' }, el('button', {

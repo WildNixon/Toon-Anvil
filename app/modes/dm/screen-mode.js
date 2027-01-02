@@ -255,7 +255,7 @@ function stand(at = null) {
   const { root, scenes } = scenesIn(pages, opened);
   const chosen = on ? sceneWith(scenes, on) : null;
   const scene = (at && (sceneWith(scenes, at) || pages.find((p) => p.id === at))) || chosen || scenes[0] || null;
-  const heroes = (getState().characters || []).map((ch) => Object.assign(derive(ch, ctx.sources()), { name: ch.name || 'Unnamed' }));   // a copy would lose checkFor()
+  const heroes = (getState().characters || []).map((ch) => Object.assign(derive(ch, ctx.sources()), { name: ch.name || 'Unnamed', classId: ch.classes?.[0]?.class || null }));   // a copy would lose checkFor()
   const read = scene ? sceneOf(scene) : EMPTY;
   // Monsters the DM added stand with the book's.
   const found = { ...read, foes: scene ? foesOf(scene, read) : [] };

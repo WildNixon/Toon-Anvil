@@ -34,8 +34,15 @@ class Worker(Browser):
         swap.start()
         self.addCleanup(swap.stop)
         self.sent = sent = []
+        self.gone = gone = []
 
         class Counting(QuietHandler):
+            def do_GET(self):
+                if gone:                        # the line is cut before a word of an answer
+                    self.close_connection = True
+                    return
+                super().do_GET()
+
             def send_response(self, code, message=None):
                 sent.append((self.path, int(code)))
                 super().send_response(code, message)
@@ -55,7 +62,8 @@ class Worker(Browser):
         page = self.page(workers="allow")
         page.goto(self.base)
         page.wait_for_function("() => !!navigator.serviceWorker?.controller", timeout=60000)
-        whole = [p for p, code in self.sent if code == 200 and not p.startswith("/api/")]
+        plain = re.compile(r"^/~[0-9a-f]{12}(?=/)")      # the mark of the version, serve.py app_mark
+        whole = [plain.sub("", p) for p, code in self.sent if code == 200 and not p.startswith("/api/")]
         self.assertGreater(len(whole), 150, "the worker did not fetch the shell")
         twice = sorted({p for p in whole if whole.count(p) > 1 and p != "/sw.js"})
         self.assertEqual(twice, [], "these were sent a second time")
@@ -80,9 +88,21 @@ class Worker(Browser):
         for path in ("core/rng.js", "modes/dm/loot.js", "data/compendium/feats.json"):
             self.assertEqual(self.kept(page, "toon-anvil-v99.0.0", f"/{path}"),
                              (self.app / path).read_text(encoding="utf-8"), path)
-        whole = sorted({p for p, code in self.sent if code == 200 and not p.startswith("/api/")})
-        self.assertEqual(whole, ["/core/rng.js", "/data/compendium/feats.json", "/modes/dm/loot.js", "/sw.js"],
+        whole = sorted({plain.sub("", p) for p, code in self.sent if code == 200 and not p.startswith("/api/")})
+        # The page too: the mark in it is another one.
+        self.assertEqual(whole, ["/", "/core/rng.js", "/data/compendium/feats.json", "/index.html", "/modes/dm/loot.js", "/sw.js"],
                          "only what changed is sent again")
+
+        # A screen that nobody opened since the update opens without the server too: its file came
+        # under the mark of the version before, and what it imports is one with what the page has.
+        page.reload()
+        page.wait_for_function("() => !!navigator.serviceWorker?.controller && !!document.querySelector('main [data-rendered]')", timeout=60000)
+        self.gone.append(1)
+        got = page.evaluate("""async () => { const store = await import('/core/store.js'); store.setState({ probe: 7 });
+          try { const m = await import('/modes/settings/settings.js'); await import('/modes/dm/loot.js');
+            const twice = performance.getEntriesByType('resource').map((r) => r.name).filter((n) => /~.*~/.test(n));
+            return [Object.keys(m).length > 0, twice]; } catch (e) { return String(e); } }""")
+        self.assertEqual(got, [True, []])
 
 
 class Asking(words.Screens):

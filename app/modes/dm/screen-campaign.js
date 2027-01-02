@@ -9,6 +9,7 @@
  */
 
 import { el, getState, giveBack, keepsPlace, toast } from '../../core/store.js';
+import { dataFile } from '../../core/db.js';
 import { isFull, strikesOf } from '../../core/strikes.js';
 import { newId, partsOf } from '../../core/pages.js';
 import { peopleOf, regionOf, regionsOf } from '../../core/heights.js';
@@ -26,6 +27,7 @@ import { eventsOf } from './days.js';
 import { lineOf } from '../../core/timeline.js';
 import { goTo, bookLink, named, openAt, openOnDeck } from './shared.js';
 import { heroesHere } from '../../core/session.js';
+import { RULE_FILE, joinRules } from '../../core/tablerules.js';
 import { calledAt, readyThings } from '../../core/trackers.js';
 import { allCounts, press } from './counting.js';
 import { state as fight } from './runner.js';
@@ -88,12 +90,44 @@ function appRules() {
     btn('Open Mechanics', () => go('dm-mechanics'), { keep: 'scr:mechanics' }));
 }
 
+// A campaign that has changed none of them has no list in the state: then it is the list of the book.
+let ofBook = null;
+function rulesHere(S) {
+  const rules = getState().tableRules;
+  if (rules?.list?.length) return rules;
+  if (!ofBook) {
+    ofBook = {};
+    dataFile(RULE_FILE).then((book) => { ofBook = joinRules(book); S.redraw(); }, () => { ofBook = null; });
+  }
+  return ofBook;
+}
+
+/** The rule of the app that a line is about, or the choice of one. The likely ones stand first. */
+function ruleOf(S, r, save) {
+  const rules = rulesHere(S);
+  if (!rules?.list?.length) return null;
+  const tied = rules.get(r.rule);
+  if (tied) {
+    return [el('span', { class: 'muted fine' }, tied.state.on ? 'The app counts by it' : 'The app has this rule, and it is off'),
+      btn(`Open ${tied.name}`, () => openAt('dm-mechanics', tied.id), { name: `Open the rule ${tied.name}`, keep: `scr:house-rule:${r.id}` }),
+      btn('Untie', () => save((all) => all.map(({ rule, ...x }) => (x.id === r.id ? x : { ...x, ...(rule ? { rule } : {}) }))), { name: `No rule of the app for: ${r.text.slice(0, 60)}` })];
+  }
+  const words = r.text.toLowerCase().match(/[a-z]{4,}/g) || [];
+  const near = (rule) => { const all = `${rule.name} ${rule.says}`.toLowerCase(); return words.filter((w) => all.includes(w)).length; };
+  const list = rules.list.map((rule) => [rule, near(rule)]).sort((a, b) => b[1] - a[1] || a[0].name.localeCompare(b[0].name));
+  const box_ = el('select', { 'aria-label': `The app's rule for: ${r.text.slice(0, 60)}`, 'data-keep': `scr:house-tie:${r.id}`,
+    onChange: () => save((all) => all.map((x) => (x.id === r.id ? { ...x, rule: box_.value } : x))) },
+  el('option', { value: '' }, 'Only a reminder'), list.map(([rule]) => el('option', { value: rule.id }, rule.name)));
+  return [box_];
+}
+
 export function houseBox(S) {
   const rules = houseOf(S.campaign);
   const save = (make) => S.save((c) => { c.screen = { ...(c.screen || {}), house: make(houseOf(c)) }; });
   const shown = S.run ? rules.filter((r) => r.on !== false) : rules;
   return box('House rules', shown.length ? shown.map((r) => (S.run ? el('p', { class: 'scr-said' }, r.text) : el('div', { class: 'desk-row' }, el('label', { class: 'talk-tick grow' },
     el('input', { type: 'checkbox', checked: r.on !== false, 'data-keep': `scr:house:${r.id}`, onChange: (e) => { const on = e.target.checked; save((all) => all.map((x) => (x.id === r.id ? { ...x, on } : x))); } }), el('span', {}, r.text)),
+  ...(ruleOf(S, r, save) || []),
   btn('Remove', () => save((all) => all.filter((x) => x.id !== r.id)), { name: `Remove the rule: ${r.text.slice(0, 60)}` })))) : fine('None written here.'),
   S.run ? null : el('div', { class: 'scr-pair' }, line('house', 'Another', typed.rule, (v) => { typed.rule = v; }, { hint: 'A flask may be drunk as a Bonus Action' }),
     btn('Add the rule', async () => {
@@ -104,7 +138,7 @@ export function houseBox(S) {
       typed.rule = '';
       giveBack('scr:house', '');
       if (!await save((all) => [...all.filter((x) => x.id !== id), { id, text, on: true }])) { typed.rule = text; giveBack('scr:house', text); }
-    }, { kind: 'small', keep: 'scr:house:add' })), S.run ? null : fine('A reminder for you. The app does not count by what is written here.'),
+    }, { kind: 'small', keep: 'scr:house:add' })), S.run ? null : fine('A reminder for you. The app does not count by what is written here. Where it has a rule for it, choose that one, and it is switched on there.'),
     appRules());
 }
 
@@ -192,7 +226,7 @@ function readyBox(S) {
         ideas.length ? fine(`Waiting for you: ${ideas.map((x) => x.name).join(', ')}. Monsters are on Combat, items and maps on Out of combat${onStage(S)}.`) : null)
         : el('div', {}, staysHere() ? fine('You chose this computer\'s model on the helper\'s card, so nothing here goes to a service.') : null, fine('No model runs on this computer. With one, it can draft what is open. The pages of a book go to no other computer, unless you turn that on in Settings, under Helpers.'),
           fine('A key works too, for what needs no page: Anthropic, OpenAI or OpenRouter invents monsters, items and maps from your few words, OpenRouter, OpenAI or Retro Diffusion draws them, and ElevenLabs makes a sound.'),
-          el('div', { class: 'btnrow' }, btn('Keys and services', () => goTo('settings')))),
+          el('div', { class: 'btnrow' }, btn('Keys and services', () => goTo('settings/keys')))),
     lastTrouble() ? el('div', { class: 'strip is-trouble', role: 'alert' }, lastTrouble()) : null,
     el('div', { class: 'scr-pair' }, pick('opens', 'This scene opens on', [['', `As the scene is: ${TABS[S.opensBy]}`], ...['combat', 'out', 'talk', 'main'].map((t) => [t, TABS[t]])], isTab(S.scene.run?.opens) ? S.scene.run.opens : '', (v) => S.page((now) => setOpens(now, v)))),
     isTab(S.scene.draftOpens) && !isTab(S.scene.run?.opens) && S.scene.draftOpens !== S.opensBy ? el('p', { class: 'fine' }, `The model would open it on ${TABS[S.scene.draftOpens]}. `, btn('Do that', () => S.page((now) => setOpens(now, now.draftOpens)))) : null,

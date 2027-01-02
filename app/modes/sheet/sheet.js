@@ -1084,19 +1084,19 @@ const saveOwn = (d, ab) => ({ ...d.saves[ab], parts: [{ n: d.mods[ab], what: ab.
 function rollAbility(d, ab, dc = null) {
   const own = abilityOwn(d, ab);
   const r = rollNow(own);
-  log('journal', { text: `${ABILITY_NAMES[ab]} check: ${fmt(r)}` });
+  log('journal', { text: `${ABILITY_NAMES[ab]} check: ${fmt(r)}` }, { now: true });
   tellTable('check', `${ABILITY_NAMES[ab]} check`, r, null, breakdown(own.parts), tiltWords(own.tilt), undefined, { dc });
 }
 function rollSave(d, ab, dc = null) {
   const own = saveOwn(d, ab);
   if (own.fails) {
     const why = `${ABILITY_NAMES[ab]} save fails: ${d.condition.fails.join(' and ')}`;
-    log('journal', { text: why });
+    log('journal', { text: why }, { now: true });
     toast(why, 'bad');
     return;
   }
   const r = rollNow(own);
-  log('journal', { text: `${ABILITY_NAMES[ab]} save: ${fmt(r)}` });
+  log('journal', { text: `${ABILITY_NAMES[ab]} save: ${fmt(r)}` }, { now: true });
   tellTable('save', `${ab.toUpperCase()} save`, r, null, breakdown(own.parts), tiltWords(own.tilt), undefined, { dc });
 }
 const scoreShape = (d) => abilityShape({ id: 'play-abilities', title: '', label: 'Your six ability scores',
@@ -1194,7 +1194,7 @@ async function rollCheck(own, dc = dcNow()) {
   const r = rollNow(own);
   const missed = dc !== null && !makesIt(r, dc, byFace(getState().tableRules, 'check')) && own.unsaid;
   // Another hero may have been picked up while the Help was used up. The roll is still the first one's.
-  log('journal', { text: `${own.label}: ${fmt(r)}` }, { characterId: hero });
+  log('journal', { text: `${own.label}: ${fmt(r)}` }, { characterId: hero, now: true });
   tellTable(own.tool ? 'tool' : 'skill', own.label, r, missed ? `Not counted: ${inWords(own.unsaid)}` : null,
     breakdown(own.parts), tiltWords(own.tilt), undefined, { dc, floor: own.floor, hero });
   // The DM allowed it for this one.

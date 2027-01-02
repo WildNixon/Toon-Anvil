@@ -10,6 +10,8 @@ import * as session from '../../core/session.js';
 import { log } from '../../core/events.js';
 import { refreshChrome, runScreen } from '../../app.js';
 import { metBox } from '../dm/met.js';
+import { backupState, eveningOver } from '../../core/backup-due.js';
+import { saveBackup } from '../../ui/backup.js';
 
 // The session that was closed just now: { campaign, left }. `left` is what was
 // carried over, in words, or false when the prep sheet was not ended.
@@ -47,6 +49,7 @@ export async function closeForTonight(campaign, via) {
   if (started && sfx.own('session-end')) sfx.play('session-end');
   // A table closed without a session says nothing of the one before it.
   if (started) ended = campaign ? { campaign: campaign.id, left, file } : null;
+  if (started) eveningOver();
   ending = null;
   endSaid = false;
   // Nothing is played any more, so the DM's screen shows again what is open to fill.
@@ -91,6 +94,17 @@ function fileLine(campaign, redraw) {
     el('button', { type: 'button', class: 'act ghost small', 'data-keep': 'ended:file', onClick: () => press(async (m) => { if (await m.saveToFile(campaign)) mine.file = null; }) }, 'Save it with the downloads')));
 }
 
+/** Three evenings and no copy of everything: one press, and only then. */
+function backupLine(redraw) {
+  const { at, evenings, due } = backupState();
+  if (!due) return null;
+  return el('div', { class: 'backup-due' }, el('p', {}, at ? `${evenings} evenings were played since your last backup on this device.` : `${evenings} evenings were played, and no backup was saved on this device yet.`),
+    el('div', { class: 'btnrow' }, el('button', { type: 'button', class: 'act ghost small', 'data-keep': 'ended:backup', onClick: async () => {
+      try { await saveBackup(); } catch (err) { toast(`${err.message}. Settings, Backup can save it without that.`, 'bad'); }
+      redraw();
+    } }, 'Save a backup')));
+}
+
 /** After a session: what is on the next sheet already, and the recap. Null when none of this campaign was closed. */
 export function endedPanel(campaign, redraw) {
   if (!recapWaits(campaign)) return null;
@@ -98,7 +112,7 @@ export function endedPanel(campaign, redraw) {
   return el('div', { class: 'panel rivets', role: 'status' }, el('h3', {}, 'That was tonight'),
     left ? el('p', {}, `${left} carried over to the next prep sheet.`) : null,
     left === false ? el('p', {}, 'Your prep sheet was not ended, so nothing is carried over yet. Press "That session is over" on Prep.') : null,
-    fileLine(campaign, redraw), metBox(campaign, { open: true }),
+    fileLine(campaign, redraw), backupLine(redraw), metBox(campaign, { open: true }),
     el('div', { class: 'btnrow' }, el('button', { class: 'act', onClick: writeRecap }, 'Write the recap'),
     el('button', { class: 'act ghost', onClick: () => { ended = null; redraw(); } }, 'Not now')));
 }

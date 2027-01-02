@@ -38,8 +38,9 @@ const key = (o) => `${o.hero}:${o.deed.id}`;
 export function markPlay(now, again = false) {
   marking = (marking || Promise.resolve()).then(async () => {
     if (!session.isDm()) return;
-    if (isRunning(await logOf(['play_marked'])) !== now) await log('play_marked', { on: now, ...(again ? { again: true } : {}) }, { characterId: null });
-    running = now;
+    const was = isRunning(await logOf(['play_marked']));
+    running = now;         // before it is written: a page that closes in the middle still says that it did
+    if (was !== now) await log('play_marked', { on: now, ...(again ? { again: true } : {}) }, { characterId: null });
   }).catch(() => {});      // offline: the next look tries again
   return marking;
 }

@@ -243,6 +243,8 @@ export function readFile(text, classIds = null) {
   }
   const known = classIds && new Set([...classIds, ...(records.homebrew || []).filter((r) => r.kind === 'class').map((r) => r.id)]);
   const warnings = [];
+  const gone = (Array.isArray(data.missing) ? data.missing : []).filter((m) => NOUNS[m?.kind] && typeof m.id === 'string');
+  if (gone.length) warnings.push(`When it was saved, ${inWords(gone.map(calledIn))} could not be read and ${gone.length > 1 ? 'are' : 'is'} not in it.`);
   const heroes = [];
   const lost = [];
   for (const row of records.characters || []) {
@@ -331,22 +333,32 @@ export const sandboxFile = ({ records, events }) => (versionFor(records, events)
   ? { format: BACKUP_FORMAT, version: versionFor(records, events), exportedAt: new Date().toISOString(), records, events }
   : { kind: SANDBOX, exported: new Date().toISOString(), ...records, events });
 
-/** All of it, as one object. Throws rather than leave something out unsaid. */
-export async function makeBackup(db, version = '') {
+/** A record of a backup in words: 'hero "kim"'. */
+export const calledIn = ({ kind, id }) => `${nounOf(kind)} "${id}"`;
+
+/**
+ * All of it, as one object. Throws rather than leave something out unsaid: `missing` of the error
+ * is every record that cannot be read, as { kind, id }. With `without` they are left out and the
+ * file says so itself, for whoever brings it back.
+ */
+export async function makeBackup(db, version = '', { without = false } = {}) {
   const records = {};
+  const missing = [];
   for (const kind of BACKUP_KINDS) {
     // eslint-disable-next-line no-await-in-loop
     const rows = await whole(db, kind);
-    const bad = rows.find((r) => r._error);
-    if (bad) throw new Error(`${NOUNS[kind][0]} "${bad.id}" cannot be read, so the copy would be missing it`);
-    records[kind] = rows;
+    missing.push(...rows.filter((r) => r._error).map((r) => ({ kind, id: String(r.id) })));
+    records[kind] = rows.filter((r) => !r._error);
+  }
+  if (missing.length && !without) {
+    throw Object.assign(new Error(`${inWords(missing.map(calledIn))} cannot be read, so the copy would be missing ${missing.length > 1 ? 'them' : 'it'}`), { missing });
   }
   // Every line as written, the ones only their writer may read included:
   // restoring a copy without them would lose a player's words.
   const events = (await db.queryEvents({ limit: 0, own: '*' })).map(({ seq, ...e }) => e);
   return {
     format: BACKUP_FORMAT, version: versionFor(records, events), app: version,
-    exportedAt: new Date().toISOString(), records, events,
+    exportedAt: new Date().toISOString(), ...(missing.length ? { missing } : {}), records, events,
   };
 }
 

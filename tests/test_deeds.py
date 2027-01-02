@@ -172,6 +172,19 @@ class Sent(Screens):
         self.shows(desk, "Well rested", "#deeds-desk")
         self.assertNotIn("First spell", desk.inner_text("#deeds-desk"))
 
+    def test_a_page_that_closes_while_the_mark_is_written_still_says_so(self):
+        desk = self.desk(run=False)
+        # The first mark is under way, and has not landed, when the page closes.
+        desk.evaluate("""async () => {
+          const was = window.fetch; window.closes = false;
+          window.fetch = async (url, opts) => {
+            const mark = String(opts?.body || '').includes('play_marked') && String(opts.body).includes('"on":true');
+            const got = await was(url, opts);
+            if (mark && !window.closes) { window.closes = true; window.dispatchEvent(new PageTransitionEvent('pagehide')); }
+            return got; }; }""")
+        desk.click("[data-keep='scr:run']")
+        self.came(lambda: self.marks()[:2], [True, False])
+
     def test_what_happens_while_the_dms_page_loads_anew_counts(self):
         phone, desk = self.phone(), self.desk()
         # Its script comes late, so the page is gone for as long as it takes to cast a spell.

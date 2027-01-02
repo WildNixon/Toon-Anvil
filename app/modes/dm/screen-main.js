@@ -27,6 +27,7 @@ import { getReadyBoard } from './get-ready.js';
 import { putAwayBoard, windDownBoard } from './wind-down.js';
 import { fitFight, fitWords } from '../../core/fit.js';
 import { thingsOf } from '../../core/scene-things.js';
+import { toWorld } from './heights.js';
 import { fits, isLarge, listed, tuck, work } from './desk-fit.js';
 import { isRead } from './desk-read.js';
 import { nameOf } from './pointing.js';
@@ -223,7 +224,7 @@ function numbers(S) {
     S.campaign ? statTile('Day', S.campaign.day || 1, deckDay(S.campaign, S.campaign.day || 1)) : null);
   const party = box('The party', drawChart(buildMetric('party', [], { seat: 'dm', heroes: chartHeroes() }), { id: 'scr-party' }),
     spells.length ? el('dl', { class: 'scr-slots' }, spells.flatMap(([n, w]) => [el('dt', {}, n), el('dd', {}, w)])) : null);
-  const clocks = S.campaign?.clocks?.length ? box('Running out', drawChart(buildMetric('clocks', [], { campaign: S.campaign, seat: 'dm' }), { id: 'scr-clocks' }), btn('Move them', () => S.go('campaign'))) : null;
+  const clocks = S.campaign?.clocks?.length ? box('Running out', drawChart(buildMetric('clocks', [], { campaign: S.campaign, seat: 'dm' }), { id: 'scr-clocks' }), btn('Move them', toWorld)) : null;
   if (fits(S)) {
     return work('main', { about: S.scene?.id, top: [waitingLine(S), tiles], left: S.scene ? playedNow(S) : null, right: fightLine(S), folds: [
       tuck('odds', 'Can they do it?', 'How likely any check or save is, for each hero', oddsPanel(S)),
@@ -280,6 +281,25 @@ export const fightHands = (S) => ({
   turn: async () => { const step = turn(1); S.redraw(); await step; S.redraw(); },
 });
 
+/* The fight of a scene, tried out: sim/tryout.js. Kept for the foes and the party it was asked for. */
+let tried = { key: null, lines: [], busy: false };
+const triedFor = (S, chosen) => JSON.stringify([S.scene.id, chosen.map((f) => [f.id, f.n]), S.heroes.map((d) => [d.classId, d.level])]);
+async function tryOut(S, chosen) {
+  const key = triedFor(S, chosen);
+  tried = { key, lines: [], busy: true };
+  S.redraw();
+  let lines;
+  try {
+    const [{ tryFight, tryWords }, { load, theCampaign }] = await Promise.all([import('../../sim/tryout.js'), import('../../sim/judge.js')]);
+    const [known, base] = await Promise.all([load(), theCampaign('written-1')]);
+    lines = tryWords(await tryFight({ ...known, base, name: S.scene.name || 'This fight', foes: chosen.map((f) => ({ id: f.m.id, count: f.n })), own: chosen.map((f) => f.m),
+      heroes: S.heroes.map((d) => ({ classId: d.classId, level: d.level })), pause: () => new Promise((done) => { setTimeout(done); }) }));
+  } catch (err) { lines = [`It could not be tried. ${err.message}`]; }
+  if (tried.key !== key) return;       // other foes by now
+  tried = { key, lines, busy: false };
+  S.redraw();
+}
+
 function sceneFoes(S) {
   const foes = foesHere(S);
   if (!foes.length) return null;
@@ -296,7 +316,9 @@ function sceneFoes(S) {
     el('span', { class: 'muted fine' }, `CR ${f.m.crText ?? f.m.cr ?? '?'}${f.named ? '. Only named here' : ''}`))),
   S.heroes.length && chosen.length ? fine(`${word} for this party, ${xp.toLocaleString()} XP.`) : null,
   fit ? el('p', { class: 'fine' }, `To fit the party: ${fitWords(fit)} `, btn('Do that', () => S.act(() => setFit(S, S.scene, fit.counts)), { name: 'Fit the fight to the party', keep: 'scr:fit' })) : null,
-  btn('Put them in the fight', () => S.act(() => foesIn(S)), { kind: 'small', keep: 'scr:foes' }));
+  !S.run && tried.key === triedFor(S, chosen) ? el('div', { role: 'status' }, tried.busy ? fine('The fight is being tried out.') : tried.lines.map((t) => fine(t))) : null,
+  el('div', { class: 'btnrow' }, btn('Put them in the fight', () => S.act(() => foesIn(S)), { kind: 'small', keep: 'scr:foes' }),
+    !S.run && S.heroes.length && chosen.length ? btn('Try it out', () => tryOut(S, chosen), { name: 'Try this fight out in the test campaign', keep: 'scr:try', off: tried.busy && tried.key === triedFor(S, chosen) }) : null));
 }
 
 let adding = false;       // the DM puts this fight together by hand, in Run

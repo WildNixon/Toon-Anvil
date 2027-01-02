@@ -388,16 +388,127 @@ def revoke(token: str) -> dict:
     """
     with _lock:
         data = read()
-        entry = data["tokens"].pop(token, None)
-        if entry is not None:
-            pid = entry.get("profileId")
-            prof = data["profiles"].get(pid) or {}
-            if prof.get("role") == "player" and not any(
-                    t.get("profileId") == pid for t in data["tokens"].values()):
-                del data["profiles"][pid]
-                data["left"] = [*data.get("left", []), pid][-200:]
+        gone = _leave(data, token)
+        if gone:
             _write(data)
-        return {"ok": True, "revoked": entry is not None}
+        return {"ok": True, "revoked": gone}
+
+
+def _leave(data: dict, token: str | None) -> bool:
+    entry = data["tokens"].pop(token, None)
+    if entry is None:
+        return False
+    pid = entry.get("profileId")
+    prof = data["profiles"].get(pid) or {}
+    if prof.get("role") == "player" and not any(t.get("profileId") == pid for t in data["tokens"].values()):
+        _unseat(data, pid)
+    return True
+
+
+def reseat(token: str | None) -> dict:
+    """The DM's own seat once more, for a browser that lost it.
+
+    The seat is a token in one browser. In another one, or after its storage was
+    cleared, the DM was a player at their own table, and only closing it, which
+    takes the seat of everybody, led back. serve.py asks for the same as
+    open_table() does: the machine that runs the server. Nobody else's seat
+    changes, and a DM's page that is still open goes on. A player's seat this
+    browser had is given up, with its hero.
+    """
+    with _lock:
+        data = read()
+        if not data.get("open"):
+            return {"ok": False, "error": "no table is open"}
+        was = whoami(token)
+        if was and was.get("role") == "dm":
+            return {"ok": True, "token": token, "profile": was}
+        _leave(data, token)
+        prof = next((p for p in data["profiles"].values() if p.get("role") == "dm"), None)
+        if prof is None:
+            return {"ok": False, "error": "this table has no DM's seat. Close it and open it again."}
+        new = secrets.token_urlsafe(24)
+        data["tokens"][new] = {"profileId": prof["id"], "joinedAt": _stamp()}
+        _write(data)
+        return {"ok": True, "token": new, "profile": prof}
+
+
+def _unseat(data: dict, pid: str) -> None:
+    """A player's seat goes, with every token of it. Their hero is free, and kept."""
+    data["tokens"] = {t: e for t, e in data["tokens"].items() if e.get("profileId") != pid}
+    data["profiles"].pop(pid, None)
+    data["left"] = [*data.get("left", []), pid][-200:]
+    _mend_asks(data)
+
+
+def _mend_asks(data: dict) -> None:
+    """One that asks for nothing any more goes, or it would ask again the day the hero changes hands."""
+    if data.get("asks"):
+        data["asks"] = asks(data)
+
+
+def free_seat(pid) -> dict:
+    """The DM takes the seat of who has gone home, or whose phone is broken."""
+    with _lock:
+        data = read()
+        prof = data["profiles"].get(pid) if isinstance(pid, str) else None
+        if not prof or prof.get("role") != "player":
+            return {"ok": False, "error": "that seat is not there any more."}
+        _unseat(data, pid)
+        _write(data)
+        return {"ok": True, "freed": pid, "heroes": prof.get("characterIds") or []}
+
+
+def _holder(data: dict, cid: str) -> dict | None:
+    return next((p for p in data["profiles"].values() if cid in (p.get("characterIds") or [])), None)
+
+
+def asks(data: dict) -> dict:
+    """{seat: hero}: who asks the DM for a hero that another player holds. One
+    that was settled in another way meanwhile asks for nothing."""
+    out = {}
+    for pid, cid in (data.get("asks") or {}).items():
+        by = _holder(data, cid)
+        if pid in data["profiles"] and by and by["id"] != pid:
+            out[pid] = cid
+    return out
+
+
+def ask_for(pid: str, cid: str | None) -> dict:
+    """"That is my hero", from a player who sits on another phone now. The DM says
+    yes or no. None takes it back."""
+    with _lock:
+        data = read()
+        now = asks(data)
+        now.pop(pid, None)
+        if cid is not None:
+            by = _holder(data, cid)
+            if not by or by["id"] == pid:
+                return {"ok": False, "error": "nobody else holds that hero now."}
+            if by.get("role") == "dm":
+                return {"ok": False, "error": "the DM plays that hero."}
+            now[pid] = cid
+        data["asks"] = now
+        _write(data)
+        return {"ok": True, "asked": cid}
+
+
+def asked(pid, cid) -> dict | None:
+    """Who holds the hero that this seat asks for, or None when it does not ask for it."""
+    data = read()
+    return _holder(data, cid) if isinstance(pid, str) and isinstance(cid, str) and asks(data).get(pid) == cid else None
+
+
+def settle_ask(pid: str, old: str | None) -> None:
+    """Answered. The seat it was taken from goes too when it has the same name and
+    no hero left: it is the seat of the phone that is not there any more."""
+    with _lock:
+        data = read()
+        data["asks"] = {k: v for k, v in asks(data).items() if k != pid}
+        was, now = data["profiles"].get(old or ""), data["profiles"].get(pid)
+        if was and now and was.get("role") == "player" and not was.get("characterIds") \
+                and was["name"].casefold() == now["name"].casefold():
+            _unseat(data, was["id"])
+        _write(data)
 
 
 def whoami(token: str | None) -> dict | None:
@@ -490,6 +601,9 @@ def status(token: str | None = None, seat: dict | None = None) -> dict:
         # With no table open, the session that goes on if the same campaign is
         # opened again now. Whoever is not at this computer reads no such status.
         **({"sessionId": (_evening(data) or {}).get("sessionId")} if not data.get("open") else {}),
+        # A player who asks for the hero another phone holds: the DM reads who, and each player their own.
+        **({"asks": [{"seat": p, "hero": c} for p, c in asks(data).items()]} if me and me.get("role") == "dm"
+           else {"asked": asks(data).get(me["id"])} if me else {}),
         "me": me,
         "profiles": [
             {"id": p["id"], "name": p["name"], "role": p["role"],
@@ -539,6 +653,7 @@ def set_owner(profile_id: str, character_id: str, force: bool = False) -> dict:
         ids = set(prof.get("characterIds", []))
         ids.add(character_id)
         prof["characterIds"] = sorted(ids)
+        _mend_asks(data)
         _write(data)
         return {"ok": True, "profile": prof}
 
@@ -1998,50 +2113,58 @@ def player_life(life) -> dict | None:
     return {"over": True, "lastWord": word if isinstance(word, str) else "", "fates": fates}
 
 
-# What an adventure writes on the factions and regions it brings. A faction's
-# `power` is what it wants (core/moves.js).
-_OF_A_BOOK = ("power", "adventure", "book", "made", "shown")
+# What a player is sent of a campaign, of a region and of a faction, field by field.
+# Anything that is not here stays with the DM: a field somebody adds is hidden until
+# it is written down here, and not shown until somebody remembers to take it out.
+#
+# day, seed and a region's terrain are there on purpose. The day's weather is an
+# in-world fact that every screen works out from exactly those, and the seed
+# predicts nothing but the sky. What a region costs is what a shop says anyway.
+# looseBuild opens the choices of a hero past the rules, so Build asks for it. The
+# name of the adventure stands in the list of campaigns on a phone; its file does not.
+CAMPAIGN_FIELDS = ("id", "name", "active", "day", "seed", "currentRegionId", "looseBuild", "sourceName", "createdAt", "updatedAt")
+REGION_FIELDS = ("id", "name", "terrain", "priceMod", "updatedAt")
+FACTION_FIELDS = ("id", "name", "standing", "public", "colour", "updatedAt")
+# Those that go out in a form of their own, below.
+CAMPAIGN_CUT = ("regions", "factions", "clocks", "nextSession", "calendar", "time", "life", "board", "tableRules", "mapId")
+# And what is known to be the DM's, with the reason. Only the test reads it: a field the app
+# writes has to be in one of the three, so that somebody has decided about it.
+CAMPAIGN_KEPT = {
+    "lore": "DM prep", "encounterTemplates": "the ambush drawer", "ownEffects": "conditions nobody has met yet",
+    "fromWorlds": "every town and faction of a map maker's file", "timeBack": "names clocks nobody was told of",
+    "heard": "how far the DM read the reminders: it says there are some", "moves": "what the factions do off the screen",
+    "timbres": "which monster sounds like what", "screen": "the scene, the road ahead, the rules being tried",
+    "voice": "passages out of the book", "filed": "which sections of a book were filed as what",
+    "questsLeft": "a thread's key is its words", "metLeft": "whom the party met and the DM left out",
+    "ripples": "ties between factions nobody has met", "talks": "whose friend somebody is",
+    "sourceSlug": "the book", "oldPeopleSeen": "a notice the DM has read",
+    "worldHistory": "its seed gives the whole history, kept lines, hidden bloodlines and all",
+    "realm": "which published world it is set in, by the DM's own pack",
+}
 
 
 @reads_links
 def redact_campaign(record: dict, profile: dict | None) -> dict:
-    """Strip the campaign's secrets for players.
+    """What a player may read of a campaign: the fields above, and no other.
 
-    Same reasoning as redact_encounter: hiding it in the UI leaves it in the
-    payload, and a player with the network tab open reads exactly what the
-    DM decided not to show. Faction AGENDAS never leave the server for a
-    player; factions the DM has not marked public are absent entirely; lore
-    is DM prep. day/seed/regions survive on purpose - the day's weather is
-    an in-world fact every player computes client-side from exactly those
-    fields, and the seed predicts nothing but the sky.
+    Hiding it in the UI leaves it in the payload, and a player with the network
+    tab open reads exactly what the DM decided not to show. Factions the DM has
+    not marked public are absent, and so is a secret clock: its label alone
+    ("the ritual completes") is the spoiler.
     """
     if not isinstance(record, dict):
         return record
     if profile is None or profile.get("role") == "dm":
         return record
-    out = dict(record)
+    out = {k: record[k] for k in CAMPAIGN_FIELDS if k in record}
     out["factions"] = [
-        {**{k: v for k, v in f.items() if k not in ("agenda", "ties", *_OF_A_BOOK)}, **_ties_for(f, profile)}
+        {**{k: f[k] for k in FACTION_FIELDS if k in f}, **_ties_for(f, profile)}
         for f in (record.get("factions") or [])
         if isinstance(f, dict) and f.get("public")
     ]
-    out.pop("lore", None)
-    # A region filed out of a book carries the first page of its chapter. Who
-    # holds it is a faction's id, and nobody may have met that faction.
-    out["regions"] = [{k: v for k, v in r.items() if k not in ("note", "heldBy", *_OF_A_BOOK)} if isinstance(r, dict) else r
-                      for r in (record.get("regions") or []) if not region_hidden(r, record)]
-    # Prepared encounters are the DM's ambush drawer. They live on the
-    # campaign record precisely BECAUSE kinds are read-open to seated
-    # players - a new "templates" kind would have leaked by default.
-    out.pop("encounterTemplates", None)
-    # Conditions the DM wrote and keeps: what nobody has met yet would be in there.
-    out.pop("ownEffects", None)
-    # What a map maker's file was made into (app/core/world-file.js): every town
-    # and faction of it, with those that nobody has heard of.
-    out.pop("fromWorlds", None)
+    out["regions"] = [{k: r[k] for k in REGION_FIELDS if k in r}
+                      for r in (record.get("regions") or []) if isinstance(r, dict) and not region_hidden(r, record)]
     # Clocks: the players see the pressure the DM has chosen to show them.
-    # A secret clock is ABSENT, not merely undrawn - its label alone
-    # ("the ritual completes") is the spoiler.
     out["clocks"] = [
         {k: c[k] for k in CLOCK_FIELDS if k in c} for c in (record.get("clocks") or [])
         if isinstance(c, dict) and c.get("public")
@@ -2050,56 +2173,22 @@ def redact_campaign(record: dict, profile: dict | None) -> dict:
         out["nextSession"] = player_next(record["nextSession"])
     if "calendar" in record:
         out["calendar"] = player_calendar(record["calendar"])
-    # The hour goes out as the day does. What the last press of the clock moved
-    # stays: it names clocks that nobody was told of.
-    out.pop("timeBack", None)
-    minute = out.pop("time", None)
+    minute = record.get("time")
     if isinstance(minute, int) and not isinstance(minute, bool) and 0 <= minute < 1440:
         out["time"] = minute
-    # Up to which day the DM has read the reminders: it says there are some.
-    out.pop("heard", None)
-    # What the factions do off the screen: their strength, plans and offers.
-    out.pop("moves", None)
-    # What the DM asked the world engine for: the seed gives the whole history,
-    # kept lines, hidden bloodlines and all. app/core/world-history.js.
-    out.pop("worldHistory", None)
-    # Which world it is set in, by the DM's pack of it: app/core/realm.js.
-    out.pop("realm", None)
-    # Saved voices are DM prep - which monster sounds like what - and live
-    # here for the same reason prepared encounters do: the campaign is
-    # read-open to seated players, so a field that stays must be stripped.
-    out.pop("timbres", None)
-    # The DM's one screen: which scene is on, the road ahead, the house rules
-    # as they are being tried. app/core/screen.js says what is in it.
-    out.pop("screen", None)
-    # How the campaign's book is written, with its name and passages out of it: app/core/book-voice.js.
-    out.pop("voice", None)
-    # Where the campaign stands on the DM's word, and which sections of a book
-    # were filed as what: app/core/life.js says what is in them. Of the end of
-    # a campaign players have what the DM gave them to keep.
-    if (kept := player_life(out.pop("life", None))):
+    # Of the end of a campaign players have what the DM gave them to keep.
+    if (kept := player_life(record.get("life"))):
         out["life"] = kept
-    out.pop("filed", None)
-    # Threads the DM will not make quests of. A thread's key is its words.
-    out.pop("questsLeft", None)
-    out.pop("metLeft", None)
-    # What a change of standing suggests for the factions tied to it. It names
-    # factions, and ties between them, that nobody has met.
-    out.pop("ripples", None)
-    # Which talks have moved which faction: that would say whose friend somebody is.
-    out.pop("talks", None)
     # The board is the DM's until an entry says it is shown.
     if "board" in record:
         out["board"] = player_board(record)
     if "tableRules" in record:
         out["tableRules"] = _rules_sent(record, profile, {})
     # Only a hidden map's id: one that is gone was never a secret.
-    if hidden_map(record.get("mapId"), profile):
-        out["mapId"] = None
+    if "mapId" in record:
+        out["mapId"] = None if hidden_map(record["mapId"], profile) else record["mapId"]
     if profile.get("role") == "unseated":      # the name is for the table, and the id is made of it
         out = {"id": "the-adventure", "name": "The adventure", **{k: out[k] for k in STRANGER_SEES if k in out}}
-        for k in ("regions", "factions", "clocks"):
-            out[k] = [_without_book(x) for x in out[k] if isinstance(x, dict)]
     return out
 
 

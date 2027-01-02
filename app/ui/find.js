@@ -35,8 +35,7 @@ let desk = null;
 let deskAsked = null;
 function getDesk() {
   deskAsked ??= Promise.all([import('../modes/dm/shared.js'), import('../modes/dm/world.js'), import('../modes/dm/runner.js'),
-    import('../modes/dm/callit.js'),      // a check in a text, to put into the Stage's fold
-    import('./links.js')])       // which opens a name that is pressed
+    import('../modes/dm/callit.js')])      // a check in a text, to put into the Stage's fold
     .then(([shared, world, runner, callit]) => { desk = { shared, world, runner, callit }; return desk; });
   deskAsked.catch(() => { deskAsked = null; });
   return deskAsked;

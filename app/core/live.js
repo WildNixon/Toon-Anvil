@@ -157,6 +157,7 @@ export function onlyEvents({ changes, gap } = {}) {
 }
 
 function deliver(changes, gap) {
+  db.asked?.clear();      // what is on its way was asked for before this
   // A gap means we were away longer than the server remembers, so we cannot
   // say what changed - only that something did. Subscribers are told, and the
   // honest response is a full re-read rather than a partial update.

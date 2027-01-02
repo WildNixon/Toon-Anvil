@@ -93,7 +93,8 @@ function checklist() {
       + 'that scanned the code picks one and plays.', ...quickParty()),
     item(!forge, forge ? 'The forge is open' : 'The forge is closed', forge
       ? 'Players create and rebuild characters freely. Close it when the campaign starts: sheets seal, and levels come from you.'
-      : 'Sheets are sealed. Grant levels from Combat, or open it again for a rebuild.', forgeButton(forge)),
+      : 'Sheets are sealed. You grant levels on the Screen, under "At the table". Open the forge again for a rebuild.',
+    ...(forge ? [] : [el('button', { class: 'act ghost small', onClick: async () => { (await import('./stage.js')).showLevers(); go('dm-screen/main'); } }, 'Grant levels')]), forgeButton(forge)),
   );
   panel.append(el('div', { class: 'btnrow' }, el('button', {
     class: 'act ghost small',

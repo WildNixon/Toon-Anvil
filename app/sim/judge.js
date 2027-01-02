@@ -13,7 +13,8 @@ import { byOf, idOf, isWritten, markOf, markOfBy, WRITTEN } from './measured.js'
 import { withClass } from './ownhero.js';
 
 let rules = null;
-async function load() {
+/** What every fight is played with. Read once by whoever asks. */
+export async function load() {
   const [c, srdEffects, spellsDo] = await Promise.all([
     compendia('classes', 'species', 'backgrounds', 'feats', 'equipment', 'monsters', 'spells'),
     dataFile('srd-effects.json'), dataFile('spell-mechanics.json'),
