@@ -1210,7 +1210,7 @@ function offerAway() {
 async function sendOutbox(heard = true) {
   if (!heard || !linesThatWait().length || db.mode !== 'server') return;
   const [me, open] = [session.me(), session.isOpen()];
-  const may = ({ dm, ev }) => (!open ? session.isDm() || !dm : me?.role === 'dm' ? dm : Boolean(me) && !dm && (!ev.characterId || (me.characterIds || []).includes(ev.characterId)));
+  const may = ({ dm, table, ev }) => (!open ? session.isDm() || !dm : me?.role === 'dm' ? dm : Boolean(me) && !dm && (!table || table === session.current()?.campaignId) && (!ev.characterId || (me.characterIds || []).includes(ev.characterId)));
   const n = await sendWaiting(db, may, (ev, err) => toast(`A line that waited was not taken: ${err.message}. It said: ${String(ev.payload?.text || ev.payload?.what || ev.summary || '').slice(0, 160)}`, 'bad'));
   if (n) toast(`${n === 1 ? 'A line that waited is' : `${n} lines that waited are`} in the Story now`, 'ok');
 }
@@ -1620,7 +1620,7 @@ async function boot() {
   // gone, it simply never said so.
   renderServerDown(live.serverReachable());
   live.onReachChange(renderServerDown);
-  seatWith(() => session.isDm());
+  seatWith(() => ({ dm: session.isDm(), table: session.current()?.campaignId || null }));
   live.onReachChange(sendOutbox);
   session.onOwnChange(() => { sendOutbox(); });
   setInterval(sendOutbox, 20000, true);      // one request can be lost while nothing says that the line is down

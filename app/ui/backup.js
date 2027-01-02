@@ -41,11 +41,14 @@ async function ask(path, options = {}) {
 /** { recordings, fights, bytes } */
 export const recordingsHere = async () => (await ask('/api/recordings')).json();
 export async function saveRecordings() {
-  const url = URL.createObjectURL(await (await ask('/api/recordings/file')).blob());
+  const res = await ask('/api/recordings/file');
+  const url = URL.createObjectURL(await res.blob());
   const a = Object.assign(document.createElement('a'), { href: url, download: `toon-anvil-recordings-${new Date().toISOString().slice(0, 10)}.zip` });
   document.body.append(a);
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 60000);
+  const bad = Number(res.headers.get('X-Left-Out')) || 0;
+  if (bad) toast(`${bad === 1 ? 'One file is' : `${bad} files are`} damaged on this computer and not in it. The others are.`, 'warn');
 }
 export const bringRecordings = async (file) => (await ask('/api/recordings', { method: 'POST', body: file, headers: { 'Content-Type': 'application/zip' } })).json();

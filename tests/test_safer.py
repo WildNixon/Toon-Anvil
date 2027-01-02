@@ -1,16 +1,20 @@
 """Faster and safer, groups A to C (docs/ACTION-PLAN-FASTER-SAFER.md): wrong results, seats, and copies."""
 from __future__ import annotations
 
+import contextlib
+import http.client
 import io
 import json
 import os
 import re
 import shutil
 import sys
+import tempfile
 import time
 import unittest
 import zipfile
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from unittest import mock
 
 import tests.test_words as words
@@ -337,6 +341,21 @@ class CopiesOfEverything(Table):
         serve.keep_story()
         self.assertEqual(len(serve.story_copies()), serve.STORY_DAYS)
 
+    def test_a_damaged_recording_keeps_no_good_one_out_of_the_file_or_out_of_this_computer(self):
+        good = b"ID3" + bytes(40)
+        with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
+            (Path(a) / "lines").mkdir()
+            for name, body in (("hit.mp3", good), ("empty.mp3", b""), ("lines.json", b'{"hit": {"s')):
+                (Path(a) / "lines" / name).write_bytes(body)
+            out = io.BytesIO()
+            self.assertEqual(recordings.pack(Path(a), out), (1, ["lines/empty.mp3", "lines/lines.json"]))
+            file = Path(b) / "in.zip"
+            with zipfile.ZipFile(file, "w") as z:
+                z.writestr("lines/hit.mp3", good)
+                z.writestr("lines/broken.mp3", b"no sound")
+            self.assertEqual(recordings.unpack(Path(b), file), {"added": 1, "kept": 0, "bad": 1})
+            self.assertEqual([p.name for p in (Path(b) / "lines").iterdir()], ["hit.mp3"])
+
     def test_one_damaged_record_does_not_keep_the_rest_from_being_saved(self):
         self.request("POST", "/api/table/close", {}, token=self.dm)
         (serve.DATA / "characters" / "ann.json").write_text("{ broken", encoding="utf-8")
@@ -382,6 +401,24 @@ class LinesThatWait(Table):
         self.assertEqual((len(self.story("miller")), len(self.story("Rain again"))), (1, 1))
         self.assertEqual(page.crashed, [])
 
+    def test_one_that_waited_is_written_once_and_into_its_own_evening(self):
+        ev = {"id": "w1", "ts": "2026-01-05T20:30:00.000Z", "type": "journal", "cat": "rp", "v": 2, "characterId": "kim", "payload": {"text": "The old evening"}, "waited": True}
+        with serve._write_lock:
+            serve.append_events([{"id": "o", "ts": "2026-01-05T20:00:00.000Z", "type": "journal", "sessionId": "s-old", "payload": {}},
+                                 {"id": "n", "ts": "2026-01-12T20:00:00.000Z", "type": "journal", "sessionId": "s-new", "payload": {}}])
+        for _ in range(2):
+            self.assertEqual(self.request("POST", "/api/events", [dict(ev)], token=self.kim).status, 200)
+        got = self.story("The old evening")
+        self.assertEqual([(e["sessionId"], e["fightId"], "waited" in e) for e in got], [("s-old", None, False)])
+
+    def test_one_that_is_refused_does_not_stand_in_front_of_the_others(self):
+        page = self.open("sheet", token=self.kim)
+        out = page.evaluate("""async () => { const o = await import('/core/outbox.js'); const went = [], no = [];
+          for (const id of ['a', 'b']) o.putBy({ id, ts: id, type: 'journal', payload: {} });
+          const n = await o.sendWaiting({ appendEvents: async ([e]) => { if (e.id === 'a') throw Object.assign(new Error('no'), { status: 403 }); went.push(e.id); } }, () => true, (e) => no.push(e.id));
+          return [n, went, no, o.waiting().length]; }""")
+        self.assertEqual(out, [1, ["b"], ["a"], 0])
+
     def test_another_seat_on_this_phone_does_not_say_it(self):
         page = self.open("sheet", token=self.ann)
         page.evaluate("""async () => { const o = await import('/core/outbox.js');
@@ -413,6 +450,15 @@ class TheClockAndThePort(LiveServer):
         serve._last_stamp = ""
         serve.after_the_clock()
         self.assertLess(serve.write_stamp(), "2090")
+
+    def test_it_stays_so_at_the_start_after_that(self):
+        later = (datetime.now(timezone.utc) + timedelta(hours=5)).isoformat()
+        was, serve._last_stamp = serve._last_stamp, later
+        self.addCleanup(setattr, serve, "_last_stamp", was)
+        first = serve.write_stamp()
+        serve._last_stamp = ""
+        serve.after_the_clock()
+        self.assertGreaterEqual(serve.write_stamp(), first)
 
     def test_a_second_start_ends_nothing_of_the_first(self):
         did = []
@@ -450,6 +496,110 @@ class WhatAPlayerIsSentOfACampaign(unittest.TestCase):
                 found |= set(re.findall(r"^    (\w+)[:,]", new, re.M))
         self.assertGreater(len(found), 15)
         self.assertEqual(found - known, set())
+
+
+class AFileIsKeptUntilThereIsAnotherVersion(LiveServer):
+    def setUp(self):
+        super().setUp()
+        self.app = Path(self.enterContext(tempfile.TemporaryDirectory())) / "app"
+        (self.app / "core").mkdir(parents=True)
+        (self.app / "data").mkdir()
+        shutil.copy(ROOT / "app" / "index.html", self.app)
+        shutil.copy(ROOT / "app" / "data" / "social-dm.json", self.app / "data")
+        (self.app / "core" / "a.js").write_text("export const a = 1;\n" * 90, encoding="utf-8")
+        for name, now in (("APP", self.app), ("_mark", "")):
+            self.enterContext(mock.patch.object(serve, name, now))
+        self.enterContext(mock.patch.object(serve.Handler, "DMS_FILES", (self.app / "data" / "social-dm.json",)))
+
+    def ask(self, path, **headers):
+        with contextlib.closing(http.client.HTTPConnection("127.0.0.1", self.port)) as c:
+            c.request("GET", path, headers=headers)
+            r = c.getresponse()
+            return r.status, r.headers, r.read().decode("utf-8", "replace")
+
+    def test_the_page_names_every_file_with_the_mark_and_a_change_makes_another(self):
+        with mock.patch.object(serve.Handler, "directory", str(self.app), create=True), mock.patch.object(
+                serve.Handler, "translate_path", lambda _, p: str(self.app / p.split("?")[0].lstrip("/"))):
+            _, head, page = self.ask("/")
+            mark = re.search(r"/~([0-9a-f]{12})/app\.js", page)[1]
+            self.assertEqual(head["Cache-Control"], "no-cache")
+            self.assertNotRegex(page, r'(stylesheet|modulepreload|preload)"[^>]*href="\./')
+            self.assertLess(page.index("importmap"), page.index("modulepreload"))
+            self.assertIn("immutable", self.ask(f"/~{mark}/core/a.js")[1]["Cache-Control"])
+            self.assertEqual(self.ask("/core/a.js")[1]["Cache-Control"], "no-cache")
+            self.assertEqual(self.ask("/", **{"If-None-Match": head["ETag"]})[0], 304)
+            # What is the DM's is asked for each time, and what is not there is not kept as missing.
+            self.assertEqual(self.ask(f"/~{mark}/data/social-dm.json")[1]["Cache-Control"], "no-cache")
+            status, lost, _ = self.ask(f"/~{mark}/core/none.js")
+            self.assertEqual((status, lost["Cache-Control"]), (404, "no-cache"))
+            self.assertEqual(self.ask(f"/~{mark}/api/characters")[0], 200 if (self.app / "api").exists() else self.ask("/nothing/characters")[0])
+            (self.app / "core" / "a.js").write_text("export const a = 2;", encoding="utf-8")
+            status, _, page = self.ask("/", **{"If-None-Match": head["ETag"]})
+            self.assertEqual(status, 200)
+            self.assertNotIn(mark, page)
+            # A page from before the change gets what there is now, and does not keep it.
+            _, old, text = self.ask(f"/~{mark}/core/a.js")
+            self.assertEqual((old["Cache-Control"], text), ("no-cache", "export const a = 2;"))
+
+
+class TheStoryIsReadOnce(words.Screens):
+    def lines(self, n):
+        with serve._write_lock:
+            serve.append_events([{"id": f"e{i}", "ts": f"2026-01-05T20:{i // 60:02d}:{i % 60:02d}.000Z", "type": ("journal", "promise_made", "roll")[i % 3],
+                                  "characterId": "kim", "summary": f"Line {i}.", "payload": {"text": f"Line {i}.", "what": f"Line {i}."}} for i in range(n)])
+
+    def test_books_opened_in_one_moment_are_read_in_one_go_and_each_has_its_own(self):
+        self.lines(9)
+        page = self.open("now")
+        asked = []
+        page.on("request", lambda r: asked.append(r.url) if "/api/events?cursor=&" in r.url else None)
+        out = page.evaluate("""async () => { const { logOf } = await import('/core/events.js');
+          const got = await Promise.all([logOf(['promise_made']), logOf(['roll', 'journal']), logOf(['roll'])]);
+          return got.map((rows) => rows.map((e) => e.id).join()); }""")
+        self.assertEqual(out, ["e1,e4,e7", "e0,e2,e3,e5,e6,e8", "e2,e5,e8"])
+        self.assertEqual(len(asked), 1, asked)
+        # What comes later goes into each.
+        self.request("POST", "/api/events", [{"id": "new", "ts": "2026-01-06T20:00:00Z", "type": "promise_made", "payload": {"what": "x"}}])
+        self.assertEqual(page.evaluate("""async () => { const { logOf } = await import('/core/events.js');
+          return [(await logOf(['promise_made'])).at(-1).id, (await logOf(['roll'])).at(-1).id]; }"""), ["new", "e8"])
+
+    def test_one_answer_for_two_who_ask_at_once_and_a_new_one_after_a_save(self):
+        page = self.open("now")
+        out = page.evaluate("""async () => { const { db } = await import('/core/db.js'); const real = window.fetch; let n = 0;
+          window.fetch = (url, o) => { if (String(url).endsWith('/api/npcs')) n += 1; return real(url, o); };
+          const [a, b] = await Promise.all([db.list('npcs'), db.list('npcs')]); a.push('mine');
+          const one = [n, b.includes('mine')]; n = 0;
+          const old = db.list('npcs'); await db.put('npcs', { id: 'oda', name: 'Oda' }); const now = await db.list('npcs'); await old;
+          window.fetch = real; return [...one, n, now.some((x) => x.id === 'oda')]; }""")
+        self.assertEqual(out, [1, False, 2, True])
+
+    def test_what_happened_last_stands_there_while_the_old_nights_come(self):
+        self.lines(900)
+        page = self.open("now")
+        held = []
+        page.route("**/api/events?cursor=*", lambda r: held.append(r))
+        page.evaluate("location.hash = '#chronicle'")
+        page.wait_for_selector("text=The older nights are being read")
+        self.assertIn("Line 898", page.inner_text("main"))
+        page.unroute("**/api/events?cursor=*")
+        for r in held:
+            r.continue_()
+        self.came(lambda: "being read" in page.inner_text("main"), False)
+        self.assertEqual(page.crashed, [])
+
+
+class AStartAsksForNothingTwice(words.Screens):
+    def test_the_second_start_of_a_phone_asks_only_for_the_page_and_what_is_live(self):
+        page = self.open("now")
+        page.wait_for_load_state("networkidle")
+        asked, real = [], serve.Handler.send_head
+        with mock.patch.object(serve.Handler, "send_head", lambda h: (asked.append(h.path), real(h))[1]):
+            page.reload()
+            page.wait_for_selector("main button:visible")
+            page.wait_for_timeout(800)
+        self.assertLess(len([a for a in asked if a not in ("/", "/sw.js")]), 12, asked[:30])
+        self.assertEqual(page.evaluate("async () => (await import('/core/store.js')) === (await import(document.querySelector('script[type=module]').src.replace('app.js', 'core/store.js')))"), True)
+        self.assertEqual(page.crashed, [])
 
 
 if __name__ == "__main__":

@@ -594,7 +594,7 @@ def clear_leftovers() -> None:
         except OSError:
             pass                           # filed meanwhile
     old = time.time() - LEFT_ALONE
-    for left in [*SHELF.glob(".incoming/*"), *EXTRACTED.glob("*/.new-*")]:
+    for left in [*DATA.glob(".recordings-*.part"), *SHELF.glob(".incoming/*"), *EXTRACTED.glob("*/.new-*")]:
         try:
             if left in _coming or left.stat().st_mtime > old:
                 continue
@@ -1131,14 +1131,17 @@ def open_place(viewer: str, cursor: str) -> tuple[int, int] | None:
     return int.from_bytes(plain[:4], "big"), int.from_bytes(plain[4:], "big")
 
 
-def events_after(cursor: str, viewer: str) -> tuple[list[dict], str, bool]:
+def events_after(cursor: str, viewer: str, types: tuple = ()) -> tuple[list[dict], str, bool]:
     """(events since `cursor`, the next cursor, whether to forget the rest).
 
     The log only grows, so a screen that totals all of it can keep what it has
     and ask for the new lines. The cursor names the reader as well: what a DM
     may see and what a player may see are different logs, and a browser that
     changed seats must start over. So must one whose place is past the end,
-    because the log it was reading is gone."""
+    because the log it was reading is gone.
+
+    With `types` only a line that has one of them in it is taken apart, as in read_events."""
+    names = [json.dumps(t).encode() for t in types]
     files, at, offset = event_files(), 0, 0
     fresh = True
     place = open_place(viewer, cursor)
@@ -1150,7 +1153,7 @@ def events_after(cursor: str, viewer: str) -> tuple[list[dict], str, bool]:
             fh.seek(offset if i == at else 0)
             data = fh.read()
         whole = data[:data.rfind(b"\n") + 1]     # never half a line
-        out += [ev for ev in map(parse_event, whole.split(b"\n")) if ev]
+        out += [ev for ev in map(parse_event, (ln for ln in whole.split(b"\n") if not names or any(n in ln for n in names))) if ev]
         if i == len(files) - 1:
             offset = (offset if i == at else 0) + len(whole)
     return out, seal_place(viewer, max(0, len(files) - 1), offset), fresh
@@ -1222,9 +1225,17 @@ def write_stamp() -> str:
     global _last_stamp
     now = datetime.now(timezone.utc)
     if _last_stamp and now <= (was := datetime.fromisoformat(_last_stamp)):
+        if was - now > timedelta(seconds=1):       # the clock was set back: the next start has to know
+            try:
+                write_whole(DATA / STAMPED, was.isoformat())
+            except OSError:
+                pass                               # the files may still say so
         now = was + timedelta(microseconds=1)
     _last_stamp = now.isoformat(timespec="microseconds")
     return _last_stamp
+
+
+STAMPED = ".last-stamp"
 
 
 def after_the_clock() -> None:
@@ -1232,11 +1243,18 @@ def after_the_clock() -> None:
 
     The clock can have been set back while nothing ran. Then every save looked
     older than what the phones held, and they dropped it. A file says by its own
-    date that it is from later than now, so only those are read.
+    date that it is from later than now, so only those are read. What was saved
+    since has the date of now and a later stamp, and write_stamp wrote that down.
     """
     global _last_stamp
     now = time.time()
     newest = datetime.now(timezone.utc)
+    try:
+        at = datetime.fromisoformat((DATA / STAMPED).read_text(encoding="utf-8").strip())
+        if at - newest < timedelta(days=400):
+            newest = max(newest, at)
+    except (OSError, ValueError, TypeError):
+        pass
     for kind in KINDS:
         for path in (DATA / kind).glob("*.json"):
             try:
@@ -1827,8 +1845,50 @@ class Counted:
         return getattr(self._raw, name)
 
 
+# ---- the version in the address ------------------------------------------
+#
+# A phone asked about each of some 220 files at every start, only to hear that it
+# had it already: 3.6 seconds on a slow line. So the page is sent with a mark of
+# the app's files in front of every address, and what is asked for under it is kept
+# for good. Any change to any file makes another mark, and so other addresses: what
+# was true of no-cache, that nobody runs yesterday's code, still is.
+#
+# Nothing in the app knows of it. The files name each other by where they stand, so
+# a file under the mark asks for the next one there; the import map is for a name that
+# starts at the root. Without this server (a plain web host) the page is as it lies on the disk.
+MARKED = re.compile(r"/~([0-9a-f]{12})/")
+_mark = ""
+
+
+def app_mark(look: bool = False) -> str:
+    """The mark of the app's files as they are, or as they were at the last look."""
+    global _mark
+    if look or not _mark:
+        seen = hashlib.sha256()
+        for folder, dirs, files in os.walk(APP):
+            dirs.sort()
+            for name in sorted(files):
+                try:
+                    st = os.stat(os.path.join(folder, name))
+                except OSError:
+                    continue
+                seen.update(f"{folder}/{name} {st.st_mtime_ns} {st.st_size}\n".encode("utf-8", "surrogateescape"))
+        _mark = seen.hexdigest()[:12]
+    return _mark
+
+
+def marked_page(text: str, mark: str) -> str:
+    """index.html with every file it asks for at once under the mark."""
+    at = f"/~{mark}/"
+    text = re.sub(r'(<(?:link rel="(?:stylesheet|modulepreload|preload)"[^>]*? href|script type="module" src)=")\./', rf"\1{at}", text)
+    text = text.replace("l.href='./'+f", f"l.href='{at}'+f")
+    names = json.dumps({"imports": {"/": at, at: at}})
+    return text.replace('<meta charset="utf-8">', f'<meta charset="utf-8">\n<script type="importmap">{names}</script>', 1)
+
+
 class Handler(SimpleHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
+    _keeps, _etag = False, None
     # An answer goes out as its head and then its body. Left to itself the system
     # holds the second back until the first is acknowledged, and the other side
     # waits 40 ms before it does that: every small answer took 44 ms, not 3.
@@ -1886,6 +1946,7 @@ class Handler(SimpleHTTPRequestHandler):
         # would be attached to the next file served - which is how a browser
         # ends up holding monsters.json under design.css's ETag.
         self._etag = None
+        self._keeps = False                    # see app_mark
         self._as = None                        # see _look_as
         if ok and self._passed_on():
             self.close_connection = True
@@ -3264,8 +3325,11 @@ class Handler(SimpleHTTPRequestHandler):
         #
         # must-revalidate is implied by no-cache, and Pragma is an HTTP/1.0
         # REQUEST header that never meant anything on a response.
+        #
+        # A file asked for under the mark of this very version (marked_page) is
+        # kept without asking: the next version has another mark, so another address.
         if not self.path.startswith("/api/"):
-            self.send_header("Cache-Control", "no-cache")
+            self.send_header("Cache-Control", "max-age=31536000, immutable" if self._keeps and self._etag else "no-cache")
             if getattr(self, "_etag", None):
                 self.send_header("ETag", self._etag)
         super().end_headers()
@@ -3330,11 +3394,16 @@ class Handler(SimpleHTTPRequestHandler):
         if not path.is_file():
             return super().send_head()
         # Before the ETag: a browser that was the DM's must not be told that its copy is still good.
-        if self._dms_file(st) and (self._viewer() or {"role": "dm"}).get("role") != "dm":
-            self.send_error(404)
-            return None
+        if self._dms_file(st):
+            self._keeps = False
+            if (self._viewer() or {"role": "dm"}).get("role") != "dm":
+                self.send_error(404)
+                return None
+        page = path == APP / "index.html"
+        self._keeps = self._keeps and not page
+        mark = app_mark(True) if page else ""
 
-        etag = f'"{st.st_mtime_ns:x}-{st.st_size:x}"'
+        etag = f'"{st.st_mtime_ns:x}-{st.st_size:x}{mark and "-" + mark}"'
         self._etag = etag
         if any(t.strip() == etag
                for t in (self.headers.get("If-None-Match") or "").split(",")):
@@ -3347,7 +3416,7 @@ class Handler(SimpleHTTPRequestHandler):
 
         ctype = self.guess_type(str(path))
         try:
-            f = open(path, "rb")                            # noqa: SIM115
+            f = io.BytesIO(marked_page(path.read_text(encoding="utf-8"), mark).encode()) if page else open(path, "rb")  # noqa: SIM115
         except OSError:
             return super().send_head()
 
@@ -3359,15 +3428,12 @@ class Handler(SimpleHTTPRequestHandler):
                 and self._compressible(ctype)
                 and st.st_size >= self._GZIP_FLOOR
                 and "gzip" in (self.headers.get("Accept-Encoding") or "").lower()):
-            try:
-                packed = gzip.compress(f.read(), 6)
-            finally:
-                f.close()
-            if len(packed) < st.st_size:
-                body = packed
-            else:
-                # It grew. Send it as it was rather than pay to make it worse.
-                f = open(path, "rb")                        # noqa: SIM115
+            plain = f.read()
+            f.close()
+            packed = gzip.compress(plain, 6)
+            # When it grew, it is sent as it was rather than pay to make it worse.
+            body = packed if len(packed) < len(plain) else None
+            f = io.BytesIO(plain)
 
         try:
             self.send_response(200)
@@ -3384,7 +3450,8 @@ class Handler(SimpleHTTPRequestHandler):
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
                 return io.BytesIO(body)
-            self.send_header("Content-Length", str(st.st_size))
+            self.send_header("Content-Length", str(f.seek(0, 2)))
+            f.seek(0)
             self.end_headers()
             return f
         except Exception:
@@ -3404,6 +3471,10 @@ class Handler(SimpleHTTPRequestHandler):
             return self._api_get(parsed)
         if parsed.path in self.CREDITS:            # beside the app, and everybody's to read
             return self._send_file(ROOT / parsed.path[1:], "text/plain")
+        if (m := MARKED.match(self.path)):
+            self._keeps = m[1] == app_mark()
+            self.path = self.path[len(m[0]) - 1:]
+            parsed = urlparse(self.path)
         # SPA fallback: unknown non-file paths render the app shell.
         candidate = APP / parsed.path.lstrip("/")
         if parsed.path not in ("/", "") and not candidate.exists() and "." not in candidate.name:
@@ -4193,6 +4264,8 @@ class Handler(SimpleHTTPRequestHandler):
                         held = read_record(kept)
                     except (Damaged, OSError):
                         return self._send_json({"error": "no fight is waiting"}, 404)
+                    if payload.get("do") == "bring" and shape.wrong_in_fight(held):      # it can have come in a file
+                        return self._send_json({"error": "The fight that waits is damaged, so it cannot go on"}, 409)
                     if payload.get("do") == "bring":
                         now = fight_kept() if fight.exists() else None
                         if now and now.get("combatants") and now.get("fightId") != held.get("fightId"):
@@ -4681,6 +4754,22 @@ class Handler(SimpleHTTPRequestHandler):
         DATA.mkdir(parents=True, exist_ok=True)
         with _write_lock:
             together.mend(DATA)
+            # Lines that waited on a phone without a connection (app/core/outbox.js). Two tabs
+            # can send the same one, and the evening they belong to is the one they were written in.
+            waited = {(e.get("id"), e.get("ts")) for e in events if e.pop("waited", None)}
+            evening = {}
+            if waited:
+                def came(ev):
+                    at = (ev.get("id"), ev.get("ts"))
+                    there.add(at) if at in waited else None
+                    for key in waited:
+                        if str(ev.get("ts")) <= str(key[1]) and ev.get("sessionId"):
+                            evening[key] = ev["sessionId"]
+                there = set()
+                read_events(came, 0)
+                events = [e for e in events if (e.get("id"), e.get("ts")) not in there]
+                if not events:
+                    return self._send_json({"ok": True, "written": 0, "rev": _rev})
             if EVENT_LOG.exists() and EVENT_LOG.stat().st_size > MAX_LOG_BYTES:
                 stamp = time.strftime("%Y%m%d-%H%M%S")
                 try:
@@ -4731,6 +4820,8 @@ class Handler(SimpleHTTPRequestHandler):
             if why:
                 return self._send_json({"error": why}, 403)
             for ev in events:
+                if (at := (ev.get("id"), ev.get("ts"))) in waited:
+                    ev["sessionId"], ev["fightId"] = evening.get(at), None
                 ev.setdefault("ts", line_stamp())
             append_events(events)
         if _story_day != day_of(time.time()):
@@ -5057,12 +5148,15 @@ class Handler(SimpleHTTPRequestHandler):
 
     def _give_recordings(self) -> None:
         """The zip is made on the disk: it can be bigger than what fits in memory twice."""
+        begun = False
         try:
             with tempfile.TemporaryFile(dir=DATA) as out:
-                recordings.pack(DATA, out)
+                _, bad = recordings.pack(DATA, out)
                 size = out.tell()
                 out.seek(0)
+                begun = True
                 self.send_response(200)
+                self.send_header("X-Left-Out", str(len(bad)))
                 self.send_header("Content-Type", "application/zip")
                 self.send_header("X-Content-Type-Options", "nosniff")
                 self.send_header("Content-Length", str(size))
@@ -5071,6 +5165,9 @@ class Handler(SimpleHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError):
             self.close_connection = True
         except OSError as exc:
+            if begun:                              # an answer now would stand inside the file
+                self.close_connection = True
+                return None
             return self._send_json({"error": f"The file could not be made: {exc.strerror or type(exc).__name__}."}, 507)
 
     def _take_recordings(self) -> None:
@@ -5949,7 +6046,7 @@ class Handler(SimpleHTTPRequestHandler):
                 key += "-" + hashlib.sha256(mine.encode()).hexdigest()[:12]
                 # A restore puts files in front of the ones a cursor counts.
                 key += f"+{len(list(DATA.glob('events-*-restored-*.jsonl')))}"
-                found, place, fresh = events_after(query["cursor"][0], key)
+                found, place, fresh = events_after(query["cursor"][0], key, types)
                 found = [ev for ev in found if want(ev)]
                 out = {"events": told(found) if mod else found, "cursor": place, "reset": fresh}
                 if whole:

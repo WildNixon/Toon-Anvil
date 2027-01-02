@@ -15,7 +15,7 @@ const MOST = 200;
 export const WAITS = new Set(['journal', 'npc_met', 'npc_relationship', 'dialogue_beat', 'choice_made', 'promise_made', 'promise_kept', 'promise_broken',
   'secret_learned', 'secret_used', 'quest_step', 'quest_complete', 'location_visited', 'suggestion']);
 
-/** What waits: [{ dm, ev }]. */
+/** What waits: [{ dm, table, ev }]: written in the DM's seat or not, and at the table of which campaign. */
 export function waiting() {
   try { const x = JSON.parse(localStorage.getItem(KEY)); return Array.isArray(x) ? x.filter((r) => r?.ev?.id && r.ev.type) : []; } catch { return []; }
 }
@@ -24,18 +24,19 @@ function keep(rows) {
 }
 
 /** Put a line by. False when it cannot wait, and then it is not saved, as before. */
-export function putBy(ev, dm = false) {
+export function putBy(ev, { dm = false, table = null } = {}) {
   if (!WAITS.has(ev.type)) return false;
   const rows = waiting();
   if (rows.length >= MOST) return false;
-  try { keep([...rows, { dm, ev }]); return true; } catch { return false; }
+  try { keep([...rows, { dm, table, ev }]); return true; } catch { return false; }
 }
 
 let going = null;
 /**
  * Send what waits and this seat `may` say, the oldest first. Gives how many are there now.
- * Stops at the first that does not go. One the server cannot take as it is (400, 413) is
- * given to `refused` and let go, or it would stand in front of the others for good.
+ * Stops when there is no answer, or none for now. One the server will not have is given to
+ * `refused` and let go, or it would stand in front of the others for good. `waited` tells the
+ * server to write it once, if two tabs send it, and into the evening it was written in.
  */
 export function sendWaiting(db, may, refused = () => {}) {
   going ||= (async () => {
@@ -44,12 +45,10 @@ export function sendWaiting(db, may, refused = () => {}) {
       const { ev } = row;
       try {
         // eslint-disable-next-line no-await-in-loop
-        const there = await db.queryEvents({ type: ev.type, limit: 50, own: ev.characterId });
-        // eslint-disable-next-line no-await-in-loop
-        if (!there.some((e) => e.id === ev.id && e.ts === ev.ts)) await db.appendEvents([ev]);
+        await db.appendEvents([{ ...ev, waited: true }]);
         n += 1;
       } catch (err) {
-        if (![400, 413].includes(err.status)) break;
+        if (![400, 403, 409, 413].includes(err.status)) break;
         refused(ev, err);
       }
       keep(waiting().filter((r) => !(r.ev.id === ev.id && r.ev.ts === ev.ts)));

@@ -329,7 +329,7 @@ function recordingsBox() {
     input.addEventListener('change', () => input.files?.[0] && during('Bringing the recordings in...', async () => {
       const out = await bringRecordings(input.files[0]);
       recorded = null;
-      toast(`${out.added} added.${out.kept ? ` ${out.kept} that are different here stayed as they are.` : ''}`, 'ok');
+      toast(`${out.added} added.${out.kept ? ` ${out.kept} that are different here stayed as they are.` : ''}${out.bad ? ` ${out.bad} in the file ${out.bad === 1 ? 'is' : 'are'} damaged and not added.` : ''}`, out.bad ? 'warn' : 'ok');
     }));
     input.click();
   };

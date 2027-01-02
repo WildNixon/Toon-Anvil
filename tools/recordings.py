@@ -19,7 +19,11 @@ import shutil
 import tempfile
 import threading
 import zipfile
+import zlib
 from pathlib import Path
+
+import soundpack
+import studio
 
 NAME = r"[A-Za-z0-9_-][A-Za-z0-9._-]{0,119}"
 SHAPES = re.compile(rf"(?:(?:sounds|lines|studio/(?P<camp>{NAME}))/(?:old/)?{NAME}\.(?:mp3|json)|held-fights/{NAME}\.json)")
@@ -63,31 +67,35 @@ def told(data: Path) -> dict:
             "bytes": sum(size for *_, size in rows)}
 
 
-def pack(data: Path, out) -> int:
-    """Write the zip to the open file `out`. How many files are in it."""
-    n = 0
+def pack(data: Path, out) -> tuple[int, list]:
+    """Write the zip to the open file `out`. How many files are in it, and the
+    names of those that are damaged here: they are left out, and the person hears of it."""
+    n, bad = 0, []
     with zipfile.ZipFile(out, "w", allowZip64=True) as z:
         for name, path, _ in files(data):
             try:
                 body = path.read_bytes()
             except FileNotFoundError:
                 continue                       # taken out a moment ago
+            if len(body) > MOST_ONE or _good(name, body) is None:
+                bad.append(name)
+                continue
             # An mp3 is packed already. The date is not told: it is nobody's.
             z.writestr(zipfile.ZipInfo(name), body, zipfile.ZIP_STORED if name.endswith(".mp3") else zipfile.ZIP_DEFLATED)
             n += 1
-    return n
+    return n, bad
 
 
 def _body(z: zipfile.ZipFile, info: zipfile.ZipInfo) -> bytes:
     with z.open(info) as fh:
         body = fh.read(MOST_ONE + 1)           # what it says of its own size may be wrong
     if len(body) > MOST_ONE:
-        raise Refused(f"{info.filename} is too big for a recording. Nothing was added.")
+        raise Refused(f"{info.filename} is too big for a recording.")
     return body
 
 
 def _good(name: str, body: bytes):
-    """The object of a .json, True for a sound. Anything else is no file of ours."""
+    """The object of a .json, True for a sound, None for what is damaged."""
     if name.endswith(".mp3"):
         if body[:3] == b"ID3" or (len(body) > 1 and body[0] == 0xFF and body[1] & 0xE0 == 0xE0):
             return True
@@ -98,7 +106,7 @@ def _good(name: str, body: bytes):
                 return said
         except (ValueError, RecursionError):
             pass
-    raise Refused(f"{name} in that file is damaged. Nothing was added.")
+    return None
 
 
 def _put(path: Path, body: bytes) -> None:
@@ -126,7 +134,8 @@ def _index(path: Path, theirs: dict, added: set) -> dict | None:
 
 
 def unpack(data: Path, source: Path) -> dict:
-    """Add what is missing here. All of it is looked at before the first is written."""
+    """Add what is missing here. Every name is looked at before the first is written. One
+    that is damaged is left out and counted: the good ones beside it may be all there is."""
     try:
         with zipfile.ZipFile(source) as z, _lock:
             rows = [i for i in z.infolist() if not i.is_dir()]
@@ -142,26 +151,34 @@ def unpack(data: Path, source: Path) -> dict:
             for top in FOLDERS:
                 if (data / top).is_symlink():
                     raise Refused(f"data/{top} is a link to another place, so nothing was added.")
-            for info in rows:
-                _good(info.filename, _body(z, info))
-            added, kept, here = 0, 0, {}
+            added, kept, bad, here = 0, 0, 0, {}
             # The recordings first: what the lists beside them take depends on which came.
             for info in sorted(rows, key=lambda i: i.filename.endswith(".json")):
                 path = data / info.filename
                 if not path.parent.resolve().is_relative_to(data.resolve() / info.filename.split("/")[0]):
                     raise Refused("A folder here is a link to another place, so that was as far as it went.")
-                body = _body(z, info)
+                try:
+                    body = _body(z, info)
+                except (zipfile.BadZipFile, zlib.error, EOFError, Refused):
+                    body = b""
+                said = _good(info.filename, body)
+                if said is None:
+                    bad += 1
+                    continue
                 if not path.exists():
                     _put(path, body)
                     added += path.suffix == ".mp3" or info.filename.startswith("held-fights/")
                     here.setdefault(path.parent, set()).add(path.name)
                     continue
                 if path.name in ("sounds.json", "lines.json"):
-                    both = _index(path, _good(info.filename, body), here.get(path.parent, set()))
-                    if both is not None:
-                        _put(path, json.dumps(both, indent=1, ensure_ascii=False).encode("utf-8"))
+                    with soundpack._lock, studio._lock:      # one may be recorded at this moment
+                        both = _index(path, said, here.get(path.parent, set()))
+                        if both is not None:
+                            _put(path, json.dumps(both, indent=1, ensure_ascii=False).encode("utf-8"))
                 elif path.read_bytes() != body:
                     kept += 1
-            return {"added": added, "kept": kept}
-    except (zipfile.BadZipFile, NotImplementedError, EOFError, RuntimeError) as why:
+            if bad == len(rows):
+                raise Refused("Everything in that file is damaged. Nothing was added.")
+            return {"added": added, "kept": kept, "bad": bad}
+    except (zipfile.BadZipFile, NotImplementedError, EOFError, RuntimeError, zlib.error) as why:
         raise Refused("That file is damaged, or it is no file of recordings.") from why

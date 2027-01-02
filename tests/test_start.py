@@ -55,7 +55,8 @@ class Worker(Browser):
         page = self.page(workers="allow")
         page.goto(self.base)
         page.wait_for_function("() => !!navigator.serviceWorker?.controller", timeout=60000)
-        whole = [p for p, code in self.sent if code == 200 and not p.startswith("/api/")]
+        plain = re.compile(r"^/~[0-9a-f]{12}(?=/)")      # the mark of the version, serve.py app_mark
+        whole = [plain.sub("", p) for p, code in self.sent if code == 200 and not p.startswith("/api/")]
         self.assertGreater(len(whole), 150, "the worker did not fetch the shell")
         twice = sorted({p for p in whole if whole.count(p) > 1 and p != "/sw.js"})
         self.assertEqual(twice, [], "these were sent a second time")
@@ -80,8 +81,9 @@ class Worker(Browser):
         for path in ("core/rng.js", "modes/dm/loot.js", "data/compendium/feats.json"):
             self.assertEqual(self.kept(page, "toon-anvil-v99.0.0", f"/{path}"),
                              (self.app / path).read_text(encoding="utf-8"), path)
-        whole = sorted({p for p, code in self.sent if code == 200 and not p.startswith("/api/")})
-        self.assertEqual(whole, ["/core/rng.js", "/data/compendium/feats.json", "/modes/dm/loot.js", "/sw.js"],
+        whole = sorted({plain.sub("", p) for p, code in self.sent if code == 200 and not p.startswith("/api/")})
+        # The page too: the mark in it is another one.
+        self.assertEqual(whole, ["/", "/core/rng.js", "/data/compendium/feats.json", "/index.html", "/modes/dm/loot.js", "/sw.js"],
                          "only what changed is sent again")
 
 
