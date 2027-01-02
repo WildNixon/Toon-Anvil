@@ -146,6 +146,33 @@ class TheLand(unittest.TestCase):
         self.assertEqual(got["guesses"]["a"], {"size": "you", "coast": "you", "touch": {"d": "you"}})
         self.assertEqual([r["wild"] for r in got["all"]], [False, False, True, False])
 
+    def test_how_factions_stand_is_read_from_their_ties(self):
+        tie = lambda to, words, feeling=0, kind="factions": {"id": words, "to": {"kind": kind, "id": to}, "words": words, "way": "both", "feeling": feeling}
+        regions = [region("a", heldBy="f1"), region("b", heldBy="f2"), region("c", heldBy="f3"), region("d", heldBy="f4")]
+        who = lambda f1=(), f2=(), **more: camp(*regions, factions=[faction("f1", ties=list(f1)), faction("f2", ties=list(f2)), faction("f3"), faction("f4"), faction("f5")], **more)
+        ties = lambda c: self.land(c)["land"].get("ties")
+        self.assertIsNone(ties(who()), "nothing said, nothing sent")
+        self.assertEqual(ties(who([tie("f2", " At war  with. ", -2), tie("f3", "allied with", 2), tie("f4", "rival of", -1)])), [["f1", "f2", "war"], ["f1", "f3", "ally"], ["f1", "f4", "rival"]])
+        self.assertEqual(ties(who([tie("f2", "allied with", 2)], [tie("f1", "at war with", -2)])), [["f1", "f2", "war"]], "the strongest of several")
+        got = self.land(who([tie("f2", "was once at war with", -1), tie("f3", "owes", 0), tie("f4", "adores", 2)]))["stands"]
+        self.assertEqual([(s["b"], s["how"], s["from"]) for s in got], [("f2", "rival", "guess"), ("f4", "ally", "guess")], "no war is made out of words nobody knows")
+        # Not of one that holds nothing, a person, itself, or what nobody can read.
+        self.assertIsNone(ties(who([tie("f5", "at war with"), tie("f2", "at war with", kind="people"), tie("f1", "at war with"), None, {"to": 7}, {"to": {"kind": "factions", "id": "f2"}}])))
+        # The DM's own word goes before the tie, and "none" is a word too.
+        said = lambda how: {"worldHistory": {"land": {"stand": {"f1|f2": how}}}}
+        self.assertIsNone(ties(who([tie("f2", "at war with")], **said("none"))))
+        self.assertEqual(ties(who(**said("war"))), [["f1", "f2", "war"]])
+        self.assertIsNone(ties(who(**said("love"))))
+        sent = self.land(who(**said("war")))["land"]
+        self.assertEqual(world_bridge.checked(sent)["ties"], sent["ties"], "the server takes it as it is")
+
+    def test_it_is_said_when_two_at_war_do_not_touch(self):
+        c = camp(region("a", heldBy="f1"), region("b"), region("c", heldBy="f2"), factions=[faction("f1"), faction("f2")],
+                 worldHistory={"land": {"stand": {"f1|f2": "war"}, "touch": {"a|b": True, "b|c": True, "a|c": False}}})
+        self.assertEqual([s["touch"] for s in self.land(c)["stands"]], [False])
+        c["worldHistory"]["land"]["touch"]["a|c"] = True
+        self.assertEqual([s["touch"] for s in self.land(c)["stands"]], [True])
+
     def test_forty_go_and_the_smallest_stay(self):
         c = camp(*(region(f"r{i:02}") for i in range(45)), worldHistory={"land": {"places": {"r44": {"size": "large"}, "r00": {"size": "tiny"}}}})
         got = self.land(c)
@@ -483,6 +510,56 @@ class MyRegions(Screens):
         self.assertEqual(self.asked, [], "nothing is worked until the DM says so")
         self.assertEqual(page.crashed, [])
 
+    def test_how_they_stand_is_shown_confirmed_and_told(self):
+        page = self.story_page(stub=False)
+        self.addCleanup(world_history._last.clear)
+        self.shows(page, "At war today: House: North and The Ropewalk.", self.HERE)
+        self.key(page, "seed").fill("4")
+        self.key(page, "make").click()
+        page.locator(".world-history-stands li").first.wait_for(timeout=60000)
+        card = page.inner_text(".world-history-stands")
+        self.assertIn("How things stand in year", card)
+        self.assertRegex(card, r"House: North and The Ropewalk are at war\. Since year \d+\.")
+        self.assertLessEqual(page.locator(".world-history-stands li").count(), 6)
+        self.shows(page, "Still on", ".world-history-rows")
+        # Put right: they are allies. The tie is not touched, and the list says that it is another one by now.
+        self.key(page, "land").click()
+        self.shows(page, 'you wrote "at war with"', ".world-land-stands")
+        self.key(page, "stand:f1|f2").select_option("ally")
+        self.came(lambda: self.history()["land"], {"stand": {"f1|f2": "ally"}})
+        self.shows(page, "What the history goes by has changed since this list was made", self.HERE)
+        self.shows(page, "yours", ".world-land-stands")
+        self.assertNotIn("At war today", page.inner_text(self.HERE))
+        self.assertEqual(self.disk("campaigns", "c")["factions"], FACTIONS)
+        self.key(page, "make").click()
+        self.until(page, "(s) => !document.querySelector(s).innerText.includes('are at war')", self.HERE)
+        self.key(page, "stand:f1|f2:back").click()
+        self.came(lambda: "land" in self.history(), False)
+        self.until(page, "() => document.activeElement.dataset.keep === 'worldhistory:stand:f1|f2'")
+        self.assertEqual(page.crashed, [])
+
+    def test_how_two_stand_can_be_said_without_a_tie(self):
+        self.keep("campaigns", camp(*REGIONS, factions=[faction("f1", "North"), faction("f2", "Ropewalk")]))
+        page = self.story_page(width=360)
+        self.assertNotIn("At war today", page.inner_text(self.HERE))
+        self.key(page, "land").click()
+        self.shows(page, "No tie says that two of them are at war, rivals or allies", self.HERE)
+        self.key(page, "stand:add").click()
+        self.until(page, "() => document.querySelector('#toast').innerText.includes('Choose two factions first')")
+        self.key(page, "stand:one").select_option("f2")
+        self.key(page, "stand:two").select_option("f1")
+        self.key(page, "stand:add").click()
+        self.came(lambda: (self.history() or {}).get("land"), {"stand": {"f1|f2": "war"}})
+        self.shows(page, "At war today: North and Ropewalk.", self.HERE)
+        wide = page.evaluate("(s) => { const p = document.querySelector(s); return [p.scrollWidth - p.clientWidth, document.documentElement.scrollWidth - innerWidth]; }", self.HERE)
+        self.assertLessEqual(max(wide), 0)
+        # An answer with nothing to say of today has no heading.
+        self.key(page, "make").click()
+        self.shows(page, "300 years of", self.HERE)
+        self.assertNotIn("How things stand", page.inner_text(self.HERE))
+        self.assertEqual(self.asked[0]["land"]["ties"], [["f1", "f2", "war"]])
+        self.assertEqual(page.crashed, [])
+
     def test_a_correction_goes_to_the_server_and_is_not_lost_by_making(self):
         page = self.story_page()
         self.key(page, "make").click()
@@ -635,7 +712,7 @@ class MyRegions(Screens):
         self.assertEqual(page.crashed, [])
 
     def test_no_player_is_sent_what_was_put_right(self):
-        self.keep("campaigns", {**self.disk("campaigns", "c"), "worldHistory": {"land": {"places": {"r4": {"size": "tiny"}}}}})
+        self.keep("campaigns", {**self.disk("campaigns", "c"), "worldHistory": {"land": {"places": {"r4": {"size": "tiny"}}, "stand": {"f1|f2": "war"}}}})
         kim = self.seat("Kim", claim="kim")
         for path in ("/api/campaigns", "/api/campaigns/c"):
             raw = json.dumps(self.get(path, token=kim).body)

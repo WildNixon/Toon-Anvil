@@ -16,7 +16,12 @@
  *
  *   campaign.worldHistory.land = {
  *     places: { <region's id>: { size?, coast?, wild? } },    wild: nobody lives there
- *     touch: { '<id>|<id>': true | false } }                  the two in order (touchKey)
+ *     touch: { '<id>|<id>': true | false },                   the two in order (touchKey)
+ *     stand: { '<id>|<id>': 'war' | 'rival' | 'ally' | 'none' } }      two factions, today
+ *
+ * HOW TWO FACTIONS STAND TODAY is read from the ties between them (core/ties.js),
+ * by the table STANDING. Words that are not in it go by their feeling, and are
+ * called a guess. The DM's ties are never changed by this.
  *
  * It changes no region. What is kept for a region that is gone is not used.
  * A name is never looked at: a region that is renamed has the same history.
@@ -29,6 +34,14 @@ import { regionPins } from './heights.js';
 export const SIZES = ['tiny', 'small', 'middling', 'large'];
 export const MOST_PLACES = 40;          // as in tools/world_bridge.py
 const LONGEST_NAME = 200;               // and this
+/** How two may stand, the strongest first: of several ties between two it is the one that is taken. */
+export const STANDS = ['war', 'rival', 'ally', 'none'];
+/** The words of a tie, and what they are for the engine. */
+const STANDING = new Map([
+  ...['at war with', 'at war', 'in a war with', 'fighting a war with', 'fights a war with', 'in open war with', 'at open war with'].map((w) => [w, 'war']),
+  ...['rival of', 'rivals of', 'rivals', 'a rival of', 'enemy of', 'enemies of', 'an enemy of', 'hates', 'claims land of'].map((w) => [w, 'rival']),
+  ...['allied with', 'allied to', 'ally of', 'allies of', 'an ally of', 'friendly with', 'friend of', 'friends with', 'vassal of', 'protects', 'serves', 'member of'].map((w) => [w, 'ally']),
+]);
 
 const list = (v) => (Array.isArray(v) ? v : []);
 const inOrder = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
@@ -52,7 +65,8 @@ export function rightedOf(campaign) {
     if (Object.keys(good).length) places[id] = good;
   }
   const touch = Object.fromEntries(Object.entries(isObject(own(land, 'touch')) ? land.touch : {}).filter(([, yes]) => typeof yes === 'boolean'));
-  return { places, touch };
+  const stand = Object.fromEntries(Object.entries(isObject(own(land, 'stand')) ? land.stand : {}).filter(([, how]) => STANDS.includes(how)));
+  return { places, touch, stand };
 }
 
 /** Changes `c`, and leaves what was asked for alone. What is empty is not kept. */
@@ -66,6 +80,10 @@ function putRight(c, change) {
 }
 export const setPlace = (c, id, what) => putRight(c, ({ places }) => { places[id] = { ...places[id], ...what }; });
 export const setTouch = (c, a, b, yes) => putRight(c, ({ touch }) => { touch[touchKey(a, b)] = yes; });
+/** How two factions stand today, in the DM's own word. */
+export const setStand = (c, a, b, how) => putRight(c, ({ stand }) => { stand[touchKey(a, b)] = how; });
+/** Back to what their ties say. */
+export const forgetStand = (c, a, b) => putRight(c, ({ stand }) => { delete stand[touchKey(a, b)]; });
 /** Did the DM put anything of this region right? */
 export const isRighted = (campaign, id) => { const { places, touch } = rightedOf(campaign); return Object.hasOwn(places, id) || Object.keys(touch).some((key) => isOf(key, id)); };
 /** Back to what it was before the DM said anything of this region. */
@@ -190,18 +208,60 @@ function touching(ids, { files, pins, towns, coast }) {
 }
 
 /* ------------------------------------------------------------------ */
+/* how they stand today                                                */
+/* ------------------------------------------------------------------ */
+
+/** What a tie comes to: { how, sure }, or null when it says nothing of the kind. */
+function standOf(tie) {
+  const words = String(tie.words ?? '').toLowerCase().replace(/[\s.!]+/g, ' ').trim();
+  const known = STANDING.get(words);
+  if (known) return { how: known, sure: true };
+  const feeling = Number(tie.feeling) || 0;
+  if (feeling <= -1) return { how: 'rival', sure: false };
+  return feeling >= 2 ? { how: 'ally', sure: false } : null;
+}
+
+/**
+ * How those that hold a region of the history stand: [{ a, b, how, from, words }], wars
+ * first. `from` is 'you', 'tie' or 'guess', and `words` is what the tie says.
+ */
+function standing(campaign, holders, stand) {
+  const out = new Map();
+  for (const f of list(campaign?.factions)) {
+    if (!isObject(f) || !holders.includes(f.id)) continue;
+    for (const t of list(f.ties)) {
+      const to = isObject(t) && isObject(t.to) && t.to.kind === 'factions' ? t.to.id : null;
+      const got = to !== f.id && holders.includes(to) ? standOf(t) : null;
+      if (!got) continue;
+      const key = touchKey(f.id, to);
+      const had = out.get(key);
+      if (had && STANDS.indexOf(had.how) <= STANDS.indexOf(got.how)) continue;
+      const [a, b] = [f.id, to].sort(inOrder);
+      out.set(key, { a, b, how: got.how, from: got.sure ? 'tie' : 'guess', words: String(t.words ?? '').trim() });
+    }
+  }
+  holders.forEach((a, i) => holders.slice(i + 1).forEach((b) => {
+    const how = own(stand, touchKey(a, b));
+    if (how) out.set(touchKey(a, b), { a, b, how, from: 'you', words: out.get(touchKey(a, b))?.words || '' });
+  }));
+  return [...out.values()].sort((x, y) => STANDS.indexOf(x.how) - STANDS.indexOf(y.how) || inOrder(x.a, y.a) || inOrder(x.b, y.b));
+}
+
+/* ------------------------------------------------------------------ */
 /* the land                                                            */
 /* ------------------------------------------------------------------ */
 
 /**
- * { land, guesses, all, left }. `land` is what the server is sent. `guesses` is for each
+ * { land, guesses, all, left, stands }. `land` is what the server is sent. `guesses` is for each
  * region { size, coast, touch: { <id>: ... } }, where each comes from. `all` is every
  * region, for the panel: { id, name, size, coast, held, wild, sent }. `left` is how
- * many are more than the engine takes: the largest go first.
+ * many are more than the engine takes: the largest go first. `stands` is how the
+ * factions stand (standing), each with `touch`: do their regions meet? Of two that
+ * do not, there is a war and no battle.
  */
 export function landOf(campaign, { pins = [], towns = [] } = {}) {
   const files = fromFiles(campaign);
-  const { places, touch } = rightedOf(campaign);
+  const { places, touch, stand } = rightedOf(campaign);
   const powers = new Map(list(campaign?.factions).filter((f) => f?.id && typeof f.id === 'string').map((f) => [f.id, f]));
   const regions = [...new Map(list(campaign?.regions).filter((r) => r?.id && typeof r.id === 'string').map((r) => [r.id, r])).values()];
   const usual = new Map();
@@ -238,13 +298,17 @@ export function landOf(campaign, { pins = [], towns = [] } = {}) {
   const edges = [...out.values()].sort((x, y) => inOrder(x.ends[0], y.ends[0]) || inOrder(x.ends[1], y.ends[1]));
   for (const { ends: [a, b], from } of edges) { guesses[a].touch[b] = from; guesses[b].touch[a] = from; }
   const holders = [...new Set(sent.map((r) => r.held).filter(Boolean))].sort(inOrder);
+  const stands = standing(campaign, holders, stand).map((s) => ({ ...s, names: [s.a, s.b].map((id) => named(powers.get(id))),
+    touch: edges.some(({ ends: [x, y] }) => touchKey(by.get(x).held || '', by.get(y).held || '') === touchKey(s.a, s.b)) }));
+  const ties = stands.filter((s) => s.how !== 'none').map((s) => [s.a, s.b, s.how]).sort((x, y) => inOrder(x[0], y[0]) || inOrder(x[1], y[1]));
   return {
     land: { places: sent.map((r) => ({ id: r.id, name: r.name, power: r.held, size: r.size, terrain: r.terrain, coast: r.coast })),
-      powers: holders.map((id) => ({ id, name: named(powers.get(id)) })), touch: edges.map(({ ends, how }) => [...ends, how]) },
-    guesses, all, left: lived.length - sent.length,
+      powers: holders.map((id) => ({ id, name: named(powers.get(id)) })), touch: edges.map(({ ends, how }) => [...ends, how]),
+      ...(ties.length ? { ties } : {}) },
+    guesses, all, left: lived.length - sent.length, stands, holders: holders.map((id) => ({ id, name: named(powers.get(id)) })),
   };
 }
 
 /** The same land, whatever its regions and factions are called. */
-const bare = (land) => JSON.stringify([land.places.map(({ name, ...p }) => p), land.powers.map((p) => p.id), land.touch]);
+const bare = (land) => JSON.stringify([land.places.map(({ name, ...p }) => p), land.powers.map((p) => p.id), land.touch, land.ties || []]);
 export const sameLand = (a, b) => bare(a) === bare(b);

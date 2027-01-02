@@ -215,7 +215,9 @@ table does not use. Put back what you changed: "What changed" on Mechanics has "
    not shown. Under "What happens" press the line of a person, then the trap. "Sound" has what was recorded for this
    scene. **World map** is the same for the whole campaign.
 15. Story, "A history for this world": **What the history goes by** shows your regions. Open one, and put right its
-   size or a neighbour. Then **Make the history**. The great events stand first, and a row such as
+   size or a neighbour. If two of your factions are at war, see that it says so there, or say it with
+   **Say how they stand**. Then **Make the history**. "How things stand" is a short card over the list: is it how your
+   world is tonight? The great events stand first, and a row such as
    "9 bad harvests and hungry years" opens. Press **Keep** on one line, put the day on by a year and load the
    page again: the list is there by itself, on the same years, and the line says Kept. Is it a history you would
    use? **Made-up realms** gives one of eight invented realms instead.
@@ -364,6 +366,7 @@ of the steps to this table, and this table to the code.
 | Open a second window | `app/modes/dm/map-room.js` | `screensSheet` |
 | Play | `app/modes/dm/map-room.js` | `topRow` |
 | What the history goes by | `app/modes/dm/worldhistory.js` | `landPart` |
+| Say how they stand | `app/modes/dm/worldhistory.js` | `standPart` |
 | Made-up realms | `app/modes/dm/worldhistory.js` | `whose` |
 | Make the history | `app/modes/dm/worldhistory.js` | `asking` |
 | Keep | `app/modes/dm/worldhistory.js` | `lineRow` |

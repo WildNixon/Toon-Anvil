@@ -1,6 +1,6 @@
 # Action plan: the world engine, from a made-up history to your own world
 
-Written 2027-01-01, against 3.34.0. **W1, W2 and W3 are built. W4 to W7 are not.** Sections 1 to 3 say how it was before them.
+Written 2027-01-01, against 3.34.0. **W1 to W4 are built. W5 to W7 are not.** Sections 1 to 3 say how it was before them.
 Four readers went through the engine and the app and ran
 them, and two more tried to prove them wrong. What is said here is what stood. Where a number comes from invented
 campaigns and not from a real one, it says so.
@@ -111,7 +111,7 @@ nobody holds any of them. How large a place is, how many days apart two places l
 first guesses that nobody has played. The engine's own setting, its houses and its family lines are not told of your regions.
 How often war comes goes by no land: two or three in 300 years for all your regions together, in years that the seed alone
 draws. So thirty regions see no more war than three, and what you put right changes who fights, why and how it ends, but
-not the year. No war begins so late that it is still on in the last year: who is at war today is yours to say, until W4.
+not the year. No war begins so late that it is still on in the last year, but for those that you say are on today (W4).
 
 | | |
 |---|---|
@@ -120,6 +120,12 @@ not the year. No war begins so late that it is still on in the last year: who is
 | It is done when | 1, 3, 8 and 32 regions, names with digits and land that nobody holds all run without a fault in under 3 seconds. A new name for a region gives the same history. Every line names only what is in the campaign. The campaign is the same, byte for byte, after a run. Under four regions it says that the history will be thin |
 
 ### W4. It ends in today
+
+**Built.** In ten seeds on three invented lands every war of today was still on in the last year, with a battle or a siege
+told, when the two share a border. Two that do not touch have a war and no battle, and the panel says so. A war of today
+began two to six years before the last. That, and that rivals and allies have stood so for 40 to 160 years, are first
+guesses. For the history "friendly with", "protects" and "vassal of" are all allies. A town that falls in such a war is told
+as won back, so that who holds what is as in the campaign.
 
 | | |
 |---|---|
@@ -170,7 +176,7 @@ goes into [WIRING.html](WIRING.html) in the same change: the seven steps stand t
 
 ## 7. For you to decide
 
-1. **Where to start.** Decided: W1 and W2 together, then W3. Planned next: W4.
+1. **Where to start.** Decided: W1 and W2 together, then W3 and W4. Planned next: W5.
 2. **How much war.** Built: two or three in 300 years, sometimes four. More makes a grim world, fewer a quiet one.
 3. **Guesses.** Built: the app guesses who touches whom and how big a region is, and you put it right on one page. The
    other way is to ask you for everything first.

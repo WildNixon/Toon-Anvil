@@ -85,9 +85,9 @@
       "name": "World W4: it ends in today",
       "from": "The last year of a history",
       "to": "Story, and the ties of the factions",
-      "file": null,
+      "file": "tools/world_bridge.py",
       "how": "A war of today gets a beginning and a cause. One card says how things stand.",
-      "ready": "The engine has it, and the door throws it away. Needs W3. The plan: docs/ACTION-PLAN-WORLD.md."
+      "ready": "Built. The plan: docs/ACTION-PLAN-WORLD.md."
     },
     {
       "name": "World W5: a kept line is of use tonight",

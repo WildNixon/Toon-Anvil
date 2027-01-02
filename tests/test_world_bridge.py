@@ -188,6 +188,99 @@ class WhatComesAfterAWar(unittest.TestCase):
         self.assertEqual(len(seen), 2, "and it is another line than that of a war that was fought")
 
 
+def at_war(*ties, n=8, held=(0, 1, 2)):
+    return {**land_of(n, held=held), "ties": [[f"f-{a}", f"f-{b}", how] for a, b, how in ties]}
+
+
+class ItEndsInToday(unittest.TestCase):
+    """The wars, rivals and allies of the DM's own day, which the last year of the history is."""
+
+    def setUp(self):
+        self.addCleanup(world_history._last.clear)
+
+    def fights(self, got, land, war):
+        """The years in which the two of this war met in it."""
+        holder = {p["id"]: p["power"] for p in land["places"]}
+        return [e["year"] for e in got["events"] if e["kind"] in world_bridge.FIGHTS and e["year"] > war["year"]
+                and {e["other"], holder[e["subject"]]} == {war["subject"], war["other"]}]
+
+    def check(self, seeds, land, wars):
+        for seed in seeds:
+            with self.subTest(seed=seed):
+                got = world_history.make(seed, 300, land=land)
+                today = [e for e in got["events"] if e.get("today")]
+                self.assertEqual({frozenset((e["subject"], e["other"])) for e in today}, {frozenset(w) for w in wars})
+                self.assertEqual(len(today), len(wars), "each begins once")
+                for war in today:
+                    self.assertTrue(290 < war["year"] < 300 and war["causes"], war)
+                    self.assertTrue(self.fights(got, land, war), war["line"])
+                # After its beginning there is no peace of those two, and nobody else is at war in the last year.
+                last = {}
+                for e in got["events"]:
+                    if e["kind"] in ("war", "peace"):
+                        last[frozenset((e["subject"], e["other"]))] = e
+                self.assertEqual({pair for pair, e in last.items() if e["kind"] == "war"}, {frozenset(w) for w in wars})
+                # Who holds what is as the campaign has it: each place that fell is its holder's again.
+                for e in got["events"]:
+                    if e["kind"] == "taking":
+                        self.assertRegex(e["line"], r"(at the peace|won the town back|soon free again)\.$")
+                self.assertEqual([s["at"] for s in got["stands"] if s["kind"] == "war"], sorted(e["at"] for e in today))
+                self.assertEqual(got["faults"], 0)
+
+    def test_a_war_of_today_is_still_on_and_was_fought_in_ten_seeds(self):
+        self.check(range(1, 11), at_war((0, 1, "war"), (1, 2, "ally")), [("f-0", "f-1")])
+
+    def test_between_two_places_of_their_own(self):
+        self.check(range(1, 11), at_war((0, 1, "war"), n=3), [("f-0", "f-1")])
+
+    def test_two_wars_at_once(self):
+        self.check(range(1, 11), at_war((0, 1, "war"), (0, 2, "war"), (1, 2, "rival"), n=12, held=(0, None, 1, None, 2)), [("f-0", "f-1"), ("f-0", "f-2")])
+
+    def test_a_war_that_comes_to_no_blows_is_given_a_battle(self):
+        """The last way, when it was begun in five other years in vain."""
+        with mock.patch.object(world_bridge, "TRIES", 0):
+            land = at_war((0, 1, "war"))
+            got = world_history.make(1, 300, land=land)
+            self.assertTrue(self.fights(got, land, next(e for e in got["events"] if e.get("today"))))
+            self.assertEqual(got["faults"], 0)
+
+    def test_two_that_do_not_touch_are_at_war_all_the_same(self):
+        land = {**at_war((0, 1, "war"), n=3, held=(0, None, 1)), "touch": [["r-00", "r-01", "land"], ["r-01", "r-02", "land"]]}
+        got = world_history.make(1, 300, land=land)
+        (war,) = [e for e in got["events"] if e.get("today")]
+        self.assertEqual(self.fights(got, land, war), [])
+        self.assertEqual([s["kind"] for s in got["stands"]][:1], ["war"])
+
+    def test_allies_of_today_fought_no_war_lately(self):
+        for seed in range(1, 6):
+            got = world_history.make(seed, 300, land=at_war((0, 1, "ally"), (0, 2, "ally"), (1, 2, "ally"), n=3))
+            self.assertEqual([e["line"] for e in got["events"] if e["kind"] == "war" and e["year"] > 300 - world_bridge.TODAY[0]], [])
+
+    def test_the_card_is_short_and_says_only_what_is_so(self):
+        most = at_war(*((a, b, "war") for a in range(3) for b in range(a)), n=12)
+        for seed, land in [(s, x) for s in (1, 2, 3) for x in (most, land_of(12))]:
+            got = world_history.make(seed, 300, land=land)
+            self.assertLessEqual(len(got["stands"]), 6)
+            known = {x["id"] for x in land["places"] + land["powers"]}
+            for s in got["stands"]:
+                self.assertTrue(s["line"].endswith(".") and set(s["who"]) <= known, s)
+                self.assertIsNone(SETTING.search(without(s["line"], land)), s["line"])
+        self.assertNotIn("war", [s["kind"] for s in got["stands"]], "nobody said that two are at war")
+
+    def test_without_ties_it_is_the_history_it_was(self):
+        land = land_of(8)
+        self.assertEqual(world_bridge.mark_of(world_bridge.checked(land)), world_bridge.mark_of(world_bridge.checked({**land, "ties": []})))
+        self.assertNotEqual(world_bridge.mark_of(world_bridge.checked(land)), world_bridge.mark_of(world_bridge.checked({**land, "ties": [["f-1", "f-0", "war"]]})))
+        self.assertEqual(world_bridge.checked({**land, "ties": [["f-1", "f-0", "war"], ["f-0", "f-1", "war"]]})["ties"], [["f-0", "f-1", "war"]])
+
+    def test_what_is_refused(self):
+        for ties, words in (([["f-0", "f-9", "war"]], "was not sent"), ([["f-0", "f-0", "war"]], "with itself"), ([["f-0", "f-1", "love"]], "at war, rivals or allies"),
+                            ([["f-0", "f-1", "war"], ["f-1", "f-0", "ally"]], "in two ways"), ([["f-0", "f-1"]], "two ids"), ([["f-0", "f-1", {}]], "two ids"), ("x", ""), ([None], "two ids")):
+            with self.subTest(ties=ties), self.assertRaises(ValueError) as caught:
+                world_bridge.checked({**land_of(8), "ties": ties})
+            self.assertIn(words, str(caught.exception))
+
+
 class TheWords(unittest.TestCase):
     """Who holds a place, and how that is said."""
 
@@ -388,7 +481,7 @@ class TheAnswer(unittest.TestCase):
 
     def test_it_says_whose_it_is_and_the_made_up_one_is_as_it_was(self):
         mine, plain = world_history.make(7, 60, ["Left out"], land=land_of(8)), world_history.make(7, 60)
-        self.assertEqual(set(mine) - set(plain), {"mine", "land"})
+        self.assertEqual(set(mine) - set(plain), {"mine", "land", "stands"})
         self.assertEqual((mine["mine"], mine["names"]), (True, []))
         self.assertEqual(sorted(mine["realms"]), sorted(POWERS + [p["name"] for p in land_of(8)["places"] if p["power"] is None]))
         self.assertEqual(plain["rules"], "world-history-2")

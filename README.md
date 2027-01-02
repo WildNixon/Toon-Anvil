@@ -501,7 +501,10 @@ your campaign and who holds them, year by year: harvests, sickness, towns and
 wars, in your own names. It is free, asks no service and changes nothing in the
 campaign. "What the history goes by" shows how large each region is, whether it
 lies on the coast and who its neighbours are, and where that comes from: a map
-maker's file, your pins, or a guess. Put right what is wrong. It takes up to 40
+maker's file, your pins, or a guess. It also shows how your factions stand today,
+read from their ties. Put right what is wrong. Two that are at war today get a
+beginning, a cause and battles, and the war is still on in the last year. **How
+things stand** says that year in six lines at most. It takes up to 40
 regions, and with fewer than four the history is thin. **Made-up realms** works
 eight invented ones instead. The great events come first, and what comes often
 is one row that opens. **Keep** puts a line on the timeline, hidden from
