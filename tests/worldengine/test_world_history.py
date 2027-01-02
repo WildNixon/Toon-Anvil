@@ -102,6 +102,49 @@ class HistoryParts(unittest.TestCase):
                 switches(tmp, *on)
                 self.assertEqual(history.chosen(Path(tmp)), want)
 
+
+class HistoryEnemies(unittest.TestCase):
+    """Who hates whom in the made-up world: written by hand with no seed, drawn from it with one."""
+    def test_with_no_seed_the_world_is_as_it_was(self):
+        made, plain = history.made_up(ALL), age.peopled()
+        self.assertEqual((made["ties"], made["facts"]), (plain["ties"], plain["facts"]))
+        for seed in (0, 1):                              # a seed changes the ties and nothing else
+            other = history.made_up(ALL, seed)
+            self.assertNotEqual(other["ties"], made["ties"])
+            self.assertEqual({**other, "ties": 0, "facts": 0}, {**made, "ties": 0, "facts": 0})
+
+    def test_ten_seeds_ten_worlds_and_each_is_sound_for_every_part(self):
+        seen = []
+        for seed in range(1, 11):
+            made = history.made_up(ALL, seed)
+            self.assertEqual(made, history.made_up(ALL, seed))
+            self.assertNotIn(made["ties"], seen)
+            seen.append(made["ties"])
+            at = [made["realms"][p["realm"]] for p in made["provinces"]]             # a river alone carries no army
+            near = {frozenset((at[a], at[b])) for a, b, _sides, _how in made["borders"]}
+            self.assertEqual([t for t in made["ties"] + made["facts"] if frozenset((t["a"], t["b"])) not in near], [])
+            lists, steps, _, _ = history.joined(made, ALL)                           # every part checks the world here
+            turn.order(steps, lists)
+            self.assertIn("war_field", lists)
+
+    def test_the_app_s_world_is_drawn_and_the_dm_s_names_are_on_its_ties(self):
+        sys.path.insert(0, str(REPO / "tools"))
+        self.addCleanup(sys.path.remove, str(REPO / "tools"))
+        import world_history
+        new = ["Vale", "Kesh", "Thane", "Orr", "Marrow", "Skerry", "Low March", "Ash"]
+        made = history.made_up(ALL, 4)
+        named = world_history._renamed(made, new)
+        swap = dict(zip(made["realms"], new))
+        for key in ("ties", "facts"):
+            self.assertEqual(named[key], [{**t, "a": swap[t["a"]], "b": swap[t["b"]]} for t in made[key]])
+        history.joined(named, ALL)
+        check = lambda *seed: history.begin(history.made_up(ALL, *seed), ALL, 3)     # and the app asks with its seed
+        drawn, plain = check(3), check()
+        drawn.to(2), plain.to(2)
+        said = world_history._work(3, 2, [])["check"]
+        self.assertEqual((said == drawn.chain[2][:16], said == plain.chain[2][:16]), (True, False))
+
+
 class HistoryRun(unittest.TestCase):
     def test_sixteen_hundred_years_of_every_part(self):
         started = time.time()

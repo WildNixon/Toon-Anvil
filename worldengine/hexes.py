@@ -46,6 +46,17 @@ def _whole(n) -> bytes:
     return struct.pack("<q", n)                          # signed, eight bytes, low byte first: the yearly turn's layout
 
 
+def _wholes(values) -> bytes:
+    """Each of them as `_whole` writes it. All at once where they are plain whole numbers: a year's state holds tens of
+    thousands, and this is most of the work of a large world."""
+    if all(type(n) is int for n in values):
+        try:
+            return struct.pack(f"<{len(values)}q", *values)
+        except struct.error:                             # one is too great: below it is refused by name
+            pass
+    return b"".join(_whole(n) for n in values)
+
+
 def mark(*parts) -> str:
     """The SHA-256 of the parts, one after another, as 64 hex characters. A word is written with its length, and a
     list with its count, so that two names, or two lists, can never run together."""
@@ -55,7 +66,7 @@ def mark(*parts) -> str:
             raw = part.encode("utf-8")
             h.update(b"s" + _whole(len(raw)) + raw)
         elif isinstance(part, (list, tuple)):
-            h.update(b"l" + _whole(len(part)) + b"".join(_whole(n) for n in part))
+            h.update(b"l" + _whole(len(part)) + _wholes(part))
         else:
             h.update(b"i" + _whole(part))
     return h.hexdigest()

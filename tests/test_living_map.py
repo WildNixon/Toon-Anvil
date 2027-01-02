@@ -872,6 +872,27 @@ class Lost(Room):
         desk.wait_for_timeout(4200)
         self.assertEqual(desk.evaluate("() => window.lost"), was)
 
+    def test_a_save_of_the_world_that_ends_late_is_the_worlds_alone(self):
+        """The desk opens on the world, and writes what its lands are drawn by. The DM is at a scene before that is done."""
+        page = self.open("dm-screen", role="dm", token=self.dm)
+        page.evaluate("""() => { const go = window.fetch; window.sent = 0; window.late = 0;
+          window.fetch = async (u, o) => { const way = String(u).split('?')[0], put = o?.method && o.method !== 'GET';
+            if (way.endsWith('/api/campaigns/c')) { window.late += 1; await new Promise((ok) => setTimeout(ok, 2500)); }
+            if (way.endsWith('/api/cast') && put) { window.sent += 1; return new Response('{"error": "That map is too large to show."}', { status: 413 }); }
+            return go(u, o); }; }""")
+        page.evaluate("() => { location.hash = 'dm-screen/out'; }")
+        page.click("[data-keep='maproom:world']")
+        page.select_option("[data-keep='mr:which']", "pg-bridge")
+        page.click("[data-keep='mr:tv']")
+        page.get_by_text("too large to show").first.wait_for()
+        self.assertGreater(page.evaluate("() => window.late"), 0)
+        self.assertNotIn("living", self.disk("campaigns", "c").get("screen") or {}, "the save is still on its way")
+        self.came(lambda: bool(self.disk("campaigns", "c")["screen"]["living"]["salt"]), True)
+        page.wait_for_timeout(600)
+        self.assertEqual(page.evaluate("() => window.sent"), 1, "the scene that is open now is not sent again for it")
+        self.assertEqual(self.disk("campaigns", "c")["screen"]["living"]["seed"],
+                         page.evaluate("() => import('./core/pages.js').then((m) => m.longHash('c'))"), "the world is laid out by the campaign")
+
     def test_news_that_come_while_the_map_goes_out_do_not_turn_it_off(self):
         desk = self.desk()
         desk.evaluate("""() => { const go = window.fetch;

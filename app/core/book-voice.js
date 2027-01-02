@@ -35,6 +35,7 @@
 
 import { adventuresIn } from './screen.js';
 import { longHash, partsOf } from './pages.js';
+import { isEngines } from './world-history.js';
 
 const list = (x) => (Array.isArray(x) ? x : []);
 const str = (x) => (typeof x === 'string' ? x : '');
@@ -93,10 +94,10 @@ function filedTexts(campaign, name, pages, people) {
   });
 }
 
-/** The DM's own writing. Not what a model wrote and the DM kept (toScene in helper-offers.js): the manner would come from a model. Nor what was filed out of a book. */
+/** The DM's own writing. Not what a model wrote and the DM kept (toScene in helper-offers.js): the manner would come from a model. Nor what was filed out of a book, nor a line of the world engine's as it came. */
 const ownPages = (campaign, pages) => {
   const filed = new Set(list(campaign?.filed).filter((f) => isObject(f) && list(f.ref)[0] === 'pages').map((f) => f.ref[1]));
-  return pages.filter((p) => ['lore', 'place', 'handout', 'event'].includes(p.kind) && !p.adventure && !p.boxOf && !p._error && !str(p.id).startsWith('pg-dr-') && !filed.has(p.id))
+  return pages.filter((p) => ['lore', 'place', 'handout', 'event'].includes(p.kind) && !p.adventure && !p.boxOf && !p._error && !str(p.id).startsWith('pg-dr-') && !isEngines(p) && !filed.has(p.id))
     .sort((a, b) => str(a.createdAt).localeCompare(str(b.createdAt)));
 };
 const PLENTY = 2400;                 // letters, some 400 words: with so many pages of the DM's own a campaign came from these

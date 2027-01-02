@@ -29,7 +29,7 @@ h3{font-size:19px;margin:22px 0 6px}.join{list-style:none;margin:0;padding:0;bac
 <p>Press a box to follow its lines. A plain line is asked for, a dashed one is saved as well.</p>
 <div class="pick" role="group" aria-label="Whose wiring"><button type="button" data-side="player">The player</button><button type="button" data-side="dm">The DM</button><button type="button" data-side="all">Both</button><button id="all" type="button">Show all lines</button></div>
 <p id="about" class="soft"></p><p id="say" role="status"></p><div class="wide"><svg id="map" role="group" aria-label="Screens, doors, server and files. The same is in the table below."></svg></div></section>
-<section><h2>What is coming, and where it joins</h2><p>These are being built on another branch. For each: where the DM's Screen meets it, and what it still needs.</p><div class="wide"><table><thead><tr><th>What</th><th>From</th><th>To</th><th>How they join</th><th>Ready?</th></tr></thead><tbody id="plan"></tbody></table></div></section>
+<section><h2>What is coming, and where it joins</h2><p>Planned, or planned once and here by now. For each: where the app meets it, and what it still needs.</p><div class="wide"><table><thead><tr><th>What</th><th>From</th><th>To</th><th>How they join</th><th>Ready?</th></tr></thead><tbody id="plan"></tbody></table></div></section>
 <section><h2>Missed connections, mended</h2><dl id="mended"></dl></section>
 <section><h2>Still loose</h2><div id="loose"></div></section>
 <section><h2>Each screen in words</h2><div class="wide"><table><thead><tr><th>Screen</th><th>Reads</th><th>Saves</th><th>Other doors</th><th>Jobs for a model or a service</th></tr></thead><tbody id="words"></tbody></table></div></section>
@@ -42,12 +42,12 @@ const row = (cells) => { const tr = document.createElement('tr'); cells.forEach(
 $('v').textContent = D.version;
 // The columns. Doors of one family stand together.
 const family = (d) => { const p = d.split('/'); return p.length > 3 ? `/api/${p[2]}/...` : D.doorList.some((x) => x.startsWith(`${d}/`)) ? `${d}/...` : d; };
-const all = [...D.screens, D.frame];
+const all = [...D.screens, D.frame, D.tv];
 // At a table a phone saves its heroes and nothing else as a record. What else it does goes through a door that asks who it is.
 const forPlayer = (x) => ({ ...x, reads: x.reads.filter((k) => D.kinds[k].players !== 'never'), writes: x.writes.filter((k) => k === 'characters'), doors: x.doors.filter((d) => !D.refused.includes(d)) });
 const SIDES = {
-  player: ['At a table, as the server has it for a phone. What it refuses to a player is left out, though a player who plays alone uses it.', () => all.filter((x) => x.seat !== 'dm').map(forPlayer)],
-  dm: ['The DM may read and save all of it.', () => all.filter((x) => x.seat !== 'player')],
+  player: ['At a table, as the server has it for a phone. What it refuses to a player is left out, though a player who plays alone uses it.', () => all.filter((x) => x.seat !== 'dm' && x.seat !== 'tv').map(forPlayer)],
+  dm: ['The DM may read and save all of it. The second screen is a television or a window that the DM links: it gets the picture the players may see, and nothing else.', () => all.filter((x) => x.seat !== 'player')],
   all: ['Both sides at once, with nothing left out.', () => all],
 };
 let on = null, follow = () => {};
@@ -66,7 +66,9 @@ function drawMap(side) {
   for (const k of kinds) { const saved = mine.some((x) => x.writes.includes(k)); link(`1/api/${k}`, '2serve.py', saved); link(`1/api/${k}`, '2tools/table.py'); need(3, `data/${k}/`); link('2serve.py', `3data/${k}/`, saved); }
   for (const d of doors) { const v = D.doors[d]; const f = family(d);
     link(`1${f}`, '2serve.py');
-    for (const m of v.modules) { need(2, `tools/${m}.py`); link(`1${f}`, `2tools/${m}.py`); for (const k of D.keeps[m] || []) { need(3, k); link(`2tools/${m}.py`, `3${k}`, true); } }
+    for (const m of v.modules) { need(2, `tools/${m}.py`); link(`1${f}`, `2tools/${m}.py`); for (const k of D.keeps[m] || []) { need(3, k); link(`2tools/${m}.py`, `3${k}`, true); }
+      // An engine of its own behind a module: it reads its numbers and keeps nothing.
+      for (const e of D.engines[m] || []) { need(2, e); link(`1${f}`, `2${e}`); need(3, `${e}config/`); link(`2${e}`, `3${e}config/`); } }
     for (const k of v.own) { need(3, k); link('2serve.py', `3${k}`, true); } }
 const X = [0, 300, 640, 900], W = [200, 230, 170, 200], H = 27, at = new Map();
 const tall = Math.max(...cols.map((c) => c[1].length));

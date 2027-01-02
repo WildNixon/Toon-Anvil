@@ -329,6 +329,19 @@
   {
    "topic": "Story and world",
    "side": "dm",
+   "what": "Plays the living map of a scene, or the world map",
+   "from": "modes/dm/map-desk.js:play",
+   "says": "/api/cast",
+   "via": "/api/cast",
+   "guard": "tools/castboard.py:picture_of",
+   "to": "ui/cast-live.js:castScene",
+   "reads": "castNow",
+   "wakes": "cast",
+   "shows": "The map moves on each phone, and on a second screen. It has only what the DM lets them see. The sound of the scene is heard at the DM's."
+  },
+  {
+   "topic": "Story and world",
+   "side": "dm",
    "what": "Moves a quest on",
    "from": "core/quests.js:setQuestState",
    "says": "quest_state",
@@ -466,6 +479,18 @@
    "reads": "/api/table/claim",
    "wakes": "table",
    "shows": "The name stands with the DM's list of players."
+  },
+  {
+   "topic": "The table and its rules",
+   "side": "dm",
+   "what": "Holds the evening for a moment",
+   "from": "modes/dm/pause.js:pause",
+   "says": "/api/table/pause",
+   "via": "/api/table/pause",
+   "to": "app.js:renderPaused",
+   "reads": "paused",
+   "wakes": "table",
+   "shows": "The phones say \"Paused\", until the DM goes on."
   },
   {
    "topic": "The table and its rules",

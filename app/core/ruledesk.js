@@ -546,7 +546,9 @@ export async function hideRule(desk, id) {
   const rule = desk.rules.get(id);
   if (!rule || rule.secret) return desk;
   if (!mayBeSecret(recordOf(desk, id))) throw new Error('This cannot be secret. It changes numbers on the heroes\' sheets, or a player presses it.');
-  const [record, state, count] = [recordOf(desk, id), asIs(rule), dict(desk.counts?.counts)[id]];
+  // A press on plus saves past the desk: the count is the one that is saved, and not the one this screen read last.
+  const saved = await db.get('rule-counts', desk.campaign.id);
+  const [record, state, count] = [recordOf(desk, id), asIs(rule), dict((saved || desk.counts)?.counts)[id]];
   let next = await changeDm(desk, (d) => {
     const h = hiddenIn(d);
     if (rule.own) addOwn(h, [record]);
@@ -561,7 +563,7 @@ export async function hideRule(desk, id) {
     laid.own = laid.own.filter((r) => r.id !== id);
   }) });
   if (count) {
-    next = again(next, { counts: await changeRecord('rule-counts', next.counts, (r) => { delete r.counts[id]; return r; }) });
+    next = again(next, { counts: await changeRecord('rule-counts', saved || next.counts, (r) => { delete r.counts[id]; return r; }) });
     await heardCounts(next.counts);
   }
   return rule.lowers?.length ? unhear(next, id) : next;
@@ -571,7 +573,8 @@ export async function hideRule(desk, id) {
 export async function showRule(desk, id) {
   const rule = desk.rules.get(id);
   if (!rule?.secret) return desk;
-  const [record, state, count] = [recordOf(desk, id), asIs(rule), dict(desk.dm?.counts)[id]];
+  const saved = await db.get('rules-dm', desk.campaign.id);     // as in hideRule()
+  const [record, state, count] = [recordOf(desk, id), asIs(rule), dict((saved || desk.dm)?.counts)[id]];
   let next = desk;
   if (count) {
     const base = next.counts || (await db.add('rule-counts', { id: desk.campaign.id, counts: {} })).record;

@@ -16,6 +16,8 @@
  *   { <the map>: { name, w, h, at, map?,       the record of its picture
  *       made: { <s3 | f3 | t3-7 | b12>: { id,  the region, faction, tie or page
  *                 x?, y?, pin?,                where it lies, and where its pin was put
+ *                 near?, people?, port?,       of a state, as the file has it: which others it touches
+ *                                              (['s2']), how many live there, and whether it has a port
  *                 was } } } }                  what we wrote, field by field
  *
  * The same file again finds them there. A field that still says what we wrote
@@ -142,6 +144,23 @@ function landOf(cells, biomes) {
 /** How two states stand to each other, where the file says something a DM would play. The maker's Vassal is the vassal of the other. */
 const STANDS = { Enemy: ['at war with', 'both', -2], Rival: ['rival of', 'both', -1], Ally: ['allied with', 'both', 2], Friendly: ['friendly with', 'both', 1], Vassal: ['vassal of', 'out', 0], Suzerain: ['vassal of', 'in', 0] };
 
+/** Which states touch, by number, both ways: a Map, or null where the file does not say. One that names no neighbour of any state was saved before they were worked out. */
+function bordersOf(states, known) {
+  const near = new Map([...known.keys()].map((i) => [i, new Set()]));
+  let told = false;
+  for (const s of states) {
+    for (const v of list(s.neighbors).slice(0, 1000)) {
+      const other = whole(v);
+      if (other === null) continue;
+      told = true;
+      if (other === s.i || !known.has(other)) continue;
+      near.get(s.i).add(other);
+      near.get(other).add(s.i);
+    }
+  }
+  return told ? near : null;
+}
+
 /** { key, name, w, h, states, towns, ties, left } out of either form. */
 function worldOf(raw) {
   const w = number(raw.w, 1, 1e5);
@@ -161,6 +180,7 @@ function worldOf(raw) {
     const pole = list(s.pole).length === 2 ? s.pole : [];
     known.set(s.i, { i: s.i, name: plainName(s.name), full: plainName(s.fullName) || plainName(s.name), capital: whole(s.capital), terrain: land(s.i), ...spot(...pole) });
   }
+  const near = bordersOf(some, known);
   const ties = [];
   const said = new Set();
   for (const s of some) {
@@ -172,7 +192,18 @@ function worldOf(raw) {
       ties.push({ key: `t${pair}`, a: s.i, b: other, words: how[0], way: how[1], feeling: how[2] });
     });
   }
-  const rate = (number(raw.people, 0, 1e6) || 1000) * (number(raw.inTowns, 0, 1000) || 1);
+  const each = number(raw.people, 0, 1e6) || 1000;
+  const rate = each * (number(raw.inTowns, 0, 1000) || 1);
+  // Of all its towns, also those that are more than the app takes.
+  const ports = new Set(list(raw.burgs).filter((b) => isObject(b) && !b.removed && Number(b.port)).map((b) => b.state));
+  for (const s of some) {
+    const [country, towns] = [number(s.rural), number(s.urban)];
+    const more = known.get(s.i);
+    if (near) more.near = [...near.get(s.i)].sort((a, b) => a - b);
+    // A file that counts neither says nothing of its people.
+    if (country !== null || towns !== null) more.people = Math.min(1e12, Math.round((country || 0) * each + (towns || 0) * rate));
+    if (Array.isArray(raw.burgs)) more.port = ports.has(s.i);
+  }
   const seen = new Set();
   const towns = list(raw.burgs).filter((b) => isObject(b) && !b.removed && whole(b.i) && plainName(b.name) && !seen.has(b.i) && seen.add(b.i))
     .map((b) => ({ i: b.i, name: plainName(b.name), state: known.has(b.state) ? b.state : null, capital: Boolean(b.capital), port: Boolean(Number(b.port)),
@@ -275,14 +306,15 @@ function writeStates(c, world, { ties }) {
     if (c.factions.some((f) => f?.id === mine[kf].id)) holder.set(s.i, mine[kf].id);
     const held = holder.get(s.i) || null;
     const land = s.terrain ? { terrain: s.terrain } : {};
+    const said = { x: s.x, y: s.y, ...(s.near ? { near: s.near.map((i) => `s${i}`) } : {}), ...(s.people === undefined ? {} : { people: s.people }), ...(s.port === undefined ? {} : { port: s.port }) };
     if (!mine[ks]) {
       const had = theirs.find((r) => same(r?.name, s.name));
       const id = had?.id || idOf(c, world, ks, 'reg');
       if (had) { if (!had.heldBy && held) had.heldBy = held; } else c.regions.push({ ...newRegion(s.name, s.terrain || undefined), id, ...(held ? { heldBy: held } : {}) });
-      mine[ks] = { id, x: s.x, y: s.y, was: had ? null : { name: s.name, heldBy: held, ...land } };
+      mine[ks] = { id, ...said, was: had ? null : { name: s.name, heldBy: held, ...land } };
     } else {
       const r = c.regions.find((x) => x?.id === mine[ks].id);
-      mine[ks] = { ...mine[ks], x: s.x, y: s.y, ...(r && mine[ks].was ? { was: follow(r, mine[ks].was, { name: s.name, heldBy: held, ...land }) } : {}) };
+      mine[ks] = { ...mine[ks], ...said, ...(r && mine[ks].was ? { was: follow(r, mine[ks].was, { name: s.name, heldBy: held, ...land }) } : {}) };
     }
   }
   if (ties) {

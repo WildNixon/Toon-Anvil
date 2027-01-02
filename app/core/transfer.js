@@ -317,8 +317,8 @@ const hasRules = (records, events) => Boolean(records['rules-dm']?.length || rec
   || Boolean(records.campaigns?.some((r) => some(r.tableRules?.set) || some(r.tableRules?.own))) || events.some((e) => OF_A_RULE.includes(e.type));
 
 /** What only the DM may read, in a field that no app before 3.18 takes out for a player: passages of the book, how a
- * campaign ended, what was filed or came off a map maker's file, whose a region is, and of a fight the odds and the DM's notes. */
-const secret = (records) => Boolean(records.campaigns?.some((c) => ['voice', 'life', 'filed', 'fromWorlds', 'timeBack'].some((k) => some(c[k]))
+ * campaign ended, what was filed or came off a map maker's file, what the world engine was asked for, whose a region is, and of a fight the odds and the DM's notes. */
+const secret = (records) => Boolean(records.campaigns?.some((c) => ['voice', 'life', 'filed', 'fromWorlds', 'timeBack', 'worldHistory'].some((k) => some(c[k]))
     || (Array.isArray(c.regions) && c.regions.some((r) => r?.heldBy)))
   || records.encounters?.some((f) => Object.keys(f.near || {}).length || Object.keys(f.odds?.rows || {}).length || (Array.isArray(f.combatants) && f.combatants.some((c) => c?.dmNote))));
 
