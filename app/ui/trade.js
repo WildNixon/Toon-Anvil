@@ -331,7 +331,9 @@ export function builder({ from = null, to = null, trade: t = null, thing = null 
     const form = el('div', { class: 'trade-form' });
     const say = el('div', { class: 'trade-sum', 'aria-live': 'polite' });
     const cols = el('div', { class: 'trade-cols' });
-    const button = el('button', { type: 'button', class: 'act sheet-act', onClick: () => send() }, '');
+    const button = el('button', { type: 'button', class: 'act sheet-act', onClick: () => send() },
+      // Before both sides are picked there is nothing to sum up, and a button has its words all the same.
+      t ? 'Change it' : at !== 'player' ? 'Do it' : 'Offer this gift');
     let picks = [];
     let bags = [];
     let turn = 0;

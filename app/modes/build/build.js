@@ -17,7 +17,7 @@ import {
 import { rollAbilityScores } from '../../core/dice.js';
 import { derive, setChoice } from '../../core/derive.js';
 import { backgroundGifts, skillRoom } from '../../core/feats.js';
-import { activeCampaign } from '../../core/campaign.js';
+import { activeCampaign, isAway, listCampaigns } from '../../core/campaign.js';
 import * as live from '../../core/live.js';
 import {
   answer, choiceChanges, levelChanges, openQuestions, pickBackground, pickSpecies,
@@ -45,11 +45,16 @@ let container = null;
  * (Setup), that this table goes past them.
  */
 let loose = false;
+/** The campaigns: [{ id, name, away }]. One that is put away is offered only to who is in it. */
+let camps = [];
 let unsubscribe = null;
 async function readLoose() {
-  const now = Boolean((await activeCampaign().catch(() => null))?.looseBuild);
-  if (now === loose) return;
+  const list = await listCampaigns();
+  const now = Boolean((await activeCampaign(list).catch(() => null))?.looseBuild);
+  const names = list.filter((c) => c?.id && !c._error).map((c) => ({ id: c.id, name: c.name || 'No name', away: isAway(c) }));
+  if (now === loose && JSON.stringify(names) === JSON.stringify(camps)) return;
   loose = now;
+  camps = names;
   if (container?.dataset.rendered === 'build') draw();
 }
 /** A seat of a table that is not the DM's: what the rules do not count is the DM's to give. */
@@ -806,7 +811,7 @@ function nameField(ch) {
 }
 
 /** Common, and two more that are chosen. */
-const tonguesField = (ch) => field('Languages', tonguesPart(ch, getState().derived?.languages || [], (turn) => update((c) => ({ languages: turn(c).languages }))));
+const tonguesField = (ch) => field('Languages', tonguesPart(ch, getState().derived?.languages || [], (turn) => update(turn)));
 
 function identityPanel(ch, compendium, homebrew) {
   const panel = el('div', { class: 'panel rivets' });
@@ -846,10 +851,10 @@ function identityPanel(ch, compendium, homebrew) {
 
   grid.append(tonguesField(ch));
 
-  grid.append(field('Campaign', el('input', {
-    type: 'text', value: ch.campaignId || '', placeholder: 'e.g. curse-of-strahd',
-    onChange: (e) => update({ campaignId: e.target.value || null }),
-  })));
+  // By name: what a campaign is called in the files is nobody's to type. One that is not in the list stays as it is.
+  const there = camps.some((c) => c.id === ch.campaignId);
+  grid.append(field('Campaign', picker([...(ch.campaignId && !there ? [{ id: ch.campaignId, name: 'The one they are in' }] : []),
+    ...camps.filter((c) => !c.away || c.id === ch.campaignId).map((c) => ({ id: c.id, name: c.away ? `${c.name} (put away)` : c.name }))], ch.campaignId || '', (campaignId) => update({ campaignId }))));
 
   panel.append(grid);
   // --- classes

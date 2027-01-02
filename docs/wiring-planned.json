@@ -113,6 +113,5 @@
     ]
   ],
   "waiting": {
-    "app/homebrew/scraper.js: scrapeFile": "Four lines nobody uses. It can go."
   }
 }

@@ -1701,6 +1701,14 @@ const typingIn = (n) => Boolean(n?.isContentEditable
   || n?.matches?.('textarea, select, input:not([type=checkbox], [type=radio], [type=button], [type=range])'));
 
 $('#find')?.addEventListener('click', openFind);
+// A name in a text opens what it stands for (ui/links.js says how it is written). Heard here and not there: any
+// screen can show such a text, and only a few of them read that file.
+document.addEventListener('click', (e) => {
+  const at = e.target.closest?.('.ref[data-link]')?.dataset.link;
+  if (!at || !session.isDm()) return;
+  again(() => import('./modes/dm/shared.js')).then((m) => m.openEntry(at.slice(0, at.indexOf('/')), at.slice(at.indexOf('/') + 1)),
+    () => toast('That could not be opened. Press it again.', 'warn'));
+});
 window.addEventListener('keydown', (e) => {
   // The DM's desk has "/" in its own list of keys (modes/dm/desk-keys.js), and has pressed it by now.
   if (e.defaultPrevented || e.isComposing || e.altKey || e.repeat) return;

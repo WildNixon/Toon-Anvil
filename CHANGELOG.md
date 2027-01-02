@@ -16,6 +16,9 @@ and are left as they are.
 ## [Unreleased]
 
 ### Added
+- **A map of every feature**, in `docs/FEATURES.html`: 166 of them, for the DM and for a player, with how you get to each and what is
+  behind it, from the screen through the server to where it is kept. It says what was found broken, missing or there twice. A browser
+  walks to each feature in `tests/test_features_use.py`, and `tools/features.py` joins them all to the wiring.
 - **Backdrops made for a fight.** Swamp, town and dungeon hall have a large picture of their own behind the fighters, never stretched, with
   empty ground where they stand. "Where it is", over the list before initiative and in "Add to the fight" after it, picks the place;
   left alone it is the land of the region. The phones hear of it when initiative is rolled. The other lands keep the strip they had, until theirs is drawn.
@@ -120,6 +123,13 @@ and are left as they are.
 - The note in Settings that no service reads your own text aloud is gone: with the switch for books, one may now.
 
 ### Fixed
+- **A name in a text opens on every screen of the DM's.** Who opened Out of combat first had monsters, people and places in the text of
+  the book that did nothing when they were pressed.
+- **A language chosen in Build is kept.** It was answered with "That is not saved here any more".
+- **The campaign of a hero is picked from a list by its name.** It was a box for an internal name, and a wrong word took the hero out.
+- Opening Build or the Lobby while the server does not answer no longer drops the rules of the table on that device.
+- The game no longer goes on counting for the Deeds when the DM closes the page while it is being started.
+- The button of Move things, and of a trade, says what it does before anybody is picked. The level of a sheet has a name for who listens.
 - **Enter saves a line that the screen had just drawn again.** The words stood there, and were saved only when the field was left.
 - Undo in the Build tab, pressed twice quickly, takes two picks back. The second press used to do nothing.
 - **The roll is read before the damage.** On the DM's screen the number rolled stands first and large.

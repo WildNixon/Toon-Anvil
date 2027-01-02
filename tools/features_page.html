@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Toon Anvil feature map</title>
+<meta name="claude:search" content="A map of every feature of Toon Anvil, by part of the app and by who uses it. Press a feature to see its screens, the parts of the page that make it, the server's doors behind it and the files it keeps. Lists what was not usable, broken or missing.">
+<style>
+:root{color-scheme:light dark;--sea:light-dark(#e6eaeb,#10181d);--land:light-dark(#fcfdfc,#1a252c);--line:light-dark(#b9c4c9,#40505a);--ink:light-dark(#15232b,#e8eef0);--soft:light-dark(#4a5b64,#a9b9c0);--dm:light-dark(#2b5c74,#8fc3dc);--player:light-dark(#8a5a12,#e5b765);--bad:light-dark(#a3221b,#ff9a8f);--good:light-dark(#2c6a3f,#8fd0a2)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}body{margin:0;background:var(--sea);color:var(--ink);font:16px/1.5 system-ui,sans-serif;overflow-x:clip}
+header,main,footer{max-width:1440px;margin:auto;padding:24px 16px}header{padding-bottom:8px}
+h1{font-size:clamp(28px,4vw,42px);line-height:1.1;margin:0 0 10px}h2{font-size:24px;margin:0 0 12px}h3{font-size:17px;margin:0 0 8px}p{max-width:72ch;margin:0 0 10px}
+code{font-size:14px;overflow-wrap:anywhere}.soft{color:var(--soft)}
+button,input{font:inherit;color:inherit}:focus-visible{outline:3px solid var(--dm);outline-offset:2px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:12px 0 0}.bar input{min-height:44px;flex:1 1 220px;max-width:420px;padding:6px 12px;border:1px solid var(--soft);border-radius:6px;background:var(--land);font-size:16px}
+.bar button{min-height:44px;padding:6px 14px;border:1px solid var(--soft);border-radius:6px;background:none;cursor:pointer}.bar button[aria-pressed=true]{background:var(--ink);color:var(--land);border-color:var(--ink)}
+.two{display:grid;grid-template-columns:minmax(0,1fr) 430px;gap:20px;align-items:start}
+.areas{columns:3 250px;column-gap:14px}.area{break-inside:avoid;background:var(--land);border-radius:8px;padding:12px;margin:0 0 14px}
+.area ul{list-style:none;margin:0;padding:0}.f{display:grid;grid-template-columns:10px 1fr auto;gap:8px;align-items:center;width:100%;min-height:34px;padding:4px 6px;border:0;border-radius:5px;background:none;text-align:left;cursor:pointer;line-height:1.25}
+.f:hover{background:var(--sea)}.f[aria-pressed=true]{background:var(--ink);color:var(--land)}.f i{width:10px;height:10px;border-radius:50%;background:var(--dm)}.f i.player{background:var(--player)}.f i.both{background:linear-gradient(90deg,var(--dm) 50%,var(--player) 50%)}
+.f small{font-size:13px;font-weight:600}.f .open{color:var(--bad)}.f .fixed{color:var(--good)}.f[aria-pressed=true] small{color:inherit}
+.one{position:sticky;top:12px;background:var(--land);border-radius:8px;padding:16px;max-height:calc(100vh - 24px);overflow:auto}.one h2{margin-bottom:4px}
+.way{list-style:none;margin:12px 0 0;padding:0}.way>li{position:relative;padding:0 0 14px 22px;border-left:2px solid var(--line);margin-left:6px}.way>li:last-child{border-color:transparent;padding-bottom:0}
+.way>li::before{content:"";position:absolute;left:-7px;top:5px;width:12px;height:12px;border-radius:50%;background:var(--land);border:2px solid var(--ink)}.way b{display:block;line-height:1.4}.way ul{margin:2px 0 0;padding:0;list-style:none}.way li li{font-size:15px}
+.found{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:12px;list-style:none;margin:0 0 24px;padding:0}.found li{background:var(--land);border-radius:8px;padding:12px 14px}.found p{margin:4px 0 0}.found button{border:0;background:none;padding:0;text-decoration:underline;cursor:pointer;text-align:left;color:var(--soft)}
+.sort{font-weight:700}.sort.open{color:var(--bad)}.sort.fixed{color:var(--good)}
+.key{display:flex;flex-wrap:wrap;gap:4px 18px;margin:10px 0 0;padding:0;list-style:none}.key i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px}
+[hidden]{display:none!important}
+@media(max-width:1000px){.two{grid-template-columns:minmax(0,1fr)}.one{position:static;max-height:none;order:-1}.f{min-height:44px}}
+@media(max-width:420px){.found{grid-template-columns:minmax(0,1fr)}}
+</style></head><body>
+<header><h1>Everything Toon Anvil does</h1><p id="sum"></p><p><a href="#found-all" id="count"></a></p>
+<div class="bar" role="group" aria-label="What to show"><input id="find" type="search" placeholder="Find a feature, a file or a door" aria-label="Find a feature, a file or a door"><button type="button" data-who="" aria-pressed="true">All</button><button type="button" data-who="dm" aria-pressed="false">The DM</button><button type="button" data-who="player" aria-pressed="false">The player</button></div>
+<ul class="key"><li><i style="background:var(--dm)"></i>For the DM</li><li><i style="background:var(--player)"></i>For a player</li><li><i style="background:linear-gradient(90deg,var(--dm) 50%,var(--player) 50%)"></i>For both</li></ul></header>
+<main><div class="two"><div class="areas" id="areas"></div><aside class="one" id="one" aria-live="polite"></aside></div>
+<h2 id="found-all" style="margin-top:28px">What was found</h2><p id="walked"></p><div id="found"></div></main>
+<footer class="soft"><p>Made by <code>tools/features.py</code> out of <code>docs/features.json</code> and the code itself. The whole wiring, screen by screen, is in <a href="WIRING.html">WIRING.html</a>.</p></footer>
+<script>
+{
+const D = /*DATA*/null;
+const $ = (id) => document.getElementById(id);
+const put = (tag, kids, set = {}) => { const n = document.createElement(tag); Object.assign(n, set); n.append(...[kids ?? []].flat()); return n; };
+const WHO = { dm: 'For the DM', player: 'For a player', both: 'For the DM and for players' };
+const SORT = { use: 'Not usable', broken: 'Broken connection', missing: 'Missing connection', double: 'There twice' };
+const by = new Map(D.features.map((f) => [f.id, f]));
+const open = D.found.filter((x) => x.state !== 'fixed');
+const part = { 'dm-screen/main': 'Main', 'dm-screen/combat': 'Combat', 'dm-screen/out': 'Out of combat', 'dm-screen/talk': 'Talk', 'dm-screen/campaign': 'Campaign', 'dm-screen/party': 'Party', 'dm-screen': 'every tab of the Screen' };
+const screen = (a) => part[a] || D.screens[a.split('/')[0]];
+$('sum').textContent = `${D.features.length} features in version ${D.version}. Press one to follow it from the screen, through the server, to where it is kept.`;
+$('walked').textContent = D.walked;
+$('count').textContent = `${open.length} things are open, ${D.found.length - open.length} are mended`;
+let who = '', on = '';
+const items = [];
+for (const a of D.areas) {
+  const ul = put('ul');
+  for (const f of D.features.filter((x) => x.area === a)) {
+    const mine = D.found.filter((x) => x.feature === f.id), bad = mine.filter((x) => x.state !== 'fixed').length;
+    const b = put('button', [put('i', '', { className: f.who }), put('span', f.name), bad ? put('small', 'open', { className: 'open' }) : mine.length ? put('small', 'mended', { className: 'fixed' }) : ''], { type: 'button', className: 'f' });
+    b.dataset.id = f.id; b.setAttribute('aria-pressed', 'false'); b.addEventListener('click', () => show(f.id));
+    const li = put('li', b); ul.append(li);
+    items.push({ f, li, words: JSON.stringify([f.name, f.what, f.from, f.doors, f.modules, f.keeps, f.at.map(screen)]).toLowerCase() });
+  }
+  $('areas').append(put('section', [put('h3', a), ul], { className: 'area' }));
+}
+const plain = (x) => x.startsWith('key:') ? `the key ${x.slice(4)}` : x.startsWith('type ') ? `write in "${x.slice(5).split(':')[0]}"` : `"${x.replace(/=\d+$/, '')}"`;
+const lines = (x, none) => x.length ? put('ul', x.map((y) => put('li', put('code', y)))) : put('span', none, { className: 'soft' });
+function show(id, go) {
+  on = id; const f = by.get(id), one = $('one'); one.replaceChildren();
+  document.querySelectorAll('.f').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.id === id)));
+  const step = (name, body) => put('li', [put('b', name), body]);
+  const mine = D.found.filter((x) => x.feature === id);
+  one.append(put('h2', f.name), put('p', `${WHO[f.who]}.`, { className: 'soft' }), put('p', f.what));
+  for (const x of mine) one.append(put('p', [put('span', `${SORT[x.sort]}${x.state === 'fixed' ? ', mended' : ''}: `, { className: `sort ${x.state}` }), x.what]));
+  const get = (w) => put('li', [put('b', w.at === 'tv' ? 'The big screen' : screen(w.at.split('/').slice(0, 2).join('/')) || screen(w.at)), ...(w.press || []).flatMap((x) => [', ', plain(x)]), w.state === 'fight' || w.state === 'pfight' ? ' (in a fight)' : '']);
+  one.append(put('h3', 'How you get there'));
+  if (f.ways) one.append(put('ul', f.ways.map(get)));
+  if (f.needs) one.append(put('p', `It needs something first: ${f.needs[0].toLowerCase()}${f.needs.slice(1)}`));
+  one.append(put('p', f.ways ? 'Walked in a browser.' : 'Played by a test in a browser.', { className: 'soft' }), put('h3', 'What is behind it'));
+  one.append(put('ol', [step('Screen', put('span', [...new Set(f.at.map(screen))].join(', '))), step('Made by', lines(f.from.map((x) => x.replace(':', ': ')), '')),
+    step('Asks the server for', lines([...f.kinds.map((k) => `/api/${k}${f.writes.includes(k) ? ' (and saves)' : ''}`), ...f.doors], 'Nothing of its own. It works on the page, and what it changes is saved by the screen it stands on.')),
+    step('Behind the door', lines(f.modules.map((m) => `tools/${m}.py`), f.kinds.length ? 'serve.py and tools/table.py' : 'Nothing')), step('Kept in', lines(f.keeps, 'Nothing'))], { className: 'way' }));
+  if (f.jobs.length) one.append(put('h3', 'May ask a model or a service', { style: 'margin-top:16px' }), put('ul', f.jobs.map((j) => put('li', D.jobs[j]))));
+  if (f.links.length) one.append(put('h3', 'What goes to the other side', { style: 'margin-top:16px' }), put('ul', f.links.map((l) => put('li', [put('b', `${{ dm: 'The DM', player: 'The player', both: 'Either' }[l.side]}: ${l.what}. `), l.shows]))));
+  if (go) { one.scrollIntoView({ block: 'nearest' }); }
+}
+function sift() { const q = $('find').value.trim().toLowerCase(); for (const x of items) x.li.hidden = Boolean((who && x.f.who !== who && x.f.who !== 'both') || (q && !x.words.includes(q))); document.querySelectorAll('.area').forEach((a) => { a.hidden = !a.querySelector('li:not([hidden])'); }); }
+$('find').addEventListener('input', sift);
+document.querySelectorAll('[data-who]').forEach((b) => b.addEventListener('click', () => { who = b.dataset.who; document.querySelectorAll('[data-who]').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); sift(); }));
+const card = (x) => { const to = put('button', by.get(x.feature)?.name || '', { type: 'button' }); to.addEventListener('click', () => show(x.feature, true)); return put('li', [put('span', SORT[x.sort], { className: `sort ${x.state}` }), put('p', put('strong', x.what)), put('p', x.why), put('p', to)]); };
+for (const [name, list] of [['Still open', open], ['Mended', D.found.filter((x) => x.state === 'fixed')]]) if (list.length) $('found').append(put('h3', `${name}: ${list.length}`), put('ul', list.map(card), { className: 'found' }));
+if (!open.length) $('found').prepend(put('p', 'Nothing is open.'));
+show(D.features.find((f) => f.id === 'checks')?.id || D.features[0].id);
+}
+</script></body></html>
