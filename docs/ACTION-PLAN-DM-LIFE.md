@@ -199,7 +199,7 @@ and calling a save.
 | `/` | Find |
 | `?` | All the keys |
 
-**Not planned: a second window for the players.** Many DMs have a second screen or a television
+**Not planned here, and built since (the second screen, with the living maps): a second window for the players.** Many DMs have a second screen or a television
 at the table. A window that shows only what the players may see, the map, a picture, the turn
 order, would use it. It is a piece of work of its own, so it is the sixth choice below.
 

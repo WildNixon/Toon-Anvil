@@ -384,6 +384,12 @@ class GoingBetween(Drawn):
             phone.wait_for_timeout(300)
         self.assertLess(self.size(blows), 100_000)
         desk = self.desk()
+        # On a busy computer the page is still opening here, and its own files are not the pin's.
+        opening, had, since = self.wire(desk), -1, time.monotonic()
+        while time.monotonic() - since < 1 and time.monotonic() - began < 60:
+            if len(opening) != had:
+                had, since = len(opening), time.monotonic()
+            desk.wait_for_timeout(50)
         moved, seen = self.wire(desk), self.wire(phone)
         desk.focus(".map-pin")
         desk.keyboard.press("ArrowRight")
