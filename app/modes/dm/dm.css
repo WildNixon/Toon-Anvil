@@ -797,6 +797,11 @@
 :where([data-seat='dm']) .adv-tick input { flex: none; width: 20px; height: 20px; margin: 0; }
 :where([data-seat='dm']) .adv-tick.is-under { font-weight: 400; margin-left: 30px; }
 :where([data-seat='dm']) .adv-lacks { color: var(--bad); margin: 2px 0 4px; }
+:where([data-seat='dm']) .lacking .adv-row p { margin: 2px 0 6px; max-width: 78ch; }
+:where([data-seat='dm']) .foe-form { display: grid; gap: 8px; text-align: left; }
+:where([data-seat='dm']) .foe-form .field { margin: 0; min-width: 0; }
+:where([data-seat='dm']) .foe-form :is(input, select, textarea) { width: 100%; max-width: none; }
+:where([data-seat='dm']) .foe-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); gap: 8px; }
 :where([data-seat='dm']) .adv-more { padding: 8px 0 12px; max-width: 78ch; }
 :where([data-seat='dm']) .adv-read { max-height: 50vh; overflow: auto; padding: 4px 12px; border: 1px solid var(--etch); border-radius: 4px; font-family: var(--serif); font-size: 16px; line-height: 1.5; overflow-wrap: anywhere; }
 :where([data-seat='dm']) .adv-into :is(select, input) { width: auto; max-width: 100%; }

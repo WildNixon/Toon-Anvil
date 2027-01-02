@@ -1798,6 +1798,22 @@
      ]
     },
     {
+     "id": "lacking",
+     "who": "dm",
+     "name": "Creatures without a stat block",
+     "what": "Who a book sends against the party without numbers, with a stand-in at one press, a form to make one, and every place linked.",
+     "at": [
+      "dm-deck"
+     ],
+     "from": [
+      "modes/dm/lacking-box.js",
+      "core/lacking.js",
+      "modes/dm/adventure-pages.js:lackingFold"
+     ],
+     "needs": "An adventure out of a book.",
+     "by": "test_book_to_table.py:test_a_creature_without_a_stat_block_gets_one"
+    },
+    {
      "id": "get-ready",
      "who": "dm",
      "name": "Get ready",

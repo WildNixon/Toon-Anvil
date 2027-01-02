@@ -23,6 +23,10 @@ and are left as they are.
 - **A finished campaign says so** on every tab, with "Play on". Early in an adventure, "It is finished" asks whether only the evening ended.
 - **Foes as the book counts them.** "1d4 + 2 ogres" is five and not two, and a button rolls it. A monster that stands only in a table is offered by its row. One who fights
   beside the party is no foe, and the sentence says why. "An ogre" is linked as "two ogres" was; a statue of one is not.
+- **Creatures without a stat block.** The review of a book and the adventure's own page list who the book sends against the party without numbers, with the sentence. For each
+  the DM presses one of the three nearest stat blocks, makes one in a short form, or says that it is no creature. Said once, it links everywhere in the book. The
+  challenge of one you made is counted from its numbers.
+- **Link the creatures again**, on the adventure's page: for a stat block that was added later. Not a word changes, and it can be undone. Your own monsters are linked in a book that comes in.
 - **The arena: a fight on the squares of the living map.** Roll initiative with a scene open, and its map gets a grid of 5-foot squares, with
   everybody on it where the map had them. It can be small (20 by 20), standard (30 by 30), large (40 by 40) or large and wide (40 by 30), and the
   whole place or one room of it. The app suggests a size, and the DM picks. Walls, trees, tables, rivers and bridges on the map are walls,

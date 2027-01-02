@@ -12,6 +12,25 @@ from tests.test_items import NODE, ask
 
 setUpModule, tearDownModule = adventure.setUpModule, adventure.tearDownModule
 
+# A small adventure with everything in it that went wrong with a big one.
+text, part, beast = adventure.text, adventure.part, adventure.beast
+GLASS = {
+    "sections.json": [
+        part("intro", "Introduction", 1, text("An adventure for four characters of 3rd level. The Warden of the City of Bells, Osric Vane, asks the characters to find the lost seal. He pays 200 gp.")),
+        part("one", "Chapter 1: The City of Bells", 3, text("The City of Bells lies on a cold lake.\n\nThree ember wardens guard the north gate. The gate warden Tilda Marsh hates them and wants them gone. She sells maps.")),
+        part("glass", "The Glasshouse", 5, text("The map shows the house."), {"kind": "map", "title": "The Glasshouse", "page": 5}, text("**Random Encounters**"),
+             text("| d6 | Who comes |\n|---|---|\n| 1-3 | 1d4 + 2 ember wardens |\n| 4-6 | one ogre |", "table")),
+        part("g1", "1. Porch", 6, text("A 20-foot-square porch of iron and glass. A door in the east wall leads to area 2."), parent="glass"),
+        part("g2", "2. Long Hall", 6, text("This hall is 20 feet wide and 60 feet long. 1d4 + 2 ember wardens attack anybody who comes in. A narrow stair to the north leads down to area 3, and a secret door in the south wall opens to area 4."), parent="glass"),
+        part("g3", "3. Cellar", 7, text("Thick webs fill this room. An ogre sleeps here. A tunnel leads back to area 2."), parent="glass"),
+        part("g4", "4. Vault", 7, text("Two wolves fight alongside the characters here, if nobody harmed them."), text("The seal lies on a stone table. A pit trap opens before it (DC 13 Dexterity saving throw)."), parent="glass"),
+    ],
+    "monster.json": [
+        {"id": "hag", "title": "Mire Hag Sister", "page": 9, "text": beast("Mire Hag Sister", "Medium fey, neutral evil", 13, 40, "2"), "record": None},
+    ],
+    "magic_item.json": [],
+}
+
 HEAD = """
 const { linker, foesOn, tableFoes, countSaid, diceSaid } = await import(app + 'core/adventure.js');
 const srd = (await read('compendium/monsters.json')).filter((m) => !m.legacy);
@@ -77,6 +96,31 @@ console.log(JSON.stringify([both({ id: 'c1' }), both({ id: 'c1', aside: ['c'] })
 
 
 
+@unittest.skipUnless(NODE, "node is needed")
+class WithoutABlock(unittest.TestCase):
+    def test_who_is_found_and_who_is_not(self):
+        got = ask(HEAD + """
+const { lackingIn, standIns, oneOf } = await import(app + 'core/lacking.js');
+const known = srd.map((m) => m.name);
+const texts = ['Three ember wardens guard the gate.', 'Two grim ember wardens wait.', 'Two chairs and three barrels stand here.', 'Six wolves sleep.', 'A warden of the order is mentioned.',
+  'Four **glimmerkin** hang from the roof.', 'Two hundred soldiers left years ago.', 'Two cave bears (use the polar bear statistics) attack.'].map((t, i) => ({ text: t, at: i }));
+console.log(JSON.stringify({ got: lackingIn(texts, known).map((x) => [x.name, x.places, x.most]), near: standIns('Cave bear', srd, { line: texts[7].text })[0].name, one: ['wolves', 'watchmen', 'witches', 'harpies', 'goblins'].map(oneOf) }));""")
+        self.assertEqual(sorted(got["got"]), [["Cave bear", 1, 2], ["Ember warden", 2, 3], ["Glimmerkin", 1, 4]])
+        self.assertEqual((got["near"], got["one"]), ("Polar Bear", ["wolf", "watchman", "witch", "harpy", "goblin"]))
+
+    def test_the_challenge_is_counted_from_the_numbers(self):
+        got = ask(HEAD + """
+const { blankFoe, foeFrom, measures } = await import(app + 'core/lacking.js');
+const sizes = measures(srd); const ogre = srd.find((m) => m.id === 'ogre');
+const make = (more) => foeFrom({ ...blankFoe('Ash Brute', ogre), ...more }, ogre, sizes, { id: 'c' });
+const [same, big] = [make({}), make({ hp: 180, ac: 17, times: 3 })];
+console.log(JSON.stringify({ same: [same.cr, same.name, same.madeFor, same.basedOn], big: big.cr, text: big.actions.map((a) => a.text) }));""")
+        self.assertEqual(got["same"][1:], ["Ash Brute", "c", "ogre"])
+        self.assertLessEqual(abs(got["same"][0] - 2), 1)
+        self.assertGreater(got["big"], 5)
+        self.assertEqual(got["text"][0], "The ash brute makes three attacks.")
+
+
 class AtTheDesk(adventure.Mill):
     def hero(self, hid, **more):
         """One like Kim, of another name."""
@@ -106,6 +150,45 @@ class AtTheDesk(adventure.Mill):
         page.get_by_role("button", name="Remove without a file").click()
         self.until(page, "() => !document.querySelector(\"[data-keep='hero:tab:zed']\")")
         self.assertFalse((self.sandbox.data / "characters" / "zed.json").exists())
+        self.assertEqual(page.crashed, [])
+
+    def glass(self):
+        self.shelve(GLASS)
+        return self.brought()
+
+    def test_a_creature_without_a_stat_block_gets_one(self):
+        self.shelve(GLASS)
+        page = self.review()
+        row = page.locator("[data-lacking='ember warden']")
+        self.assertIn("up to 5", row.inner_text())
+        self.assertEqual(page.locator("[data-lacking]").count(), 1)
+        row.get_by_role("button", name="Make a stat block: Ember warden").click()
+        self.assertIn("challenge", page.inner_text(".foe-form"))
+        page.fill("[data-foe='hp']", "52")
+        page.fill("[data-foe='ac']", "15")
+        page.click("[data-foe='keep']")
+        page.locator("[data-stands='ember warden']").wait_for()
+        made = next(m for m in self.all("custom-monsters") if m["name"] == "Ember warden")
+        self.assertEqual([made["hp"], made["ac"], made["dmOnly"]], [52, 15, True])
+        self.assertGreater(made["cr"], 0.25)
+        self.bring(page)
+        self.assertIn(f"[ember wardens](monsters/{made['id']})", self.one("2. Long Hall")["parts"][0]["text"])
+        self.assertEqual(page.crashed, [])
+
+    def test_it_is_said_once_for_what_came_in_already_and_can_be_undone(self):
+        page = self.glass()
+        was = {p["id"]: p for p in self.all("pages")}
+        page.click("[data-keep^='adv-lacks:'] summary")
+        row = page.locator("[data-lacking='ember warden']")
+        row.get_by_role("button", name="Ember warden: use Guard", exact=True).click()
+        page.locator("[data-stands='ember warden']").wait_for()
+        hall = self.one("2. Long Hall")["parts"][0]["text"]
+        self.assertIn("[ember wardens](monsters/guard)", hall)
+        self.assertEqual(hall.replace("[ember wardens](monsters/guard)", "ember wardens"), was[self.one("2. Long Hall")["id"]]["parts"][0]["text"])
+        page.click("[data-keep='lack:undo']")
+        row.wait_for()
+        for p in self.all("pages"):
+            self.assertEqual([x["text"] for x in p["parts"]], [x["text"] for x in was[p["id"]]["parts"]], p["name"])
         self.assertEqual(page.crashed, [])
 
     def one_hero(self, hid):

@@ -8,10 +8,11 @@
 import { el, toast } from '../../core/store.js';
 import { compendiumWithCustom, db } from '../../core/db.js';
 import { changeCampaign } from '../../core/campaign.js';
-import { booksShared, boxShown, canMove, correctCampaign, foesOn, joinPages, joinSays, movePage, noteNames, showBox, textsOfCampaign } from '../../core/adventure.js';
+import { booksShared, boxShown, canMove, correctCampaign, foesOn, joinPages, joinSays, linkAgain, movePage, noteNames, showBox, textsForLacking, textsOfCampaign, tidyStands } from '../../core/adventure.js';
 import { hideAgain } from '../../core/reveal.js';
-import { isShownPage } from '../../core/pages.js';
+import { changePage, isShownPage } from '../../core/pages.js';
 import { takeItBack } from './adventure.js';
+import { lackingBox, lackingOf } from './lacking-box.js';
 import { checked, namesBlock, rightWords } from './names-check.js';
 import { bookProse, turnTo, wayBack } from './crossrefs.js';
 import { openMonster } from './shared.js';
@@ -48,7 +49,49 @@ function contents(root, all, host) {
       isShownPage(p) ? el('span', { class: 'muted fine' }, ' Players can see this page') : null))) : el('p', { class: 'muted fine' }, 'None are left.'),
     el('div', { class: 'btnrow' }, button('Take it all back', () => host.press(async () => {
       if (await takeItBack(root, host.campaign) !== null) await host.again();
-    }, 'take-back'))), namesIn(root, host));
+    }, 'take-back'))), lackingFold(root, host), namesIn(root, host));
+}
+
+/** Creatures without a stat block, and "Link again": looked for when the fold is opened. */
+let lacks = null;               // { root, rows, beasts, all, undo, said }
+function lackingFold(root, host) {
+  const mine = () => (lacks?.root === root.id ? lacks : null);
+  const box = el('div', { 'data-lacks': root.id });
+  const level = () => Number(/\bLevels? (\d+)/.exec(root.parts?.[0]?.text || '')?.[1]) || 3;
+  const draw = () => {
+    const now = mine();
+    if (!now || now.failed) { box.replaceChildren(el('p', { class: 'muted fine', role: 'status' }, now?.failed || 'Looking through the adventure...')); return; }
+    box.replaceChildren(...[lackingBox({ rows: now.rows, beasts: now.beasts, stands: tidyStands(now.page.stands), level: level(), campaign: host.campaign, all: now.all, redraw: () => {},
+      onAll: () => { now.all = true; draw(); }, onPick: (r, to) => work([{ name: r.name, to }]) }),
+    now.said ? el('p', { role: 'status', class: 'fine' }, now.said, ' ', now.undo ? button('Undo', () => undo(), { 'data-keep': 'lack:undo' }) : null) : null,
+    el('div', { class: 'btnrow' }, button('Link the creatures again', () => work([]), { 'data-keep': 'lack:again' })),
+    el('p', { class: 'muted fine' }, 'For a stat block you added later. It changes no words, only which of them can be pressed.')].filter(Boolean));
+  };
+  const look = async (more = {}) => {
+    try {
+      const page = await db.get('pages', root.id) || root;
+      const { texts, beasts } = await textsForLacking(host.campaign, page);
+      lacks = { root: root.id, page, rows: lackingOf(texts, beasts), beasts, all: mine()?.all, ...more };
+    } catch (err) { lacks = { root: root.id, failed: err.message || String(err) }; }
+    draw();
+  };
+  const work = (stands) => host.press(async () => {
+    const was = mine()?.page?.stands || [];
+    const did = await linkAgain(host.campaign, mine()?.page || root, stands);
+    await look({ undo: did.changed || stands.length ? { ...did, was } : null, said: did.changed ? `${did.links} new ${did.links === 1 ? 'link' : 'links'} on ${did.changed} ${did.changed === 1 ? 'page' : 'pages'}.` : stands.length ? 'Kept. Nothing in the text had to change.' : 'Everything that has a stat block is linked already.' });
+    await host.fresh(host.campaign);
+  }, 'lack');
+  const undo = () => host.press(async () => {
+    const { undo: back, was } = mine().undo;
+    await back();
+    await changePage(await db.get('pages', root.id) || root, (p) => { const { stands, ...rest } = p; return was.length ? { ...rest, stands: was } : { ...rest, stands: [] }; });
+    await look({ said: 'It is as it was.' });
+    await host.fresh(host.campaign);
+  }, 'lack');
+  if (mine()) draw();
+  const fold = el('details', { class: 'desk-fold', 'data-keep': `adv-lacks:${root.id}`, 'data-opened': 'false' }, el('summary', {}, 'Creatures without a stat block'), box);
+  fold.addEventListener('toggle', () => { if (fold.open && !box.dataset.looked) { box.dataset.looked = '1'; if (!mine()) draw(); look(mine() ? { undo: mine().undo, said: mine().said } : {}); } });
+  return fold;
 }
 
 /** Names in more than one way and words that look wrong, in all of the campaign: looked for when the fold is opened. */

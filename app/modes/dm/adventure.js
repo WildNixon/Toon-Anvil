@@ -12,7 +12,7 @@ import { el, inWords, keepsPlace, toast } from '../../core/store.js';
 import { getAdventure } from '../../core/shelf.js';
 import { AIMS, FOLK } from '../../core/moves.js';
 import { correctRead, correctReview, speller, textsOfReview } from '../../core/spellings.js';
-import { bringIn, canStand, hasOf, heldOf, joined, mapPages, moved, reviewOf, span, takeBack } from '../../core/adventure.js';
+import { beastsFor, bringIn, canStand, tidyStands, hasOf, heldOf, joined, mapPages, moved, reviewOf, span, takeBack } from '../../core/adventure.js';
 import { sheetPrompt, showSheet } from '../../ui/kit.js';
 import { prose } from '../../ui/prose.js';
 import { cleanTitle, foundCampaign } from './founding.js';
@@ -26,6 +26,7 @@ import { forgetBook } from '../../core/books-read.js';
 import * as life from '../../ui/life-row.js';
 import { keepVoice } from './voice.js';
 import { checked, namesBlock, rightWords } from './names-check.js';
+import { lackingBox, lackingOf } from './lacking-box.js';
 
 let open = null;     // { book, name, review, held, error, into, title, row, busy, done }
 let draws = () => {};
@@ -57,14 +58,33 @@ export async function openReview({ book, name, campaign, redraw }) {
       // What was put right when it came the first time is right the second time.
       if (root.spellings?.length) correctReview(mine.review, root.spellings);
       mine.review.twoNames = [...(root.twoNames || [])];
+      mine.review.stands = tidyStands(root.stands);
     }
+    mine.beasts = await beastsFor(campaign, book);
     mine.right = await rightWords();
     lookAtNames(mine);
+    lookForLacking(mine);
   } catch (err) { mine.error = err.message || String(err); }
   if (open === mine) draws();
 }
 
 function shut() { open = null; draws(); }
+
+/* ---- creatures without a stat block ---- */
+
+function lookForLacking(mine) {
+  const { rows, monsters } = mine.review;
+  const own = monsters.flatMap((m) => [m.record.name, m.person].filter(Boolean));
+  mine.lacking = lackingOf(rows.filter((r) => !r.front).flatMap((r) => r.blocks.map((b) => ({ text: b.text, at: r.key, page: r.page }))), mine.beasts, own);
+}
+function lackingPart({ review, lacking, beasts }, campaign) {
+  const own = review.monsters.filter((m) => m.on).map((m) => m.record);
+  if (!lacking?.length && !review.stands?.length) return [];
+  const level = Number(/\d+/.exec(review.levels)?.[0]) || 3;
+  return [el('h4', {}, 'Creatures without a stat block'), lackingBox({ rows: lacking, beasts: [...own, ...beasts], stands: review.stands || [], level, campaign: open.into === 'here' ? campaign : null,
+    busy: Boolean(open.busy), all: open.allLacking, redraw: draws, onAll: () => { open.allLacking = true; draws(); },
+    onPick: (r, to, made) => { if (made) open.beasts = [made, ...open.beasts.filter((m) => m.id !== made.id)]; review.stands = tidyStands([...(review.stands || []), { name: r.name, to }]); draws(); } })];
+}
 
 /* ---- names that are written in more than one way ---- */
 
@@ -359,6 +379,7 @@ export function reviewPanel({ campaign, after, redraw = draws, home = 'Back to t
     panel.append(el('p', { class: 'fine' }, `Maps are on ${mapPages(review.maps)} of the book. Add them as pictures under Maps, on Campaign.`));
   }
   if (review.monsters.length) panel.append(el('h4', {}, 'The monsters'), el('p', { class: 'muted fine' }, 'They go to your bestiary, and players cannot look them up.'), el('ul', { class: 'adv-rows' }, review.monsters.map(foeOf)));
+  panel.append(...lackingPart(open, campaign));
   if (review.items.length) {
     panel.append(el('h4', {}, 'The items'), el('ul', { class: 'adv-rows' }, review.items.map((x, i) => el('li', { class: `adv-row${x.on ? '' : ' is-out'}` }, el('div', { class: 'adv-head' },
       el('label', { class: 'adv-tick' }, el('input', { type: 'checkbox', checked: x.on, disabled: Boolean(open.busy), 'data-keep': `adv-item-${i}`,

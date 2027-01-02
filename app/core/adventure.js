@@ -34,7 +34,7 @@
  * cut off half way finds what is there and writes nothing over it.
  */
 
-import { changeRecord, compendium, db } from './db.js';
+import { changeRecord, compendium, compendiumWithCustom, db } from './db.js';
 import { castOf, changeCampaign, changeMap, listMaps, newFaction, newRegion } from './campaign.js';
 import { worldOf } from './book-world.js';
 import { questStart, questWords } from './quests.js';
@@ -59,6 +59,16 @@ const pageId = (adv, key) => `pg-${longHash(`${adv}\n${key}`)}`;
 /* ------------------------------------------------------------------ */
 
 const LACKS = { ac: 'AC', hp: 'hit points', cr: 'challenge', abilities: 'abilities', speed: 'speed' };
+
+/** The stat blocks beside the book's own that its text may name: the rules', and the DM's. Not those of another book or made for another campaign. */
+export async function beastsFor(campaign, book = null) {
+  const all = await compendiumWithCustom('monsters').catch(() => compendium('monsters').catch(() => []));
+  return all.filter((m) => !(m.book && m.book !== book) && !(m.madeFor && m.madeFor !== campaign?.id));
+}
+
+/** What the DM said of creatures without a stat block, tidied: [{ name, to }]. */
+export const tidyStands = (stands) => [...new Map(list(stands).filter((s) => str(s?.name).trim()).map((s) => [plain(s.name), { name: str(s.name).trim().slice(0, 80), to: str(s.to) || null }])).values()].slice(0, 120);
+const standing = (stands) => tidyStands(stands).filter((s) => s.to).map((s) => ({ id: s.to, name: s.name }));
 
 /** One stat block as the bestiary keeps it, and what the book did not say. */
 function foe(m, name) {
@@ -203,7 +213,7 @@ export function joined(rows, i) {
 /* ------------------------------------------------------------------ */
 
 const ONE = /^(?:Humanoid\b|Beast\b)/i;
-const NUMBERS = ['two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];
+export const NUMBERS = ['two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];
 const safe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/['\u2019]/g, "['\u2019]").replace(/[-\s]+/g, '[-\\s]+');
 
 /** A name and its plural, as the inside of a regular expression. */
@@ -230,17 +240,20 @@ export function linker(own, srd = []) {
   const edge = (words, before = '') => new RegExp(`${before || '(?<![\\p{L}\\p{N}\\[/-])'}(${words})(?![\\p{L}\\p{N}\\]-])`, 'iu');
   const own_ = mine.length;
   const counted = `\\d{1,2}|${NUMBERS.join('|')}`;
-  const single = (m) => !ONE.test(str(m.type)) && plain(m.name) !== 'shadow';
+  const single = (m) => m.custom || (!ONE.test(str(m.type)) && plain(m.name) !== 'shadow');
   const before = (m) => `(?<=\\b(?:${counted}${single(m) ? '|an?|one|another|single|lone' : ''})\\s)`;
   const finds = [...mine.map(([n, id]) => [edge(forms(n)), id]),
     ...rest.map((m) => [edge(forms(m.name), before(m)), m.id, true])];
   // One look at the whole paragraph, so that the three hundred are tried only where one of them stands.
   const counts = rest.length ? new RegExp(`(?<=\\b(?:${counted}|an?|one|another|single|lone)\\s)(?:${rest.map((m) => forms(m.name)).join('|')})(?![\\p{L}\\p{N}\\]-])`, 'iu') : /(?!)/;
   return (text) => text.split(/(\n{2,})/).map((para) => {
+    // What is a link already stays one, whole: linkAgain() goes over a text that has some.
     const held = [];
-    let out = para;
+    const had = new Set([...para.matchAll(/\]\(monsters\/([^()[\]\s]+)\)/g)].map((m) => m[1]));
+    let out = para.replace(/\[[^[\]\n]*\]\([^()\n]*\)/g, (all) => `\u0002${held.push(all) - 1}\u0003`);
     const few = counts.test(para) ? finds.length : own_;
     for (const [re, id, rules] of finds.slice(0, few)) {
+      if (had.has(id)) continue;
       out = out.replace(re, (words, ...rest_) => {
         const at = rest_.at(-2);
         return rules && onlyLikeness(out.slice(0, at), out.slice(at + words.length)) ? words : `\u0002${held.push(linkTo('monsters', id, words)) - 1}\u0003`;
@@ -352,7 +365,9 @@ const CAME = new Set(['id', 'campaignId', 'kind', 'name', 'parts', 'source', 'wi
   // What a model wrote and nobody kept (core/screen.js) is no work of the DM's.
   'drafts', 'draftOpens', 'ideas', 'noticed',
   // Which names were put right, and which are two (core/spellings.js).
-  'spellings', 'twoNames']);
+  'spellings', 'twoNames',
+  // What stands in for a creature without a stat block (core/lacking.js).
+  'stands']);
 const holdsSomething = (v) => (Array.isArray(v) ? v.length > 0 : v !== undefined && v !== null && v !== '' && v !== false);
 /**
  * Has the DM done anything to it since it came? On a page that is its name and
@@ -452,10 +467,11 @@ export const hasOf = (campaign, kind, name) => list(campaign?.[kind]).some((x) =
  */
 export async function bringIn(review, campaign, step = () => {}) {
   const adv = importOf(campaign, review.book);
-  const [held, srd, everybody] = await Promise.all([heldOf(campaign, review.book), compendium('monsters').catch(() => []), db.list('npcs')]);
+  const [held, beasts, everybody] = await Promise.all([heldOf(campaign, review.book), beastsFor(campaign, review.book), db.list('npcs')]);
   const mark = { adventure: adv, book: review.book };
   const foes = review.monsters.filter((m) => m.on);
-  const link = linker(foes.map((m) => ({ id: m.record.id, name: m.record.name, person: m.person })), srd);
+  const own = new Set(review.monsters.map((m) => m.record.id));
+  const link = linker([...foes.map((m) => ({ id: m.record.id, name: m.record.name, person: m.person })), ...standing(review.stands)], beasts.filter((m) => !own.has(m.id)));
   const got = { root: null, pages: 0, monsters: 0, items: 0, people: 0, factions: 0, regions: 0, quests: 0, before: 0 };
   const things = foes.length + review.items.filter((x) => x.on).length;
   const rows = [];
@@ -485,9 +501,10 @@ export async function bringIn(review, campaign, step = () => {}) {
   const about = [review.levels && `${review.levels}.`, review.maps.length && `Maps are on ${mapPages(review.maps)} of the book.`].filter(Boolean).join('\n\n');
   // The page of the adventure first: from then on there is one press that takes it all back.
   const names = { spellings: tidyFixes(review.spellings), twoNames: list(review.twoNames) };
+  const stands = tidyStands(review.stands);
   const first = await db.add('pages', page({ id, name: review.title, order: 0, depth: 0, holds: [],
-    parts: [{ id: `pt-${longHash(id)}`, text: about, who: 'dm' }], ...names }));
-  if (!first.made) await noteNames(first.record, names);
+    parts: [{ id: `pt-${longHash(id)}`, text: about, who: 'dm' }], ...names, ...(stands.length ? { stands } : {}) }));
+  if (!first.made) { await noteNames(first.record, names); await noteStands(first.record, stands); }
   got.root = first.record;
   tick(first.made, 'pages');
 
@@ -536,6 +553,62 @@ export const noteNames = (root, { spellings = [], twoNames = [] }) => {
   if (!spellings.length && !twoNames.length) return Promise.resolve(root);
   return changePage(root, (p) => ({ ...p, spellings: withFixes(p.spellings, spellings), twoNames: [...new Set([...list(p.twoNames), ...twoNames])] }));
 };
+/** And what stands in for whom. */
+export const noteStands = (root, stands) => (stands.length ? changePage(root, (p) => ({ ...p, stands: tidyStands([...list(p.stands), ...stands]) })) : Promise.resolve(root));
+
+/** The pages of one adventure, its own page first. */
+const pagesOfAdventure = async (root) => (await db.list('pages')).filter((p) => p.adventure === root.adventure && !p._error && p.kind !== 'quest' && !p.boxOf);
+
+/**
+ * Link the creatures of an adventure that is in the campaign already: with the
+ * stat blocks there are now, and with `stands`, what the DM said of those that
+ * have none. Not a word is changed, only what can be pressed. A link that stood
+ * there stays, but where the DM gives a name to another one. Resolves
+ * { links, changed, undo, root }.
+ */
+export async function linkAgain(campaign, root, stands = []) {
+  const all = tidyStands([...list(root.stands), ...stands]);
+  const beasts = await beastsFor(campaign, root.book);
+  const mine = (m) => m.custom && m.book === root.book;
+  const persons = new Map((await db.list('npcs')).filter((p) => p.adventure === root.adventure).flatMap((p) => list(p.notes).map((n) => [/\(monsters\/([^()\s]+)\)/.exec(str(n))?.[1], p.name])));
+  const link = linker([...beasts.filter(mine).map((m) => ({ id: m.id, name: m.name, person: persons.get(m.id) })), ...standing(all)], beasts.filter((m) => !mine(m)));
+  const given = tidyStands(stands).map((s) => [new RegExp(`\\[(${forms(s.name)})\\]\\(monsters/([^()\\s]+)\\)`, 'gi'), s.to]);
+  const put = (text) => link(given.reduce((t, [re, to]) => t.replace(re, (was, words, id) => (id === to ? was : to ? linkTo('monsters', to, words) : words)), text));
+  const count = (text) => (text.match(/\]\(monsters\//g) || []).length;
+  const did = [];
+  let links = 0;
+  const undo = async () => {
+    await each(did, async ({ id, parts }) => {
+      const now = await db.get('pages', id);
+      if (!now) return;
+      await changePage(now, (p) => marked('pages', p, { ...p, parts: list(p.parts).map((x) => { const it = parts.get(x?.id); return it && x.text === it.now ? { ...x, text: it.was } : x; }) }));
+    });
+    return { changed: did.length };
+  };
+  try {
+    await each((await pagesOfAdventure(root)).filter((p) => list(p.parts).some((x) => put(str(x?.text)) !== str(x?.text))), async (page) => {
+      const parts = new Map();
+      await changePage(page, (p) => {
+        parts.clear();
+        return marked('pages', p, { ...p, parts: list(p.parts).map((x) => {
+          const now = put(str(x?.text));
+          if (now === str(x?.text)) return x;
+          parts.set(x.id, { was: x.text, now });
+          return { ...x, text: now };
+        }) });
+      });
+      did.push({ id: page.id, parts });
+      for (const { was, now } of parts.values()) links += Math.max(0, count(now) - count(was));
+    });
+    const after = stands.length ? await noteStands(await freshest(root), tidyStands(stands)) : root;
+    return { links, changed: did.length, undo, root: after };
+  } catch (err) { if (did.length) err.undo = undo; throw err; }
+}
+/** The texts of an adventure that is in the campaign, for lackingIn(), and the names it has stat blocks for. */
+export async function textsForLacking(campaign, root) {
+  const [pages, beasts] = await Promise.all([pagesOfAdventure(root), beastsFor(campaign, root.book)]);
+  return { texts: pages.flatMap((p) => partsOf(p).map((x) => ({ text: unlinked(x.text), at: p.id, page: p.bookPage || null }))), beasts };
+}
 const fixKey = (f) => `${f.from}\n${f.to}`;
 /** The newest stand last, also one that was there: they are played in order, and the last word counts. */
 function withFixes(had, more) {
