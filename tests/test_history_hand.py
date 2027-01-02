@@ -129,7 +129,7 @@ class WhatIsRuled(unittest.TestCase):
         got = world_bridge.work(1, 60, world_bridge.checked(land), rows)
         self.assertEqual(([r["fits"] for r in got["ruled"]], got["faults"]), ([True] * 3, 0))
         self.assertIn((2, "battle", "r1", "f0"), [(e["year"], e["kind"], e["subject"], e["other"]) for e in got["told"]])
-        (peace,) = [e for e in got["told"] if e["kind"] == "peace" and e["year"] == 3]
+        (peace,) = [e for e in got["told"] if e["kind"] == "peace" and e["year"] == 3 and {e["subject"], e["other"]} == {"f0", "f1"}]
         self.assertNotIn("never came to a battle", peace["line"])
 
     def test_what_is_refused(self):
