@@ -40,8 +40,9 @@ import { betweenTurns, leftPanel, usedNow, useUp } from '../../ui/components/fig
 import { extrasBar } from '../sheet/extras.js';
 import { armed, rollModeBar } from '../sheet/rollmode.js';
 import { onThem, restSheet } from '../sheet/phone.js';
-import { face, isMine, itemsPanel, remember, shape } from './room.js';
-import { betweenWords, closeWords, feetWords, onStage, placesOf, setAim } from './stage.js';
+import { chipOf, face, isMine, itemsPanel, remember, shape } from './room.js';
+import { arenaBox, arenaNow } from './arena.js';
+import { betweenWords, closeWords, feetWords, onSquares, onStage, placesOf, setAim } from './stage.js';
 
 let tab = 'act';
 let picked = null;        // whose line is told
@@ -107,7 +108,10 @@ function fightScene(fight, list, up, asks, on, openYou, redraw) {
   const foes = list.filter((c) => c.side === 'enemy');
   const party = list.filter((c) => c.side !== 'enemy');
   const box = el('div', { class: 'scene' }, backdrop(fight.where, currentRegion(liveCampaign())?.terrain));
-  if (onStage(fight)) return stageScene(box, fight, list, up, token, asks, redraw);
+  arenaNow(fight);
+  const arena = onSquares(fight) ? arenaBox(fight, { aim, redraw, onPick: (c) => press(c)(), chip: (c) => chipOf(c, { up: c === up, open: picked === c.id, aimed: aim === c.id, onClick: press(c) }) }) : null;
+  if (arena) return el('div', { class: 'scene is-cast is-arena' }, arena, asks || '');
+  if (onStage(fight) && !onSquares(fight)) return stageScene(box, fight, list, up, token, asks, redraw);
   // The more of them, the smaller each: a hero's number stays as long as it has the room.
   const crowd = (some) => (some.length > 4 ? ' is-full' : some.length > 2 ? ' is-many' : '');
   box.append(el('ul', { class: `scene-side is-foes${crowd(foes)}`, 'aria-label': 'Foes' }, foes.map(token)), el('ul', { class: `scene-side${crowd(party)}`, 'aria-label': 'Your side' }, party.map(token)));
@@ -175,7 +179,7 @@ const allRolls = () => liveSheet('Your rolls', () => el('ul', { class: 'f-rows' 
 function closer(c, fight, list) {
   const is = shape(c);
   const me = fight && onStage(fight) ? list.find(isHeld) : null;
-  const where = fight && onStage(fight) ? [me ? feetWords(me, c) : '', closeWords(c, list), me ? betweenWords(me, c, list) : ''].filter(Boolean).join(' ') : '';
+  const where = fight && onStage(fight) ? [me ? feetWords(me, c, fight) : '', closeWords(c, list), me ? betweenWords(me, c, list) : ''].filter(Boolean).join(' ') : '';
   const conds = c.conditions || [];
   const against = againstWords(conds);
   return el('p', { class: 'room-closer', role: 'status' }, el('strong', {}, c.name), `: ${is.said ? `${is.said.toLowerCase()}, ` : ''}${is.word}${is.said ? ' hit points' : ''}. `,

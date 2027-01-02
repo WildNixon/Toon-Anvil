@@ -83,6 +83,8 @@ export const EVENT_TYPES = {
   readied:            { cat: 'combat', label: 'Readied an action' },
   ready_goes:         { cat: 'combat', label: 'A readied action happens' },
   reaction_called:    { cat: 'combat', label: 'Called a reaction' },
+  // Where a hero walks on the squares of the fight (core/grid.js). The DM's page moves them.
+  stepped:            { cat: 'combat', label: 'Walked' },
 
   // --- shop / wealth
   purchase:           { cat: 'shop', label: 'Bought something' },
@@ -467,6 +469,7 @@ export function describe(type, p = {}) {
     case 'save_rolled': return `${p.who || 'Someone'} rolled ${p.total} on a save${p.by === 'hand' ? ', with real dice' : ''}`;
     case 'readied': return `Ready: when ${p.when}, ${p.what}`;
     case 'ready_goes': return `${p.who || 'Someone'}'s readied action happens: ${p.what}`;
+    case 'stepped': return `${p.who || 'Someone'} walked${Number.isFinite(p.feet) ? ` ${p.feet} feet` : ''}`;
     case 'reaction_called': return `${p.who || 'Someone'} called a reaction${p.what ? `: ${p.what}` : ''}`;
     case 'rest_short':  return 'Took a short rest';
     // The DM's hand: a hero who gets or spends it by themselves has the label.

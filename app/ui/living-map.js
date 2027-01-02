@@ -19,6 +19,7 @@ import { el } from '../core/store.js';
 import { blob, dice, inside } from '../core/map-shape.js';
 import { DRAWINGS, RELIEF } from './map-drawings.js';
 
+const SQ = 40;             // the points of a square: core/grid.js
 const NS = 'http://www.w3.org/2000/svg';
 const s = (tag, attrs = {}, ...inner) => {
   const n = document.createElementNS(NS, tag);
@@ -63,9 +64,9 @@ const LAYERS = [['names', 'Names'], ['light', 'Light'], ['sky', 'Weather']];
 /**
  * Make one: { node, draw(picture), pick(id), see(x, y, w), all(), stop() }.
  * `dim`: how much of the night is drawn; the DM has to see in it. `follow`: it goes where the picture says to look. `onPick(id)`: a press on a thing, or
- * null for the ground. `onEnter(spot)`: Enter was pressed, with the middle of what is in view. `onMove(id, x, y)`: a thing was dragged. `keys`: the buttons are there.
+ * null for the ground. `onPaint([x, y], first)`: the hand goes over the map while `painting()` is true, and neither drags nor looks; null when it is lifted. `only(thing)`: what a hand can take at all. `onEnter(spot)`: Enter was pressed, with the middle of what is in view. `onMove(id, x, y)`: a thing was dragged. `keys`: the buttons are there.
  */
-export function livingMap({ dim = 1, follow = false, onPick = null, onMove = null, onEnter = null, keys = true, label = 'The map', mine = () => false } = {}) {
+export function livingMap({ dim = 1, follow = false, onPick = null, onMove = null, onEnter = null, onPaint = null, painting = () => false, only = null, keys = true, label = 'The map', mine = () => false } = {}) {
   const under = s('svg', { class: 'lm-under', 'aria-hidden': 'true', preserveAspectRatio: 'xMidYMid meet' });
   const over = s('svg', { class: 'lm-over', 'aria-hidden': 'true', preserveAspectRatio: 'xMidYMid meet' });
   const dark = el('canvas', { class: 'lm-dark', 'aria-hidden': 'true' });
@@ -188,6 +189,86 @@ export function livingMap({ dim = 1, follow = false, onPick = null, onMove = nul
     }
     g.append(halos, ways, floors);
     for (const d of pic.decor) g.append(drawing(d.draw, { transform: `translate(${d.x} ${d.y}) scale(${d.s})` }));
+    if (pic.grid) g.append(squares(pic.grid, pic.hid || ''));
+  }
+
+  /* ---- the squares of a fight: core/grid.js ---- */
+
+  /** The squares that `is` says, as one path: what lies side by side is one piece. */
+  function patch({ w, h }, is, attrs) {
+    let d = '';
+    for (let y = 0; y < h; y += 1) {
+      for (let x = 0; x < w; x += 1) {
+        let n = 0;
+        while (x + n < w && is(y * w + x + n)) n += 1;
+        if (n) { d += `M${x * SQ},${y * SQ}h${n * SQ}v${SQ}h${-n * SQ}z`; x += n; }
+      }
+    }
+    return d ? s('path', { d, ...attrs }) : null;
+  }
+  const SIGNS = { f: ['embers', 0.8], w: ['web', 0.62] };
+  function squares(grid, hid) {
+    const { w, h, cells, high } = grid;
+    const g = s('g', { class: 'lm-squares' });
+    const add = (...n) => g.append(...n.filter(Boolean));
+    const is = (...ch) => (i) => ch.includes(cells[i]);
+    const level = (i) => high.charCodeAt(i) - 103;
+    const all = new Set([...high].map((c) => c.charCodeAt(0) - 103));
+    const open = (i) => cells[i] !== ' ' && cells[i] !== '#';
+    // Higher is lighter, and lower is darker.
+    for (const n of all) if (n) add(patch(grid, (i) => open(i) && level(i) === n, { fill: n > 0 ? '#fff6dc' : '#0b0806', opacity: Math.min(0.5, n > 0 ? 0.1 + n * 0.08 : 0.2 - n * 0.1) }));
+    for (const [ch, fill, opacity] of [['#', '#0f0c0b', 0.62], ['~', '#2f78a8', 0.42], ['i', '#e4f5ff', 0.6], ['l', '#f0661e', 0.72], ['f', '#f08a24', 0.42], ['s', '#9a9ea4', 0.86], ['w', '#e4e7ec', 0.2], ['^', '#1b130c', 0.22], ['o', '#1b130c', 0.14], ['T', '#1b130c', 0.26]]) add(patch(grid, is(ch), { fill, opacity, class: ch === 'l' ? 'lm-glimmer' : null }));
+    let [lines, rough, rungs, low, thick] = ['', '', '', '', ''];
+    const cliffs = new Map();
+    for (let i = 0; i < cells.length; i += 1) {
+      const [x, y] = [(i % w) * SQ, Math.floor(i / w) * SQ];
+      if (!open(i)) continue;
+      lines += `M${x},${y}h${SQ}v${SQ}h${-SQ}z`;
+      if (cells[i] === ',') rough += `M${x + 9},${y + 27}l4,-7l4,7M${x + 22},${y + 17}l4,-7l4,7M${x + 25},${y + 33}l3,-6l3,6`;
+      if (cells[i] === '^') rungs += `M${x + 6},${y + 10}h28M${x + 6},${y + 20}h28M${x + 6},${y + 30}h28`;
+      if (cells[i] === 'o') low += `M${x + 5},${y + 5}h30v30h-30z`;
+      if (cells[i] === 'T') thick += `M${x + 20},${y + 5}a15,15 0 1 0 .1,0z`;
+      for (const [j, d] of [[i + 1, `M${x + SQ},${y}v${SQ}`], [i + w, `M${x},${y + SQ}h${SQ}`]]) {
+        if (j >= cells.length || (j === i + 1 && j % w === 0) || !open(j) || level(i) === level(j)) continue;
+        const k = Math.min(3, Math.abs(level(i) - level(j)));
+        cliffs.set(k, (cliffs.get(k) || '') + d);
+      }
+      const sign = SIGNS[cells[i]];
+      if (sign) add(drawing(sign[0], { transform: `translate(${x + 20} ${y + 20}) scale(${sign[1]})` }));
+    }
+    add(s('path', { class: 'lm-lines', d: lines }), rough && s('path', { class: 'lm-rough', d: rough }), rungs && s('path', { class: 'lm-rungs', d: rungs }), low && s('path', { class: 'lm-low', d: low }), thick && s('path', { class: 'lm-thick', d: thick }));
+    for (const [k, d] of cliffs) add(s('path', { class: 'lm-cliff', d, 'stroke-width': 1.5 + k * 2 }));
+    add(patch(grid, is(' '), { fill: '#0b0d13' }), hid && patch(grid, (i) => hid[i] === '1', { class: 'lm-hid' }));
+    for (const [x, y, n] of tops(grid, level, open)) add(s('text', { class: 'lm-high', x, y, 'text-anchor': 'middle' }, `${n > 0 ? '+' : '\u2212'}${Math.abs(n) * 5} ft`));
+    return g;
+  }
+  /** Where to write how high it is: once on each piece of the same height, near its middle. */
+  function tops({ w, h }, level, open) {
+    const done = new Set();
+    const out = [];
+    for (let i = 0; i < w * h; i += 1) {
+      const n = level(i);
+      if (!n || done.has(i) || !open(i)) continue;
+      const piece = [i];
+      done.add(i);
+      for (let at = 0; at < piece.length; at += 1) {
+        const p = piece[at];
+        for (const q of [p % w ? p - 1 : -1, (p + 1) % w ? p + 1 : -1, p - w, p + w]) if (q >= 0 && q < w * h && !done.has(q) && open(q) && level(q) === n) { done.add(q); piece.push(q); }
+      }
+      if (piece.length < 2) continue;
+      const mid = [0, 1].map((k) => piece.reduce((sum, p) => sum + (k ? Math.floor(p / w) : p % w), 0) / piece.length);
+      const best = piece.sort((a, b) => Math.hypot(a % w - mid[0], Math.floor(a / w) - mid[1]) - Math.hypot(b % w - mid[0], Math.floor(b / w) - mid[1]))[0];
+      out.push([(best % w + 0.5) * SQ, (Math.floor(best / w) + 0.64) * SQ, n]);
+    }
+    return out;
+  }
+  /** Squares that mean something now: where somebody can walk, and what a blast covers. */
+  function drawMarks() {
+    under.querySelector('.lm-marks')?.remove();
+    if (!pic.grid || !pic.marks?.length) return;
+    const g = s('g', { class: 'lm-marks' });
+    for (const m of pic.marks) { const on = new Set(m.squares.map(([x, y]) => y * pic.grid.w + x)); const p = patch(pic.grid, (i) => on.has(i), { class: `lm-mark is-${m.as}` }); if (p) g.append(p); }
+    if (crowd) under.insertBefore(g, crowd); else under.append(g);
   }
 
   function drawWorld(g) {
@@ -233,7 +314,7 @@ export function livingMap({ dim = 1, follow = false, onPick = null, onMove = nul
 
   const isToken = (t) => ['hero', 'person', 'foe'].includes(t.kind);
   function bodyOf(t) {
-    const g = s('g', { class: `lm-thing is-${t.kind}${t.hidden ? ' is-hidden' : ''}${t.fallen ? ' is-fallen' : ''}${mine(t) ? ' is-mine' : ''}` });
+    const g = s('g', { class: `lm-thing is-${t.kind}${t.hidden ? ' is-hidden' : ''}${t.fallen ? ' is-fallen' : ''}${t.now ? ' is-now' : ''}${t.up ? ' is-up' : ''}${mine(t) ? ' is-mine' : ''}` });
     if (t.draw === 'river') {
       const d = `M0,${-fits.h}C90,${-fits.h * 0.6} -80,${-fits.h * 0.3} 0,0C80,${fits.h * 0.3} -90,${fits.h * 0.6} 0,${fits.h}`;
       g.append(s('path', { d, stroke: '#cfc094', 'stroke-width': 132, fill: 'none', opacity: 0.7 }), s('path', { d, stroke: '#3c7ea4', 'stroke-width': 108, fill: 'none' }), s('path', { class: 'lm-stream', d, stroke: '#a7d8ea', 'stroke-width': 5, 'stroke-dasharray': '44 60', fill: 'none', 'stroke-linecap': 'round', opacity: 0.8 }));
@@ -265,7 +346,7 @@ export function livingMap({ dim = 1, follow = false, onPick = null, onMove = nul
     return (twice ? all : first).slice(0, 16);
   };
   const edgeOf = (t) => (isToken(t) ? 27 * (t.big || 1) : t.kind === 'party' ? 30 : 22);
-  const looksLike = (t) => JSON.stringify([t.kind, t.draw, t.big, t.hidden, t.fallen, t.label, t.pic?.length, t.cls]);
+  const looksLike = (t) => JSON.stringify([t.kind, t.draw, t.big, t.hidden, t.fallen, t.now, t.up, t.label, t.pic?.length, t.cls]);
 
   function drawCrowd() {
     if (!crowd) { crowd = s('g', { class: 'lm-crowd' }); under.append(crowd); }
@@ -541,7 +622,9 @@ export function livingMap({ dim = 1, follow = false, onPick = null, onMove = nul
     const [x, y] = toMap(px, py);
     let best = null;
     for (const b of bodies.values()) {
-      if (b.t.draw === 'river') continue;
+      if (b.t.draw === 'river' || (only && !only(b.t))) continue;
+      // On squares a press is for the square it is on, and not for whoever stands on the next one.
+      if (pic.grid && isToken(b.t)) { const r = (b.t.big || 1) * 31.25; if (Math.max(Math.abs(b.now[0] - x), Math.abs(b.now[1] - y)) <= r) return b.t.id; continue; }
       const d = Math.hypot(b.now[0] - x, b.now[1] - y) - (['hero', 'person', 'foe'].includes(b.t.kind) ? 8 : 0);
       if (d < Math.max(32 * (b.t.big || 1), 20 / scale()) && (!best || d < best.d)) best = { d, id: b.t.id };
     }
@@ -551,7 +634,8 @@ export function livingMap({ dim = 1, follow = false, onPick = null, onMove = nul
     if (e.button || !view) return;
     const p = at(e);
     fingers.set(e.pointerId, p);
-    started = { p, v: view, id: fingers.size === 1 ? under1(p) : null, moved: false, gap: null };
+    started = { p, v: view, id: fingers.size === 1 ? under1(p) : null, moved: false, gap: null, paints: Boolean(onPaint && painting()) && fingers.size === 1 };
+    if (started.paints) onPaint(toMap(...p), true);
     if (fingers.size === 2) { const [a, b] = [...fingers.values()]; started.gap = Math.hypot(a[0] - b[0], a[1] - b[1]); held1 = null; }
     try { stage.setPointerCapture(e.pointerId); } catch { /* it is gone already */ }
   });
@@ -567,6 +651,7 @@ export function livingMap({ dim = 1, follow = false, onPick = null, onMove = nul
       started.moved = true;
       return;
     }
+    if (started.paints) { started.moved = true; onPaint(toMap(...p), false); return; }
     const [dx, dy] = [p[0] - started.p[0], p[1] - started.p[1]];
     if (!started.moved && Math.hypot(dx, dy) < 7) return;
     started.moved = true;
@@ -583,9 +668,10 @@ export function livingMap({ dim = 1, follow = false, onPick = null, onMove = nul
   });
   const up = (e) => {
     if (!fingers.delete(e.pointerId) || !started) return;
-    const { moved, id } = started;
+    const { moved, id, paints } = started;
     if (!fingers.size) started = null; else { const [p] = fingers.values(); started = { p, v: view, id: null, moved: true, gap: null }; return; }
-    if (e.type === 'pointercancel') { held1 = null; return; }
+    if (paints) onPaint(null, false);
+    if (paints || e.type === 'pointercancel') { held1 = null; return; }
     if (held1) { const b = bodies.get(held1); const was1 = held1; if (b) onMove(was1, Math.round(b.x), Math.round(b.y)); held1 = null; return; }
     if (!moved && onPick) onPick(id, toMap(...at(e)).map(Math.round));
   };
@@ -614,9 +700,10 @@ export function livingMap({ dim = 1, follow = false, onPick = null, onMove = nul
     const now = { w: x1 - x0, h: y1 - y0, x: (x0 + x1) / 2, y: (y0 + y1) / 2 };
     const other = now.w !== fits.w || now.h !== fits.h || now.x !== fits.x || now.y !== fits.y;
     fits = now;
-    const like = JSON.stringify([pic.kind, pic.ground, pic.box, pic.rooms, pic.ways, pic.lands.map(({ sky: _, ...l }) => l), pic.roads, pic.decor]);
+    const like = JSON.stringify([pic.kind, pic.ground, pic.box, pic.rooms, pic.ways, pic.lands.map(({ sky: _, ...l }) => l), pic.roads, pic.decor, pic.grid, pic.hid]);
     if (like !== was) { was = like; drawGround(); }
     drawCrowd();
+    drawMarks();
     pick(picked);
     node.dataset.kind = pic.kind;
     title.hidden = !pic.title;

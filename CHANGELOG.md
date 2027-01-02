@@ -16,6 +16,15 @@ and are left as they are.
 ## [Unreleased]
 
 ### Added
+- **The arena: a fight on the squares of the living map.** Roll initiative with a scene open, and its map gets a grid of 5-foot squares, with
+  everybody on it where the map had them. It can be small (20 by 20), standard (30 by 30), large (40 by 40) or large and wide (40 by 30), and the
+  whole place or one room of it. The app suggests a size, and the DM picks. Walls, trees, tables, rivers and bridges on the map are walls,
+  cover and ground in the fight. Hills, ledges, galleries and pits have heights, and a climb costs its feet. Distance, cover (half,
+  three-quarters and total), blasts, flanking and strikes in passing are counted from the squares. Fire, lava, ice and webs ask the DM
+  when somebody steps in them: nothing lands by itself. Darkness, fog, wind and rain come from the map and the day's weather. The DM
+  drags people, or presses them and then a square, paints the ground while it is played, shows rooms one at a time, and is told alone when somebody steps
+  on what is hidden. Players see the map on their own screen, tap a foe to aim, and on their turn tap a square to walk there. The big screen shows it too.
+  A part nobody has seen is never sent to a player. "Grid: off" gives back the list, or the four places.
 - **Backdrops made for a fight.** Swamp, town and dungeon hall have a large picture of their own behind the fighters, never stretched, with
   empty ground where they stand. "Where it is", over the list before initiative and in "Add to the fight" after it, picks the place;
   left alone it is the land of the region. The phones hear of it when initiative is rolled. The other lands keep the strip they had, until theirs is drawn.
@@ -138,7 +147,7 @@ and are left as they are.
 - **The hand work around a book becomes part of the app.** Spells that get their numbers at import, a copy before
   "Add all", a report that is kept, a read-back that says whole, partly or lost, and one page for each book that says
   how it stands. See `docs/ACTION-PLAN-PDF-PREP.md`.
-- **The rest of the arena.** The stage is built (3.30.0), and distance counts on it (3.32.0). Still a plan: setups, goals and roles for fights, a real board copied
+- **The rest of the arena.** The stage is built (3.30.0), and distance counts on it (3.32.0). Still a plan: setups, goals and roles for fights, a board of the table's own copied
   by hand, and what is left of the talk screen. See `docs/ACTION-PLAN-ARENA.md`, `docs/ARENA-DRAWINGS.html`,
   `docs/ARENA-WIRING.html`, part 6 of `docs/ART-HANDOFF.md` and set E of `docs/SFX-HANDOFF.md`.
 - **A shopping list for sounds.** `docs/SFX-SHOPPING-LIST.md`: 130 sounds with the words to paste, what

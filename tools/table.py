@@ -989,7 +989,52 @@ def unsaid_fight(kind: str, was, now) -> bool:
 # `at` and `on` are where it stands on the stage and whom it trades blows with (app/core/arena.js): everybody at
 # the table sees that. How far it walked this turn says its speed, and stays out.
 _FOE_SEEN = ("id", "kind", "side", "name", "size", "init", "initBy", "ord", "hp", "hpMax", "temp", "conditions", "exhaustion",
-             "concentrating", "tell", "x", "y", "mapId", "at", "on")
+             "concentrating", "tell", "x", "y", "mapId", "at", "on", "sq", "up")
+_BOARD_CELLS = re.compile(r"[ .#To,~^fliws]{25,3600}\Z")
+_BOARD_HIGH = re.compile(r"[a-z]{25,3600}\Z")
+
+
+def _board(arena) -> dict | None:
+    """The squares of the fight (app/core/grid.js), when what stands there is a board."""
+    b = arena.get("board") if isinstance(arena, dict) and arena.get("on") is True else None
+    if not isinstance(b, dict) or not _whole(b.get("w"), 5, 60) or not _whole(b.get("h"), 5, 60):
+        return None
+    n = b["w"] * b["h"]
+    whole = isinstance(b.get("cells"), str) and _BOARD_CELLS.match(b["cells"]) and isinstance(b.get("high"), str) and _BOARD_HIGH.match(b["high"])
+    return b if whole and len(b["cells"]) == len(b["high"]) == n else None
+
+
+def _hid(board: dict, sq) -> bool:
+    """Is that a square the players have not seen? What is no square is not theirs either."""
+    hid = board.get("hid")
+    if not (isinstance(sq, list) and len(sq) == 2 and _whole(sq[0], 0, board["w"] - 1) and _whole(sq[1], 0, board["h"] - 1)):
+        return True
+    return isinstance(hid, str) and hid[sq[1] * board["w"] + sq[0]:][:1] == "1"
+
+
+def _arena_sent(arena, board: dict | None) -> dict:
+    """The stage as a player has it, BUILT UP: the switch and its two numbers, and of the board what they have seen.
+    A square that is hidden goes out empty and flat. The picture under it goes the way of every living map."""
+    out = {k: arena[k] for k in ("on", "gap", "rough") if isinstance(arena, dict) and k in arena and isinstance(arena[k], (bool, int, float))}
+    if not board:
+        return out
+    import castboard                                           # noqa: PLC0415
+    hid = board["hid"] if isinstance(board.get("hid"), str) else ""
+    unseen = [hid[i:i + 1] == "1" for i in range(len(board["cells"]))]
+    out["board"] = {
+        "w": board["w"], "h": board["h"],
+        "cells": "".join(" " if no else c for c, no in zip(board["cells"], unseen)),
+        "high": "".join("g" if no else c for c, no in zip(board["high"], unseen)),
+        "air": [a for a in board.get("air") or [] if isinstance(a, str) and re.match(r"[a-z]{1,12}\Z", a)][:12] if isinstance(board.get("air"), list) else [],
+        "lamps": [p for p in board["lamps"] if not _hid(board, p)][:60] if isinstance(board.get("lamps"), list) else [],
+        **{k: board[k] for k in ("hill", "lights") if isinstance(board.get(k), bool)},
+    }
+    picture = castboard.picture_of(arena.get("map"))
+    if picture:
+        out["map"] = picture
+    return out
+
+
 # What asks a foe, as blowKey() and saveKey() in app/core/forecast.js write it. A
 # save may have the id of a spell behind it: app/core/foeodds.js says when.
 _ODDS_KEY = re.compile(r"(?:hit -?\d{1,3} \d{1,2} -?[01](?: [+-][0-9d+-]{1,20}){0,12}|save [a-z]{3} \d{1,3}(?: [A-Za-z0-9._-]{1,128})?)\Z")
@@ -1084,9 +1129,16 @@ def redact_encounter(record: dict, profile: dict | None) -> dict | None:
     # it owes, whose DC is half of what it was hit for, are the DM's to know.
     # What a rule of the table counts on a row may be a secret rule's, and
     # `dmNote` is what the DM wrote down for themselves.
+    board = _board(record.get("arena"))
+    if "arena" in record:
+        record["arena"] = _arena_sent(record["arena"], board)
+
     def seen(c):
         # Where a token stands on a map the players cannot see is not theirs.
         no = ("x", "y", "mapId") if hidden_map(c.get("mapId"), profile) else ()
+        # Nor is a foe's square in a part of the arena they have not seen.
+        if c.get("kind") != "pc" and "sq" in c and (not board or _hid(board, c["sq"])):
+            no = (*no, "sq", "up", "on")
         if c.get("kind") == "pc":
             # The feet somebody walked this turn (the stage) are their own to know: for a foe they say its speed.
             feet = () if c.get("characterId") in own else ("walked",)
@@ -3409,7 +3461,7 @@ def may_read_line(ev: dict, profile: dict | None, changed: dict, own: str = "") 
 # What a player says into the fight: the total of a save the DM asked for, and
 # "I react". The DM's screen acts on both, so each is for the hero of the
 # player who sends it and for nobody else's, and is small.
-FIGHT_WORDS = ("save_rolled", "reaction_called")
+FIGHT_WORDS = ("save_rolled", "reaction_called", "stepped")
 FIGHT_WORD_LONG = 60
 
 
@@ -3429,6 +3481,11 @@ def _refuse_fight_word(ev: dict, profile: dict) -> str | None:
             return "a d20 shows 1 to 20"
         if said.get("by") not in ("player", "hand"):
             return "a save is rolled here or typed from real dice"
+    if ev["type"] == "stepped":
+        # Where a hero walks on the squares. The DM's page moves them, and says by how much it was too far.
+        to = said.get("to")
+        if not isinstance(to, list) or len(to) != 2 or not all(_whole(n, 0, 59) for n in to) or not isinstance(ev.get("fightId"), str):
+            return "a step goes to a square of the fight"
     for key in ("who", "what"):
         word = said.get(key)
         if word is not None and (not isinstance(word, str) or len(word) > FIGHT_WORD_LONG):

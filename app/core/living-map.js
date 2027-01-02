@@ -781,7 +781,7 @@ function doorOf(from, to) {
  * guessed from it. Where something is counts from the first room: from the edge of the
  * whole it would say how much there is beside.
  */
-export function playersSee(map, { look = null, say = null, fx = [], playing = false, salt = '' } = {}) {
+export function playersSee(map, { look = null, say = null, fx = [], playing = false, salt = '', squares = false } = {}) {
   const key = (id) => `m${longHash(`${salt}|${map.page || map.id}|${id}`)}`;
   const rooms = new Map(map.rooms.filter((r) => r.seen === true).map((r) => [r.id, r]));
   const lands = new Map(map.lands.filter((l) => l.seen === true).map((l) => [l.id, l]));
@@ -801,9 +801,10 @@ export function playersSee(map, { look = null, say = null, fx = [], playing = fa
   }
   // How large the whole of it is says how much is left. So only what is seen is framed.
   const all = [...rooms.values()];
-  const box = world && lands.size ? frameOf([...lands.values()], 90) : world || map.rooms.length < 2 || !all.length ? [0, 0, map.w, map.h] : [
+  // An arena lies on its squares, and how many there are is told with them: the corner of the first is 0, 0.
+  const box = squares ? [0, 0, map.w, map.h] : world && lands.size ? frameOf([...lands.values()], 90) : world || map.rooms.length < 2 || !all.length ? [0, 0, map.w, map.h] : [
     Math.min(...all.map((r) => r.x - r.w / 2)) - 90, Math.min(...all.map((r) => r.y - r.h / 2)) - 90, Math.max(...all.map((r) => r.x + r.w / 2)) + 90, Math.max(...all.map((r) => r.y + r.h / 2)) + 90].map(Math.round);
-  const first = world ? map.lands[0] : map.rooms.length > 1 ? map.rooms[0] : null;
+  const first = squares ? null : world ? map.lands[0] : map.rooms.length > 1 ? map.rooms[0] : null;
   const X = (x) => whole(x - (first ? first.x : 0));
   const Y = (y) => whole(y - (first ? first.y : 0));
   // Where the look goes and something bursts says where somebody is. So both go by who is in sight,

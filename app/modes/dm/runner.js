@@ -53,6 +53,7 @@ import { CONDITIONS, CR_XP, SKILLS, encounterBudget, fightDifficulty } from '../
 import { title } from '../../core/feats.js';
 import * as rules3 from '../../core/fight.js';
 import * as arena from '../../core/arena.js';
+import * as grid from '../../core/grid.js';
 import { changedKeys, changeRecord, db, CLIENT_ID } from '../../core/db.js';
 import { bare, hand, newAct, readHeroes } from '../../core/hand.js';
 import * as session from '../../core/session.js';
@@ -474,7 +475,9 @@ export async function publish({ quiet = false } = {}) {
   if (unread) return { ok: false, error: trouble };
   state.odds = oddsNow();
   // Whoever fell or left trades blows with nobody.
-  if (arena.isOn(state)) placeRows(arena.tidy(state.combatants));
+  const board = grid.boardOf(state);
+  if (board) placeRows(grid.engage(board, state.combatants)); else if (arena.isOn(state)) placeRows(arena.tidy(state.combatants));
+  stage.goesOut?.();
   // Skip a write that would change nothing. Callers publish after every redraw
   // - including tab switches - and each redundant write bumps the revision and
   // wakes every client at the table for no reason.
@@ -1248,8 +1251,8 @@ export const stage = {};
 export function placeRows(next) {
   next.forEach((n, i) => {
     const c = state.combatants[i];
-    if (!c || c === n || c.id !== n.id || !arena.isPlaced(n)) return;
-    Object.assign(c, { at: n.at, on: Array.isArray(n.on) ? n.on : [], walked: Number(n.walked) || 0 });
+    if (!c || c === n || c.id !== n.id || !(arena.isPlaced(n) || grid.isPlaced(n))) return;
+    Object.assign(c, { ...(arena.isPlaced(n) ? { at: n.at } : {}), ...(grid.isPlaced(n) ? { sq: n.sq, up: Number(n.up) || 0 } : {}), on: Array.isArray(n.on) ? n.on : [], walked: Number(n.walked) || 0 });
   });
 }
 
@@ -1371,13 +1374,13 @@ export function nextTurn() {
   // would take off the next one like it.
   if (!tellings) rules3.dropTimers(state, isLeftover);
   const { kept, again = [] } = state.notes || {};
-  const places = arena.isOn(state) ? arena.placesOf(state.combatants) : null;
+  const places = arena.isOn(state) ? grid.placesOf(state.combatants) : null;
   const did = rules3.step(state, { rng: cryptoRng('turn') });
   if (!did) return null;
   noteStep(did);
   // Whoever is up has all their feet again.
   const up = arena.isOn(state) && state.combatants[state.turn];
-  if (up && arena.isPlaced(up)) up.walked = 0;
+  if (up && grid.rulesOf(state).isPlaced(up)) { up.walked = 0; stage.turned?.(up); }
   steps = [...steps, { at: placeKey(), undo: did.undo, kept, again, places }].slice(-STEPS_KEPT);
   return did;
 }
@@ -1403,13 +1406,13 @@ export function prevTurn() {
   if (last?.at === placeKey()) {
     const back = rules3.stepBack(state, last.undo);
     if (last.places && arena.isOn(state)) {
-      placeRows(arena.putBack(state.combatants, last.places));
+      placeRows(grid.putBack(state.combatants, last.places));
       // The moves of the turn that is taken back are gone with it: there is nothing of them left to undo.
       // So are the strikes in passing those walks gave, and its Dash.
       if (state.arenaDm) {
         const stays = (list) => (list || []).filter((x) => x.turn !== left);
-        const { offers, grants, dash } = state.arenaDm;
-        state.arenaDm = { ...state.arenaDm, moves: [], offers: stays(offers), grants: stays(grants), dash: dash?.turn === left ? null : dash || null };
+        const { offers, grants, dash, burns } = state.arenaDm;
+        state.arenaDm = { ...state.arenaDm, moves: [], offers: stays(offers), ...(burns ? { burns: stays(burns) } : {}), grants: stays(grants), dash: dash?.turn === left ? null : dash || null };
       }
     }
     noted([], last.kept, waits, last.again);
@@ -2547,7 +2550,7 @@ export async function hearCasts() {
   if (isShared() && !session.isDm()) return false;
   const newest = castTurn();
   const [cast, swung] = await Promise.all([query({ type: 'spell_cast', limit: rules3.ASKED_KEPT }).catch(() => null),
-    state.started ? query({ type: ['attack', 'attack_damage', 'hit_told', ...(fumbleRule()?.on ? ['fumble'] : [])], limit: 120 }).catch(() => null) : []]);
+    state.started ? query({ type: ['attack', 'attack_damage', 'hit_told', 'stepped', ...(fumbleRule()?.on ? ['fumble'] : [])], limit: 120 }).catch(() => null) : []]);
   if (!cast || !swung) return false;
   const casts = [...cast, ...swung];
   const fresh = cast.filter((ev) => hearCast(ev, listening ? Date.now() : 0));
