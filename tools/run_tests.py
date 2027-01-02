@@ -5,6 +5,7 @@
     python tools/run_tests.py table find      only test_table.py and test_find.py
     python tools/run_tests.py --jobs 2        two at a time (default: 4, or one per core)
     python tools/run_tests.py --part 1/2      the first half; 2/2 is the rest
+    python tools/run_tests.py --keep-times    and write down how long each took, for the next time
 
 The same tests as `python -m unittest discover -s tests -t .`, which goes on
 working. Each file gets a process of its own, so nothing is shared between
@@ -14,6 +15,7 @@ that ran no test at all or that never ended: both are red.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import subprocess
@@ -24,25 +26,47 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+TIMES = Path(__file__).resolve().parent / "test-times.json"     # file -> seconds, as somebody measured it last
 TIMEOUT_S = 600          # the slowest file takes under two minutes
 
 
 def test_files(root: Path = ROOT) -> list[Path]:
-    """What `discover` finds, the biggest first: a long one started last would
+    """What `discover` finds, the slowest first: a long one started last would
     be waited for alone."""
-    return sorted((root / "tests").rglob("test*.py"), key=lambda p: -p.stat().st_size)
+    known = times()
+    return sorted((root / "tests").rglob("test*.py"), key=lambda p: (-seconds_of(p, known), p.name))
+
+
+def times() -> dict:
+    try:
+        return json.loads(TIMES.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def seconds_of(path: Path, known: dict | None = None) -> float:
+    """What it took when it was measured. A new one is guessed by its size."""
+    got = (times() if known is None else known).get(path.stem)
+    return float(got) if isinstance(got, (int, float)) else path.stat().st_size / 2000
 
 
 def part_of(files: list, part: str) -> list:
-    """`2/3` is every third file from the second on. The parts together are all
-    of them, each once, and with the biggest first they take about as long."""
+    """One of several parts. Together they are all of the files, each once, and
+    each file goes to the part that has the least to do so far, so they take
+    about as long as each other."""
     try:
         k, n = (int(x) for x in part.split("/"))
     except ValueError:
         k, n = 0, 0
     if not 1 <= k <= n:
         raise ValueError(f"a part is 1/2 or 2/2, not {part}")
-    return files[k - 1::n]
+    known = times()
+    parts = [[0.0, i, []] for i in range(n)]
+    for path in files:
+        least = min(parts)
+        least[0] += seconds_of(path, known)
+        least[2].append(path)
+    return parts[k - 1][2]
 
 
 def run_file(path: Path, root: Path = ROOT, timeout: float = TIMEOUT_S) -> dict:
@@ -72,6 +96,7 @@ def main(argv: list[str]) -> int:
     ap.add_argument("only", nargs="*", help="files to run: `table` is tests/test_table.py")
     ap.add_argument("--jobs", type=int, default=min(4, os.cpu_count() or 1))
     ap.add_argument("--part", default="1/1", help="one of several parts, like 1/2")
+    ap.add_argument("--keep-times", action="store_true", help="write down how long each file took")
     args = ap.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="replace")      # Windows prints in an old code page, and a red file is printed whole
@@ -96,6 +121,10 @@ def main(argv: list[str]) -> int:
     red = [got["name"] for got in done if got["why"]]
     print(f"\n{sum(g['tests'] for g in done)} tests in {len(done)} files, "
           f"{sum(g['skipped'] for g in done)} skipped, {time.monotonic() - t0:.0f} s")
+    if args.keep_times:
+        now = {**times(), **{g["name"]: round(g["seconds"], 1) for g in done if not g["why"]}}
+        here = {p.stem for p in test_files()}
+        TIMES.write_text(json.dumps({k: now[k] for k in sorted(now) if k in here}, indent=1) + "\n", encoding="utf-8")
     print(f"RED: {', '.join(red)}" if red else "GREEN")
     return 1 if red else 0
 

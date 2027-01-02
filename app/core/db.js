@@ -743,6 +743,9 @@ export async function again(fn, waits = [300, 900, 2000]) {
   }
 }
 
+/** For a file of the app. Read from a folder and not from a server, as node does, there is no line that comes back: each test waited three seconds for one. */
+const FILE_WAITS = import.meta.url.startsWith('file:') ? [] : undefined;
+
 /** Is this the computer the server runs on? Only its owner can start it again. */
 export const ownComputer = () => /^(localhost|127(\.\d+){3}|\[::1\])$/.test(location.hostname);
 
@@ -1049,7 +1052,7 @@ async function readJson(url, what, headers = {}) {
 /** Load a bundled SRD compendium file. Cached for the session. */
 export async function compendium(name) {
   if (cache.has(name)) return cache.get(name);
-  const p = again(() => readJson(dataUrl(`compendium/${name}.json`), `compendium ${name}`));
+  const p = again(() => readJson(dataUrl(`compendium/${name}.json`), `compendium ${name}`), FILE_WAITS);
   cache.set(name, p);
   p.catch(() => cache.delete(name));   // a lost file is asked for again
   return p;
@@ -1096,7 +1099,7 @@ const DMS_FILES = ['social-dm.json'];
 export async function dataFile(name, fallback = null) {
   try {
     if (!cache.has(name)) {
-      const p = again(() => readJson(dataUrl(name), name, DMS_FILES.includes(name) ? authHeaders() : {}));
+      const p = again(() => readJson(dataUrl(name), name, DMS_FILES.includes(name) ? authHeaders() : {}), FILE_WAITS);
       cache.set(name, p);
       p.catch(() => cache.delete(name));
     }

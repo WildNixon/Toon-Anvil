@@ -1,4 +1,4 @@
-"""Faster and safer, groups A to C (docs/ACTION-PLAN-FASTER-SAFER.md): wrong results, seats, and copies."""
+"""Faster and safer, all its groups (docs/ACTION-PLAN-FASTER-SAFER.md): wrong results, seats, and copies."""
 from __future__ import annotations
 
 import contextlib
@@ -428,6 +428,9 @@ class LinesThatWait(Table):
         with serve._write_lock:
             serve.append_events([{"id": ["x"], "ts": {"y": 1}, "type": "journal", "sessionId": "s", "payload": {}}])
         self.assertEqual(self.request("POST", "/api/events", [self.waits("after", "2026-01-05T20:30:00.000Z")], token=self.kim).status, 200)
+        # A line with no time in the file, and somebody asks for what came since then.
+        got = self.get("/api/events?since=2026-01-01T00:00:00Z", token=self.dm)
+        self.assertEqual((got.status, "after" in got.raw.decode()), (200, True))
         js = (ROOT / "app" / "core" / "outbox.js").read_text(encoding="utf-8")
         self.assertEqual(set(re.findall(r"'(\w+)'", re.search(r"WAITS = new Set\((.*?)\)", js, re.S)[1])), set(serve.WAITED))
 

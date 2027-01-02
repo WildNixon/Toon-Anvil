@@ -145,13 +145,16 @@ class SideBySide(unittest.TestCase):
         for n in (1, 2, 3):
             parts = [run_tests.part_of(files, f"{k}/{n}") for k in range(1, n + 1)]
             self.assertEqual(sorted(p for part in parts for p in part), sorted(files))
+            # None of them has much more to do than another, or the longest is waited for alone.
+            long = [sum(run_tests.seconds_of(p) for p in part) for part in parts]
+            self.assertLess(max(long) - min(long), max(map(run_tests.seconds_of, files)) + 1)
         for bad in ("0/2", "3/2", "2", "a/b", "-1/2"):
             with self.subTest(part=bad), self.assertRaises(ValueError):
                 run_tests.part_of(files, bad)
 
     def test_ci_runs_every_part(self):
         said = (ROOT / ".github/workflows/checks.yml").read_text(encoding="utf-8")
-        self.assertIn('part: ["1/2", "2/2"]', said)
+        self.assertIn('part: ["1/3", "2/3", "3/3"]', said)
         self.assertIn("run_tests.py --jobs 2 --part ${{ matrix.part }}", said)
 
     def test_no_file_is_left_out(self):

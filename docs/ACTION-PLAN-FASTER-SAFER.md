@@ -1,6 +1,15 @@
 # Action plan: faster, safer, and the holes closed
 
-**Status: a plan. Nothing in it is built.** Written 2027-01-02, against Toon Anvil 3.34.0, after the map of all
+**Status: built, all nine groups,** on 2027-01-02. What came out otherwise than planned:
+
+- **A5** could not be made to happen again. Dropped.
+- **D4** is not worth its risk: the fight engine loads after the first screen now, and once for each version.
+- **G**: a part at a time everywhere, with "All on one page" for who wants it.
+- **H**: the Stage stays and has a button in the Workshop. That was my choice, until the DM says otherwise (question 1).
+- **Questions 2 and 3** are built as suggested: any seat, with a question first, and after three evenings.
+- **I**: most of the time was no work at all. Each test that ran the app's code in node waited 3.3 seconds for a server that was not there.
+
+The plan as it was written 2027-01-02, against Toon Anvil 3.34.0, after the map of all
 features (`docs/FEATURES.html`).
 
 Each point says how it is known:

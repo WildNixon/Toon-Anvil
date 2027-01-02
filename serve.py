@@ -1248,7 +1248,7 @@ def line_at(ev: dict) -> tuple | None:
     return at if all(isinstance(x, str) for x in at) else None
 
 
-def moment(ts) -> float | None:
+def seconds_at(ts) -> float | None:
     try:
         when = datetime.fromisoformat(ts.replace("Z", "+00:00"))
         return (when if when.tzinfo else when.replace(tzinfo=timezone.utc)).timestamp()
@@ -4783,14 +4783,14 @@ class Handler(SimpleHTTPRequestHandler):
             # can send the same one, and the evening they belong to is the one they were written in.
             waited = {}
             for e in events:
-                if e.pop("waited", None) and e.get("type") in WAITED and (at := line_at(e)) and (when := moment(at[1])) is not None:
+                if e.pop("waited", None) and e.get("type") in WAITED and (at := line_at(e)) and (when := seconds_at(at[1])) is not None:
                     waited[at] = when
             near = []           # (when, campaign, evening) of the lines that were written not long before
             if waited:
                 def came(ev):
                     if (at := line_at(ev)) in waited:
                         there.add(at)
-                    if ev.get("sessionId") and (when := moment(ev.get("ts"))) is not None and any(0 <= w - when <= table.SESSION_GAP for w in waited.values()):
+                    if ev.get("sessionId") and (when := seconds_at(ev.get("ts"))) is not None and any(0 <= w - when <= table.SESSION_GAP for w in waited.values()):
                         near.append((when, ev.get("campaignId"), ev["sessionId"]))
                 there = set()
                 read_events(came, 0)

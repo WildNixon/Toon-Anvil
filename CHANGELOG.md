@@ -16,6 +16,16 @@ and are left as they are.
 ## [Unreleased]
 
 ### Added
+- **A way back to your seat.** On the computer the app runs on: "I am the DM: take my seat back". A player with a new phone is told who
+  holds their hero and can ask the DM for it with one press. The DM can free any seat; the hero stays.
+- **A copy of everything.** Settings, Copies: what the backup leaves out is said, and the recordings, the spoken lines and the fights that
+  wait go into a second file of their own, and in again. A damaged record is left out and named, and no longer stops the backup. The Story
+  is copied each day with the rest. After three evenings without a saved file the app reminds the DM.
+- **Notes that wait for the line.** A note, a promise or a place visited, written while the wifi is away, is kept on the phone and sent
+  when the line is back: once, and into the evening it was written in. Rolls do not wait.
+- **Try a fight out.** Under the foes of a scene: that fight is played 60 times with heroes of your classes, and the Screen says how it went.
+- **A house rule leads to its rule.** Beside each line you can choose the rule of the app it is about, and open it.
+- The Stage, the fight on one long page, has a button in the Workshop.
 - **A map of every feature**, in `docs/FEATURES.html`: 166 of them, for the DM and for a player, with how you get to each and what is
   behind it, from the screen through the server to where it is kept. It says what was found broken, missing or there twice. A browser
   walks to each feature in `tests/test_features_use.py`, and `tools/features.py` joins them all to the wiring.
@@ -119,10 +129,21 @@ and are left as they are.
 - **One "Add all" at a time.** A second tab, or another computer, is told which book is being added and why it waits.
 
 ### Changed
+- **Long screens, one part at a time.** Settings has five parts and a box that finds a setting in all of them: two screens high in place of
+  thirteen. The world on Campaign shows one part, with the others a press away. Build begins step by step on a phone. Each has "All on one page".
+- **The app opens faster.** The browser keeps the app's files until there is another version: on a slow phone 1.6 seconds in place of 3.6
+  from the second time on. The desk reads the Story once and not two dozen times, and shows what happened last while older nights come.
+- What a player is sent of a campaign is a list of what they may have, where it was a list of what they may not. A new field stays with
+  the DM until somebody decides.
+- The tests that ask the app's code outside a browser no longer wait three seconds each for a server that is not there.
 - On Campaign, Books and Campaigns share one button, "Books and campaigns". Campaigns has its key inside.
 - The note in Settings that no service reads your own text aloud is gone: with the switch for books, one may now.
 
 ### Fixed
+- A critical hit on a hero at 0 hit points counts as two failed death saves.
+- After a campaign was deleted, the shops of the others counted each sale twice.
+- A save after the computer's clock was set back is not taken for an old one by the phones.
+- Started twice, the server does not finish an interrupted change twice.
 - **A name in a text opens on every screen of the DM's.** Who opened Out of combat first had monsters, people and places in the text of
   the book that did nothing when they were pressed.
 - **A language chosen in Build is kept.** It was answered with "That is not saved here any more".
