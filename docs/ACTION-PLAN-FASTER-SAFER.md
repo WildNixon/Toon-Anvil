@@ -7,7 +7,9 @@
 - **G**: a part at a time everywhere, with "All on one page" for who wants it.
 - **H**: the Stage stays and has a button in the Workshop. That was my choice, until the DM says otherwise (question 1).
 - **Questions 2 and 3** are built as suggested: any seat, with a question first, and after three evenings.
-- **I**: most of the time was no work at all. Each test that ran the app's code in node waited 3.3 seconds for a server that was not there.
+- **I**: each start of the app's code in node waited 3.3 seconds for a server that was not there. Without that, all files together
+  take 6,757 seconds on GitHub's computers, where it was 7,253: 7 in 100 less, and far less in the files that start node often (the
+  slowest went from 338 seconds to 75 here). Three parts by measured time in place of two halves: the longest took 37 minutes, and now 20.
 
 The plan as it was written 2027-01-02, against Toon Anvil 3.34.0, after the map of all
 features (`docs/FEATURES.html`).
