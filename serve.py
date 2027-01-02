@@ -4184,7 +4184,8 @@ class Handler(SimpleHTTPRequestHandler):
                 # opening a new table gives them the same seat and takes everybody else's.
                 # It is quiet, so a page that somebody on the wifi points at this computer gets nothing.
                 if not self._at_this_computer():
-                    return self._send_json({"error": "the DM's seat is at the computer that runs the game"}, 403)
+                    return self._send_json({"error": "the DM's seat is at the computer that runs the game. "
+                                            f"There, open the app at http://localhost:{self.server.server_address[1]}"}, 403)
                 out = mod.reseat(self._token())
                 if out.get("ok"):
                     bump("table", None, self._client())

@@ -173,6 +173,8 @@ class SeatsThatWereLost(FromAfar):
         for host in ("foo.local", "laptop", "192.0.2.7"):
             self.assertEqual(self.ask_as(host).status, 403, host)
         self.assertEqual(self.ask_as("localhost").status, 200)
+        said = self.far("POST", "/api/table/reseat", {}).body["error"]
+        self.assertIn(f"http://localhost:{self.port}", said, "somebody who opened it by the computer's name reads where to go")
 
     def ask_as(self, host):
         with contextlib.closing(http.client.HTTPConnection("127.0.0.1", self.port)) as c:

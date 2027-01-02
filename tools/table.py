@@ -2137,6 +2137,7 @@ CAMPAIGN_KEPT = {
     "questsLeft": "a thread's key is its words", "metLeft": "whom the party met and the DM left out",
     "ripples": "ties between factions nobody has met", "talks": "whose friend somebody is",
     "sourceSlug": "the book", "sourceName": "the book", "oldPeopleSeen": "a notice the DM has read",
+    "worldHistory": "its seed gives the whole history, kept lines, hidden bloodlines and all",
 }
 
 

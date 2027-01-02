@@ -55,6 +55,7 @@ export const goHeight = (h, id = null) => go(`${TAB}/${heightPath({ h, id })}`);
 /** To the world itself: its clocks and regions, and not the part of it that was left open. */
 export function toWorld() {
   if (!together) { ROOMS.forEach((r) => open.delete(r)); remember(); }
+  wrote = { campaign: null, deep: null };      // the same address may have been said of another campaign
   goHeight('world');
 }
 
