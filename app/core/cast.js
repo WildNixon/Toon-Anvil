@@ -42,8 +42,17 @@ export const isMine = (x = now) => !x.by || x.by === CLIENT_ID;
 
 let reads = 0;
 let askAfter = false;
-/** What is shown, as this seat may have it. An answer that an older question brought is no news. */
-export async function readCast() {
+let reading = null;         // the newest question
+/**
+ * What is shown, as this seat may have it. An answer that an older question brought is no news:
+ * whoever asked that one waits for the newer, or they would go by what is not known here yet.
+ */
+export function readCast() {
+  const mine = askNow().then((got) => (reading === mine ? got : reading));
+  reading = mine;
+  return mine;
+}
+async function askNow() {
   if (!canCast()) return OFF;
   // While something goes out, an answer may be older than it. So it is asked when that is done.
   if (sending) { askAfter = true; return now; }

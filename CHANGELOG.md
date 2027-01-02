@@ -166,6 +166,8 @@ and are left as they are.
 
 ### Fixed
 - **A recording taken out at the moment the list of recordings is read** is left out of it. The DM got an error in place of the list.
+- **Stop on the living map, pressed while another of the DM's devices goes on with it,** is no longer lost when that device's news
+  overtakes the answer that the press waits for. The same for every other press there.
 - **Undo in the Build tab, pressed while a pick is still being saved, takes back that pick.** It went back to the one before it.
 - A critical hit on a hero at 0 hit points counts as two failed death saves.
 - After a campaign was deleted, the shops of the others counted each sale twice.

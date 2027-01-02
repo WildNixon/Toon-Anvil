@@ -125,6 +125,8 @@ class Ways(words.Screens):
         page.set_viewport_size(DESK if seat or state == "tv" else PHONE)
         page.crashed = []
         page.on("pageerror", lambda e: page.crashed.append(str(e)))
+        page.saves = []
+        page.on("response", lambda r: page.saves.append(f"{r.request.method} {r.url.split('/api/')[-1][:60]} {r.status}") if r.request.method != "GET" and "/api/" in r.url else None)
         return page
 
     def find(self, page, name, wait=6000):
@@ -146,7 +148,9 @@ class Ways(words.Screens):
             except Exception as err:  # noqa: BLE001  what stood in front of it is the answer
                 why = str(err)
         over = re.search(r"<[^\n]*intercepts pointer events", why)
-        return f"{name!r} cannot be pressed: {over[0] if over else ' / '.join(why.split(chr(10))[-4:])}"
+        said = page.evaluate("() => document.querySelector('#toast')?.textContent || ''")
+        return (f"{name!r} cannot be pressed: {over[0] if over else ' / '.join(why.split(chr(10))[-4:])}"
+                f" The app said {said[:200]!r}, and of what was saved the server answered {page.saves[-6:]}")
 
     def go(self, page, way):
         """None when the feature is there and can be used, and else what stood in the way."""
