@@ -27,6 +27,13 @@ and are left as they are.
   the DM presses one of the three nearest stat blocks, makes one in a short form, or says that it is no creature. Said once, it links everywhere in the book. The
   challenge of one you made is counted from its numbers.
 - **Link the creatures again**, on the adventure's page: for a stat block that was added later. Not a word changes, and it can be undone. Your own monsters are linked in a book that comes in.
+- **One map for a whole place.** The numbered pages or headings of a dungeon ("1. Porch", "2. Long Hall") become one map, with the ways between rooms as the words say them and
+  secret doors for the DM alone. A press on a room has "The party goes here" and "Open its scene". Players see no number.
+- **Draw this map again.** In the map room, under "Sizes and places", the map page of your own book stands beside the list of rooms. Press where each one is and the app draws its own map with
+  the rooms in those places. It follows the walls of each room by itself, and you can set the corners by hand, add a room, or take a picture from your computer. The
+  same walls and sizes are used in the scene of a room and in a fight there. The page of the book is never kept, copied or shown to a player.
+- **The lands where they belong.** The same guide places the lands of the world map, and with its width in miles the roads say how far it is, to the DM. A place on the world map opens its own map.
+- **New drawings on the maps:** waterfall, ledge and giant fungus.
 - **The arena: a fight on the squares of the living map.** Roll initiative with a scene open, and its map gets a grid of 5-foot squares, with
   everybody on it where the map had them. It can be small (20 by 20), standard (30 by 30), large (40 by 40) or large and wide (40 by 30), and the
   whole place or one room of it. The app suggests a size, and the DM picks. Walls, trees, tables, rivers and bridges on the map are walls,

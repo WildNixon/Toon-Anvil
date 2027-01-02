@@ -270,6 +270,14 @@ export async function bookLeaf(book, file) {
   return said;
 }
 
+/** A page of the DM's own book as a picture (a Blob), to draw its map again after it. */
+export async function bookPagePicture(book, page) {
+  const res = await fetch(`${serverBase()}/api/shelf/page?book=${encodeURIComponent(book)}&page=${page}`, { headers: authHeaders() }).catch(() => null);
+  if (!res) throw new Error(await noAnswer());
+  if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || 'The page could not be fetched.');
+  return res.blob();
+}
+
 /**
  * An adventure as the reader left it: { status, sections, monsters, items,
  * about }. The chapters of places in a book that is no adventure come the same

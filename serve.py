@@ -91,6 +91,7 @@ MANIFEST = LIBRARY / "_manifest.json"
 # Where the user's source PDFs LIVE, one category folder each - the inbox is
 # only a doorway. tools/shelf.py owns the layout; the routes here just call it.
 SHELF = LIBRARY / "shelf"
+_ONE_PICTURE = threading.Lock()        # pages are drawn one after another
 EXAMPLES = ROOT / "examples"
 
 DROP_SUFFIXES = {".html", ".htm", ".json", ".md", ".markdown", ".pdf", ".txt"}
@@ -5207,6 +5208,37 @@ class Handler(SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _page_picture(self, book: str, page: str) -> None:
+        """The caller has passed _shelf_guard(). The PDF is found in the list of
+        books by the name of its folder, never by a path that was sent."""
+        if not safe_name(book) or not re.fullmatch(r"[0-9]{1,5}", page):
+            return self._send_json({"error": "Which book, and which page?"}, 400)
+        digest, entry = next(((h, e) for h, e in read_manifest().get("processed", {}).items()
+                              if e.get("outputDir") and Path(e["outputDir"]).name == book), (None, None))
+        pdf = entry and (Path(entry["shelfPath"]) if entry.get("shelfPath") else INBOX / str(entry.get("file") or ""))
+        homes = [p.resolve() for p in (SHELF, INBOX)]
+        if not pdf or pdf.suffix.lower() != ".pdf" or not pdf.is_file() or not any(h in pdf.resolve().parents for h in homes) \
+                or (not entry.get("shelfPath") and inbox_hash(pdf) != digest):      # another file may have taken its name
+            return self._send_json({"error": "The PDF of this book is not on this computer any more."}, 404)
+        tools_on_path()
+        import page_picture                                    # noqa: PLC0415
+        # Whoever turned on and left is still drawn for. Nobody waits for more than one of them.
+        if not _ONE_PICTURE.acquire(timeout=page_picture.PATIENCE + 5):
+            return self._send_json({"error": "Another page is being drawn. Try it again in a moment."}, 503)
+        try:
+            body = page_picture.picture(pdf, int(page))
+        except page_picture.NoPicture as exc:
+            return self._send_json({"error": str(exc)}, 422)
+        finally:
+            _ONE_PICTURE.release()
+        self.send_response(200)
+        self.send_header("Content-Type", "image/jpeg")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
     def _give_recordings(self) -> None:
         """The zip is made on the disk: it can be bigger than what fits in memory twice."""
         begun = False
@@ -5548,6 +5580,10 @@ class Handler(SimpleHTTPRequestHandler):
             if not entry or parts[3] in _shelving:
                 return self._send_json({"error": "That book is not in the library."}, 404)
             return self._send_json(book_answer(entry, parts[3]))
+
+        if parts == ["api", "shelf", "page"]:
+            # A page of the DM's own book as a picture, to draw its map again after it.
+            return self._page_picture((query.get("book") or [""])[0], (query.get("page") or [""])[0])
 
         if len(parts) == 4 and parts[:3] == ["api", "shelf", "words"]:
             return self._send_json(*pictures_now(parts[3], "look" in parse_qs(parsed.query, keep_blank_values=True)))

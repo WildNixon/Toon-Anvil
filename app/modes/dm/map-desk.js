@@ -15,7 +15,9 @@ import { longHash } from '../../core/pages.js';
 import * as session from '../../core/session.js';
 import * as sfx from '../../core/sfx.js';
 import * as cast from '../../core/cast.js';
-import { patched, playersSee, sceneMap, worldMap } from '../../core/living-map.js';
+import { changeWhole, patched, playersSee, sceneMap, worldMap } from '../../core/living-map.js';
+import { placeAbove, placeOf, placesIn } from '../../core/place-map.js';
+import { FOOT } from '../../core/map-shape.js';
 import { EFFECTS, asItStands, begin, cuesOf, doCue, nextCue, readState, withOwn } from '../../core/map-play.js';
 import { regionPins } from '../../core/heights.js';
 import { sceneWith } from '../../core/screen.js';
@@ -67,7 +69,14 @@ export function stand(next) {
   if (casting()) soon();
 }
 /** The scene with the short pages that are in it (core/screen.js, joinShort), or a page that is no scene. */
-const pageOf = (id) => S.scenes.find((p) => p.id === id) || S.pages.find((p) => p.id === id) || null;
+const pageOf = (id) => newest(S.scenes.find((p) => p.id === id) || S.pages.find((p) => p.id === id) || null);
+/** What was saved here since the screen was drawn last. */
+const savedHere = new Map();
+const over = (saved, was) => (was.joined ? { ...saved, parts: was.parts, foes: was.foes, joined: was.joined } : saved);
+function newest(p) {
+  const saved = p && savedHere.get(p.id);
+  return saved && String(saved.updatedAt || '') > String(p.updatedAt || '') ? over(saved, p) : p;
+}
 /** What is shown follows the scene and the heroes: it goes out again when the players would see another picture. */
 let waits = false;
 function soon() {
@@ -104,14 +113,47 @@ const skyOf = (region) => { try { return region ? weatherFor(S.ctx.tables, { see
 const regions = () => list(S.campaign?.regions);
 const keptPatch = () => (at === 'world' ? S.campaign?.screen?.living : page?.run?.living) || {};
 
-function base(which = at, of = page) {
+/* ---- a whole place, out of all its pages (core/place-map.js) ---- */
+
+let whole = { of: null, pages: null, is: null };
+/** The page with the rooms of all its pages in it, where it is the head of a place, and otherwise as it is. */
+function wholeOf(of) {
+  if (!of?.within && !of?.adventure) return of;
+  if (whole.of === of && whole.pages === S.pages) return whole.is;
+  const raw = placesIn(S.pages).find((p) => p.page.id === of.id)?.page;
+  const is = (raw && placeOf({ ...raw, run: of.run, layIdea: of.layIdea }, S.pages)) || of;
+  whole = { of, pages: S.pages, is };
+  return is;
+}
+/** The places of the adventure, for the list of maps: [{ id, name, rooms }]. */
+export const placesHere = () => (S ? placesIn(S.pages).map((p) => ({ id: p.page.id, name: p.page.name || 'No name', rooms: p.rooms.length })) : []);
+/** The place that a scene is a room of: { id, name, n }, or null. */
+export function placeFor(page1) {
+  const found = S && page1 ? placeAbove(page1, S.pages) : null;
+  return found && { id: found.head.id, name: found.head.name || 'No name', n: found.n };
+}
+/** The room that this page is, as the map of its place has it. So its own map and a fight in it have that wall and that size. */
+function asRoom(of) {
+  const found = placeAbove(of, S.pages);
+  const head = found && newest(found.head);
+  if (!head?.run?.lay) return { of };
+  const room = sceneMap({ page: wholeOf(head) }).rooms.find((r) => r.n === found.n);
+  const lay = of.run?.lay || {};
+  const feet = (v) => Math.min(400, Math.max(5, Math.round(v / FOOT / 5) * 5));
+  const size = room?.sized && !lay.rooms?.[1] ? { w: feet(room.w), h: feet(room.h), shape: room.shape === 'round' ? 'round' : 'square' } : null;
+  return { like: room, of: size ? { ...of, run: { ...of.run, lay: { ...lay, rooms: { ...lay.rooms, 1: size } } } } : of };
+}
+
+function base(which = at, kept = page) {
   const heroes = party();
   if (which === 'world') {
-    return worldMap({ salt: keptPatch().salt || '', seed: keptPatch().seed || '', campaign: S.campaign, pages: S.pages, scenes: S.scenes, heroes, at: Object.fromEntries(regionPins(mapImage, S.campaign).map((p) => [p.id, [p.x, p.y]])), skies: Object.fromEntries(regions().map((r) => [r.id, skyOf(r)])) });
+    return worldMap({ salt: keptPatch().salt || '', seed: keptPatch().seed || '', campaign: S.campaign, pages: S.pages, scenes: S.scenes, heroes, at: { ...Object.fromEntries(regionPins(mapImage, S.campaign).map((p) => [p.id, [p.x, p.y]])), ...keptPatch().at }, miles: Number(keptPatch().scan?.feet) || null, tall: Number(keptPatch().scan?.tall) || null, skies: Object.fromEntries(regions().map((r) => [r.id, skyOf(r)])) });
   }
+  const head = wholeOf(kept);
+  const { of, like = null } = head.place ? { of: head } : asRoom(kept);
   const i = S.scenes.findIndex((p) => p.id === which);
   const region = regions().find((r) => r.id === (of.regionId || S.campaign.currentRegionId)) || null;
-  const map = sceneMap({ page: of, monsters: new Map((S.ctx.monsters || []).map((m) => [m.id, m])), people: S.people, heroes, next: i >= 0 && S.scenes[i + 1] ? [S.scenes[i + 1]] : [], sounds: soundsOf(of), region, sky: skyOf(region) });
+  const map = sceneMap({ page: of, like, monsters: new Map((S.ctx.monsters || []).map((m) => [m.id, m])), people: S.people, heroes, next: i >= 0 ? nextOf(i, of) : [], sounds: soundsOf(of), region, sky: skyOf(region) });
   const down = new Set(heroes.filter((h) => h.down).map((h) => `hero:${h.id}`));
   return { ...map, things: map.things.map((t) => (down.has(t.id) ? { ...t, fallen: true } : t)) };
 }
@@ -134,14 +176,23 @@ export function mapForFight() {
 /** The region the campaign is in now, for a fight that is in no scene. */
 export const regionNow = () => regions().find((r) => r.id === S?.campaign?.currentRegionId) || null;
 
+/** Where they go on to: what comes after this scene, and of a whole place what comes after its last room. */
+function nextOf(i, of) {
+  const inside = new Set((of.place?.rows || []).map((r) => r.page));
+  let j = i + 1;
+  while (S.scenes[j] && (inside.has(S.scenes[j].id) || (of.place && (S.scenes[j].depth ?? 1) > (of.depth ?? 1)))) j += 1;
+  return S.scenes[j] ? [S.scenes[j]] : [];
+}
+
 /** Everything the room draws. `map` is as the DM set it up, `now` as it stands. */
 export function desk() {
   if (!S?.campaign || !at || (at !== 'world' && !page)) return null;
   const patch = keptPatch();
   const map = patched(base(), patch);
   const lines = (p) => linesOfPerson(p.id.replace(/^person:/, '')).map((x) => spoken(x.text || '')).filter(Boolean);
-  const cues = withOwn(cuesOf(map, page, { lines }), patch.cues);
-  return { at, page, patch, map, cues, st, now: asItStands(map, st), playing: playing || watching, on, begun: playing || watching || st.done.length > 0, casting: on.tv || on.phones };
+  const shown = at === 'world' ? null : wholeOf(page);
+  const cues = withOwn(cuesOf(map, shown, { lines }), patch.cues);
+  return { at, page: shown, patch, map, cues, st, now: asItStands(map, st), playing: playing || watching, on, begun: playing || watching || st.done.length > 0, casting: on.tv || on.phones };
 }
 /** A fight on the squares of the scene that is shown: what the screens get then (lanes.js says it here). */
 let arena = () => null;
@@ -455,6 +506,13 @@ export const stop = byHand(() => {
 });
 export const show = byHand((what, yes) => { on = { ...on, [what]: yes }; send(); });
 
+/** The party goes into a room of the map: it comes into sight, they walk there, and the screens look at it. */
+export const enter = byHand((id) => {
+  const d = desk();
+  const r = d?.map.rooms.find((x) => x.id === id);
+  if (r) go(d, { id: `cue:room:${id}`, name: r.name, wait: 3, acts: [{ do: 'show', who: id }, { do: 'move', who: 'party', to: id }, { do: 'look', at: id }] });
+});
+
 /** One recording by hand: a second press stops it. What lies under goes on. */
 export function toggleSound(x) {
   if (x.kind === 'sound') { if (bedsNow().includes(x.id)) stopBeds([x.id]); else startBed(x); } else { voice = null; playLine(x.id, x); }
@@ -473,10 +531,37 @@ export async function keepLay(change) {
     return true;
   } catch (err) { toast(err.message || String(err), 'bad'); tell(); return false; }
 }
+/**
+ * The rooms or lands were put in other places (scan-guide.js). What the DM had moved by hand goes along with its room,
+ * and does not stay lying where there is none any more.
+ */
+export async function putAgain({ at: spots, edge, more, scan }) {
+  const was = desk();
+  if (!was) return false;
+  const patch = keptPatch();
+  const old = was.map;
+  const ok = at === 'world'
+    ? await keep((p) => changeWhole(p, { at: Object.fromEntries(was.map.lands.flatMap((l, i) => (spots[i + 1] ? [[l.region || l.id, spots[i + 1]]] : []))), scan }))
+    : await keepLay((lay) => ({ ...lay, v: 1, no: lay?.no || [], at: spots, edge, more, scan }));
+  if (!ok) return false;
+  const now = base();
+  const [from, to] = [old, now].map((m) => new Map([...m.rooms, ...m.lands].map((r) => [r.id, r])));
+  const along = (t, room) => { const [a, b] = [from.get(room), to.get(room)]; return !a || !b ? t : { ...t, x: Math.round(b.x + ((t.x - a.x) / a.w) * b.w * 0.9), y: Math.round(b.y + ((t.y - a.y) / a.h) * b.h * 0.9) }; };
+  const roomOf = new Map(old.things.map((t) => [t.id, t.room]));
+  const moved = (list1) => list1.some(([, t]) => Number.isFinite(t?.x));
+  const things = Object.entries(patch.things || {});
+  // Rooms that were dragged lie where the guide has them now.
+  const rooms = Object.fromEntries(Object.entries(patch.rooms || {}).map(([id, { x: _x, y: _y, ...r }]) => [id, r]));
+  if (moved(things) || patch.add?.length || moved(Object.entries(patch.rooms || {}))) {
+    await keep((p) => ({ ...p, rooms, things: Object.fromEntries(things.map(([id, t]) => [id, Number.isFinite(t?.x) ? along(t, roomOf.get(id)) : t])), ...(p.add ? { add: p.add.map((t) => along(t, roomOf.get(t.id))) } : {}) }));
+  }
+  return true;
+}
 /** Change a page through the DM's screen. The one that is open here goes on as it was saved. */
 export async function writePage(which, change) {
   const saved = await S.write(which, change);
-  if (saved?.id === at) page = page.joined ? { ...saved, parts: page.parts, foes: page.foes, joined: page.joined } : saved;
+  if (saved) savedHere.set(saved.id, saved);
+  if (saved?.id === at) page = over(saved, page);
   return saved;
 }
 export async function keep(change) {
@@ -490,7 +575,8 @@ export async function keep(change) {
       S = { ...S, campaign: S.now() };
     } else {
       const saved = await S.write(page, (p) => ({ ...p, run: { ...(p.run || {}), living: write(p.run?.living) } }));
-      if (saved?.id === at) page = page.joined ? { ...saved, parts: page.parts, foes: page.foes, joined: page.joined } : saved;
+      if (saved) savedHere.set(saved.id, saved);
+      if (saved?.id === at) page = over(saved, page);
     }
     if (at === where) send(); else tell();
     return true;

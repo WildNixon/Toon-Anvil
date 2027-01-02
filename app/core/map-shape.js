@@ -13,8 +13,10 @@ export const FOOT = 8;
 /** A Medium piece is drawn 54 points across. Where the size of a room is true it is made small enough for its square. */
 export const TRUE_PIECE = 0.72;
 
+/** The outline of a room that the DM drew or that follows the book's map: points from its middle, in parts of its size. */
+const drawn = (r) => r.poly.map(([x, y]) => [Math.round(r.x + x * r.w), Math.round(r.y + y * r.h)]);
 /** The wall of a room. One whose size is known is just that large: straight walls, or a true round. */
-export const wallOf = (r) => (r.shape ? exactly(r) : blob({ seed: r.seed, x: r.x, y: r.y, w: r.w, h: r.h, square: r.square, n: r.square ? 40 : 56 }));
+export const wallOf = (r) => (r.poly ? drawn(r) : r.shape ? exactly(r) : blob({ seed: r.seed, x: r.x, y: r.y, w: r.w, h: r.h, square: r.square, n: r.square ? 40 : 56 }));
 function exactly({ shape, x, y, w, h }) {
   if (shape === 'round') return Array.from({ length: 56 }, (_, i) => { const a = (i / 56) * Math.PI * 2; return [Math.round(x + Math.cos(a) * w / 2), Math.round(y + Math.sin(a) * h / 2)]; });
   const [l, t] = [x - w / 2, y - h / 2];

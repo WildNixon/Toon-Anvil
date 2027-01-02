@@ -197,6 +197,13 @@ export function livingMap({ dim = 1, follow = false, onPick = null, onMove = nul
   function feetOf(r) {
     const step = r.grid * FOOT;
     const [a, b] = [r.w / 2, r.h / 2];
+    if (r.poly) {
+      // A wall that goes in and out: the squares whose middle lies inside it.
+      const wall = wallOf(r);
+      let d = '';
+      for (let y = -b; y < b; y += step) for (let x = -a; x < a; x += step) if (inside([r.x + x + step / 2, r.y + y + step / 2], wall)) d += `M${r.x + x},${r.y + y}h${step}v${step}h${-step}z`;
+      return s('path', { class: 'lm-feet', d, fill: 'none', stroke: '#f4ead2', 'stroke-width': 1.5, opacity: 0.42 });
+    }
     const reach = (at, along, across) => (r.shape === 'round' ? across * Math.sqrt(Math.max(0, 1 - (at / along) ** 2)) : across);
     let d = '';
     for (let x = step - a; x < a - 1; x += step) { const y = Math.round(reach(x, a, b)); d += `M${r.x + x},${r.y - y}V${r.y + y}`; }
@@ -298,6 +305,7 @@ export function livingMap({ dim = 1, follow = false, onPick = null, onMove = nul
       const d = `M${a.x},${a.y}Q${Math.round(mx)},${Math.round(my)} ${b.x},${b.y}`;
       g.append(s('path', { d, stroke: '#eaf6fa', 'stroke-width': 16, opacity: 0.22, fill: 'none', 'stroke-linecap': 'round' }), s('path', { class: 'lm-stream', d, stroke: '#fff', 'stroke-width': 5, 'stroke-dasharray': '30 26', fill: 'none', 'stroke-linecap': 'round', opacity: 0.9 }));
     }
+    const says = (r) => { const [a, b] = [at.get(r.a), at.get(r.b)]; if (r.miles && a && b) { const [x, y] = [(a.x + b.x) / 2 + (b.y - a.y) * 0.08, (a.y + b.y) / 2 - (b.x - a.x) * 0.08].map(Math.round); g.append(s('text', { class: 'lm-miles', x, y, 'text-anchor': 'middle' }, r.miles === 1 ? '1 mile' : `${r.miles.toLocaleString('en-US')} miles`)); } };
     for (const l of pic.lands) {
       const pts = blob({ seed: l.seed, x: l.x, y: l.y, w: l.w, h: l.h, n: 84 });
       const [light, deep] = LANDS[l.terrain] || LANDS.forest;
@@ -320,6 +328,7 @@ export function livingMap({ dim = 1, follow = false, onPick = null, onMove = nul
       set.sort((a, b) => a[1] - b[1]).forEach(([a, b, name, k]) => body.append(drawing(name, { transform: `translate(${Math.round(a)} ${Math.round(b)}) scale(${k.toFixed(2)})` })));
       g.append(body);
     }
+    pic.roads.forEach(says);
   }
 
   /* ---- who and what stands there ---- */

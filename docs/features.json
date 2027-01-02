@@ -1288,6 +1288,22 @@
      ]
     },
     {
+     "id": "place-map",
+     "who": "dm",
+     "name": "The map of a whole place",
+     "what": "All rooms of a dungeon on one map, and the map page of the DM's own book beside it to put them where they belong.",
+     "at": [
+      "dm-screen/out"
+     ],
+     "from": [
+      "modes/dm/scan-guide.js",
+      "core/place-map.js",
+      "core/trace.js"
+     ],
+     "needs": "An adventure out of a book.",
+     "by": "test_book_to_table.py:test_the_map_of_a_whole_place_is_drawn_again_after_the_book"
+    },
+    {
      "id": "room-sizes",
      "who": "dm",
      "name": "Sizes and places",
@@ -1803,7 +1819,8 @@
      "name": "Creatures without a stat block",
      "what": "Who a book sends against the party without numbers, with a stand-in at one press, a form to make one, and every place linked.",
      "at": [
-      "dm-deck"
+      "dm-deck",
+      "dm-book"
      ],
      "from": [
       "modes/dm/lacking-box.js",

@@ -36,3 +36,13 @@ button.mr-name { cursor: pointer; text-decoration: underline; text-decoration-th
   .map-room { grid: auto minmax(38vh, 1fr) auto minmax(0, 1fr) / minmax(0, 1fr); }
   .mr-side { grid-column: 1; grid-row: 4; }
 }
+/* The guide to draw a map again (scan-guide.js): the page of the book, and the rooms beside it. */
+.sg-stage { height: 100%; overflow: auto; background: #1c1917; border-radius: 6px; }
+.sg-pic { display: block; margin: 0 auto; cursor: crosshair; outline-offset: -3px; user-select: none; }
+.sg-wall { fill: rgba(64, 168, 255, .26); stroke: #0b5fb0; stroke-width: 3; pointer-events: none; }
+.sg-wall.is-now { fill: rgba(255, 196, 64, .3); stroke: #c25a00; stroke-width: 4; }
+.sg-spot { pointer-events: none; } .sg-spot circle { fill: #0b3d73; stroke: #fff; stroke-width: 2.5; } .sg-spot text { fill: #fff; font: 700 14px 'Alegreya Sans', system-ui, sans-serif; }
+.sg-spot.is-now circle { fill: #a34400; }
+.sg-corner { fill: #fff; stroke: #a34400; stroke-width: 3; cursor: move; }
+.sg-side .btnrow { flex-wrap: wrap; } .sg-say { margin: 4px 0 8px; font-weight: 600; }
+.sg-page input { width: 76px; } .sg-feet { display: grid; gap: 3px; margin: 8px 0; } .sg-feet input { width: 110px; }

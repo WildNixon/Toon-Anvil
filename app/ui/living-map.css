@@ -28,6 +28,7 @@
 .lm-name.is-hidden text { fill: #d8dce4; font-style: italic; }
 .lm-place text { font-family: Cinzel, Georgia, serif; font-size: max(calc(15px * var(--lm-k, 1)), 22px); letter-spacing: .06em; fill: #fbf3dc; }
 .lm-place.is-land text { font-size: max(calc(17px * var(--lm-k, 1)), 30px); text-transform: uppercase; fill: #14243f; stroke: rgba(246, 250, 252, .9); }
+.lm-miles { font: 700 24px 'Alegreya Sans', system-ui, sans-serif; fill: #14243f; paint-order: stroke; stroke: rgba(246, 250, 252, .9); stroke-width: 6px; stroke-linejoin: round; }
 .lm-ring { fill: none; stroke: #ffd34d; stroke-width: 5; stroke-dasharray: 12 8; }
 
 .lm-flame { transform-box: fill-box; transform-origin: 50% 100%; animation: lm-flicker .5s ease-in-out infinite alternate; }

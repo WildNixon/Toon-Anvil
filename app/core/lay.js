@@ -149,6 +149,28 @@ export function joinIn(said, rows, from) {
   return to && to.n !== from ? { to: to.n, wall: m[1].toLowerCase() } : null;
 }
 
+const REF = '(?:areas?|rooms?|chambers?|caves?|caverns?)\\s+[A-Z]{0,2}(\\d{1,2})([a-z])?\\b';
+const WAY = '(?:doors?|doorways?|double doors|archways?|arch|passages?|passageways?|corridors?|hallways?|tunnels?|stairs?|staircases?|stairways?|steps|exits?|openings?|gates?|bridges?|ladders?|shafts?|paths?|ramps?|ledges?|ways?|cracks?|crevices?|hatch|trapdoors?)';
+const LEADS = new RegExp(`\\b(?:lead(?:s|ing)?|open(?:s|ing)?|goes|going|connect(?:s|ing|ed)?|continue(?:s|ing)?|runs?|running|descend(?:s|ing)?|climb(?:s|ing)?|ascend(?:s|ing)?|slop(?:es?|ing))\\b[^.;]{0,50}?\\b(?:to|into|with|onto|towards?)\\b[^.;]{0,24}?\\b${REF}`, 'i');
+const WAY_TO = new RegExp(`\\b${WAY}\\b[^.;]{0,40}?\\b(?:to|into|from)\\s+(?:the )?${REF}`, 'i');
+/** All the ways that a sentence says of a room: [{ to, wall, hidden }]. `wall` is null where it does not say through which. */
+export function joinsIn(said, rows, from) {
+  const out = [];
+  const one = joinIn(said, rows, from);
+  const secret = (t) => /\b(?:secret|hidden|concealed)\b/i.test(t);
+  for (const part of String(said).split(/[;:]|,?\s+(?:and|while|but)\s+(?=(?:an?|the|another|one|two)\s|(?:north|south|east|west|up|down)\b)|,\s+(?=(?:an?|another|one)\s)/i)) {
+    const m = LEADS.exec(part) || WAY_TO.exec(part);
+    if (!m || /\b(?:see|hears?|heard|noise|reinforcements?|arrives?|comes? from|retreats?|flees?)\b/i.test(part.slice(0, m.index + 1))) continue;
+    const n = m[2] ? Number(m[1]) * 100 + m[2].toLowerCase().charCodeAt(0) - 96 : Number(m[1]);
+    if (n === from || !rows.some((r) => r.n === n) || out.some((j) => j.to === n)) continue;
+    const before = [...part.slice(0, m.index + m[0].length).matchAll(/\b(north|south|east|west)(?:east|west)?(?:ern)?\b/gi)].at(-1)?.[1];
+    const after = /^\)?,?\s+to the (north|south|east|west)/i.exec(part.slice(m.index + m[0].length))?.[1];
+    out.push({ to: n, wall: (after || before)?.toLowerCase() || null, hidden: secret(part) });
+  }
+  if (one && !out.some((j) => j.to === one.to)) out.push({ ...one, hidden: secret(said) });
+  return out;
+}
+
 /* ------------------------------------------------------------------ */
 /* what a scene says                                                   */
 /* ------------------------------------------------------------------ */
@@ -177,8 +199,10 @@ export function lookAt(page, map) {
       const had = out.rooms[n];
       // Both sides are more than one, and the first that is said counts.
       if (size && (!had || ((had.w === null || had.h === null) && size.w !== null && size.h !== null))) out.rooms[n] = { ...size, s: p.s };
-      const way = rows.length ? joinIn(p.text, rows, n) : null;
-      if (way && !out.joins.some((j) => (j.a === n && j.b === way.to) || (j.b === n && j.a === way.to))) out.joins.push({ a: n, b: way.to, wall: way.wall, s: p.s });
+      for (const way of rows.length ? joinsIn(p.text, rows, n) : []) {
+        const had = out.joins.find((j) => (j.a === n && j.b === way.to) || (j.b === n && j.a === way.to));
+        if (!had) out.joins.push({ a: n, b: way.to, wall: way.wall, s: p.s }); else if (!had.wall && way.wall) Object.assign(had, { a: n, b: way.to, wall: way.wall, s: p.s });
+      }
     }
     const here = things.filter((t) => n === null || t.room === `room:${n}`);
     for (const { id, place } of placesIn(p.text, here)) out.things[id] ||= { place, s: p.s };
@@ -281,7 +305,7 @@ export function rowsOf(page, map) {
   return out.filter((r) => r.kind === 'room' || r.kept || r.said);
 }
 /** Is a row ready to be kept as it is? A room needs both its sides. */
-export const isWhole = (row) => Boolean(row.said) && (row.kind !== 'room' || (row.said.w !== null && row.said.h !== null));
+export const isWhole = (row) => Boolean(row.said) && (row.kind !== 'join' || Boolean(row.said.wall)) && (row.kind !== 'room' || (row.said.w !== null && row.said.h !== null));
 /** Was it kept from other words than the page has now? */
 export const isStale = (page) => Boolean(page.run?.lay?.of) && page.run.lay.of !== markOfPage(page);
 
@@ -290,7 +314,7 @@ export function rowWords(kind, v) {
   if (!v) return '';
   if (kind === 'room') return v.w === null || v.h === null ? `${v.w ?? v.h} feet ${v.w === null ? 'long' : 'wide'}` : v.shape === 'round' && v.w === v.h ? `${v.w} feet across, round` : `${v.w} by ${v.h} feet${v.shape === 'round' ? ', round' : ''}`;
   if (kind === 'thing') return PLACES[v.place]?.[0] || '';
-  if (kind === 'join') return `through the ${v.wall} wall`;
+  if (kind === 'join') return v.wall ? `through the ${v.wall} wall` : 'through a wall that the book does not name';
   return { party: 'the party is surprised', foes: 'the foes are surprised', nobody: 'nobody is surprised' }[v.surprised] || '';
 }
 

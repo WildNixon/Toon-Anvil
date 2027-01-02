@@ -25,12 +25,16 @@ import { state as fight } from './runner.js';
 import { btn, fine, pick } from './screen-parts.js';
 import * as desk from './map-desk.js';
 import { layTab } from './lay-tab.js';
+import { endGuide, guide, openGuide, shutGuide } from './scan-guide.js';
+import { spotsOf } from '../../core/living-map.js';
+import { inside as isIn, wallOf } from '../../core/map-shape.js';
 import { FOOT } from '../../core/map-shape.js';
 
 let room = null;           // { node, map, side, top, foot, back }
 let S = null;
 let tab = 'cues';
 let picked = null;
+let pickedRoom = null;     // a room of a whole place
 let asPlayers = false;
 let adding = null;         // what the next press on the map puts there
 let measuring = null;      // what was pressed to measure from: [] when nothing yet
@@ -76,7 +80,10 @@ export function mapStrip(from) {
 function stripRow(d, from, open) {
   const row = [];
   if (d?.casting) row.push(el('span', { class: 'chip' }, d.playing ? 'Playing' : 'Shown'), el('strong', {}, nameOf(d)), btn('Open', open(d.at), { name: 'Open the map that is shown', keep: 'maproom:shown' }), btn('Stop', () => { desk.stop(); from.redraw(); }, { name: 'Stop showing the map', keep: 'maproom:stop' }));
-  else row.push(from.scene ? btn('Map of this scene', open(from.scene.id), { kind: 'small', keep: 'maproom:scene' }) : null, btn('World map', open('world'), { keep: 'maproom:world' }));
+  else {
+    const place = from.scene && desk.placeFor(from.scene);
+    row.push(from.scene ? btn('Map of this scene', open(from.scene.id), { kind: 'small', keep: 'maproom:scene' }) : null, place ? btn(`Map of ${place.name}`, open(place.id), { keep: 'maproom:place', name: `Map of the whole place: ${place.name}` }) : null, btn('World map', open('world'), { keep: 'maproom:world' }));
+  }
   return row;
 }
 const nameOf = (d) => (d.at === 'world' ? 'The world' : d.page?.name || 'No name');
@@ -99,7 +106,7 @@ function build() {
     if (e.key === 'Tab') tabRound(e, node, 'button, input, select, textarea, [tabindex="0"]');
     if (e.key !== 'Escape' || document.querySelector('.sheet-backdrop')) return;
     e.stopPropagation();
-    if (measuring) { measuring = null; draw(); } else if (adding || writing) { adding = writing = null; room.side.replaceChildren(); draw(); } else shut();
+    if (guide()) leaveGuide(); else if (measuring) { measuring = null; draw(); } else if (adding || writing) { adding = writing = null; room.side.replaceChildren(); draw(); } else shut();
   };
   node.addEventListener('keydown', keys);
   // While somebody types, the side is not drawn again. Once they are done it is, but not under the button they pressed.
@@ -116,9 +123,10 @@ let stopHearing = () => {};
 
 export function shut() {
   if (!room) return;
+  leaveGuide();
   const { node, map, theirs, back } = room;
   room = null;
-  adding = writing = picked = measuring = null;
+  adding = writing = picked = pickedRoom = measuring = null;
   asPlayers = false;
   stopHearing();
   desk.onDesk(() => {});
@@ -133,7 +141,7 @@ addEventListener('hashchange', () => { if (room && !location.hash.startsWith('#d
 
 /* ---------- drawing ---------- */
 
-const isTyping = (n) => n?.matches?.('textarea, input:not([type]), input[type="text"]') === true;
+const isTyping = (n) => n?.matches?.('textarea, input:not([type]), input[type="text"], .sg-side input[type="number"]') === true;
 const spotIn = (n) => n.dataset?.keep || (n.getAttribute?.('role') === 'tab' ? `tab:${n.textContent}` : null);
 
 function draw() {
@@ -146,6 +154,18 @@ function draw() {
   const opened = new Set([...room.side.querySelectorAll('details[open]')].map((n) => n.dataset.more));
   const scroll = room.side.querySelector('.mr-list')?.scrollTop || 0;
   room.top.replaceChildren(...topRow(d));
+  const g = guide();
+  room.node.classList.toggle('is-guide', Boolean(g));
+  if (g) {
+    if (room.stage.firstChild !== g.stage) room.stage.replaceChildren(g.stage);
+    room.foot.textContent = 'This is the book\u2019s page, for you alone. Press the picture where each one is. Escape leaves it, with what is placed.';
+    if (!(room.side.contains(at) && isTyping(at))) {
+      room.side.replaceChildren(el('div', { class: 'mr-list sg-side' }, ...g.side.filter(Boolean)));
+      room.side.querySelector('.mr-list').scrollTop = scroll;
+      if (key) [...room.side.querySelectorAll('[data-keep]')].find((n) => n.dataset.keep === key)?.focus({ preventScroll: true });
+    }
+    return;
+  }
   const shown = asPlayers ? room.theirs : room.map;
   if (room.stage.firstChild !== shown.node) room.stage.replaceChildren(shown.node);
   if (asPlayers) room.theirs.draw(desk.seenByPlayers());
@@ -166,7 +186,7 @@ function draw() {
   if (!form && !(room.side.contains(at) && isTyping(at))) {
     if (d.at === 'world' && tab === 'lay') tab = 'cues';
     const row = tabs({ items: TABS.filter((t) => t.id !== 'lay' || d.at !== 'world'), active: tab, onSelect: (id) => { tab = id; writing = null; draw(); } });
-    room.side.replaceChildren(row, el('div', { class: 'mr-list' }, ...{ cues: cuesTab, things: thingsTab, lay: (x) => layTab({ page: x.page, map: x.map, keep: desk.keepLay, write: desk.writePage, redraw: draw }), sound: soundTab, look: lookTab }[tab](d).filter(Boolean)));
+    room.side.replaceChildren(row, el('div', { class: 'mr-list' }, ...{ cues: cuesTab, things: thingsTab, lay: (x) => layTab({ page: x.page, map: x.map, keep: desk.keepLay, write: desk.writePage, redraw: draw, again: () => drawAgain(x) }), sound: soundTab, look: lookTab }[tab](d).filter(Boolean)));
     room.side.querySelector('.mr-list').scrollTop = scroll;
     for (const n of room.side.querySelectorAll('details')) if (opened.has(n.dataset.more)) n.open = true;
     if (writing) room.side.querySelector('.mr-write input')?.focus();
@@ -179,9 +199,12 @@ function topRow(d) {
   const { screens = 0 } = cast.castNow();
   // With a book open the scenes are that book's. A place of the DM's own has its map all the same.
   const own = S.pages.filter((p) => p.kind === 'place' && !p._error && !p.adventure && !p.within && !p.boxOf && p.id !== d.at && !S.scenes.some((s) => s.id === p.id));
-  const choose = el('select', { 'aria-label': 'Which map', 'data-keep': 'mr:which', onChange: (e) => { picked = null; writing = null; desk.open(e.target.value); } },
+  const wholes = desk.placesHere();
+  const heads = new Set(wholes.map((p) => p.id));
+  const choose = el('select', { 'aria-label': 'Which map', 'data-keep': 'mr:which', onChange: (e) => { leaveGuide(); picked = pickedRoom = null; writing = null; desk.open(e.target.value); } },
     el('option', { value: 'world', selected: d.at === 'world' || null }, 'The world'),
-    el('optgroup', { label: 'Scenes' }, [...S.scenes, ...(d.page && !S.scenes.some((p) => p.id === d.at) ? [d.page] : [])].map((p) => el('option', { value: p.id, selected: p.id === d.at || null }, `${'\u2003'.repeat(Math.max(0, (p.depth ?? 1) - 1))}${p.name || 'No name'}`))),
+    el('optgroup', { label: 'Scenes' }, [...S.scenes, ...(d.page && !S.scenes.some((p) => p.id === d.at) ? [d.page] : [])].filter((p) => !heads.has(p.id)).map((p) => el('option', { value: p.id, selected: p.id === d.at || null }, `${'\u2003'.repeat(Math.max(0, (p.depth ?? 1) - 1))}${p.name || 'No name'}`))),
+    wholes.length ? el('optgroup', { label: 'Whole places' }, wholes.map((p) => el('option', { value: p.id, selected: p.id === d.at || null }, `${p.name} (${p.rooms} rooms)`))) : null,
     own.length ? el('optgroup', { label: 'Your own places' }, own.map((p) => el('option', { value: p.id }, p.name || 'No name'))) : null);
   const waits = d.cues.some((c) => c.on === 'play' && !d.st.done.includes(c.id));
   const toggle = (what, words) => btn(words, () => desk.show(what, !d.on[what]), { kind: d.on[what] ? 'small' : 'ghost small', pressed: d.on[what], keep: `mr:${what}`, off: !cast.canCast() });
@@ -292,9 +315,41 @@ function thingsTab(d) {
     el('div', { class: 'btnrow' }, el('select', { 'aria-label': 'Add something', 'data-keep': 'mr:add', onChange: (e) => { const [draw1, name] = DRAWN.find(([id]) => id === e.target.value) || []; adding = draw1 ? { draw: draw1, name } : null; asPlayers = false; draw(); } },
     el('option', { value: '' }, 'Add something'), DRAWN.map(([id, name]) => el('option', { value: id, selected: adding?.draw === id || null }, name))),
   off ? btn(`Bring back what I took off (${off})`, () => desk.keep(bringBack), { keep: 'mr:off' }) : null),
-  places.length ? [el('h3', {}, d.at === 'world' ? 'Lands' : 'Rooms'), el('ul', { class: 'mr-things' }, places.map((r) => el('li', { class: 'mr-thing' }, el('span', { class: 'mr-name' }, r.name || 'No name'), eye(r, 'room'))))] : null,
+  places.length ? [el('h3', {}, d.at === 'world' ? 'Lands' : 'Rooms'), el('ul', { class: 'mr-things' }, places.map((r) => roomRow(d, r, eye(r, 'room'))))] : null,
+  d.at === 'world' && d.map.lands.length > 1 ? el('div', { class: 'btnrow' }, btn('Put the lands where they belong', () => drawAgain(d), { keep: 'mr:lands' })) : null,
   ...order.map((name) => [el('h3', {}, name), name === KINDS.prop && plain(groups.get(name)).length > 1 ? btn(`Show all but the secret ones (${plain(groups.get(name)).length})`, () => showAll(d, plain(groups.get(name))), { keep: 'mr:showall' }) : null, el('ul', { class: 'mr-things' }, groups.get(name).map(row))])].flat().filter(Boolean);
 }
+
+/** A room or a land. Of a whole place a room has its scene, and the party can go there. */
+function roomRow(d, r, eye) {
+  if (!d.map.place) return el('li', { class: 'mr-thing' }, el('span', { class: 'mr-name' }, r.name || 'No name'), eye);
+  const on = r.id === pickedRoom;
+  const scene = S.scenes.some((p) => p.id === r.page) ? r.page : null;
+  return el('li', { class: `mr-thing${on ? ' is-picked' : ''}`, 'data-room': r.id },
+    el('button', { type: 'button', class: 'mr-name', 'aria-expanded': String(on), 'data-keep': `mr:room:${r.id}`, onClick: () => { pickedRoom = on ? null : r.id; draw(); if (!on) room.map.see(r.x, r.y, Math.min(room.map.view?.w || 1100, 1300)); } }, `${r.n}. ${r.name || 'No name'}`), eye,
+    on ? el('div', { class: 'mr-form' }, r.text ? fine(r.text) : null, el('div', { class: 'btnrow' }, btn('The party goes here', () => desk.enter(r.id), { kind: 'small', keep: `mr:enter:${r.id}` }),
+      scene ? btn('Open its scene', async () => { await S.pickScene(scene); shut(); }, { keep: `mr:open:${r.id}` }) : null)) : null);
+}
+
+/** "Draw this map again", and the lands of the world: the page of the book beside the list (scan-guide.js). */
+function drawAgain(d) {
+  const world = d.at === 'world';
+  const pages = world ? S.scenes : [d.page, ...S.pages.filter((p) => p.within && p.within === d.page.within)];
+  const maps = [...new Set(pages.flatMap((p) => (p.parts || []).flatMap((x) => [...String(x.text || '').matchAll(/\bmap is on page (\d+) of the book/gi)].map((m) => Number(m[1])))))].sort((a, b) => a - b);
+  const from = world ? 1 : d.page.bookPage || 1;
+  const near = maps.slice().sort((a, b) => Math.abs(a - from) - Math.abs(b - from));
+  const lay = d.page?.run?.lay || {};
+  const spots = world ? null : spotsOf(d.page);
+  asPlayers = false;
+  adding = measuring = writing = null;
+  openGuide({ rooms: !world, title: world ? 'Where the lands are' : `Draw this map again: ${nameOf(d)}`, book: (world ? S.scenes.find((p) => p.book) : d.page)?.book || null, pages: near, page: near[0] || from, redraw: draw, away: draw,
+    rows: world ? d.map.lands.map((l, i) => ({ n: i + 1, name: l.name })) : d.map.rooms.map((r) => ({ n: r.n, name: r.name || 'No name' })),
+    start: world ? { at: Object.fromEntries(d.map.lands.flatMap((l, i) => (d.patch.at?.[l.region || l.id] ? [[i + 1, d.patch.at[l.region || l.id]]] : []))), scan: d.patch.scan } : { at: Object.fromEntries(spots.at), edge: Object.fromEntries(spots.edge), more: lay.more, scan: lay.scan },
+    draw: async (out) => { if (await desk.putAgain(out)) { room?.map.all(); toast(world ? 'The lands lie as on your map.' : 'The map is drawn. Its walls, light and things are the app\u2019s own.', 'ok'); } draw(); } });
+  draw();
+}
+/** Whatever way the guide is left, what was placed is drawn. */
+function leaveGuide() { if (guide()?.changed) endGuide(); else if (guide()) { shutGuide(); draw(); } }
 
 function thingForm(d, t) {
   const sizes = [[0.7, 'Small'], [1, 'Usual'], [1.4, 'Large'], [2, 'Huge']];
@@ -302,6 +357,7 @@ function thingForm(d, t) {
   const heroish = ['hero', 'party'].includes(t.kind);
   const own = t.kind === 'person' ? desk.linesHere(t.id) : t.kind === 'sound' ? [...desk.heard(d).under, ...desk.heard(d).once].filter((x) => x.id === t.sound) : [];
   return el('div', { class: 'mr-form' }, t.note ? fine(t.note) : null,
+    t.kind === 'place' && t.page ? el('div', { class: 'btnrow' }, btn('Open its map', () => { picked = null; desk.open(t.page); }, { kind: 'small', keep: `mr:itsmap:${t.id}` })) : null,
     own.length ? el('ul', { class: 'line-list', 'aria-label': 'What is recorded' }, own.map((x) => soundRow(x, x.name || spoken(x.text || '')))) : null,
     t.own || heroish ? null : el('label', {}, 'What the players call it', el('input', { type: 'text', maxlength: '60', value: t.label || '', placeholder: 'No name', 'data-keep': `mr:label:${t.id}`, onChange: (e) => change(d, t.id, { label: e.target.value.trim() }) })),
     heroish || t.own ? null : pick(`mr:does:${t.id}`, 'What it does by itself', Object.entries(HABITS), t.does, (v) => (d.begun ? desk.forNow((st) => ({ does: { ...st.does, [t.id]: v } })) : change(d, t.id, { does: v }))),
@@ -379,6 +435,11 @@ function press(id, at, fromList = false) {
     const near = [...d.map.rooms, ...d.map.lands].sort((x, y) => Math.hypot(x.x - at[0], x.y - at[1]) - Math.hypot(y.x - at[0], y.y - at[1]))[0];
     desk.keep((p) => addThing(p, { id: makeId('own'), kind: 'prop', draw: a.draw, name: a.name, label: a.name, x: at[0], y: at[1], room: near?.id }));
     return;
+  }
+  // The floor of a room of a whole place was pressed.
+  if (!id && at && d.map.place && !writing) {
+    const r = d.now.rooms.find((x) => isIn(at, wallOf(x)));
+    if (r) { picked = null; pickedRoom = r.id; tab = 'things'; draw(); room.side.querySelector(`[data-room="${r.id}"]`)?.scrollIntoView({ block: 'nearest' }); return; }
   }
   picked = id;
   if (id && !fromList && !writing) { tab = 'things'; }

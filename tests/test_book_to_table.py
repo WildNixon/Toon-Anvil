@@ -4,10 +4,16 @@ Every sentence and every name in here is made up for these tests.
 """
 from __future__ import annotations
 
+import io
 import json
 import unittest
+from unittest import mock
 
+import serve
+import table
 import tests.test_v361_adventure as adventure
+from extras import missing
+from tests._harness import LiveServer
 from tests.test_items import NODE, ask
 
 setUpModule, tearDownModule = adventure.setUpModule, adventure.tearDownModule
@@ -37,6 +43,142 @@ const srd = (await read('compendium/monsters.json')).filter((m) => !m.legacy);
 const link = linker([{ id: 'own-mire', name: 'Mire Hag Sister' }], srd);
 const page = (text, kind = 'text') => ({ id: 'p', parts: [{ id: 'a', kind, text: link(text) }] });
 """
+
+
+class ThePageAsAPicture(LiveServer):
+    """What the DM draws a map again after. It is a page of the DM's own book."""
+
+    def book(self, doc="glass", name="glass.pdf", where=None):
+        from reportlab.pdfgen import canvas                    # noqa: PLC0415
+        home = where or serve.SHELF / "adventures"
+        home.mkdir(parents=True, exist_ok=True)
+        c = canvas.Canvas(str(home / name), pagesize=(300, 400))
+        c.drawString(40, 200, "An invented house")
+        c.showPage()
+        c.rect(40, 40, 200, 200, fill=1)
+        c.showPage()
+        c.save()
+        serve.MANIFEST.parent.mkdir(parents=True, exist_ok=True)
+        serve.MANIFEST.write_text(json.dumps({"processed": {"abc": {"file": name, "category": "adventures", "shelfPath": str(home / name), "outputDir": str(serve.EXTRACTED / doc)}}}), encoding="utf-8")
+
+    @unittest.skipIf(missing(("pypdfium2", "PIL", "reportlab")), "the PDF packages are needed")
+    def test_a_page_comes_as_a_picture(self):
+        self.book()
+        got = self.get("/api/shelf/page?book=glass&page=2", wait=40)
+        self.assertEqual(got.status, 200)
+        self.assertEqual(got.headers["Content-Type"], "image/jpeg")
+        self.assertEqual(got.headers["Cache-Control"], "no-store")
+        self.assertTrue(got.raw.startswith(b"\xff\xd8"))
+        self.assertEqual(self.get("/api/shelf/page?book=glass&page=3", wait=40).status, 422)
+
+    @unittest.skipIf(missing(("pypdfium2", "PIL", "reportlab")), "the PDF packages are needed")
+    def test_a_page_that_asks_too_much_is_ended(self):
+        import page_picture                                    # noqa: PLC0415
+        import pdf_guard                                       # noqa: PLC0415
+        self.book()
+        with mock.patch.object(pdf_guard, "MEGABYTES", 1):
+            got = self.get("/api/shelf/page?book=glass&page=1", wait=40)
+        self.assertEqual((got.status, "memory" in got.body["error"]), (422, True))
+        with mock.patch.object(page_picture, "PATIENCE", 0):
+            self.assertEqual(self.get("/api/shelf/page?book=glass&page=1", wait=40).status, 422)
+        self.assertEqual(self.get("/api/shelf/page?book=glass&page=1", wait=40).status, 200, "the next one is drawn")
+
+    @unittest.skipIf(missing(("pypdfium2", "PIL", "reportlab")), "the PDF packages are needed")
+    def test_only_a_book_of_the_library_and_only_for_the_dm(self):
+        self.book()
+        for bad in ("book=glass&page=x", "book=../glass&page=1", "book=&page=1", "book=glass&page=-1", "book=glass"):
+            self.assertEqual(self.get(f"/api/shelf/page?{bad}").status, 400, bad)
+        self.assertEqual(self.get("/api/shelf/page?book=other&page=1").status, 404)
+        token = self.open_table()["token"]
+        self.assertEqual(self.get("/api/shelf/page?book=glass&page=1").status, 401)
+        player = table.join(table.read()["code"], "Pat")["token"]
+        self.assertEqual(self.get("/api/shelf/page?book=glass&page=1", token=player).status, 403)
+        self.assertEqual(self.get("/api/shelf/page?book=glass&page=1", token=token, wait=40).status, 200)
+        # A file in the inbox that took the name of another is not that book.
+        self.book(where=serve.INBOX)
+        entry = json.loads(serve.MANIFEST.read_text(encoding="utf-8"))["processed"]["abc"]
+        del entry["shelfPath"]
+        for digest, want in (("abc", 404), (serve.file_hash(serve.INBOX / "glass.pdf"), 200)):
+            serve.MANIFEST.write_text(json.dumps({"processed": {digest: entry}}), encoding="utf-8")
+            self.assertEqual(self.get("/api/shelf/page?book=glass&page=1", token=token, wait=40).status, want)
+        # A list that names a file somewhere else on the computer is not followed.
+        self.book(doc="away", where=self.sandbox.dir / "elsewhere")
+        self.assertEqual(self.get("/api/shelf/page?book=away&page=1", token=token).status, 404)
+
+
+@unittest.skipUnless(NODE, "node is needed")
+class APlace(unittest.TestCase):
+    """The pages of a dungeon as one map."""
+
+    PAGES = """
+const P = (id, name, depth, order, text) => ({ id, name, depth, order, kind: 'place', within: 'r', adventure: 'a', parts: text ? [{ id: `${id}t`, text }] : [] });
+const pages = [P('c', 'Chapter 1: The Lake', 1, 0, 'A cold lake.'), P('g', 'The Glasshouse', 2, 1, 'The house.'), P('g1', '1. Porch', 3, 2, 'A porch. A door in the east wall leads to area 2.'),
+  P('g2', '2. Long Hall', 3, 3, 'A narrow stair to the north leads down to area 3, and a secret door in the south wall opens to area 4.'), P('g3', '3. Cellar', 3, 4, 'A tunnel leads back to area 2.'), P('g4', '4. Vault', 3, 5, 'A stone table.'),
+  P('m', 'The Mill', 2, 6, '1. WHEEL HOUSE The great wheel turns.\\n\\n2. LOFT Sacks of flour. A hatch leads to area 1.')];
+const { placesIn, placeOf, placeAbove, roomHead } = await import(app + 'core/place-map.js');
+const { sceneMap, playersSee, dmSees } = await import(app + 'core/living-map.js');
+"""
+
+    def test_the_rooms_and_the_ways_come_from_the_pages(self):
+        got = ask(self.PAGES + """
+const map = sceneMap({ page: placeOf(pages[1], pages), heroes: [{ id: 'k', name: 'K' }] });
+console.log(JSON.stringify({ places: placesIn(pages).map((p) => [p.page.id, p.rooms.map((r) => r.name)]), above: [placeAbove(pages[4], pages)?.head.id, placeAbove(pages[4], pages)?.n, placeAbove(pages[0], pages)],
+  ways: map.ways.map((w) => [w.a, w.b, w.hidden]), at: Object.fromEntries(map.rooms.map((r) => [r.n, [r.x, r.y]])), pages: map.rooms.map((r) => r.page), names: dmSees(map).rooms.map((r) => r.label), sent: JSON.stringify(playersSee(map, { salt: 's' })) }));""")
+        self.assertEqual(got["places"], [["g", ["Porch", "Long Hall", "Cellar", "Vault"]]])
+        self.assertEqual(got["above"], ["g", 3, None])
+        self.assertEqual(got["ways"], [["room:1", "room:2", False], ["room:2", "room:3", False], ["room:2", "room:4", True]])
+        self.assertLess(got["at"]["3"][1], got["at"]["2"][1])
+        self.assertGreater(got["at"]["4"][1], got["at"]["2"][1])
+        self.assertGreater(got["at"]["2"][0], got["at"]["1"][0])
+        self.assertEqual(got["pages"], ["g1", "g2", "g3", "g4"])
+        self.assertEqual(got["names"][2], "3. Cellar")
+        for word in ("Cellar", "Vault", "Long Hall", "g1", "secret", "1. "):
+            self.assertNotIn(word, got["sent"], "the players get what they see and no number")
+
+    def test_what_is_a_head_of_a_room(self):
+        got = ask(self.PAGES + """
+console.log(JSON.stringify(['3. Cellar', '3a. Cold Cellar', '3. CELLAR Webs fill it.', '3. Cellar. Webs fill it.', '3. Find the key', '3. The party walks on and meets somebody, who waves.', 'Cellar'].map((t) => { const h = roomHead(t); return h && [h.n, h.name]; })));""")
+        self.assertEqual(got, [[3, "Cellar"], [301, "Cold Cellar"], [3, "Cellar"], [3, "Cellar"], None, None, None])
+
+    def test_waterfall_ledge_and_fungus_are_drawn(self):
+        got = ask("""
+const { propsIn } = await import(app + 'core/living-map.js');
+const { DRAWINGS } = await import(app + 'ui/map-drawings.js');
+const said = ['A waterfall roars over a narrow ledge.', 'Two giant mushrooms glow.', 'Small mushrooms grow here.'].map((t) => propsIn(t).map((p) => p.draw));
+console.log(JSON.stringify([said, ['waterfall', 'ledge', 'fungus'].map((d) => Boolean(DRAWINGS[d]))]));""")
+        self.assertEqual(got, [[["waterfall", "ledge"], ["fungus"], ["mushrooms"]], [True, True, True]])
+
+    def test_pressed_rooms_lie_as_in_the_book_and_keep_their_wall(self):
+        got = ask(self.PAGES + """
+const lay = { no: [], at: { 1: [0.1, 0.5], 2: [0.4, 0.5], 3: [0.4, 0.2] }, edge: { 2: [[0.3, 0.4], [0.5, 0.4], [0.5, 0.6], [0.4, 0.5], [0.3, 0.6]] }, scan: { tall: 1, feet: 200 } };
+const map = sceneMap({ page: placeOf({ ...pages[1], run: { lay } }, pages) });
+const seen = playersSee({ ...map, rooms: map.rooms.map((r) => ({ ...r, seen: true })) }, { salt: 's' });
+const r = Object.fromEntries(map.rooms.map((x) => [x.n, x]));
+console.log(JSON.stringify({ dx: r[2].x - r[1].x, dy: r[2].y - r[3].y, hall: [r[2].w, r[2].h, r[2].sized, r[2].poly.length], low: r[4].y > r[1].y + r[1].h, sent: seen.rooms[1].poly }));""")
+        self.assertEqual((got["dx"], got["dy"]), (480, 480))
+        self.assertEqual(got["hall"], [320, 320, True, 5])
+        self.assertTrue(got["low"], "a room that was not pressed stands below the others")
+        self.assertEqual(got["sent"][0], [-0.5, -0.5])
+
+
+@unittest.skipUnless(NODE, "node is needed")
+class TheWalls(unittest.TestCase):
+    def test_a_room_is_followed_to_its_wall_and_not_through_the_door(self):
+        got = ask("""
+const { traced } = await import(app + 'core/trace.js');
+const [w, h] = [1000, 800];
+const grey = new Uint8Array(w * h).fill(60);
+const floor = (x0, y0, x1, y1) => { for (let y = y0; y < y1; y += 1) for (let x = x0; x < x1; x += 1) grey[y * w + x] = 200 + ((x * 7 + y * 13) % 9); };
+floor(100, 100, 400, 300); floor(600, 100, 900, 400); floor(400, 190, 600, 210);
+for (let x = 100; x < 400; x += 30) for (let y = 100; y < 300; y += 1) grey[y * w + x] = 150;
+for (let y = 190; y < 212; y += 1) for (let x = 249; x < 253; x += 1) grey[y * w + x] = 40;
+const got = traced({ w, h, grey }, [{ n: 1, at: [0.25, 0.25] }, { n: 2, at: [0.75, 0.3] }]);
+console.log(JSON.stringify([...got].map(([n, p]) => [n, Math.min(...p.map((q) => q[0])) * w, Math.max(...p.map((q) => q[0])) * w, Math.min(...p.map((q) => q[1])) * h, Math.max(...p.map((q) => q[1])) * h, p.length])));""")
+        for row, want in zip(got, ((1, 100, 400, 100, 300), (2, 600, 900, 100, 400))):
+            self.assertEqual(row[0], want[0])
+            for a, b in zip(row[1:5], want[1:]):
+                self.assertAlmostEqual(a, b, delta=14)
+            self.assertLessEqual(row[5], 36)
 
 
 @unittest.skipUnless(NODE, "node is needed")
@@ -155,6 +297,99 @@ class AtTheDesk(adventure.Mill):
     def glass(self):
         self.shelve(GLASS)
         return self.brought()
+
+    def scan(self):
+        """An invented map as a book has it: dark stone, light floors, the numbers part of the picture."""
+        from PIL import Image, ImageDraw                       # noqa: PLC0415
+        im = Image.new("RGB", (1000, 1200), (70, 64, 60))
+        d = ImageDraw.Draw(im)
+        for box_ in ((100, 560, 300, 720), (420, 540, 760, 700), (480, 160, 720, 360), (500, 900, 700, 1080)):
+            d.rectangle(box_, fill=(214, 200, 176), outline=(20, 18, 16), width=6)
+        d.rectangle((300, 620, 420, 650), fill=(214, 200, 176))
+        d.rectangle((590, 360, 620, 540), fill=(214, 200, 176))
+        out = io.BytesIO()
+        im.save(out, "PNG")
+        return out.getvalue()
+
+    def test_the_map_of_a_whole_place_is_drawn_again_after_the_book(self):
+        page = self.glass()
+        asked = []
+        page.route("**/api/shelf/page?*", lambda r: (asked.append(r.request.url), r.fulfill(body=self.scan(), content_type="image/png")))
+        page.set_viewport_size({"width": 1366, "height": 680})
+        page.evaluate("() => { location.hash = '#dm-screen/out'; }")
+        page.locator("[data-keep='maproom:world']").first.click()
+        page.locator(".map-room").wait_for()
+        which = page.locator("[data-keep='mr:which']")
+        self.assertIn("The Glasshouse (4 rooms)", which.inner_text())
+        which.select_option(label="The Glasshouse (4 rooms)")
+        # Every room is there from the words alone, with its number for the DM.
+        self.until(page, "() => ['1. Porch', '2. Long Hall', '3. Cellar', '4. Vault'].every((w) => document.querySelector('.lm-over').textContent.includes(w))")
+        page.get_by_role("tab", name="What is here").click()
+        page.click("[data-keep='mr:room:room:3']")
+        page.click("[data-keep='mr:enter:room:3']")
+        self.until(page, "() => document.querySelector('[data-room=\"room:3\"] [aria-pressed]').textContent === 'Seen'")
+        page.click("[data-keep='mr:stop']")
+        page.get_by_role("tab", name="Sizes and places").click()
+        page.click("[data-keep='mr:lay:again']")
+        page.locator(".sg-pic image").wait_for(state="attached")
+        self.assertRegex(asked[0], r"book=drowned-mill&page=5$")
+        for x, y in ((0.2, 0.53), (0.58, 0.52), (0.6, 0.22), (0.6, 0.83)):
+            at = page.locator(".sg-pic").bounding_box()
+            stage = page.locator(".sg-stage").bounding_box()
+            page.evaluate("([y]) => { const s = document.querySelector('.sg-stage'); s.scrollTop = y * document.querySelector('.sg-pic').getBoundingClientRect().height - s.clientHeight / 2; }", [y])
+            at = page.locator(".sg-pic").bounding_box()
+            self.assertLess(stage["y"], at["y"] + y * at["height"])
+            page.mouse.click(at["x"] + x * at["width"], at["y"] + y * at["height"])
+        self.until(page, "() => document.querySelectorAll('.sg-wall').length === 4")
+        self.assertIn("All 4 are placed.", page.inner_text(".sg-say"))
+        page.fill("[data-keep='sg:feet']", "150")
+        page.click("[data-keep='sg:draw']")
+        self.until(page, "() => !document.querySelector('.is-guide') && document.querySelector('.lm-stage')")
+        head = next(p for p in self.all("pages") if p["name"] == "The Glasshouse")
+        lay = head["run"]["lay"]
+        self.assertEqual(sorted(lay["at"]), ["1", "2", "3", "4"])
+        self.assertEqual(lay["scan"], {"page": 5, "tall": 1.2, "feet": 150})
+        xs, ys = zip(*lay["edge"]["2"])
+        for got, want in zip((min(xs), max(xs), min(ys), max(ys)), (0.42, 0.76, 0.45, 0.583)):
+            self.assertAlmostEqual(got, want, delta=0.025)
+        self.assertNotIn("data:image", json.dumps(head))
+        # The scene of a room has that wall and its feet too, and so has a fight there.
+        which.select_option(label=[o for o in which.inner_text().split("\n") if "2. Long Hall" in o][0])
+        page.get_by_role("tab", name="Sizes and places").click()
+        self.assertEqual(page.locator("[data-keep='mr:lay:again']").count(), 0)
+        ratio = page.evaluate("() => { const b = document.querySelector('.lm-feet')?.getBBox(); return b && b.width / b.height; }")
+        self.assertIsNone(ratio, "no squares before the DM wants them")
+        page.get_by_role("tab", name="The look").click()
+        page.click("[data-keep='mr:squares']")
+        page.locator(".lm-feet").first.wait_for(state="attached")
+        b = page.evaluate("() => { const b = document.querySelector('.lm-feet').getBBox(); return [b.width, b.height]; }")
+        self.assertAlmostEqual(b[0], 50 * 8, delta=41)
+        self.assertAlmostEqual(b[1], 25 * 8, delta=41)
+        self.assertEqual(page.crashed, [])
+
+    def test_the_lands_lie_as_on_the_map_and_the_roads_have_miles(self):
+        page = self.glass()
+        camp = self.all("campaigns")[0]
+        camp["regions"] = [{"id": "east", "name": "Eastmark", "terrain": "forest"}, {"id": "west", "name": "Westmark", "terrain": "hills"}]
+        (self.sandbox.data / "campaigns" / f"{camp['id']}.json").write_text(json.dumps(camp), encoding="utf-8")
+        page.route("**/api/shelf/page?*", lambda r: r.fulfill(body=self.scan(), content_type="image/png"))
+        page.goto(f"{self.base}/?again=1#dm-screen/out")
+        page.locator("[data-keep='maproom:world']").first.click()
+        page.get_by_role("tab", name="What is here").click()
+        page.click("[data-keep='mr:lands']")
+        page.locator(".sg-pic image").wait_for(state="attached")
+        names = page.locator(".sg-side .mr-name").all_inner_texts()
+        at = page.locator(".sg-pic").bounding_box()
+        for name in names:
+            page.mouse.click(at["x"] + (0.8 if name == "Eastmark" else 0.2) * at["width"], at["y"] + 0.3 * at["height"])
+        page.fill("[data-keep='sg:feet']", "500")
+        page.click("[data-keep='sg:draw']")
+        self.until(page, "() => document.querySelector('.lm-miles')?.textContent === '300 miles'")
+        living = self.all("campaigns")[0]["screen"]["living"]
+        self.assertGreater(living["at"]["east"][0], living["at"]["west"][0])
+        page.click("[data-keep='mr:theirs']")
+        self.assertEqual(page.locator(".mr-stage .lm-miles").count(), 0, "how far it is stays with the DM")
+        self.assertEqual(page.crashed, [])
 
     def test_a_creature_without_a_stat_block_gets_one(self):
         self.shelve(GLASS)

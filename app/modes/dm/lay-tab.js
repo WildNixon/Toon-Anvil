@@ -14,7 +14,7 @@ const SIZES = [[20, 20], [30, 30], [60, 40], [90, 60]];
 let editing = null;        // the key of the row that is changed by hand
 
 /** `it`: { page, map, keep(change), write(page, change), redraw }. `keep` changes page.run.lay. */
-export function layTab({ page, map, keep, write, redraw }) {
+export function layTab({ page, map, keep, write, redraw, again = null }) {
   const rows = rowsOf(page, map);
   const of = markOfPage(page);
   const ready = rows.filter((r) => isWhole(r) && r.words);
@@ -65,7 +65,11 @@ export function layTab({ page, map, keep, write, redraw }) {
   const who = whoDoes(JOB);
   const busy = askingNow();
   const lay = page.run?.lay;
-  return [fine('A room with a size is drawn in its true feet, and a fight in it is laid on those squares. Nothing changes before you keep it.'),
+  // The spots of the rooms are work of their own, and stay.
+  const less = (was) => { const { at, edge, more, scan } = was || {}; return scan ? { v: 1, no: [], at, edge, more, scan } : null; };
+  return [again && map.rooms.length > 1 ? el('div', { class: 'btnrow' }, btn(lay?.scan ? 'Change where the rooms are' : 'Draw this map again', again, { kind: 'small', keep: 'mr:lay:again' })) : null,
+    again && map.rooms.length > 1 ? fine('With the map of the book beside it: press where each room is, and the app draws its own.') : null,
+    fine('A room with a size is drawn in its true feet, and a fight in it is laid on those squares. Nothing changes before you keep it.'),
     isStale(page) ? el('div', { class: 'strip' }, el('span', { class: 'grow' }, 'The scene has changed since this was read. What you kept stays until you change it.'), btn('It is still right', () => put((was) => ({ ...was, of })), { keep: 'mr:lay:still' })) : null,
     ready.length > 1 ? el('div', { class: 'btnrow' }, btn(`Keep all the book says (${ready.length})`, () => put((was) => keepAll(was, rows, of)), { kind: 'small', keep: 'mr:lay:all' })) : null,
     part(map.rooms.length > 1 ? 'Rooms' : 'The place', 'room'), part('What stands there', 'thing'), part('Ways between rooms', 'join'), part('The fight here', 'fight'),
@@ -77,5 +81,5 @@ export function layTab({ page, map, keep, write, redraw }) {
             el('div', { class: 'btnrow' }, btn(`Ask a model about the rest${priceWords(JOB)}`, () => askLay(page, map, { write, redraw }), { kind: 'small', keep: 'mr:lay:ask' }))]
             : fine('A model could look for the rest. Nobody is set up who may read your book: start Ollama on this computer, or let a service read parts of your books in Settings, under Helpers.'),
     lay && (Object.keys(lay.rooms || {}).length || Object.keys(lay.things || {}).length || lay.joins?.length || lay.no?.length || lay.fight)
-      ? el('div', { class: 'btnrow' }, btn('Forget all of it', () => put(() => null), { keep: 'mr:lay:forget', name: 'Forget all sizes and places of this scene' })) : null].flat(2).filter(Boolean);
+      ? el('div', { class: 'btnrow' }, btn('Forget all of it', () => put(less), { keep: 'mr:lay:forget', name: 'Forget all sizes and places of this scene' })) : null].flat(2).filter(Boolean);
 }
