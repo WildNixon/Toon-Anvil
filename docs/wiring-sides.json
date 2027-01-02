@@ -54,7 +54,8 @@
   "/api/copies/story",
   "/api/table/answer",
   "/api/recordings/file",
-  "/api/recordings"
+  "/api/recordings",
+  "/api/realm/facts"
  ],
  "links": [
   {

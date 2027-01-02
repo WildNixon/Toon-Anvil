@@ -2532,6 +2532,28 @@
      ]
     },
     {
+     "id": "realm-pack",
+     "who": "dm",
+     "name": "The world it is set in",
+     "what": "A pack of facts about a published world or the DM's own, from a book on the shelf, from Wikidata and Wikipedia or by hand. The DM looks it over before anything uses it.",
+     "at": [
+      "dm-story"
+     ],
+     "from": [
+      "modes/dm/realm.js",
+      "modes/dm/realm-here.js",
+      "core/realm.js"
+     ],
+     "ways": [
+      {
+       "state": "run",
+       "at": "dm-story",
+       "press": [],
+       "see": "=The world it is set in"
+      }
+     ]
+    },
+    {
      "id": "world-history",
      "who": "dm",
      "name": "A history for the world",

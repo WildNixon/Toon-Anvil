@@ -31,7 +31,8 @@ import { isObject } from './store.js';
 
 export const CAMPAIGN_FORMAT = 'toon-anvil-campaign';
 // No app before 3.18 reads such a file at all. From then on an older app has to refuse what it would hand to a phone: see BACKUP_VERSION.
-export const CAMPAIGN_VERSION = 1;
+// One with a realm pack in it is 2: 3.34 reads 1 and knows no pack.
+export const CAMPAIGN_VERSION = 2;
 
 /** By the campaign it names, and by its own id: BY_FIELD and BY_ID of tools/ending.py. */
 export const OWN = {
@@ -39,7 +40,7 @@ export const OWN = {
   id: ['campaigns', 'chests', 'rule-counts', 'rules-dm'],
 };
 /** What belongs to no campaign and still comes along when something of it is used. */
-const USED = ['homebrew', 'custom-monsters', 'custom-items', 'custom-spells'];
+const USED = ['homebrew', 'custom-monsters', 'custom-items', 'custom-spells', 'realms'];
 const KINDS = ['characters', ...USED, ...OWN.id, ...OWN.field];
 /** What the server alone says of a campaign: OURS in tools/ending.py. */
 const SERVERS = ['putAwayAt', 'fileAt', 'fileMark'];
@@ -117,7 +118,7 @@ export async function makeCampaignFile(db, cid, version = '') {
     for (const [kind, r] of found) (records[kind] ||= []).push(r);
     ids = idsIn(found.map(([, r]) => r), ids);
   }
-  return { format: CAMPAIGN_FORMAT, version: CAMPAIGN_VERSION, app: version, exportedAt: new Date().toISOString(), campaign: cid, name: records.campaigns[0].name || '', records, events };
+  return { format: CAMPAIGN_FORMAT, version: records.realms?.length || records.campaigns[0].realm ? 2 : 1, app: version, exportedAt: new Date().toISOString(), campaign: cid, name: records.campaigns[0].name || '', records, events };
 }
 
 /** What in a file is the campaign's own: [[kind, id]], as the server counts it. */
@@ -150,7 +151,7 @@ function clean(value, web, key = '', deep = 0) {
 /** Lists of records, of a kind: a screen that draws them has nothing else to go by. */
 const LISTS = {
   campaigns: ['regions', 'factions', 'clocks', 'lore', 'filed', 'encounterTemplates'], pages: ['parts'], npcs: ['ties'], maps: ['pins'], shops: ['stock'],
-  scenes: ['tokens', 'turns', 'heard'], trades: ['sides'], chests: ['inventory'], preps: ['lines'],
+  scenes: ['tokens', 'turns', 'heard'], trades: ['sides'], chests: ['inventory'], preps: ['lines'], realms: ['sources', 'facts'],
 };
 
 function wrongIn(kind, r) {
