@@ -6287,7 +6287,7 @@ export const SUITES = [
           const SOURCES = ['/modes/dm/panels.js', '/modes/settings/settings.js',
             '/modes/sheet/sheet.js', '/modes/dm/deck.js',
             '/core/portraits.js', '/core/providers.js', '/modes/dm/soundboard.js', '/modes/dm/prep.js', '/modes/dm/social.js',
-            '/modes/dm/screen-model.js', '/modes/dm/screen-things.js', '/modes/dm/helper-offers.js', '/homebrew/ask-rules.js', '/homebrew/picture-ui.js', '/modes/dm/studio.js'];
+            '/modes/dm/screen-model.js', '/modes/dm/screen-things.js', '/modes/dm/helper-offers.js', '/homebrew/ask-rules.js', '/homebrew/picture-ui.js', '/modes/dm/studio.js', '/modes/dm/lay-ask.js'];
           const src = (await Promise.all(SOURCES.map((u) => fetch(u)
             .then((r) => (r.ok ? r.text() : '')).catch(() => '')))).join(' ');
           for (const cap of cat.filter((x) => x.status === 'built')) {
