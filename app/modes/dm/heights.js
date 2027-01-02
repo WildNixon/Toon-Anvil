@@ -52,6 +52,12 @@ export function settle(at, { campaign, scene }) {
 
 export const goHeight = (h, id = null) => go(`${TAB}/${heightPath({ h, id })}`);
 
+/** To the world itself: its clocks and regions, and not the part of it that was left open. */
+export function toWorld() {
+  if (!together) { ROOMS.forEach((r) => open.delete(r)); remember(); }
+  goHeight('world');
+}
+
 /** The three buttons, and the way down to here: The world > Salt March > The Bell Tower. */
 export function heightsBar(at, { campaign, pages, scenes }) {
   const page = at.h === 'place' ? pages.find((p) => p.id === at.id) : null;

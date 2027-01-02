@@ -1207,7 +1207,7 @@ function offerAway() {
 
 /** What was written while the table could not be reached: core/outbox.js. */
 async function sendOutbox(heard = true) {
-  if (!heard || !linesThatWait().length || db.mode !== 'server') return;
+  if (!heard || !linesThatWait().length || db.mode !== 'server' || session.waiting()) return;
   const [me, open] = [session.me(), session.isOpen()];
   const may = ({ dm, table, ev }) => (!open ? session.isDm() || !dm : me?.role === 'dm' ? dm : Boolean(me) && !dm && (!table || table === session.current()?.campaignId) && (!ev.characterId || (me.characterIds || []).includes(ev.characterId)));
   const n = await sendWaiting(db, may, (ev, err) => toast(`A line that waited was not taken: ${err.message}. It said: ${String(ev.payload?.text || ev.payload?.what || ev.summary || '').slice(0, 160)}`, 'bad'));

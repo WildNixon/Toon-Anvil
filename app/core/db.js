@@ -506,6 +506,7 @@ class ServerAdapter {
       const err = fault({ method, path, status: res.status, said: String(body?.error || '') });
       err.status = res.status;
       err.refused = res.status === 401 || res.status === 403;
+      if (body?.waiting) err.waiting = true;      // no table is open: not now, and not never
       err.damaged = body?.error === 'unreadable record';   // asking again will not mend it
       // 409: the record as it stands, for whoever has to try again.
       if (res.status === 409 && body?.record) err.stored = body.record;

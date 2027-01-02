@@ -16,7 +16,7 @@ import { weatherFor } from '../../core/weather.js';
 import { cardOn, holderOf, isPlace, layPins, layTies, pactsOf, peopleOf, placesIn, regionOf, regionPins, regionsOf, roadsIn } from '../../core/heights.js';
 import { pictureOf } from '../../ui/map.js';
 import { encounter } from './generators.js';
-import { goHeight, isOpen, unfold } from './heights.js';
+import { goHeight, isOpen, toWorld, unfold } from './heights.js';
 import { box, btn, fine, fold, line, pick } from './screen-parts.js';
 import { roadBox } from './screen-scene.js';
 import { openQuests, stageQuests } from './quests.js';
@@ -214,7 +214,7 @@ export function regionTab(S, id, desk, redraw) {
   const region = regionsOf(desk.campaign).find((r) => r.id === id);
   if (!region) {
     return el('div', {}, box('No region yet', fine('A region has its own sky, its own prices and its own people. Name the first one on the world.'),
-      btn('To the world', () => goHeight('world'), { kind: 'small' })));
+      btn('To the world', toWorld, { kind: 'small' })));
   }
   const here = (q) => q.regionId === region.id;
   const quests = openQuests(desk.campaign, here) ? stageQuests(desk.campaign, here) : null;

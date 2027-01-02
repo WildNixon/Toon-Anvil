@@ -27,6 +27,7 @@ import { getReadyBoard } from './get-ready.js';
 import { putAwayBoard, windDownBoard } from './wind-down.js';
 import { fitFight, fitWords } from '../../core/fit.js';
 import { thingsOf } from '../../core/scene-things.js';
+import { toWorld } from './heights.js';
 import { fits, isLarge, listed, tuck, work } from './desk-fit.js';
 import { isRead } from './desk-read.js';
 import { nameOf } from './pointing.js';
@@ -223,7 +224,7 @@ function numbers(S) {
     S.campaign ? statTile('Day', S.campaign.day || 1, deckDay(S.campaign, S.campaign.day || 1)) : null);
   const party = box('The party', drawChart(buildMetric('party', [], { seat: 'dm', heroes: chartHeroes() }), { id: 'scr-party' }),
     spells.length ? el('dl', { class: 'scr-slots' }, spells.flatMap(([n, w]) => [el('dt', {}, n), el('dd', {}, w)])) : null);
-  const clocks = S.campaign?.clocks?.length ? box('Running out', drawChart(buildMetric('clocks', [], { campaign: S.campaign, seat: 'dm' }), { id: 'scr-clocks' }), btn('Move them', () => S.go('campaign'))) : null;
+  const clocks = S.campaign?.clocks?.length ? box('Running out', drawChart(buildMetric('clocks', [], { campaign: S.campaign, seat: 'dm' }), { id: 'scr-clocks' }), btn('Move them', toWorld)) : null;
   if (fits(S)) {
     return work('main', { about: S.scene?.id, top: [waitingLine(S), tiles], left: S.scene ? playedNow(S) : null, right: fightLine(S), folds: [
       tuck('odds', 'Can they do it?', 'How likely any check or save is, for each hero', oddsPanel(S)),

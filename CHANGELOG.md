@@ -144,6 +144,7 @@ and are left as they are.
 - After a campaign was deleted, the shops of the others counted each sale twice.
 - A save after the computer's clock was set back is not taken for an old one by the phones.
 - Started twice, the server does not finish an interrupted change twice.
+- **After an update the app opens without the server**, also the screens that nobody had opened since.
 - **A name in a text opens on every screen of the DM's.** Who opened Out of combat first had monsters, people and places in the text of
   the book that did nothing when they were pressed.
 - **A language chosen in Build is kept.** It was answered with "That is not saved here any more".

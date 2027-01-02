@@ -822,6 +822,11 @@ self.addEventListener('activate', (event) => {
 // plain one: with the mark, each version would leave a whole app behind.
 const plain = (url) => url.href.split(/[?#]/)[0].replace(/\/~[0-9a-f]{12}\//, '/');
 
+// Kept, it still says under which mark it came, and the browser would look for what a
+// module imports beside that. An update leaves most files as they were, so that is an
+// older mark than the page's. Without an address of its own it has the one it is asked by.
+const bare = (r) => new Response(r.body, { status: r.status, statusText: r.statusText, headers: r.headers });
+
 self.addEventListener('fetch', (event) => {
   const { request } = event;
   if (request.method !== 'GET') return;
@@ -850,7 +855,7 @@ self.addEventListener('fetch', (event) => {
         return fresh;
       } catch {
         const fallback = await caches.match(plain(url));
-        if (fallback) return fallback;
+        if (fallback) return bare(fallback);
         throw new Error(`offline and ${url.pathname} is not cached`);
       }
     })());
@@ -875,7 +880,7 @@ self.addEventListener('fetch', (event) => {
   if (IMMUTABLE.test(url.pathname)) {
     event.respondWith((async () => {
       const cached = await caches.match(plain(url), { ignoreSearch: true });
-      if (cached) return cached;
+      if (cached) return bare(cached);
       const response = await fetch(request);
       if (response.ok) (await caches.open(VERSION)).put(plain(url), response.clone());
       return response;
@@ -893,11 +898,11 @@ self.addEventListener('fetch', (event) => {
       return response;
     } catch (err) {
       const cached = await caches.match(plain(url), { ignoreSearch: true });
-      if (cached) return cached;
+      if (cached) return bare(cached);
       // Navigation offline with nothing cached: serve the shell.
       if (request.mode === 'navigate') {
         const shell = await caches.match('./index.html');
-        if (shell) return shell;
+        if (shell) return bare(shell);
       }
       throw err;
     }

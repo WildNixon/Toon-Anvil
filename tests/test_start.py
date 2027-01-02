@@ -34,8 +34,15 @@ class Worker(Browser):
         swap.start()
         self.addCleanup(swap.stop)
         self.sent = sent = []
+        self.gone = gone = []
 
         class Counting(QuietHandler):
+            def do_GET(self):
+                if gone:                        # the line is cut before a word of an answer
+                    self.close_connection = True
+                    return
+                super().do_GET()
+
             def send_response(self, code, message=None):
                 sent.append((self.path, int(code)))
                 super().send_response(code, message)
@@ -85,6 +92,17 @@ class Worker(Browser):
         # The page too: the mark in it is another one.
         self.assertEqual(whole, ["/", "/core/rng.js", "/data/compendium/feats.json", "/index.html", "/modes/dm/loot.js", "/sw.js"],
                          "only what changed is sent again")
+
+        # A screen that nobody opened since the update opens without the server too: its file came
+        # under the mark of the version before, and what it imports is one with what the page has.
+        page.reload()
+        page.wait_for_function("() => !!navigator.serviceWorker?.controller && !!document.querySelector('main [data-rendered]')", timeout=60000)
+        self.gone.append(1)
+        got = page.evaluate("""async () => { const store = await import('/core/store.js'); store.setState({ probe: 7 });
+          try { const m = await import('/modes/settings/settings.js'); await import('/modes/dm/loot.js');
+            const twice = performance.getEntriesByType('resource').map((r) => r.name).filter((n) => /~.*~/.test(n));
+            return [Object.keys(m).length > 0, twice]; } catch (e) { return String(e); } }""")
+        self.assertEqual(got, [True, []])
 
 
 class Asking(words.Screens):

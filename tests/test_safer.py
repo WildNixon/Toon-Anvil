@@ -131,10 +131,7 @@ class SetupSendsToTheLevels(Table):
         self.assertIn("dm-screen/main", dm.url)
 
 
-class SeatsThatWereLost(Table):
-    def seats(self, token=None):
-        return self.get("/api/table", token=token or self.dm).body
-
+class FromAfar(Table):
     def far(self, method, path, body, token=None):
         """The same as from a phone: serve.py asks whether the caller is this computer."""
         was = serve.Handler._is_local
@@ -143,6 +140,11 @@ class SeatsThatWereLost(Table):
             return self.request(method, path, body, token=token)
         finally:
             serve.Handler._is_local = was
+
+
+class SeatsThatWereLost(FromAfar):
+    def seats(self, token=None):
+        return self.get("/api/table", token=token or self.dm).body
 
     def join(self, name):
         return self.post("/api/table/join", {"code": self.seats()["code"], "name": name}).body
@@ -166,6 +168,19 @@ class SeatsThatWereLost(Table):
             self.assertNotIn("token", res.body)
         phone = self.open("settings", token=self.kim)
         self.assertEqual(phone.locator("button:has-text('I am the DM')").count(), 1, "this one runs on the computer of the game")
+
+    def test_no_name_that_somebody_points_at_this_computer_gets_it(self):
+        for host in ("foo.local", "laptop", "192.0.2.7"):
+            self.assertEqual(self.ask_as(host).status, 403, host)
+        self.assertEqual(self.ask_as("localhost").status, 200)
+
+    def ask_as(self, host):
+        with contextlib.closing(http.client.HTTPConnection("127.0.0.1", self.port)) as c:
+            at = f"{host}:{self.port}"
+            c.request("POST", "/api/table/reseat", b"{}", {"Host": at, "Origin": f"http://{at}", "Content-Type": "application/json"})
+            r = c.getresponse()
+            r.read()
+            return r
 
     def test_a_player_seat_in_that_browser_is_given_up_for_it(self):
         res = self.request("POST", "/api/table/reseat", {}, token=self.kim)
@@ -295,6 +310,17 @@ class CopiesOfEverything(Table):
         self.assertEqual((back.body["added"], back.body["kept"]), (0, 1))
         self.assertTrue((serve.DATA / "lines/a-1.mp3").read_bytes().endswith(b"newer"))
 
+    def test_one_that_stopped_halfway_is_finished_by_the_same_file(self):
+        folder = serve.DATA / "studio/bell"
+        rows = [(f"studio/bell/{n}.mp3", self.SOUND + n.encode()) for n in ("talk-a", "talk-b")]
+        raw = self.zip_of([*rows, ("studio/bell/sounds.json", {"talk-a": {"words": "A"}, "talk-b": {"words": "B"}})])
+        self.put("studio/bell/sounds.json", {"mine": {"words": "M"}})
+        put = recordings._put
+        with mock.patch.object(recordings, "_put", side_effect=lambda p, b: put(p, b) if p.name != "talk-b.mp3" else (_ for _ in ()).throw(PermissionError(13, "held"))):
+            self.assertEqual(self.request("POST", "/api/recordings", raw=raw, token=self.dm).status, 507)
+        self.assertEqual(self.request("POST", "/api/recordings", raw=raw, token=self.dm).body["added"], 1)
+        self.assertEqual(sorted(json.loads((folder / "sounds.json").read_text())), ["mine", "talk-a", "talk-b"])
+
     def test_no_zip_writes_outside_of_its_folders(self):
         good = ("sounds/hit.mp3", self.SOUND)
         for bad in ("../evil.mp3", "sounds/../../evil.mp3", "/etc/evil.json", "sounds\\evil.mp3", "characters/kim.json", "table.json", "sounds/x.html",
@@ -305,7 +331,11 @@ class CopiesOfEverything(Table):
         for raw in (b"PK no zip", self.zip_of([("sounds/hit.mp3", b"<html>")]), self.zip_of([good, ("sounds/HIT.mp3", self.SOUND)]),
                     self.zip_of([("sounds/hit.mp3", self.SOUND + b"0" * recordings.MOST_ONE)])):
             self.assertEqual(self.request("POST", "/api/recordings", raw=raw, token=self.dm).status, 400)
-        self.assertEqual([p.name for p in serve.DATA.glob(".recordings-*")], [])
+        # It is taken away right after the answer.
+        end = time.monotonic() + 5
+        while (left := [p.name for p in serve.DATA.glob(".recordings-*")]) and time.monotonic() < end:
+            time.sleep(0.02)
+        self.assertEqual(left, [])
 
     def test_a_player_gets_none_of_it(self):
         self.put("sounds/hit.mp3", self.SOUND)
@@ -379,7 +409,7 @@ class CopiesOfEverything(Table):
         self.assertEqual(got, [False, False, True, {"at": "2026-01-05T10:00:00Z", "evenings": 0, "due": False}])
 
 
-class LinesThatWait(Table):
+class LinesThatWait(FromAfar):
     def story(self, text):
         return [e for e in serve.read_events(lambda _: True, 0) if text in json.dumps(e)]
 
@@ -441,6 +471,19 @@ class LinesThatWait(Table):
           const n = await o.sendWaiting({ appendEvents: async ([e]) => { if (e.id === 'a') throw Object.assign(new Error('no'), { status: 403 }); went.push(e.id); } }, () => true, (e) => no.push(e.id));
           return [n, went, no, o.waiting().length]; }""")
         self.assertEqual(out, [1, ["b"], ["a"], 0])
+
+    def test_when_the_table_is_closed_it_waits_for_the_next_one(self):
+        self.request("POST", "/api/table/close", {}, token=self.dm)
+        res = self.far("POST", "/api/events", [self.waits("z", "2026-01-05T20:30:00.000Z")], self.kim)
+        self.assertEqual((res.status, res.body.get("waiting")), (403, True))
+        page = self.open("sheet")
+        shut = json.dumps(res.body)
+        page.route("**/api/events*", lambda r: r.fulfill(status=403, content_type="application/json", body=shut) if r.request.method == "POST" else r.fallback())
+        out = page.evaluate("""async () => { const [o, { db }] = [await import('/core/outbox.js'), await import('/core/db.js')]; const no = [];
+          for (const id of ['a', 'b']) o.putBy({ id, ts: '2026-01-01T10:00:00Z', type: 'journal', payload: {} });
+          const n = await o.sendWaiting(db, () => true, (e) => no.push(e.id));
+          return [n, no, o.waiting().length]; }""")
+        self.assertEqual(out, [0, [], 2])
 
     def test_another_seat_on_this_phone_does_not_say_it(self):
         page = self.open("sheet", token=self.ann)
@@ -565,6 +608,13 @@ class AFileIsKeptUntilThereIsAnotherVersion(LiveServer):
             status, _, page = self.ask("/", **{"If-None-Match": head["ETag"]})
             self.assertEqual(status, 200)
             self.assertNotIn(mark, page)
+            # One that is held for a moment is not missing for a year.
+            at, really = f"/~{re.search(r'/~([0-9a-f]{12})/', page)[1]}/core/a.js", open
+            held = mock.Mock(side_effect=lambda f, *a, **k: really(f, *a, **k) if not str(f).endswith("a.js") else (_ for _ in ()).throw(PermissionError("held")))
+            with mock.patch("builtins.open", held):
+                status, lost, _ = self.ask(at)
+            self.assertEqual((status, lost["Cache-Control"], lost["ETag"]), (404, "no-cache", None))
+            self.assertIn("immutable", self.ask(at)[1]["Cache-Control"])
             # A page from before the change gets what there is now, and does not keep it.
             _, old, text = self.ask(f"/~{mark}/core/a.js")
             self.assertEqual((old["Cache-Control"], text), ("no-cache", "export const a = 2;"))
@@ -643,6 +693,20 @@ class LongScreens(words.Screens):
         self.assertEqual(heads(), ["Parchment or candlelight"])
         page.fill("[data-keep='settings:find']", "zzz")
         self.assertTrue(page.is_visible("text=No setting has that word in it"))
+        # An answer that comes late draws the page again, in the middle of a word.
+        page.fill("[data-keep='settings:find']", "")
+        page.click("[data-keep='settings:find']")
+        page.keyboard.type("candle")
+        page.evaluate("""async () => { const { keepingFocus } = await import('/modes/settings/keys.js'); const was = document.querySelector("[data-keep='settings:find']");
+          keepingFocus(document.querySelector('main'), () => { const now = was.cloneNode(); now.value = was.value; was.replaceWith(now); }); }""")
+        page.keyboard.type("light")
+        self.assertEqual(page.input_value("[data-keep='settings:find']"), "candlelight")
+        page.reload()
+        page.wait_for_selector("[data-part=copies]")
+        page.focus("[data-part=copies]")
+        page.keyboard.press("Enter")
+        self.assertEqual(page.evaluate("document.activeElement.dataset.part"), "copies")
+        page.click("[data-part=keys]")
         # It is remembered, and all of it can stand on one page.
         page.reload()
         page.wait_for_selector("[data-part=keys][aria-current=page]")
@@ -663,7 +727,8 @@ class LongScreens(words.Screens):
         self.assertEqual(page.crashed, [])
 
     def test_the_world_shows_one_part_or_all_of_them(self):
-        self.keep("campaigns", {**words.CAMPAIGN, "regions": [{"id": "r1", "name": "Salt March", "terrain": "marsh"}]})
+        self.keep("campaigns", {**words.CAMPAIGN, "regions": [{"id": "r1", "name": "Salt March", "terrain": "marsh"}],
+                                "clocks": [{"id": "k1", "label": "The tide", "size": 4, "filled": 2}]})
         page = self.page(role="dm")
         page.set_viewport_size({"width": 1366, "height": 680})
         page.goto(f"{self.base}/#dm-screen/campaign/world")
@@ -684,6 +749,16 @@ class LongScreens(words.Screens):
         page.click("[data-keep='open:world']")
         page.wait_for_selector("[data-region='r1']")
         self.assertEqual(rooms(), [])
+        # What leads to the clocks comes to them, whatever part was left open.
+        page.click("[data-keep='open:maps']")
+        page.wait_for_selector("[data-room=maps]")
+        page.evaluate("async () => (await import('/app.js')).go('dm-screen/main')")
+        move = page.locator("button:has-text('Move them')")
+        move.wait_for(state="attached")
+        for fold in page.locator("details:has(button:has-text('Move them')):not([open]) > summary").all():
+            fold.click()
+        move.click()
+        page.wait_for_selector(".clock-row")
 
     def test_build_is_step_by_step_on_a_phone_unless_it_was_chosen_otherwise(self):
         page = self.open("build")

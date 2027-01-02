@@ -120,16 +120,18 @@ def _put(path: Path, body: bytes) -> None:
         Path(part).unlink(missing_ok=True)
 
 
-def _index(path: Path, theirs: dict, added: set) -> dict | None:
+def _index(path: Path, theirs: dict, added: set, same: set) -> dict | None:
     """The list beside recordings that were here already. A row of theirs is taken
-    when its recording is: the length and the trim of one say nothing of another."""
+    when its recording is, or was the last time, when that stopped halfway: the
+    length and the trim of one say nothing of another."""
     try:
         mine = json.loads(path.read_text(encoding="utf-8-sig"))
     except (OSError, ValueError, RecursionError):
         return None                            # the app sets a list aside that it cannot read, and not this
     if not isinstance(mine, dict):
         return None
-    new = {k: v for k, v in theirs.items() if f"{k}.mp3" in added or (k not in mine and not (path.parent / f"{k}.mp3").exists())}
+    new = {k: v for k, v in theirs.items() if f"{k}.mp3" in added
+           or (k not in mine and (f"{k}.mp3" in same or not (path.parent / f"{k}.mp3").exists()))}
     return {**mine, **new} if new else None
 
 
@@ -151,7 +153,7 @@ def unpack(data: Path, source: Path) -> dict:
             for top in FOLDERS:
                 if (data / top).is_symlink():
                     raise Refused(f"data/{top} is a link to another place, so nothing was added.")
-            added, kept, bad, here, lost = 0, 0, 0, {}, set()
+            added, kept, bad, here, same, lost = 0, 0, 0, {}, {}, set()
             # The recordings first: what the lists beside them take depends on which came.
             for info in sorted(rows, key=lambda i: i.filename.endswith(".json")):
                 path = data / info.filename
@@ -178,11 +180,13 @@ def unpack(data: Path, source: Path) -> dict:
                     continue
                 if path.name in ("sounds.json", "lines.json"):
                     with soundpack._lock, studio._lock:      # one may be recorded at this moment
-                        both = _index(path, said, here.get(path.parent, set()))
+                        both = _index(path, said, here.get(path.parent, set()), same.get(path.parent, set()))
                         if both is not None:
                             _put(path, json.dumps(both, indent=1, ensure_ascii=False).encode("utf-8"))
                 elif path.read_bytes() != body:
                     kept += 1
+                else:
+                    same.setdefault(path.parent, set()).add(path.name)
             if bad == len(rows):
                 raise Refused("Everything in that file is damaged. Nothing was added.")
             return {"added": added, "kept": kept, "bad": bad}

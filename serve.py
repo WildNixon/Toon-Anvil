@@ -2121,6 +2121,17 @@ class Handler(SimpleHTTPRequestHandler):
 
     KEYS_HERE = "Keys are added on the computer that runs Toon Anvil."
 
+    def _at_this_computer(self) -> bool:
+        """The app's page on the computer it runs on: see _no_keys for what else calls from there."""
+        if not self._is_local() or any(self.headers.get(h) for h in self.PASSED_ON):
+            return False
+        host = (self.headers.get("Host") or "").strip().lower()
+        try:
+            mine = self.connection.getsockname()[0]
+        except OSError:
+            mine = None
+        return bool(host) and (is_loopback(host) or split_host(host)[0] == mine)
+
     def _no_keys(self, writing: bool = True) -> str | None:
         """Why this caller may not save a key, or None when it may.
 
@@ -2135,15 +2146,9 @@ class Handler(SimpleHTTPRequestHandler):
         - at an open table it takes the DM's token: a player may be using a
           browser on this computer.
         """
-        if not self._is_local() or any(self.headers.get(h) for h in self.PASSED_ON):
+        if not self._at_this_computer():
             return self.KEYS_HERE
         host = (self.headers.get("Host") or "").strip().lower()
-        try:
-            mine = self.connection.getsockname()[0]
-        except OSError:
-            mine = None
-        if not host or not (is_loopback(host) or split_host(host)[0] == mine):
-            return self.KEYS_HERE
         origin = (self.headers.get("Origin") or "").strip().lower()
         if (writing or origin) and origin != f"http://{host}":
             return "Keys are added in the app's own page."
@@ -3436,6 +3441,7 @@ class Handler(SimpleHTTPRequestHandler):
         try:
             f = io.BytesIO(marked_page(path.read_text(encoding="utf-8"), mark).encode()) if page else open(path, "rb")  # noqa: SIM115
         except OSError:
+            self._keeps, self._etag = False, None      # held by a virus scanner for a moment, and not missing for a year
             return super().send_head()
 
         body = None
@@ -4176,7 +4182,8 @@ class Handler(SimpleHTTPRequestHandler):
             if action == "reseat":
                 # As with opening one: whoever sits at this computer may do that, and
                 # opening a new table gives them the same seat and takes everybody else's.
-                if not self._is_local():
+                # It is quiet, so a page that somebody on the wifi points at this computer gets nothing.
+                if not self._at_this_computer():
                     return self._send_json({"error": "the DM's seat is at the computer that runs the game"}, 403)
                 out = mod.reseat(self._token())
                 if out.get("ok"):

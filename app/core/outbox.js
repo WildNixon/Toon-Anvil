@@ -48,7 +48,7 @@ export function sendWaiting(db, may, refused = () => {}) {
         await db.appendEvents([{ ...ev, waited: true }]);
         n += 1;
       } catch (err) {
-        if (![400, 403, 409, 413].includes(err.status)) break;
+        if (err.waiting || ![400, 403, 409, 413].includes(err.status)) break;
         refused(ev, err);
       }
       keep(waiting().filter((r) => !(r.ev.id === ev.id && r.ev.ts === ev.ts)));
