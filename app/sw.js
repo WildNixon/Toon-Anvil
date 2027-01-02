@@ -217,6 +217,8 @@ const SHELL = [
   './core/calendar.js',
   './core/calendar-text.js',
   './core/timeline.js',
+  './core/world-history.js',
+  './core/world-land.js',
   './core/strikes.js',
   './core/book-world.js',
   './core/crossrefs.js',

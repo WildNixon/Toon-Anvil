@@ -258,6 +258,60 @@ class AMapMakersFile(unittest.TestCase):
         self.assertIn("damaged", bad[9]["error"])
         self.assertIn("bigger than", bad[10]["error"])
 
+    def told(self):
+        """The three states with what a history needs of them: who they touch, and how many live there."""
+        p = parts()
+        for i, near, rural, urban in ((1, [0, 2], 40, 13), (2, [1, 1, 2, "x", -1, 99, 4, 3.5, None], 10, 8), (3, [], 1.5, 3)):
+            p["states"][i].update(neighbors=near, rural=rural, urban=urban)
+        return p
+
+    def test_borders_people_and_harbours(self):
+        one, two = self.read(as_json(self.told()), as_map(self.told()))
+        for got in (one, two):
+            self.assertEqual([(s["near"], s["people"], s["port"]) for s in got["world"]["states"]], [([2], 53000, False), ([1], 18000, True), ([], 4500, False)])
+
+    def test_the_files_own_rates_count(self):
+        rows = as_map(self.told()).split("\r\n")
+        old = rows[1].split("|")
+        old[12], old[13] = "500", "2"
+        rows[1] = "|".join(old)
+        got, = self.read("\r\n".join(rows))
+        self.assertEqual(got["world"]["states"][0]["people"], 40 * 500 + 13 * 500 * 2)
+
+    def test_what_a_file_does_not_say_or_says_wrongly_is_not_made_up(self):
+        bad = self.told()
+        for s, near in zip(bad["states"][1:4], ({"2": 1}, "2", [[2], {"i": 1}, 1e99])):
+            s.update(neighbors=near, rural="many", urban=-4)
+        flood = self.told()
+        flood["states"][1].update(neighbors=list(range(5000)), rural=1e9, urban=1e9)
+        plain, wrong, much = self.read(as_json(), as_json(bad), as_json(flood))
+        for got in (plain, wrong):
+            self.assertFalse(any("near" in s or "people" in s for s in got["world"]["states"]))
+        first = much["world"]["states"][0]
+        self.assertEqual((first["near"], first["people"]), ([2, 3], 10 ** 12))
+        self.assertEqual(much["world"]["states"][2]["near"], [1], "a border has two sides, also where the file gives one")
+
+    def test_a_harbour_among_the_towns_that_are_too_many_counts(self):
+        p = self.told()
+        p["burgs"] += [{"i": i, "name": f"T{i}", "x": 1, "y": 1, "state": 1, "population": 5} for i in range(6, 500)] + [{"i": 600, "name": "Cove", "x": 1, "y": 1, "state": 3, "population": .01, "port": 7}]
+        got, = self.read(as_json(p))
+        self.assertNotIn("Cove", [t["name"] for t in got["world"]["towns"]])
+        self.assertEqual([s["port"] for s in got["world"]["states"]], [False, True, True])
+
+    def test_it_is_kept_for_the_dm_and_an_older_campaign_gets_it_with_the_same_file(self):
+        got = self.node("""
+          await initDb({ prefer: 'memory' }); const worlds = []; for (const f of given.files) worlds.push((await read(f)).world);
+          await db.put('campaigns', { id: 'c', name: 'Salt', regions: [], factions: [] });
+          const want = { states: true, ties: false, towns: 'none', picture: null }; const out = [];
+          for (const x of worlds) { await w.bringIn(await db.get('campaigns', 'c'), x, want, { pages: [] }); const c = await db.get('campaigns', 'c'); out.push({ regions: c.regions, made: c.fromWorlds['azgaar-1234'].made }); }
+          const l = await import(`${given.app}/core/world-land.js`); const c = await db.get('campaigns', 'c'); out.push(l.landOf(c).land, c.regions.map((r) => r.id)); say(out);""", (as_json(), as_json(self.told())))
+        before, after, land, ids = got
+        self.assertNotIn("near", before["made"]["s1"])
+        s1 = after["made"]["s1"]
+        self.assertEqual((s1["near"], s1["people"], s1["port"], s1["id"]), (["s2"], 53000, False, before["made"]["s1"]["id"]))
+        self.assertEqual(after["regions"], before["regions"], "nothing of it is written on a region, which a player reads")
+        self.assertIn([*sorted(ids[:2]), "land"], land["touch"])
+
     def test_names_are_only_words_and_the_lists_have_an_end(self):
         p = parts()
         p["states"][1].update(name="<img src=x onerror=alert(1)>Ald[mark](people/x)", fullName="**Big**\u202e `x`\n# y", diplomacy=["x", "x", "constructor", "Enemy"], capital="__proto__")

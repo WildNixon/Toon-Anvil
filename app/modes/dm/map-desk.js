@@ -480,17 +480,19 @@ export async function writePage(which, change) {
   return saved;
 }
 export async function keep(change) {
+  // A save takes a while, and another map may be open when it is done: it is this one's all the same.
+  const [where, under] = [at, at === 'world' ? S.campaign.id : page?.id];
   // What the map is laid out by stays, for when the campaign is copied and its ids are others.
-  const write = (rec) => { const was = rec && typeof rec === 'object' ? rec : {}; return { ...(was.salt ? { salt: was.salt } : {}), seed: was.seed || longHash(at === 'world' ? S.campaign.id : page.id), ...change(was) }; };
+  const write = (rec) => { const was = rec && typeof rec === 'object' ? rec : {}; return { ...(was.salt ? { salt: was.salt } : {}), seed: was.seed || longHash(under), ...change(was) }; };
   try {
-    if (at === 'world') {
+    if (where === 'world') {
       await S.save((c) => { c.screen = { ...(c.screen || {}), living: write(c.screen?.living) }; });
       S = { ...S, campaign: S.now() };
     } else {
       const saved = await S.write(page, (p) => ({ ...p, run: { ...(p.run || {}), living: write(p.run?.living) } }));
       if (saved?.id === at) page = page.joined ? { ...saved, parts: page.parts, foes: page.foes, joined: page.joined } : saved;
     }
-    send();
+    if (at === where) send(); else tell();
     return true;
   } catch (err) { toast(err.message || String(err), 'bad'); tell(); return false; }
 }

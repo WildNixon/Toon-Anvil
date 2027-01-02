@@ -35,6 +35,13 @@ and are left as they are.
 - **Set up the campaign.** A campaign begun from a book opens the list of all that can be made for it, once its scenes are there: maps, pictures, voices and sounds, each
   with its count and its price. The maps are new in that list, and waiting ones open from it. Nothing is sent before the press. "Not now" puts it away.
 - **Surprise out of the book.** When the DM kept that a scene has somebody surprised, one press marks them before initiative.
+- **A history of your own regions.** The panel "A history for this world" on Story now works the regions of your campaign and who holds them, year by year: harvests, sickness, towns and wars, in your own names. Land that nobody holds stands for itself, as "the people of" that place. The made-up realms are still there, one press away, with the same histories as before.
+  - **You see what it goes by.** How large each region is, whether it lies on the coast and who its neighbours are decide who fights whom. This is read from a map maker's file or from the pins on your map, or it is a guess, and the panel says which. Open a region and put it right, or say that nobody lives there. The pins are those of the map that shows the most of your regions, whatever map is on the table.
+  - **Nothing in your campaign is changed by it.** Regions, factions, ties and notes stay as they are, and no war is still on in the last year: who is at war today is for you to say. A region you rename keeps its history and its kept lines. When your regions have changed since, the panel says so.
+  - **A kept line stays what it was.** When you put something right and the same war now ends otherwise, the new line stands beside what you kept, and you can keep it too.
+  - It takes up to 40 regions. With fewer than four it says that the history will be thin. 32 regions take about four to seven seconds. It is free and asks no service. Also `python tools/world_history.py --land my-land.json`.
+  - How big a place is, how far apart two places lie and how the weather is shared out are first guesses that nobody has played yet. Two or three wars come in 300 years, sometimes four, however many regions you have.
+- **A map maker's file brings more with it:** which states touch, how many people live there and which have a harbour. Only you can see these. For a campaign you have already, drop the same file again.
 - **Backdrops made for a fight.** Swamp, town and dungeon hall have a large picture of their own behind the fighters, never stretched, with
   empty ground where they stand. "Where it is", over the list before initiative and in "Add to the fight" after it, picks the place;
   left alone it is the land of the region. The phones hear of it when initiative is rolled. The other lands keep the strip they had, until theirs is drawn.
@@ -135,10 +142,35 @@ and are left as they are.
 - **One "Add all" at a time.** A second tab, or another computer, is told which book is being added and why it waits.
 
 ### Changed
+- **It asks before it gives something away.** Showing the players a line of a history asks first when it names a faction or a region they have not heard of, and says which. In a history of your own regions it does so also when that one has another name by now, or is gone from your campaign.
+- **"A history for this world", put right** (Story). It gives the last years of an old world and not the first ones of a
+  young one, so there are old wrongs and wars in it. The great events come first, and what comes often is one row that
+  opens, such as "12 marriages between houses": about 20 rows in place of more than a hundred lines. Up to 900 years,
+  asking for more changes no line and no date that was there. Past 900 the lines stand earlier, and the panel says by how
+  much. Any history now takes about five seconds the first time.
+- **The history is there again after a reload.** The years, the last year, the seed and your names stay on the campaign,
+  and no line gets another date when the campaign's day moves on. A line you kept still says Kept, also when you changed
+  its words. No player is sent any of it, and a line that only you should know says so and asks before it is shown. A
+  backup with a history in it cannot be opened by versions before 3.18, which would send it to the phones.
+- **Wars that make sense.** The side that wins in the field usually gets the better peace, and the line says why. About
+  four peaces in ten went to the side that had lost; now it is about one in ten, and the line says what helped it. Each
+  seed has its own enemies, claims and friends, where it was always the same three pairs, and only realms whose armies
+  can reach each other fall out. Two or three wars in 300 years, sometimes four. The same seed gives another history than
+  before. Lines you have kept stay as they are. `python tools/world_grade.py` measures it.
+- **The wiring diagram shows more** (docs/WIRING.html): the living maps on their way to the phones, the second screen, the
+  pause and the world engine. It missed the parts of the server that are loaded at the start, and where some of them keep
+  their files. What is planned for the world engine stands in it, out of docs/ACTION-PLAN-WORLD.md.
 - On Campaign, Books and Campaigns share one button, "Books and campaigns". Campaigns has its key inside.
 - The note in Settings that no service reads your own text aloud is gone: with the switch for books, one may now.
 
 ### Fixed
+- **A scene's map goes to the screens once.** When you went from the map of the world to a scene before the world was saved,
+  the scene went out a second time, also when the server had just refused it.
+- **The phones no longer wait while a long history is worked.** It has a process of its own. During 1,600 years a phone's
+  request took about 4 thousandths of a second, and not 750.
+- **The seed of a history is drawn by chance.** It was the campaign's own, which every phone is sent for the weather, and
+  with it a player could have worked out the same history.
+- **Lines of the engine that you kept do not teach the app how you write**, until you change their words.
 - **Enter saves a line that the screen had just drawn again.** The words stood there, and were saved only when the field was left.
 - Undo in the Build tab, pressed twice quickly, takes two picks back. The second press used to do nothing.
 - **The roll is read before the damage.** On the DM's screen the number rolled stands first and large.
@@ -152,6 +184,8 @@ and are left as they are.
 - **Extra damage "when you hit" waits for the hit.** A feature with its own button, such as 1d8 or a flat 5 more when
   you hit, was sent to the DM as damage that never misses. Now the line says "only if the attack hit", and asks the DM
   if it did before anybody is hurt. The same goes for a feature that makes an attack of its own.
+- **The last point of a count is not lost.** When the DM pressed plus and right after it "Show it to the players" or
+  "Keep it to yourself", the count could go back to the number from before that press. Now it takes the number that was saved.
 
 ### Planned
 - **The hand work around a book becomes part of the app.** Spells that get their numbers at import, a copy before

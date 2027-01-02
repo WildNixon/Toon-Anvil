@@ -18,6 +18,7 @@ import { changePage, changePart, hasPicture, partsOf, shownTo } from '../../core
 import {
   tell, openTo, comesAlong, hideAgain, heroesFor, heroName, pageItem, pictureItem,
 } from '../../core/reveal.js';
+import { sureToShow } from './days.js';
 import { bookLink } from './shared.js';
 
 const keyOf = (page, item) => `${page.id}:${item.id}`;
@@ -96,6 +97,8 @@ function deed(page, what) {
  * "Take it back" pressed while "Show it" is still being saved is not that one.
  */
 export async function tellNow(page, item, who, { act, redraw, campaign }, { what = [item.id], now = false } = {}) {
+  // Every road to the players comes by here. What was chosen on the way is put back.
+  if (!sureToShow(page, campaign)) { redraw(); return null; }
   const key = keyOf(page, item);
   const from = document.activeElement;
   const names = Object.fromEntries(who === 'party' ? [] : who.map((id) => [id, heroName(id, item, campaign)]));

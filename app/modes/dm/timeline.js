@@ -32,9 +32,9 @@ export function dmSay(ev, campaign) {
 /* ------------------------------------------------------------------ */
 
 /** One event of the DM's own: its line, who sees it, and the way to change it. */
-export const ownLine = (page) => el('div', { class: 'event-row', 'data-event': page.id },
+export const ownLine = (page, campaign) => el('div', { class: 'event-row', 'data-event': page.id },
   linkedIn(el('span', { class: 'grow' }), lineOf(page)),
-  el('div', { class: 'btnrow' }, showButton(page), bookLink('pages', page.id, 'Change', 'Change it in the World book')));
+  el('div', { class: 'btnrow' }, showButton(page, campaign), bookLink('pages', page.id, 'Change', 'Change it in the World book')));
 
 /**
  * The line to add one. `day` fixes when; without it there is a field for that,
@@ -81,7 +81,7 @@ export function timelinePanel(story) {
     const all = timelineOf({ campaign, pages: eventsOf(campaign), log: forCampaign(log, campaign.id).events, say: (ev) => dmSay(ev, campaign) });
     return [el('span', { class: 'lvl' }, 'Timeline'),
       adder(() => story().campaign, { key: 'timeline', label: 'What happened, or will', placeholder: 'What happened, or will. @ links a name' }),
-      ...timelineList(all, { campaign, view, repaint: repaintDays, own: ownLine,
+      ...timelineList(all, { campaign, view, repaint: repaintDays, own: (page) => ownLine(page, campaign),
         none: 'Nothing here yet. Add what was before the campaign, or what is coming.' })];
   }, { class: 'panel rivets timeline-panel' });
 }
