@@ -9,6 +9,7 @@
  *   'you'    the DM put it right
  *   'file'   a map maker's file says it (campaign.fromWorlds, core/world-file.js)
  *   'pins'   it follows from where the pins are on the DM's own map
+ *   'realm'  the pack of the world it is set in says so (core/realm.js)
  *   'guess'  nothing says it
  *
  * WHAT THE DM PUT RIGHT is kept beside what was asked for (core/world-history.js),
@@ -30,6 +31,7 @@
 import { isObject } from './store.js';
 import { longHash } from './pages.js';
 import { regionPins } from './heights.js';
+import { plain } from './realm.js';
 
 export const SIZES = ['tiny', 'small', 'middling', 'large'];
 export const MOST_PLACES = 40;          // as in tools/world_bridge.py
@@ -167,11 +169,13 @@ function anySpot(id) {
 }
 
 /** key -> { how, from }, for those who are in the history. `coast(id)` says who can be reached by sea. */
-function touching(ids, { files, pins, towns, coast }) {
+function touching(ids, { files, pins, towns, coast, beside }) {
   const out = new Map();
   const put = (a, b, how, from) => { const key = touchKey(a, b); if (!out.has(key)) out.set(key, { ends: [a, b].sort(inOrder), how, from }); };
   const told = (a, b) => { const [x, y] = [files.get(a), files.get(b)]; return Boolean(x?.near && y?.near && x.world === y.world); };
   ids.forEach((a, i) => ids.slice(i + 1).forEach((b) => { if (told(a, b) && (files.get(a).near.has(b) || files.get(b).near.has(a))) put(a, b, 'land', 'file'); }));
+
+  for (const [a, b] of beside) put(a, b, 'land', 'realm');
 
   // Each stands on the DM's map, or on the one of its file, or nowhere.
   const spots = ids.map((id) => {
@@ -260,7 +264,7 @@ function standing(campaign, holders, stand) {
  * factions stand (standing), each with `touch`: do their regions meet? Of two that
  * do not, there is a war and no battle.
  */
-export function landOf(campaign, { pins = [], towns = [] } = {}) {
+export function landOf(campaign, { pins = [], towns = [], borders = [] } = {}) {
   const files = fromFiles(campaign);
   const { places, touch, stand } = rightedOf(campaign);
   const powers = new Map(list(campaign?.factions).filter((f) => f?.id && typeof f.id === 'string').map((f) => [f.id, f]));
@@ -289,7 +293,10 @@ export function landOf(campaign, { pins = [], towns = [] } = {}) {
   for (const r of sent) r.sent = true;
   const by = new Map(sent.map((r) => [r.id, r]));
   const ids = sent.map((r) => r.id);
-  const { out, told } = touching(ids, { files, pins, towns, coast: (id) => by.get(id).coast });
+  // A name that two regions have says nothing of either.
+  const called = (name) => { const all = sent.filter((r) => plain(r.name) === name); return all.length === 1 ? all[0].id : null; };
+  const beside = borders.map(([a, b]) => [called(a), called(b)]).filter(([a, b]) => a && b && a !== b);
+  const { out, told } = touching(ids, { files, pins, towns, beside, coast: (id) => by.get(id).coast });
   ids.forEach((a, i) => ids.slice(i + 1).forEach((b) => {
     const [key, said] = [touchKey(a, b), own(touch, touchKey(a, b))];
     if (said === false) out.delete(key);

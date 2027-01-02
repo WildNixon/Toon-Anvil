@@ -47,7 +47,7 @@
   "/api/table/pause",
   "/api/table/start",
   "/api/table/trading",
-  "/api/table/words", "/api/world/history"
+  "/api/table/words", "/api/world/history", "/api/realm/facts"
  ],
  "links": [
   {

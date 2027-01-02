@@ -728,7 +728,7 @@ def consume_grant(character_id: str, record: dict | None) -> bool:
 # Kinds a player may never write, whatever they own. These change the shared
 # world rather than one character.
 SHARED_KINDS = {"homebrew", "campaigns", "npcs", "pages", "preps", "shops", "encounters", "maps",
-                "trades", "chests", "drawer", "scenes", "rules-dm", "rule-counts", "custom-monsters", "custom-items", "custom-spells"}
+                "trades", "chests", "drawer", "scenes", "rules-dm", "rule-counts", "realms", "custom-monsters", "custom-items", "custom-spells"}
 
 # Words that no hero has for an id. In a trade the chest and the DM go by
 # ":chest" and ":dm" (trading.py), which cannot be an id at all; these are
@@ -2063,6 +2063,8 @@ def redact_campaign(record: dict, profile: dict | None) -> dict:
     # What the DM asked the world engine for: the seed gives the whole history,
     # kept lines, hidden bloodlines and all. app/core/world-history.js.
     out.pop("worldHistory", None)
+    # Which world it is set in, by the DM's pack of it: app/core/realm.js.
+    out.pop("realm", None)
     # Saved voices are DM prep - which monster sounds like what - and live
     # here for the same reason prepared encounters do: the campaign is
     # read-open to seated players, so a field that stays must be stripped.
@@ -2523,6 +2525,12 @@ OPEN = "open"
 def redact_prep(record: dict, profile: dict | None) -> dict | None:
     """A prep sheet (app/core/prep.js) is the DM's. FAILS CLOSED: there is
     nothing in it for anybody else, whatever it says."""
+    return record if profile is None or profile.get("role") == "dm" else None
+
+
+def redact_realm(record: dict, profile: dict | None) -> dict | None:
+    """What the DM gathered of a published world (app/core/realm.js), lines of
+    their books among it, is the DM's. FAILS CLOSED, as above."""
     return record if profile is None or profile.get("role") == "dm" else None
 
 
@@ -3065,6 +3073,7 @@ PLAYER_SEES = {
     "npcs": redact_npc,
     "pages": redact_page,
     "preps": redact_prep,
+    "realms": redact_realm,
     "drawer": redact_drawer,
     "trades": redact_trade,
     "chests": redact_chest,
@@ -3094,10 +3103,10 @@ def rule_for(kind: str):
 
 # Kinds whose rule can answer None. Even the id of such a record is a secret,
 # because ids are made out of names ("npc-baron-vex").
-HIDES_WHOLE = {"npcs", "pages", "preps", "maps", "trades", "chests", "drawer", "scenes", "rules-dm", "rule-counts",
+HIDES_WHOLE = {"npcs", "pages", "preps", "maps", "trades", "chests", "drawer", "scenes", "rules-dm", "rule-counts", "realms",
                "custom-monsters", "custom-items", "custom-spells"}
 # Kinds no player hears of at all, not even that one was saved.
-DMS_OWN = {"preps", "drawer", "rules-dm"}
+DMS_OWN = {"preps", "drawer", "rules-dm", "realms"}
 
 
 def hidden_from(profile: dict | None, kind: str, record: dict | None) -> bool:

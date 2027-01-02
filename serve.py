@@ -61,6 +61,8 @@ KINDS = {"characters", "campaigns", "homebrew", "npcs", "pages", "preps", "shops
          "scenes",
          # The rules a table plays by: the DM's own part, and what is counted. player_rules() in tools/table.py.
          "rules-dm", "rule-counts",
+         # What is so in a published world, out of the DM's own books: app/core/realm.js.
+         "realms",
          # Content ingested from a dropped PDF or written by hand. Kept apart
          # from app/data/compendium so the bundled SRD can be rebuilt without
          # taking somebody's homebrew with it.
@@ -4441,6 +4443,22 @@ class Handler(SimpleHTTPRequestHandler):
             except world_history.NotMade as e:
                 return self._send_json({"error": str(e)}, 503)
             return self._send_json(made)
+
+        if parsed.path == "/api/realm/facts":
+            # What is free to use about a published setting. The DM pressed for
+            # it: nothing is asked of anybody before. Nothing is saved here,
+            # the page puts it into the DM's own pack (app/core/realm.js).
+            payload = self._read_json()          # drain before judging
+            allowed, err = self._dm_or_solo("only the DM can gather facts about a world")
+            if not allowed:
+                return self._send_json(*err)
+            if payload is None:
+                return self._send_json({"error": "bad json body"}, 400)
+            import realm_facts
+            try:
+                return self._send_json(realm_facts.facts(payload.get("setting")))
+            except realm_facts.NoFacts as e:
+                return self._send_json({"error": str(e)}, 503)
 
         if parsed.path == "/api/sim":
             payload = self._read_json()

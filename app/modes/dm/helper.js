@@ -175,7 +175,7 @@ async function run(id, { typed = '', old = null, made: was = null, about = null,
       if (ask.refusal) return { ok: false, reason: ask.refusal };
       since = Date.now();
       manner = goes(isHere(deal));
-      return generateText({ capability: o.job, agreed, rung: rung || undefined, system: manner.system(ask.system), samples: manner.samples(deal), maxTokens: ask.maxTokens, temperature: ask.temperature, form: o.form,
+      return generateText({ capability: o.job, agreed, rung: rung || undefined, system: manner.system(ask.system, promptOf(ask)), samples: manner.samples(deal, promptOf(ask)), maxTokens: ask.maxTokens, temperature: ask.temperature, form: o.form,
         prompt: promptOf(ask) });
     }, { shown: anew ? was?.on || null : shown, rung, letters: out.refusal ? 0 : goes(false).letters(out.system, promptOf(out)), words: out.prompt || '', too: goes(false).leaves, always: o.always === true, ask: o.always ? readFirst(out.prompt, goes(false).leaves) : null });
     if (!got.ok) throw new Error(`${got.reason || 'The model did not answer.'}${costs(got)}`);

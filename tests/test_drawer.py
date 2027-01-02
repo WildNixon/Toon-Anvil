@@ -632,7 +632,7 @@ class AnOlderStore(Screens):
           const names = {}; for (const k of KINDS) names[k] = (await db.list(k)).map((r) => r.name);
           await db.put('drawer', { id: 'mk-1', thing: { name: 'A' } });
           return [db.mode, names, (await db.queryEvents({})).map((e) => e.id), (await db.list('drawer')).map((r) => r.id)]; }""")
-        new = ("drawer", "scenes", "rules-dm", "rule-counts")
+        new = ("drawer", "scenes", "rules-dm", "rule-counts", "realms")
         kinds = serve.KINDS - set(new)
         self.assertEqual(got, ["local", {**{k: [f"One of {k}"] for k in kinds}, **{k: [] for k in new}}, ["e1"], ["mk-1"]])
 

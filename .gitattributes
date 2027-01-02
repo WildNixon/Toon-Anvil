@@ -74,5 +74,6 @@
 /tools/landing.py    -export-ignore
 /tools/trading.py    -export-ignore
 /tools/world_bridge.py -export-ignore
+/tools/realm_facts.py -export-ignore
 /tools/world_history.py -export-ignore
 /tools/yield_eval.py -export-ignore

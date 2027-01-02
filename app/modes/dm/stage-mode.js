@@ -25,6 +25,7 @@ import * as stage from './stage.js';
 import { readQuests } from './quests.js';
 import { readPrep } from './tonight.js';
 import { readEvents } from './days.js';
+import { readPacks } from './realm-here.js';
 import { lookAtReady } from './reveal.js';
 import { onStage, readTalks } from './social.js';
 import { DM_CUSTOM, dmData, makeCtx } from './shared.js';
@@ -56,7 +57,7 @@ export async function render(root) {
   // What stands around the fight. A large world is slow to read, and a fight
   // does not wait for it: the Stage is drawn without what is not here by then.
   let whole = false;
-  const around = Promise.all([readQuests(true), readPrep(true), readEvents(true)]).then(() => { whole = true; });
+  const around = Promise.all([readQuests(true), readPrep(true), readEvents(true), readPacks()]).then(() => { whole = true; });
   const cast = db.list('npcs').catch(() => []);
   lateQuests = false;
   let drawn = false;

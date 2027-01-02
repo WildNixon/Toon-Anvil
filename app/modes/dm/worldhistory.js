@@ -41,13 +41,15 @@ import { calendarOf, dateOf } from '../../core/calendar.js';
 import { addEvent, lineOf } from '../../core/timeline.js';
 import { askedOf, folded, keptAs, keptOtherwise, markOf, MOST_DATE, MOST_SEED, MOST_YEARS, remember, toKeep, yearOf } from '../../core/world-history.js';
 import { forgetPlace, forgetStand, isRighted, landOf, mapOfRegions, MOST_PLACES, onMap, sameLand, setPlace, setStand, setTouch, SIZES } from '../../core/world-land.js';
+import { bordersOf } from '../../core/realm.js';
+import { packOf, readPacks } from './realm-here.js';
 import { eventsOf, keepEvent, once, repaintDays, dayPanel } from './days.js';
 
 const OLD = 900;             // the years that are always worked: LEAST_WORKED in tools/world_history.py
 const STEP = 30;             // lines of an open row, before "Later"
 const THIN = 4;              // fewer places than this have little to do with each other
 const MANY = 40;             // regions on the list, before "Show all"
-const FROM = { you: 'yours', file: 'from the map file', pins: 'from your pins', guess: 'a guess' };
+const FROM = { you: 'yours', file: 'from the map file', pins: 'from your pins', realm: 'from your world pack', guess: 'a guess' };
 const STAND = [['war', 'At war'], ['rival', 'Rivals'], ['ally', 'Allies'], ['none', 'Nothing of note']];
 const ABOUT = { all: 'Everything', war: 'Wars', land: 'Harvests and sickness', realm: 'Realms and towns', house: 'Houses' };
 
@@ -109,7 +111,7 @@ function readMaps(campaign, again = false) {
   return mine.read;
 }
 const unread = (campaign) => sheet.of === campaign.id && sheet.failed;
-const landNow = (campaign) => landOf(campaign, onMap(sheet.of === campaign.id ? mapOfRegions([...sheet.maps.values()], campaign) : null, campaign));
+const landNow = (campaign) => landOf(campaign, { ...onMap(sheet.of === campaign.id ? mapOfRegions([...sheet.maps.values()], campaign) : null, campaign), borders: bordersOf(packOf(campaign)) });
 
 /** What the campaign says by now: a record that was read again is another object. */
 const newest = (campaign) => { const now = desk().campaign; return now?.id === campaign.id ? now : campaign; };
@@ -379,7 +381,7 @@ async function work(why, campaign, { years, ends, seed, names, mine = false, sen
     Object.assign(view, { made, small, said: '', ends: why === 'made' ? String(ends) : view.ends });
   };
   try {
-    if (mine) await readMaps(newest(campaign), unread(campaign));
+    if (mine) await Promise.all([readMaps(newest(campaign), unread(campaign)), readPacks()]);
     // The small things are those of the history that is here, whatever was put right since.
     const land = mine ? sent || landNow(newest(campaign)).land : null;
     made = { ...await ask({ seed, years, small, ...(mine ? { land } : { realms: names }) }), ends, ...(mine ? { sent: land } : {}) };

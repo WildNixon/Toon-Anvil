@@ -157,6 +157,19 @@ as won back, so that who holds what is as in the campaign.
 | To build | The battle fought again from its own seed when the DM asks. The town page in fewer words, and "Save as a place" |
 | It is done when | The battle told has the same winner as its line, for every battle in ten seeds, in under a second. A place with the DM's words in it is never written over |
 
+### Realm packs: the world it is set in
+
+**Built: the maker, and its first uses.** "The world it is set in" on Story. `app/core/realm.js` has the form of a pack,
+`tools/realm_facts.py` asks the free sources. The app ships with no facts of any setting, because the settings belong to
+their publishers and this repository is public. The DM makes the pack out of their own books, and it stays with them.
+
+| | |
+|---|---|
+| What the free sources have | Forgotten Realms: about 840 things, half of them with the land they lie in. Greyhawk: about 80, most of them gods. Dragonlance: about 80. Eberron, Ravenloft, Dark Sun, Spelljammer, Planescape and Exandria: next to nothing, so there it is the books alone |
+| Used by | The history (borders), the helper (facts about the names in what is asked, and what is not in the world), regions, factions, the timeline |
+| Not yet | Known events that the history has to keep to: that needs W6. Names, art and voices in the manner of the world. The calendar of a setting. A check of what the DM wrote against the pack |
+| First guesses | What is a place, a faction, a person or a god is read from a book's headings. Nobody has tried it on a real setting book yet |
+
 ## 6. Order, and what it touches
 
 W1 and W2 can be built side by side. W3 needs both. W4, W5 and W6 need W3, and W7 comes last.

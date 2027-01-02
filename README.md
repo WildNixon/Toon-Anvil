@@ -496,6 +496,20 @@ every phone, or lay on the heroes what it does to them. The shops there charge
 the new price at once. When a plan is done, its secret agenda comes true. It
 works with no network, and the rules are at the top of `app/core/moves.js`.
 
+**The world it is set in**, on Story under the Timeline, makes a *realm pack*:
+facts about the published setting, or your own, that the campaign is set in.
+Places and who borders whom, factions, people, gods and dated events come from
+a book on your shelf, from Wikidata and Wikipedia (the Forgotten Realms,
+Greyhawk and Dragonlance have enough there to be worth it), or from what you
+write or paste. The app itself ships with no facts of any setting. Each fact says
+where it is from, and a source is used only after **Use it**. The history below
+takes its borders from the pack where your map says nothing. The helper is told
+the world, its year, its mood, what is not in it, and a few facts about the
+names that stand in what you ask. Lines out of your books leave this computer
+only with your switch for books. One press brings a place or a faction into the
+campaign, or a dated event onto the timeline, hidden from players. A pack is
+yours alone: no player is sent it, or told which one you use.
+
 **A history for this world**, on Story under the Timeline, works the regions of
 your campaign and who holds them, year by year: harvests, sickness, towns and
 wars, in your own names. It is free, asks no service and changes nothing in the

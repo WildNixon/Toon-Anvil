@@ -221,6 +221,11 @@ table does not use. Put back what you changed: "What changed" on Mechanics has "
    "9 bad harvests and hungry years" opens. Press **Keep** on one line, put the day on by a year and load the
    page again: the list is there by itself, on the same years, and the line says Kept. Is it a history you would
    use? **Made-up realms** gives one of eight invented realms instead.
+16. Story, "The world it is set in": choose the world and press **Start a pack**. With a setting book on your shelf, press
+   **Take its facts**. For the Forgotten Realms, Greyhawk or Dragonlance, press **Get the free facts** too: it asks Wikidata
+   and Wikipedia. Type a few letters of a name you know well under "Look something up". Is what it says right, and does it
+   say where that is from? Then press **Use it**, and **Bring into the campaign** on one place. Ask the helper something
+   with that place's name in it, and see whether the answer fits the world. How many of the facts of your book were wrong?
 
 *Look for:* a sentence you had to read twice. A number on the phone that is not the one on your
 screen. Anything you could not take back.
@@ -368,5 +373,10 @@ of the steps to this table, and this table to the code.
 | What the history goes by | `app/modes/dm/worldhistory.js` | `landPart` |
 | Say how they stand | `app/modes/dm/worldhistory.js` | `standPart` |
 | Made-up realms | `app/modes/dm/worldhistory.js` | `whose` |
+| Start a pack | `app/modes/dm/realm.js` | `choosePart` |
+| Take its facts | `app/modes/dm/realm.js` | `addPart` |
+| Get the free facts | `app/modes/dm/realm.js` | `addPart` |
+| Use it | `app/modes/dm/realm.js` | `sourceList` |
+| Bring into the campaign | `app/modes/dm/realm.js` | `factRow` |
 | Make the history | `app/modes/dm/worldhistory.js` | `asking` |
 | Keep | `app/modes/dm/worldhistory.js` | `lineRow` |

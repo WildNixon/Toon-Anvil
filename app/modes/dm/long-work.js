@@ -13,6 +13,8 @@ import { isHere, rungName } from './screen-model.js';
 import { offerOf } from './helper-offers.js';
 import { btn, fine } from './screen-parts.js';
 import { along } from './voice.js';
+import { packOf } from './realm-here.js';
+import { realmLeaves } from '../../core/realm.js';
 import { leavesWords } from '../../core/book-voice.js';
 
 let open = null;            // { id, campaign, rung, title, leaves, work, deal, trouble, busy }
@@ -30,8 +32,8 @@ export async function askLong(id, facts, rung, paint) {
   if (!asked || asked.refusal) { open.trouble = asked?.refusal || 'There is nothing to ask about it any more.'; paint(); return; }
   // How the book is written goes behind the system words, the same for every question, so that the book is remembered.
   const manner = along(facts.S.campaign, o.job);
-  const work = manner.said ? { ...asked, system: manner.system(asked.system), samples: manner.said.samples || undefined, about: { ...asked.about, passages: manner.said.passages.map((p) => p.text) } } : asked;
-  Object.assign(open, { work, manner: manner.said });
+  const work = manner.said ? { ...asked, system: manner.system(asked.system), samples: manner.said.samples || undefined, about: { ...asked.about, passages: manner.said.passages.map((p) => p.text) } } : { ...asked, system: manner.system(asked.system) };
+  Object.assign(open, { work, manner: manner.said, world: realmLeaves(packOf(facts.S.campaign), o.job, { facts: false }) });
   const got = await lotTerms(work, rung);
   if (mine !== turn || !open) return;
   if (got.ok) open.deal = got; else open.trouble = got.reason;
@@ -52,14 +54,15 @@ async function begin(paint, night = false) {
 const about = (cents) => (cents === null || cents === undefined ? 'It gives no price.' : `${inCents(cents).replace(/^./, (c) => c.toUpperCase())}.`);
 
 /** What it costs, in lines. */
-function costLines({ deal, leaves, manner }) {
+function costLines({ deal, leaves, manner, world }) {
+  const too = `${manner ? leavesWords(manner, { samples: deal.samples === true }) : ''}${world || ''}`;
   const asks = `${deal.questions} question${deal.questions === 1 ? '' : 's'}`;
   const again = deal.againCents !== null && deal.againCents !== undefined && deal.againCents < deal.cents * 0.8;
   return [
     deal.paid ? fine(el('strong', {}, `${rungName(deal)}, ${asks}. ${about(deal.cents)}`), again ? ` ${about(deal.againCents)} if the same words were read in the last five minutes.` : '')
       : fine(el('strong', {}, `${isHere(deal) ? 'Here' : 'Your Ollama on another computer'}, ${asks}, free.`), ' It can take a long while.'),
     isHere(deal) ? fine('Nothing leaves this computer.')
-      : fine(`${leaves.replace(/^./, (c) => c.toUpperCase())} leaves this computer and goes to ${dealName(deal)}${deal.automatic ? ', chosen by itself' : ''}.${manner ? ` With it goes ${leavesWords(manner, { samples: deal.samples === true }).replace(/^, and /, '')}.` : ''}${deal.keptDays ? ` The company keeps it for up to ${deal.keptDays} days.` : ''}`),
+      : fine(`${leaves.replace(/^./, (c) => c.toUpperCase())} leaves this computer and goes to ${dealName(deal)}${deal.automatic ? ', chosen by itself' : ''}.${too ? ` With it goes ${too.replace(/^, and /, '')}.` : ''}${deal.keptDays ? ` The company keeps it for up to ${deal.keptDays} days.` : ''}`),
     deal.parts > 1 ? fine(`It is too long for this model in one go, so it is read in ${deal.parts} parts. What hangs together over two parts can be missed.`) : fine('It is read whole, in one go.')];
 }
 

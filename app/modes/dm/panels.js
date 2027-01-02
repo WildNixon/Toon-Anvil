@@ -455,11 +455,11 @@ function npcVoice(npc, redraw) {
         capability: 'npc_voice',
         maxTokens: 220,
         system: goes.system('You write short, concrete NPC descriptions for a tabletop '
-          + 'game master. No rules, no dice, no stat blocks.'),
-        samples: goes.samples(deal),
+          + 'game master. No rules, no dice, no stat blocks.', prompt),
+        samples: goes.samples(deal, prompt),
         prompt,
       }), { shown: who, words: `${prompt}${goes.leaves ? `\n\n(With them goes ${goes.leaves.replace(/^, and /, '')}.)` : ''}` });
-      const copied = r.ok ? goes.wrong(r.text) : '';
+      const copied = r.ok ? goes.wrong(r.text, prompt) : '';
       npc._voiceBusy = false;
       if (copied) toast(copied, 'bad');
       else if (r.ok) {
