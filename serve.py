@@ -3807,11 +3807,8 @@ class Handler(SimpleHTTPRequestHandler):
             with _write_lock:
                 vp = LIBRARY / "_vectors.json"
                 if vp.exists():
-                    (LIBRARY / "_vectors.prev.json").write_text(
-                        vp.read_text(encoding="utf-8"), encoding="utf-8")
-                vp.write_text(
-                    json.dumps(payload, ensure_ascii=False, indent=1),
-                    encoding="utf-8")
+                    write_whole(LIBRARY / "_vectors.prev.json", vp.read_text(encoding="utf-8"))
+                write_whole(vp, json.dumps(payload, ensure_ascii=False, indent=1))
             return self._send_json({
                 "ok": True,
                 "vectors": len(payload.get("vectors", [])),
@@ -4713,7 +4710,7 @@ class Handler(SimpleHTTPRequestHandler):
         # What is remembered of the log is of another log now, and so is every place in it a browser holds.
         _SEAL = secrets.token_bytes(32)
         with _spent_lock:
-            _spent.update(files=[], by={})
+            _spent.update(files=[], by={}, sold={})
         with _readers_lock:
             _readers.update(files=[], changed={}, count=0, notes=[])
         for kind in sorted({k for k, _ in said["records"]} - {"campaigns"}):

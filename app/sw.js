@@ -99,6 +99,7 @@ const SHELL = [
   './core/chartdata.js',
   './core/formula.js',
   './ui/ribbon.js',
+  './ui/crit-tick.js',
   './ui/icons.js',
   './ui/beside.js',
   './ui/words.js',

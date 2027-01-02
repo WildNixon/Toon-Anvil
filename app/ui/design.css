@@ -763,6 +763,9 @@ button.rb-ac:hover { background: var(--chrome-hover); }
 .rb-adjust input { width: 84px; font-size: 22px; font-weight: 700; text-align: center; }
 .rb-adjust select { flex: 1 1 150px; min-width: 0; }
 .rb-adjust button { flex: 1 1 88px; min-height: 48px; }
+.crit-tick { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; font-size: 14px; white-space: nowrap; }
+.rb-adjust .crit-tick { flex: 1 1 100%; min-height: 44px; }
+.rb-adjust .crit-tick input { width: 22px; height: 22px; flex: none; }
 .rb-adjust button.act.ghost { color: var(--chrome-ink); border-color: var(--chrome-dim); }
 .rb-adjust button.act.ghost:hover { background: var(--chrome-hover); }
 :is(.rb-switch select, .rb-adjust select, .rb-adjust input) {

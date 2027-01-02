@@ -30,6 +30,7 @@ import { saveCharacter, saveWorked } from '../../app.js';
 import { actionSheet, sheetPrompt } from '../../ui/kit.js';
 import { cardModel, pushRollCard } from '../../ui/components/rollcard.js';
 import { damageKind } from '../../ui/ribbon.js';
+import { critTick } from '../../ui/crit-tick.js';
 import { byFace, settingsOf } from '../../core/tablerules.js';
 import { byHand, rowNote, saveAfterAll } from './focus.js';
 import { armed, takeRollMode, rollModeBar } from '../sheet/rollmode.js';
@@ -344,6 +345,7 @@ function trackerPanel() {
     // A hero stands in their own colours; everybody else in the page's.
     const look = c.hero ? classOf(c.hero) : null;
     const kind = damageKind(c, `fight-kind:${c.id}`);
+    const crit = critTick(c.derived, c.name, `fight-crit:${c.id}`);
 
     const amount = el('input', { type: 'number', value: '', placeholder: '0', 'aria-label': `Hit points for ${c.name}` });
     list.append(el('li', {
@@ -368,24 +370,24 @@ function trackerPanel() {
       heldNote(c)),
     el('div', { class: 'fighter-hands' }, amount, kind,
       el('button', {
-        class: 'act dark small', 'aria-label': `Hit ${c.name}`, onClick: () => damageCombatant(i, -Math.abs(+amount.value || 0), kind?.value || null),
+        class: 'act dark small', 'aria-label': `Hit ${c.name}`, onClick: () => damageCombatant(i, -Math.abs(+amount.value || 0), kind?.value || null, crit.take()),
       }, 'Hit'),
       el('button', {
         class: 'act ghost small', 'aria-label': `Heal ${c.name}`, onClick: () => damageCombatant(i, Math.abs(+amount.value || 0)),
       }, 'Heal'),
       el('button', {
         class: 'act ghost small', 'aria-label': `More for ${c.name}`, onClick: () => editCombatant(i),
-      }, '...'))));
+      }, '...'), crit.node)));
   }
   panel.append(list);
   return panel;
 }
 
-async function damageCombatant(index, delta, damageType = null) {
+async function damageCombatant(index, delta, damageType = null, crit = false) {
   if (!delta) return;
   const c = now(enc().combatants[index]);
   if (c.hero) {
-    await strike(c, delta, damageType);
+    await strike(c, delta, damageType, crit);
     draw();
     return;
   }
@@ -417,18 +419,18 @@ async function damageCombatant(index, delta, damageType = null) {
 }
 
 /** A blow or a healing on a saved hero, by the one rule every screen uses. */
-async function strike(c, delta, damageType) {
-  const { strikeHero } = await import('../dm/runner.js');
+async function strike(c, delta, damageType, crit = false) {
+  const { strikeHero, failedWords } = await import('../dm/runner.js');
   let res = null;
   const saved = await changeHero(c, (hero) => {
-    const out = strikeHero(hero, sources(), delta, damageType);
+    const out = strikeHero(hero, sources(), delta, damageType, null, { crit });
     res = out.res;
     return out.hero;
   });
   if (!saved) return;
   for (const ev of res.events) await log(ev.type, ev.payload, { characterId: c.characterId });
   sayMitigated(c, res, damageType);
-  sayHurt(c, res);
+  sayHurt(c, res, failedWords);
 }
 
 function sayMitigated(c, res, damageType) {
@@ -438,10 +440,10 @@ function sayMitigated(c, res, damageType) {
   }
 }
 
-function sayHurt(c, res) {
+function sayHurt(c, res, failedWords) {
   if (res.killed) toast(res.killed, 'bad');
   else if (res.downed) toast(`${c.name} is down`, c.side === 'pc' ? 'bad' : 'ok');
-  else if (res.failedSave) toast(`${c.name} was hit while down: one failed death save`, 'bad');
+  else if (res.failedSave) toast(`${c.name} was hit while down: ${failedWords(res)}`, 'bad');
   else if (res.concentrationDc) {
     toast(`${c.name} must make a DC ${res.concentrationDc} Constitution save `
       + `or lose ${c.concentrating}`, 'warn');

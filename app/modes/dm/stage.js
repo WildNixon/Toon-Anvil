@@ -58,6 +58,8 @@ let onSaved = null;
 let lateQuests = false;
 let onDrawn = null;         // whoever stands round the Stage and goes by the fight
 let leversOpen = false;   // forge, grants and seats, on this screen
+/** Setup sends the DM to the levels: the box is open when the Screen comes. */
+export const showLevers = () => { leversOpen = true; };
 
 export function render(root, context, activeCamp = null, extra = {}) {
   box = root;

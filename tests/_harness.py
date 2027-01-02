@@ -66,6 +66,14 @@ class Sandbox:
         # A developer's own keys and bill are not the tests' to read or write.
         self._rebind(connectors, "SECRETS", self.dir / "secrets.json")
         self._rebind(spend, "LEDGER", self.data / "spend.jsonl")
+        # Nor the books of whoever runs the tests: an upload, or a new _vectors.json, went to the real library.
+        lib = self.dir / "library"
+        lib.mkdir()
+        if (serve.LIBRARY / "_vectors.json").exists():
+            shutil.copyfile(serve.LIBRARY / "_vectors.json", lib / "_vectors.json")
+        for name, at in (("LIBRARY", lib), ("EXTRACTED", lib / "extracted"), ("CORPUS", lib / "corpus"),
+                         ("MANIFEST", lib / "_manifest.json"), ("SHELF", lib / "shelf"), ("INBOX", self.dir / "inbox")):
+            self._rebind(serve, name, at)
         # redact_events resolves campaigns from ROOT/data, not from TABLE.
         self._rebind(table, "ROOT", self.dir)
         serve._rev = 0

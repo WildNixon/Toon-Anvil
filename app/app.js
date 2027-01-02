@@ -209,14 +209,14 @@ for (const key of ['character', 'homebrew', 'ready']) watch(key, () => wearLook(
  * does - temp HP spent first, the floor at 0, concentration prompted. It runs
  * through the same engine the simulator uses.
  */
-export async function adjustHp(delta, damageType, from = `${getState().characterId}:amount`) {
+export async function adjustHp(delta, damageType, from = `${getState().characterId}:amount`, { crit = false } = {}) {
   if (!delta || !getState().derived) return null;
   const { strikeHero } = await import('./modes/dm/runner.js');
   let res = null;
   // Worked out inside the save, from the hero it is given: when the DM's hit
   // lands in the same moment this runs again on what that hit left.
   await saveCharacter((c) => {
-    const out = strikeHero(c, sources(), delta, damageType);
+    const out = strikeHero(c, sources(), delta, damageType, null, { crit });
     res = out.res;
     return out.hero;
   }, { sure: ['hp'], failed: () => {
