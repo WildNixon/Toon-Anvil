@@ -82,7 +82,7 @@ raw JSON, and a play guide — every line tagged with where it came from:
 
 ---
 
-## Status: v3.34.0 (see [CHANGELOG.md](https://github.com/WildNixon/Toon-Anvil/blob/main/CHANGELOG.md))
+## Status: v3.34.1 (see [CHANGELOG.md](https://github.com/WildNixon/Toon-Anvil/blob/main/CHANGELOG.md))
 
 The newest version lets the DM open a hero's pack from the Screen and the Stage, to give,
 take and change things. The ones before it have a box of dangers and moves for the DM

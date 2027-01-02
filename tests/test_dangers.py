@@ -197,7 +197,8 @@ class AtTheTable(Table):
             self.came(lambda: self.disk("characters", "kim").get("exhaustion"), n)
         dm.click("[data-keep='danger:air:kim']")
         self.came(lambda: self.disk("characters", "kim").get("exhaustion"), 0)
-        self.assertEqual(dm.locator("[data-keep='danger:air:kim']").count(), 0)
+        # The file is written before the screen is drawn again, so wait for the screen.
+        dm.wait_for_selector("[data-keep='danger:air:kim']", state="detached", timeout=15000)
 
     def test_a_door_is_broken_and_poison_does_nothing_to_it(self):
         self.lay({"objects": {"on": True}})

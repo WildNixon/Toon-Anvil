@@ -241,7 +241,7 @@ class ThePage(AddAll):
     def test_the_end_of_the_count_leaves_the_rest_of_the_page(self):
         page = self.trapped()
         held = []
-        page.route("**/_report.json", held.append)
+        page.route("**/_report.json", lambda r: held.append(r))  # a list.append of its own is refused by some Playwrights
         page.click(f".hb-library span:text-is('{trap_book.NAME}')")
         page.wait_for_selector(".hb-stands[aria-busy='true']")
         page.evaluate("() => { window.was = [...document.querySelectorAll('main button')].filter((b) => !b.closest('.hb-stands')); }")

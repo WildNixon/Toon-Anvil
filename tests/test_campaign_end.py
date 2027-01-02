@@ -928,6 +928,35 @@ class Boards(Bell):
         self.assertEqual(page.evaluate(self.ORDER), was)
         self.assertEqual(page.crashed, [])
 
+    def test_a_tick_is_not_lost_when_the_screen_is_drawn_under_the_mouse(self):
+        page = self.met()
+        row = "[data-fate='people/n4']"
+        page.evaluate("(r) => document.querySelector(r).scrollIntoView({ block: 'center' })", row)
+        page.click(f"{row} textarea")
+        page.keyboard.type("She stays.")
+
+        def onto(part):
+            page.locator(f"{row} .talk-tick {part}").wait_for()
+            page.evaluate("() => new Promise((done) => { requestAnimationFrame(() => requestAnimationFrame(done)); })")
+            box = page.locator(f"{row} .talk-tick {part}").bounding_box()
+            page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+
+        def shown():
+            return [(f["words"], f["shown"]) for f in self.camp().get("fates") or []]
+        # On the box itself, then on the words beside it.
+        for part, width, want in (("input", 900, True), ("span", 1500, False)):
+            onto(part)
+            page.mouse.down()
+            page.evaluate("(r) => { window.was = document.querySelector(`${r} input`); }", row)
+            page.set_viewport_size({"width": width, "height": 800})         # another kind of window is drawn anew
+            self.until(page, "() => !window.was.isConnected")
+            onto(part)
+            page.mouse.up()
+            self.came(shown, [("She stays.", want)])
+            page.wait_for_timeout(300)
+            self.assertEqual(shown(), [("She stays.", want)], "once, and not twice")
+        self.assertEqual(page.crashed, [])
+
     def test_a_line_and_its_tick_in_one_go(self):
         page = self.met()
         for n, held in (("n4", 0), ("n1", 400)):            # a quick hand, and one slower than the save

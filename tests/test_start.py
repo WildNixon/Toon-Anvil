@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import re
 import shutil
+import subprocess
 import tempfile
 import threading
 import unittest
@@ -135,6 +136,35 @@ class Worker(Browser):
             const twice = performance.getEntriesByType('resource').map((r) => r.name).filter((n) => /~.*~/.test(n));
             return [Object.keys(m).length > 0, twice]; } catch (e) { return String(e); } }""")
         self.assertEqual(got, [True, []])
+
+
+class TakesOver(unittest.TestCase):
+    """A new version must not stay waiting behind the old one. The browser does
+    that only now and then, so here it forgets the first ask every time."""
+
+    @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_it_asks_again_once_it_is_installed(self):
+        code = """
+          import { readFileSync } from 'node:fs';
+          import vm from 'node:vm';
+          const on = {}, later = []; let installed = false, asked = 0, over = false;
+          const self = { addEventListener: (n, f) => { on[n] = f; }, location: new URL('http://x/sw.js'),
+            skipWaiting: async () => { asked += 1; if (installed) over = true; } };
+          vm.runInNewContext(readFileSync('app/sw.js', 'utf8'), { self, console, URL, RegExp, Request, Response,
+            fetch: async () => new Response('a file'), setTimeout: (f, ms) => later.push([ms, f]),
+            caches: { open: async () => ({ put: async () => {} }), match: async () => undefined } });
+          let wait; on.install({ waitUntil: (p) => { wait = p; } });
+          await wait; installed = true;
+          const first = asked; later.forEach(([, f]) => f());
+          console.log(JSON.stringify({ first, over, last: Math.max(0, ...later.map(([ms]) => ms)) }));
+        """
+        done = subprocess.run(["node", "--input-type=module", "-e", code], cwd=APP.parent, capture_output=True,
+                              text=True, encoding="utf-8", timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        got = json.loads(done.stdout)
+        self.assertEqual(got["first"], 1, "it asks at once, as before")
+        self.assertTrue(got["over"], "the browser forgot the first ask, and it never asked again")
+        self.assertLess(got["last"], 30000, "a browser stops an idle worker after 30 seconds")
 
 
 class Asking(words.Screens):

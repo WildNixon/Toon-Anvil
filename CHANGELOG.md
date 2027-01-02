@@ -253,6 +253,16 @@ and are left as they are.
 - **One damaged book does not hide the others.** A book whose folder had no report that could be read made the whole list
   of the library fail.
 
+## [3.34.1] - 2027-01-01
+
+Reload any page that is still open.
+
+### Fixed
+- A tick, or a press of Space, is no longer lost when the screen is drawn again at the very moment you press. Until now only
+  a button that was pressed with the mouse or a finger was safe from that. The words beside a tick could be saved without it.
+- An update of the app no longer gets stuck. Now and then, on a busy machine, the new version was fetched and then waited
+  behind the old one, and a reload of the page hung. It now asks more than once to take over.
+
 ## [3.34.0] - 2027-01-01
 
 Reload any page that is still open. The DM can open a hero's pack from the Screen and the Stage, to give, take and change things.

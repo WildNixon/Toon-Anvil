@@ -441,6 +441,36 @@ class Row(Bell):
         self.says(page, "5 in the fight", "Start the fight")
         self.assertEqual(page.crashed, [])
 
+    def test_space_on_a_tick_is_not_lost_when_the_screen_is_drawn_in_between(self):
+        page = self.cellar()
+        house = [{"id": "h1", "text": "A flask", "on": False}]
+        self.keep("campaigns", {**self.disk("campaigns", "c"), "screen": {"scene": "cellar", "house": house}})
+        page.reload()
+        self.tab(page, "Campaign")
+        page.click("[data-keep='height:world']")
+        tick, on = "[data-keep='scr:house:h1']", lambda: self.disk("campaigns", "c")["screen"]["house"][0]["on"]
+        again = """async () => {
+          const was = document.activeElement;
+          await (await import('/modes/dm/deck.js')).heard({ id: 'c' }, { all: true });
+          return !was.isConnected;
+        }"""
+        page.wait_for_selector(tick)
+        page.focus(tick)
+        for key in ("Shift+Tab", "Tab"):
+            page.keyboard.press(key)
+        page.keyboard.down("Space")
+        self.assertTrue(page.evaluate(again), "it was drawn again")
+        page.keyboard.up("Space")
+        self.came(on, True)
+        # Once, and not twice. And with nothing in between it is the browser's own, as before.
+        page.wait_for_timeout(300)
+        self.assertTrue(on())
+        page.keyboard.press("Space")
+        self.came(on, False)
+        page.wait_for_timeout(300)
+        self.assertFalse(on())
+        self.assertEqual(page.crashed, [])
+
     def test_whoever_goes_by_tab_presses_with_space(self):
         page = self.cellar()
         page.set_viewport_size({"width": 1366, "height": 768})

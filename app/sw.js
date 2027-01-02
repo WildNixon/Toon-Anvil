@@ -26,7 +26,7 @@
 //
 // History: this used to be a hand-bumped counter (it reached nine, when the
 // compendium went IMMUTABLE and spell-mechanics.json joined the shell).
-const VERSION = 'toon-anvil-v3.34.0';
+const VERSION = 'toon-anvil-v3.34.1';
 
 /** Immutable between releases: safe to serve from cache without asking. */
 const IMMUTABLE = new RegExp('/(data/fonts|data/compendium|icons|assets/sfx|assets/art|assets/logo)/');
@@ -822,6 +822,10 @@ self.addEventListener('install', (event) => {
       }
     }));
     self.skipWaiting();
+    // Asked again once it is installed. Now and then, on a busy machine, the
+    // browser forgets the first one: the old worker stays, the new one waits
+    // behind it, and a reload hangs. Not awaited, or it would never be installed.
+    for (const ms of [1000, 4000, 12000]) setTimeout(() => self.skipWaiting(), ms);
   })());
 });
 
