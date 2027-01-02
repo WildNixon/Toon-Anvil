@@ -152,9 +152,10 @@ function forSteps(ch, compendium, homebrew) {
 }
 
 let takingBack = Promise.resolve();
-/** One pick back for each press. A second press that comes while the first is being saved waits for it: it used to take the same pick back again. */
+let saving = Promise.resolve();      // the picks that are on their way
+/** One pick back for each press. A press that comes while a pick, or the press before, is being saved waits for it: what is not in yet cannot be taken back, and the pick before it went instead. */
 function takeBackLast(id) {
-  takingBack = takingBack.then(async () => {
+  takingBack = takingBack.then(() => saving).then(async () => {
     const now = getState().character;
     const was = now?.id === id ? before(now) : null;
     if (!was) return;
@@ -1590,7 +1591,9 @@ function picker(items, value, onChange, placeholder = 'None') {
  */
 async function update(patch, after = null, failed = null) {
   remember(getState().character);
-  const next = await saveCharacter(patch, { failed });
+  const save = saveCharacter(patch, { failed });
+  saving = Promise.allSettled([saving, save]);
+  const next = await save;
   after?.();
   draw();
   return next;
